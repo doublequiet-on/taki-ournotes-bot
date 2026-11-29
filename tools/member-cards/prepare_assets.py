@@ -7,6 +7,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 from PIL import Image
@@ -36,6 +37,12 @@ def fetch(target, spec):
         return
     req = Request(spec["url"], headers={"User-Agent": "Taki member card design preview"})
     with urlopen(req, timeout=60) as response:
+        url = urlsplit(req.full_url)
+        if url.hostname == "haneoka.org":
+            release = parse_qs(url.query).get("release", [])
+            served = response.headers.get("X-Haneoka-Release-Id")
+            if not served or release != [served]:
+                raise ValueError(f"Asset release mismatch for {target.name}: requested {release}, served {served}")
         data = response.read(48_000_001)
     if len(data) > 48_000_000:
         raise ValueError(f"Asset exceeds preview budget: {target.name}")

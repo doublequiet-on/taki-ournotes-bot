@@ -20,6 +20,7 @@ NOTE_COPY = {
         "colors": ("红赤", "绀碧", "翡翠", "琉金", "紫苑"), "stats": ("技巧", "形象", "表演"),
         "normal": "通常", "life": "{s} 秒内得分提升", "threshold": "发动时",
         "perfect": "{s} 秒内，PERFECT 及以上得分提升", "until": ("出现 GOOD", "及以下判定前"),
+        "lifeClause": "发动时 LIFE ≥ {n}，得分提升至", "perfectClause": "出现 GOOD 及以下判定前，提升至",
     },
     "ja": {
         "leader": "{color}以外のメンバーを1人編成するごとに、全員の{stat}が{step}%アップ。",
@@ -65,7 +66,6 @@ def clause(x, marked_condition=None, *, band_id=None):
 
 
 def values_match(clause, values):
-    # Only compare the five numeric columns; localized descriptions never select the layout.
     displayed = clause.get("values")
     if not isinstance(values, list) or not isinstance(displayed, list) or len(displayed) != 5 or len(values) != 5:
         return False
@@ -103,8 +103,11 @@ def skill_effects(skill, note=None, *, band_id=None, language="zh"):
         body = copy["leader"].format(color=copy["colors"][note["excluded"]-1],
                                    stat=copy["stats"][note["stat"]-1001], step=percent(step))
         cap = copy["cap"].format(n=percent(count * step))
+        limit = copy["count"].format(n=count)
+        if rest[0]["condition"] != body + limit + copy["sep"] + cap + copy["end"]:
+            return plain
         marked = (signed_text(body) + '<br><span class="limit-note"><span class="member-limit">'
-                  + escape(copy["count"].format(n=count)) + '</span>' + escape(copy["sep"])
+                  + escape(limit) + '</span>' + escape(copy["sep"])
                   + '<span class="bonus-cap">' + signed_text(cap) + '</span></span>' + copy["end"])
         return '<div class="clauses">' + ''.join(clause(c, marked if c is rest[0] else None)
                                                  for c in clauses) + '</div>'
@@ -112,16 +115,24 @@ def skill_effects(skill, note=None, *, band_id=None, language="zh"):
         return plain
     if len(values) != 2:
         return plain
+    if kind == "lifeScore" and (type(note.get("threshold")) is not int or note["threshold"] < 0):
+        return plain
+    if kind == "lifeScore":
+        expected = (copy["life"].format(s=note["seconds"]),
+                    copy.get("lifeClause", "").format(n=note["threshold"]))
+    else:
+        expected = (copy["perfect"].format(s=note["seconds"]), copy.get("perfectClause", ""))
+    if not all(expected):
+        return plain
     for ordered in (clauses, clauses[::-1]):
-        if all(values_match(c, row) for c, row in zip(ordered, values)):
+        if all(c.get("condition") == text and values_match(c, row)
+               for c, text, row in zip(ordered, expected, values)):
             break
     else:
         return plain
     labels = [escape(copy["normal"])]
     if kind == "lifeScore":
         threshold = note.get("threshold")
-        if type(threshold) is not int or threshold < 0:
-            return plain
         labels.append(f'{escape(copy["threshold"])}<br><span class="keep">LIFE ≥ {threshold}</span>')
         rows = []
         for label, c in zip(labels, ordered):
@@ -188,6 +199,12 @@ def sections(descriptions):
         sample = levels[-1]
         tokens = [NUMBER.split(descriptions[i]) for i in levels]
         varying = [i for i in range(1, len(tokens[0]), 2) if len({t[i] for t in tokens}) > 1]
+        # When a sentence has two changing values, keep the whole sentence at each level.
+        if any("\n" not in tokens[-1][field + 1] for field in varying[:-1]):
+            for level in levels:
+                groups.append(dict(sample=level + 1, parts=[
+                    dict(before=descriptions[level], reading="", after="", values=[])]))
+            continue
         # Keep each changing reading with its sentence, including its preceding condition.
         parts = []
         start = 0
@@ -196,8 +213,6 @@ def sections(descriptions):
             if pos + 1 < len(varying):
                 separator = tokens[-1][field + 1]
                 cut = separator.find("\n")
-                if cut < 0:
-                    raise ValueError("Multiple changing quantities on one line need separate readout labels")
                 prefix = separator[:cut]
                 tail = separator[cut + 1:]
                 after = prefix

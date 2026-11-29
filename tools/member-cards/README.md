@@ -29,13 +29,15 @@ node render.cjs examples/card-73.json out/ave-73.png
 
 首次准备会按清单下载图片和字体，校验后写入 `.cache/`，并从游戏描边和渐变生成卡框。之后可以离线渲染。使用其他缓存目录时，给准备脚本传入 `--cache 目录`，并把同一目录作为 `render.cjs` 的第三个参数。
 
+从同一目录运行 `node verify-skills.cjs out/skill-checks .cache` 可复跑两个反例。脚本在浏览器内核对 74 号卡新增条件和全部档位，以及 80 号卡改为单行后的五级完整原文，并保存两张 PNG。
+
 ## 换卡与核对
 
 以同团的样例 JSON 为起点。`bandId` 选模板，`characterId` 选成员设备。卡名、日文副题、实装日期、原图与图标均由输入给出。`stats` 提供等级基础值，`cultivation` 提供特训、觉醒与满培养数据，梦限大还用 `levelCurve` 的逐级数据定位推子。
 
 梦限大和 Ave 的每个技能提供 `sourceTexts`，依次为 Lv.1–5 的完整说明。模板按原句排列条件和读数。MyGO 复用 `clauses` 和可选的 `annotation` 排版笔记。`relations.events` 和 `relations.gachas` 都为空时收成两页，有记录时展开右页。卡 74 可核对仅有关联活动的情形，卡 72、73 可核对同一页有多个卡池的情形。
 
-换用新卡时，把输入引用的图片放入同一素材目录，保持 JSON 中的文件名。随附清单覆盖表中的八张卡。卡面、徽标、技能图标、关联横幅的来源和校验值见 [素材清单](examples/media.json)。其中的游戏素材来自 [Haneoka](https://haneoka.org/) 提供的指定日服资源版本。
+换用新卡时，把输入引用的图片放入同一素材目录，保持 JSON 中的文件名。随附清单覆盖表中的十三张卡。卡面、徽标、技能图标、关联横幅的来源和校验值见 [素材清单](examples/media.json)。其中的游戏素材来自 [Haneoka](https://haneoka.org/) 提供的指定日服资源版本；48 号卡面来自清单所列的 BDON 镜像，同样按尺寸和像素校验。
 
 模板的装饰与样式分别位于 [MyGO](base/)、[梦限大](mewtype/) 和 [Ave Mujica](ave/)。字体使用仓内的 MyGO 手写字形，以及固定版本的 Fontsource 字体包、猫啃什锦黑、霞鹜文楷和 Google Fonts 字体。字体上游见 [Fontsource](https://fontsource.org/)、[猫啃什锦黑](https://github.com/maoken-fonts/MaokenAssortedSans)、[霞鹜文楷](https://github.com/lxgw/LxgwWenKai) 和 [Google Fonts](https://github.com/google/fonts)。
 
