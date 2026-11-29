@@ -39,8 +39,17 @@ const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 
 function resource(url) {
   if (url === '/icons.svg') return [path.join(source, 'public/icons.svg'), 'image/svg+xml'];
-  if (/^\/media\/[\w.-]+\.png$/.test(url)) {
-    return [path.join(root, '.cache', url.slice(1)), 'image/png'];
+  if (url.startsWith('/media/')) {
+    let name;
+    try {
+      name = decodeURIComponent(url.slice('/media/'.length));
+    } catch {
+      return;
+    }
+    if (/^[\p{L}\p{M}\p{N} ._-]+\.png$/iu.test(name)) {
+      return [path.join(root, '.cache/media', name), 'image/png'];
+    }
+    return;
   }
   const font = /^\/fonts\/(roboto|noto-sans-sc)\/(wght\.css|files\/[\w.-]+\.woff2?)$/.exec(url);
   if (font) {

@@ -1,4 +1,5 @@
 """Prepare verified Haneoka source and artwork for the offline member list."""
+from argparse import ArgumentParser
 from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -19,8 +20,10 @@ def fetch(entry):
         return
     with urlopen(Request(url, headers={"User-Agent": "Taki member list preview"}), timeout=45) as res:
         data = res.read()
-    if sha256(data).hexdigest() != digest:
-        raise ValueError(f"Content differs from the reviewed sample: {url}")
+    actual = sha256(data).hexdigest()
+    if actual != digest:
+        hint = " Supply the original sample PNG with --media-dir." if target.parent == CACHE / "media" else ""
+        raise ValueError(f"{target.name}: expected SHA-256 {digest}, got {actual} from {url}.{hint}")
     target.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
         tmp.write(data)
@@ -67,14 +70,21 @@ def prepare_frames(media, gradients):
 
 
 def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--media-dir", type=Path, help="directory containing original PNGs from the frozen sample")
+    args = parser.parse_args()
+    if args.media_dir and not args.media_dir.is_dir():
+        parser.error(f"media directory does not exist: {args.media_dir}")
     upstream = json.loads((ROOT / "examples/haneoka.json").read_bytes())
     catalog = json.loads((ROOT / "examples/media.json").read_bytes())
-    source = f"https://raw.githubusercontent.com/haneoka-gakuen/haneoka/{upstream['commit']}"
+    source = f"https://raw.githubusercontent.com/doublequiet-on/haneoka/{upstream['commit']}"
     jobs = [(CACHE / "haneoka" / name, f"{source}/{name}", digest)
             for name, digest in upstream["files"].items()]
     media = CACHE / "media"
     for name, spec in catalog["images"].items():
         url = f"https://haneoka.org{spec['path']}?release={catalog['release']}"
+        if args.media_dir and (args.media_dir / name).is_file():
+            url = (args.media_dir / name).resolve().as_uri()
         jobs.append((media / name, url, spec["sha256"]))
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(fetch, jobs))

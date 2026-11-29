@@ -6,19 +6,26 @@
 
 ## 复现
 
-需要 Node.js 22+、pnpm、Python 3.10+、Pillow 和 Chromium。以下命令从仓库根目录开始。
+需要 Node.js 22+、pnpm、Python 3.10+、Pillow 和 Chromium。复现定稿图还需评审资料中的 `member-list-original-media.zip`（117114 字节，SHA-256 为 `cacc0aba4cacb1785c453f255991f1fd1982c81b5f8c034b181adb7fcdd9f4e2`）。从仓库根目录执行以下命令，将压缩包路径换成本机实际位置。
 
 ```sh
 cd tools/member-list
 python -m pip install Pillow
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm exec playwright-core install chromium
-python prepare.py
+python -m zipfile -e "/path/to/member-list-original-media.zip" out/original-media
+python prepare.py --media-dir out/original-media
 node render.mjs pair out/pair.png
+node render.mjs taki out/taki.png
+node render.mjs blue out/blue.png
+node render.mjs birthday out/birthday.png
+node render.mjs yellow-ssr out/yellow-ssr.png
 node render.mjs all out/all.png
 ```
 
-已有 Chrome 或 Chromium 时可把 `BROWSER_PATH` 设置为可执行文件的绝对路径。首次准备从固定版本取得公开资源，逐文件校验 SHA-256，并从游戏描边和渐变生成卡框。后续出图只读取本地文件。页面由 Lit 排版，等待实际卡面和字体加载、对齐技能列后，由 Chromium 截取整张列表。
+已有 Chrome 或 Chromium 时，可跳过浏览器安装，将 `BROWSER_PATH` 设置为可执行文件的绝对路径。准备脚本从 [Haneoka 的公开镜像](https://github.com/doublequiet-on/haneoka/tree/b0bf8aff023095f2a6693c71b88b5fde5a8cc796) 下载固定提交中的 35 个文件。128 张素材均按原清单校验 SHA-256，再从游戏描边和渐变生成四种卡框。出图只读取本地文件，等卡面、卡框和字体加载、技能列对齐后截取整张列表。
+
+原版日服素材地址目前会返回新版图像。评审包保留已变更的 7 张原件：`FormationSupportCardOutline.png`、蓝紫红黄四张 `attr-*.png`、`icon_skill_parameter_mujica_1.png` 和 `icon_skill_parameter_mujica_3.png`。如果已有这一版的原始 PNG，可以直接把所在目录传给 `--media-dir`。其余 121 张由脚本下载。拿到源码但没有评审包或这七张原件时，无法仅凭当前公开素材服务重现原图。评审包由样图提供方随本地交付单独提供，游戏原图不随源码分发。
 
 | 样例 | 内容 | 成员 / 卡数 |
 |---|---|---:|
@@ -29,7 +36,7 @@ node render.mjs all out/all.png
 | `yellow-ssr` | 黄色 SSR | 7 / 7 |
 | `all` | 该版本全部成员卡 | 25 / 81 |
 
-换用其他查询结果时可运行 `node render.mjs CASE out/list.png LISTS.json`。样本中的 `cases[CASE].people[].ids` 给出每行的卡及顺序，`cards` 按 ID 给出卡面、属性、稀有度和三项读数。新卡引用的 PNG 需放入 `.cache/media/`。整表原图用于检查完整性。进入生产回复链时还需验证手机分图与每图字节预算。[查看样本](examples/lists.json)
+换用其他查询结果时可运行 `node render.mjs CASE out/list.png LISTS.json`。样本中的 `cases[CASE].people[].ids` 给出每行的卡及顺序，`cards` 按 ID 给出卡面、属性、稀有度和三项读数。新卡引用的 PNG 需放入 `.cache/media/`，文件名可以包含中文和空格。损坏的卡框会阻止导出并报告文件名，重新运行准备命令可重建。整表原图用于检查完整性。进入生产回复链时还需验证手机分图与每图字节预算。[查看样本](examples/lists.json)
 
 ## 来源
 
