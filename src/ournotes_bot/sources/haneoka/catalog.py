@@ -457,10 +457,10 @@ class CatalogRepository:
             documents[server] = docs
         return {"schema": 1, "source": SOURCE, "fetched_at": self.clock(), "identities": identities, "documents": documents}
 
-    def load_with_info(self, refresh=False):
+    def load_with_info(self, refresh=False, *, prefer_public_cache=False):
         """Capture converted facts from the same committed source snapshot as cards."""
         with self.lock:
-            result = self.load(refresh)
+            result = self.load(prefer_public_cache=True) if prefer_public_cache and not refresh else self.load(refresh)
             return result[0], result[1], result.info
 
     @public_http_scope()
@@ -572,7 +572,7 @@ class CatalogRepository:
                 summary['added_counts'] = {name:len(set(self.saved['documents']['jp'].get(name, {}))-prior_ids[name]) for name in CHANGE_RESOURCES}
             return records, metadata, info, summary
 
-    def load(self, refresh=False):
+    def load(self, refresh=False, *, prefer_public_cache=False):
         with self.lock:
             if self.saved is None:
                 try:
@@ -585,18 +585,23 @@ class CatalogRepository:
                     self._durable_fetched_at = self.saved["fetched_at"]
                 self._durable_initialized = True
             now = self.clock()
-            if (not refresh and self._access_checked and self.saved
-                    and 0 <= now - self.saved["fetched_at"] < self.ttl):
-                result = self._saved_result(stale=self.state == "stale")
+            public_start = prefer_public_cache and not refresh
+            fresh = self.saved is not None and 0 <= now - self.saved["fetched_at"] < self.ttl
+            if not refresh and self.saved and (public_start or (self._access_checked and fresh)):
+                stale = self.state == "stale" or not fresh
+                result = self._saved_result(stale=stale)
+                if stale:
+                    self.state = "stale"
                 if self.state not in {"unsaved", "stale"}:
                     self.state = "cached"
                 return self._publication(result)
             try:
-                publication, result, view = self._collect_visible(self._access(), summarize=True)
+                access = None if public_start else self._access()
+                publication, result, view = self._collect_visible(access, summarize=True)
                 candidate = publication.snapshot
                 # Commit source and derivatives together only after validation.
                 self.saved, self._saved_publication = candidate, publication
-                self._saved_access, self._access_checked = view, True
+                self._saved_access, self._access_checked = view, not public_start or self.token_file is None
                 self._discard_old_query_view(view)
                 self._limit_derived(publication)
             except ERRORS as exc:

@@ -28,6 +28,22 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_backend_can_start_from_validated_public_cache_without_authorization(self):
+        self.repo.load(refresh=True)
+        self.now += self.repo.ttl + 1
+        token_file = self.path.with_name("resource-token")
+        repository = self.main_repo()
+        repository.haneoka_token_file = token_file
+        repository._catalog_repository = source.CatalogRepository(
+            self.path, clock=lambda: self.now, token_file=token_file,
+            fetch=Mock(side_effect=AssertionError("startup made a public request")),
+        )
+
+        with patch.object(source, "check_access", side_effect=AssertionError("startup checked authorization")):
+            repository.load(prefer_public_cache=True)
+        self.assertEqual(repository.cache_state, "stale")
+        self.assertEqual(len(repository.songs), len(self.saved["documents"]["jp"]["songs"]))
+
     def test_current_cache_reuses_verified_conversion_and_bounds_shared_slot(self):
         self.repo.load(refresh=True)
         original_size = self.repo.cache_metrics()['retained_bytes']

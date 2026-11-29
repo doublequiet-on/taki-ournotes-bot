@@ -300,9 +300,9 @@ class SongRepository:
         with self._song_lock:
             self.songs = self.song_traits.apply(self.songs)
 
-    def load(self, refresh: bool = False) -> None:
+    def load(self, refresh: bool = False, *, prefer_public_cache: bool = False) -> None:
         if self.data_source == "haneoka":
-            self._load_haneoka(refresh)
+            self._load_haneoka(refresh, prefer_public_cache=prefer_public_cache)
             return
         if refresh:
             self.refresh()
@@ -428,13 +428,13 @@ class SongRepository:
             self._detail_cards.clear()
             self._detail_support_cards.clear()
 
-    def _load_haneoka(self, refresh=False):
+    def _load_haneoka(self, refresh=False, *, prefer_public_cache=False):
         # Serialize preparation AND publication, so a delayed earlier load cannot
         # publish after a newer one. Readers never take this slow refresh lock.
         with self._catalog_refresh_lock:
             source = self._haneoka_catalog()
             try:
-                records, metadata, info = source.load_with_info(refresh)
+                records, metadata, info = source.load_with_info(refresh, prefer_public_cache=prefer_public_cache)
             except DataError:
                 if self.haneoka_token_file is not None:
                     self._clear_catalog()

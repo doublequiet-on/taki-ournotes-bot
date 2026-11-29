@@ -11023,6 +11023,27 @@ class RuntimeRecoveryTests(unittest.IsolatedAsyncioTestCase):
         await owner.close()
         with self.assertRaisesRegex(RuntimeError,'runtime_closing'):owner.recover()
 
+    async def test_authorized_catalog_refresh_starts_without_waiting_for_aligned_slot(self):
+        import asyncio
+        from types import SimpleNamespace
+        from ournotes_bot.application.runtime_tasks import RuntimeTasks
+
+        loop = asyncio.get_running_loop()
+        refreshed = asyncio.Event()
+        repository = SimpleNamespace(
+            refresh=lambda: loop.call_soon_threadsafe(refreshed.set),
+            refresh_song_traits=lambda: None,
+            capture_catalog=lambda: SimpleNamespace(cache_state='fresh', songs=(1,)),
+        )
+        owner = RuntimeTasks(repository, SimpleNamespace(cutoff_sampling_enabled=False),
+                             refresh_catalog_on_start=True)
+        try:
+            with patch('ournotes_bot.application.runtime_tasks.time.time', return_value=1100):
+                owner.start()
+                await asyncio.wait_for(refreshed.wait(), 2)
+        finally:
+            await owner.close()
+
     async def test_manual_catalog_reports_unsaved_without_false_success(self):
         from types import SimpleNamespace
         from ournotes_bot.application.runtime_tasks import RuntimeTasks
