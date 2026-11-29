@@ -38,22 +38,15 @@ function applyFacts(facts) {
     const body = document.createElement('div');
     body.className = 'clauses ave-source';
     article.append(body);
-    const [trigger, ...effectLines] = original.texts[0].split('\n');
-    const mode = /^(JUST|COMBO|LUCK)激奏开始后2秒内$/.exec(trigger)?.[1];
-    if (mode && effectLines.length && original.texts.every((text, index) => {
-      const [line, ...rest] = text.split('\n');
-      const matches = index < 4 ? line === mode + '激奏开始后' + (index + 2) + '秒内'
-        : [mode + '激奏期间', mode + '激奏全程'].includes(line);
-      return matches && rest.join('\n') === effectLines.join('\n');
-    })) {
+    if (original.duration) {
       const effect = document.createElement('div');
       const condition = document.createElement('div');
       condition.className = 'condition';
-      condition.textContent = mode + '激奏';
-      for (const line of effectLines) condition.append(document.createElement('br'), line);
+      condition.textContent = original.duration.start;
+      for (const line of original.duration.effect.split('\n')) condition.append(document.createElement('br'), line);
       const track = document.createElement('div');
       track.className = 'sequence';
-      ['2秒', '3秒', '4秒', '5秒', '全程'].forEach((value, index) => {
+      original.duration.values.forEach((value, index) => {
         const cell = document.createElement('span');
         cell.className = 'level';
         cell.dataset.level = index + 1;
@@ -110,6 +103,15 @@ function applyFacts(facts) {
           [...condition.childNodes].map(node => node === reading && levels.length ?
             levels[lvl-first].textContent : node.textContent).join('')).join('\n');
         if (text !== original.texts[lvl-1]) throw Error('Skill wording mismatch at level ' + lvl);
+      }
+      for (const [index, part] of group.parts.entries()) {
+        if (part.values.length && /^\d+$/.test(part.reading) && /(?:^|\n)(?:LIFE|生命值)\s*(?:≥|在)\s*$/i.test(part.before)) {
+          const lineStart = part.before.lastIndexOf('\n') + 1;
+          const label = document.createElement('span');
+          label.className = 'ave-sample-level';
+          label.textContent = 'Lv.' + group.sample + ' ';
+          visible[index].condition.firstChild.splitText(lineStart).before(label);
+        }
       }
       first = group.sample + 1;
     }

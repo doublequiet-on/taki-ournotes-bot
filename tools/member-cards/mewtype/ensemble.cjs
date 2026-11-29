@@ -8,6 +8,21 @@ module.exports = async function polishEnsemble(assetBase) {
     phrase.append(...title.childNodes);
     title.append(phrase);
   }
+  // Offer word boundaries before falling back to a break inside a Chinese word.
+  const words = new Intl.Segmenter('zh-CN', {granularity:'word'});
+  for (const phrase of title.querySelectorAll('.title-phrase')) {
+    if (!/\p{Script=Han}/u.test(phrase.textContent)) continue;
+    const parts = [];
+    let seenWord = false;
+    for (const {segment, isWordLike} of words.segment(phrase.textContent)) {
+      if (isWordLike && seenWord && !/^(的|了|吧|啦|呢|呀|嘛|们)$/.test(segment)) {
+        parts.push(document.createElement('wbr'));
+      }
+      parts.push(segment);
+      if (isWordLike) seenWord = true;
+    }
+    phrase.replaceChildren(...parts);
+  }
   const shelf = sheet.querySelector('.band-shelf');
   const member = new URL(shelf.src).hash;
   shelf.src = new URL('band-shelf.svg' + member, assetBase).href;

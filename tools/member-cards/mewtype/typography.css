@@ -48,6 +48,7 @@
 
 /* Each wrapped line carries its own brush stroke. */
 #print main.foldsheet[data-band-id="3"] .lyric-page header h1 .title-phrase {display:inline; word-break:keep-all; overflow-wrap:anywhere;}
+#print main.foldsheet[data-band-id="3"] .lyric-page header h1:has(> wbr) > .title-phrase {display:inline-block;}
 
 #print main.foldsheet[data-band-id="3"] .source-level {display:block; color:#705d72; font:500 10.5px/1.4 var(--type-ui); margin:3px 0;}
 #print main.foldsheet[data-band-id="3"] .source-group + .source-group {margin-top:7px;}

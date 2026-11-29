@@ -2,7 +2,7 @@
    the title and the skill copy keep the full measure of the middle fold. */
 main[data-band-id="5"] .ikka-member-dock {
   display: grid;
-  grid-template-columns: minmax(0, .78fr) minmax(0, 1.62fr);
+  grid-template-columns: minmax(max-content, .78fr) minmax(0, 1.62fr);
   gap: 5px;
   align-items: center;
 }

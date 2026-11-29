@@ -3,7 +3,7 @@ main[data-band-id="2"] .numbers.stage-sections { margin-inline:-4px; }
 .stage-sections text{fill:#452e38;font-family:"Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums lining-nums}
 .stage-sections .title,.stage-sections .stage-label,.stage-sections .section-name{font-family:SimSun,serif;font-weight:700}
 .stage-sections .title{font-size:21px}
-.stage-sections .stage-label{font-size:15px}
+.stage-sections .stage-label{font-size:22.5px}
 .stage-sections .headline{font-size:32px;font-family:Georgia,"Times New Roman",serif;font-weight:700;fill:#602d40}
 .stage-sections .section-name{font-size:17px;fill:#f5e6dc;letter-spacing:.08em}
 .stage-sections .front-value{font-size:22px;font-weight:650;fill:#fff5e8}
@@ -11,7 +11,7 @@ main[data-band-id="2"] .numbers.stage-sections { margin-inline:-4px; }
 .stage-sections .value,.stage-sections .row-total{font-size:20px;font-weight:550}
 .stage-sections .seat-data { position:absolute; width:1px; height:1px; clip-path:inset(100%); overflow:hidden; }
 
-.stage-sections .growth-count { font-size:15px; font-weight:400; fill:#6e5962; }
+.stage-sections .growth-count { font-size:22.5px; font-weight:400; letter-spacing:-.035em; word-spacing:-.12em; fill:#6e5962; }
 
 .ave-member-dock { display:grid; grid-template-columns:minmax(min-content,43%) minmax(0,1fr); gap:3px; align-items:start; }
 .ave-member-dock .debut {white-space:nowrap}

@@ -1,3 +1,30 @@
+function arrangeCalendar() {
+  for (const table of document.querySelectorAll('.bonus-table')) {
+    const columns = document.createElement('colgroup');
+    for (const cell of table.tHead.rows[0].cells) columns.append(document.createElement('col'));
+    table.tHead.before(columns);
+    for (const row of table.rows) {
+      const label = row.cells[0];
+      if (['觉醒次数', '其中专属'].includes(label.textContent)) {
+        const text = label.textContent;
+        label.replaceChildren(text.slice(0,2), document.createElement('br'), text.slice(2));
+      }
+    }
+    table.classList.add('rank-columns');
+    if ([...table.querySelectorAll('tbody td')].some(cell => cell.textContent.includes('.'))) {
+      table.classList.add('decimal-ranks');
+    }
+  }
+
+  const pool = document.querySelector('.relations:not(:has(.events)) .gachas:not(.pool-list)');
+  const figure = pool?.querySelector('.pool-photo');
+  if (!figure) return;
+  const caption = pool.querySelector('.relation-caption');
+  caption.append(figure.querySelector('.relation-id'));
+  figure.querySelector('figcaption').remove();
+  pool.classList.add('single-pool');
+}
+
 module.exports = async function arrangeWall(page, card) {
   await page.evaluate(() => {
     const main = document.querySelector('main');
@@ -27,7 +54,12 @@ module.exports = async function arrangeWall(page, card) {
   await page.evaluate(async id => {
     await document.fonts.ready;
     await fitFolds();
-    await drawCoverFloor(id, true, 'diagonal', 'hallway-ink-edge', false);
+    const wall = document.querySelector('.live-wall');
+    const underSetlist = wall.getBoundingClientRect().bottom -
+      wall.querySelector('.ikka-setlist').getBoundingClientRect().bottom;
+    if (underSetlist < 82) wall.classList.add('pencil-trim');
+    await drawCoverFloor(id, true, 'diagonal', false, false);
   },card.id);
+  await page.evaluate(arrangeCalendar);
   return page.locator('.live-wall');
 };

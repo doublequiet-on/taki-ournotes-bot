@@ -245,7 +245,9 @@ def sections(descriptions):
     return groups
 
 
-def mew_duration_effect(texts):
+def gekisou_duration(texts):
+    if not texts or len(texts) != 5:
+        return None
     trigger, _, effect = texts[-1].partition("\n")
     mode = re.fullmatch(r"(JUST|LUCK|COMBO)激奏(?:全程|期间)", trigger)
     if not mode or not effect:
@@ -258,9 +260,7 @@ def mew_duration_effect(texts):
         if not duration or other_effect != effect:
             return None
         values.append(duration[1])
-    return skill_effects({"clauses": [{"condition": prefix + "：" + effect,
-                                       "label": "持续时间", "values": [*values, "全程"]}]},
-                         band_id=3)
+    return {"mode": prefix, "start": f"从{prefix}开始生效", "effect": effect, "values": [*values, "全程"]}
 
 
 def original_effects(source):

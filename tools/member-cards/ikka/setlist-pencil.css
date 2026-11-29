@@ -85,6 +85,10 @@
     padding-inline-start: 12px;
     position: relative;
   }
+  & .effect:has(> .sequence) ~ .effect:has(> .sequence) {
+    padding-inline-start: 0;
+    & > :is(.condition, .duration-label) { padding-inline-start: 12px; }
+  }
   & .effect + .effect::before {
     content: "";
     position: absolute;

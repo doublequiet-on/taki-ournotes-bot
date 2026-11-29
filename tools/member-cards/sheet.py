@@ -11,7 +11,7 @@ import sys
 
 from event_calendar import event_window
 from seats import compact_bonus_items, cultivation_breakdown, ruler_row
-from skills import mew_duration_effect, original_effects, relation_name, sections, skill_effects, skill_name, title_text
+from skills import gekisou_duration, original_effects, relation_name, sections, skill_effects, skill_name, title_text
 
 GEAR = {1: "mic", 2: "ultratone", 3: "potbelly", 4: "bass", 5: "snare",
         11: "arale", 12: "nonoka", 13: "ritsu", 14: "miyako", 15: "yuno",
@@ -59,7 +59,7 @@ def related(card, *, event_dates=False, caption_pool_ids=True, legacy_calendar_l
             title = f'<span class="relation-name">{name}</span>'
             mew = card["bandId"] == 3
             millsage = card["bandId"] == 4
-            if millsage:
+            if millsage or (photo_id and not pool_list and not card["relations"]["events"]):
                 title = birthday_title(title)
             role = rec.get("role")
             if millsage and not event and role == "当期精选":
@@ -326,15 +326,26 @@ def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, ite
     articles = []
     facts = []
     for s in c["skills"]:
+        duration = gekisou_duration(s.get("sourceTexts")) if s["role"] == "激奏" else None
         if band in (2, 3):
             texts = s["sourceTexts"]
             if len(texts) != 5 or not all(texts):
                 raise ValueError("Missing five-level skill text")
             groups = sections(texts)
-            facts.append(dict(name=s["name"], groups=groups, texts=texts))
-            duration = mew_duration_effect(texts) if mew and s["role"] == "激奏" else None
-            effects = duration or original_effects(dict(groups=groups))
+            facts.append(dict(name=s["name"], groups=groups, texts=texts, duration=duration))
+            if mew and duration:
+                effects = skill_effects({"clauses": [{"condition": duration["start"] + "：" + duration["effect"],
+                                                      "label": "持续时间", "values": duration["values"]}]}, band_id=band)
+            else:
+                effects = original_effects(dict(groups=groups))
         else:
+            if duration:
+                # Older gallery inputs place the time window in a clause of its own.
+                s = {**s, "clauses": [
+                    {**part, "condition": duration["start"], "values": duration["values"]}
+                    if part.get("condition") in (duration["mode"] + "持续时间", duration["start"]) else part
+                    for part in s.get("clauses", [])
+                ]}
             effects = skill_effects(s, s.get("annotation"), band_id=band, language="zh")
         icon = img("skill-icon", s["icon"])
         role = escape(s["role"])

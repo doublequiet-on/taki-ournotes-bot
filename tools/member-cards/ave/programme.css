@@ -53,6 +53,8 @@ main[data-band-id="2"] .stats tfoot td { letter-spacing: -.04em; }
 .ave-growth { border-top: 1px solid #b6a38f80; padding-top: 5px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px; color: var(--secondary); font-size: 11.5px; }
 .ave-growth > span { white-space: nowrap; }
 .ave-source .condition { white-space: pre-line; font-size: 14.5px; line-height: 1.45; }
+/* Keep the original fold widths when the printed example gains its level label. */
+.measuring .ave-sample-level { display: none; }
 .ave-source em { font-style: normal; font-weight: 540; color: var(--display); }
 .ave-source .sequence { margin-block: 5px 3px; gap: 0; background: #9f775a0c; border-block: 1px solid #a593812d; }
 .ave-source .level { padding-block: 3px; text-align: center; font-size: 13px; }

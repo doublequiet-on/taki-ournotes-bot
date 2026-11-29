@@ -264,9 +264,11 @@ async function loadEntryway(sheet, drawing) {
   const ratio = (downHall ? 204 : 224) / 240;
   const right = panel.right - bounds.left;
   // Register the close side of the flight to the fold and the rug to the trim.
-  const width = downHall ? Math.max(right, (bounds.height-paperEdge+8)/ratio)
+  const fitBelowLedger = drawing === "hallway-ink-edge" && sheet.classList.contains("live-wall");
+  const width = fitBelowLedger ? Math.min(right, Math.max(0, bounds.height-paperEdge)/ratio)
+    : downHall ? Math.max(right, (bounds.height-paperEdge+8)/ratio)
     : Math.min(panel.width-5, (bounds.height-paperEdge+23)/ratio);
-  const x = downHall ? right-width : panel.left-bounds.left-5;
+  const x = fitBelowLedger ? 0 : downHall ? right-width : panel.left-bounds.left-5;
   const y = downHall ? bounds.height-width*ratio : paperEdge-23;
   const openEdge = drawing === "hallway-ink-edge";
   const lightSteps = openEdge || drawing === "hallway-light" || drawing === "hallway-bare";

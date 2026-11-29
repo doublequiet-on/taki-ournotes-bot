@@ -55,7 +55,14 @@ module.exports = function drawSplitBalcony({growth}) {
   path('M'+(start+4)+' 11H'+(end-4),'none','#fff8ee',1);
   const caption=txt(0,0,'满培养综合力','stage-label','start');
   const amount=txt(0,0,totals[3],'headline','start');
-  const gap=9, captionBox=caption.getBBox(), amountBox=amount.getBBox();
+  const gap=7, amountBox=amount.getBBox();
+  // Keep six-digit totals inside the sloped brass edge at the larger caption size.
+  const captionRoom=end-start-20-gap-amountBox.width;
+  if (caption.getBBox().width>captionRoom) {
+    caption.setAttribute('textLength',captionRoom);
+    caption.setAttribute('lengthAdjust','spacingAndGlyphs');
+  }
+  const captionBox=caption.getBBox();
   const captionLeft=center-(captionBox.width+gap+amountBox.width)/2;
   caption.setAttribute('x',captionLeft-captionBox.x);
   amount.setAttribute('x',captionLeft+captionBox.width+gap-amountBox.x);
@@ -98,8 +105,8 @@ module.exports = function drawSplitBalcony({growth}) {
   const awakening='觉醒 '+(growth.awakeningStage-1)+' 次';
   table.createCaption().textContent='满培养：'+training+'，'+awakening;
   txt(labelX,front+27,'满培养','row-label','start');
-  txt(labelX,front+51,training,'growth-count','start');
-  txt(labelX,front+74,awakening,'growth-count','start');
+  txt(5,front+52,training,'growth-count','start');
+  txt(5,front+78,awakening,'growth-count','start');
   const highest=Math.max(...stats.map(s=>s.data.full));
   stats.forEach((s,i)=>{
     sector(i,front,front+83,80,84,'url(#velvet-ink)','#593342');
