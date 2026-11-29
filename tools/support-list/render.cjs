@@ -49,9 +49,16 @@ async function main() {
   const groups = [...byPeople.values()];
   {
     const rank = new Map((await example('member-order')).map((face,i)=>[face,i]));
-    const memberRanks = group => group[0].display.people.map(p=>rank.get('face-'+p.id+'.png')).sort((a,b)=>a-b);
+    function groupOrder(group) {
+      const people = group[0].display.people;
+      const band = people[0].band;
+      const crossesBands = people.some(person => person.band !== band);
+      const members = people.map(person => rank.get('face-'+person.id+'.png')).sort((a,b)=>a-b);
+      // Cross-band rows lead the sheet. Each band then leads with its group rows.
+      return [crossesBands ? -1 : band, people.length === 1 ? 1 : 0, ...members];
+    }
     groups.sort((a,b)=>{
-      const left = memberRanks(a), right = memberRanks(b);
+      const left = groupOrder(a), right = groupOrder(b);
       for (let i=0;i<Math.min(left.length,right.length);i++) {
         if (left[i] !== right[i]) return left[i]-right[i];
       }
