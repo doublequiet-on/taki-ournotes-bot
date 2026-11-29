@@ -237,6 +237,24 @@ def sections(descriptions):
     return groups
 
 
+def mew_duration_effect(texts):
+    trigger, _, effect = texts[-1].partition("\n")
+    mode = re.fullmatch(r"(JUST|LUCK|COMBO)激奏(?:全程|期间)", trigger)
+    if not mode or not effect:
+        return None
+    prefix = mode[1] + "激奏"
+    values = []
+    for text in texts[:-1]:
+        trigger, _, other_effect = text.partition("\n")
+        duration = re.fullmatch(prefix + r"开始后(\d+秒)内", trigger)
+        if not duration or other_effect != effect:
+            return None
+        values.append(duration[1])
+    return skill_effects({"clauses": [{"condition": prefix + "：" + effect,
+                                       "label": "持续时间", "values": [*values, "全程"]}]},
+                         band_id=3)
+
+
 def original_effects(source):
     groups = []
     for group in source["groups"]:

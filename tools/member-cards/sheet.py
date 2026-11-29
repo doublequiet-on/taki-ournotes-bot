@@ -11,7 +11,7 @@ import sys
 
 from event_calendar import event_window
 from seats import compact_bonus_items, cultivation_breakdown, ruler_row
-from skills import original_effects, relation_name, sections, skill_effects, skill_name, title_text
+from skills import mew_duration_effect, original_effects, relation_name, sections, skill_effects, skill_name, title_text
 
 GEAR = {1: "mic", 2: "ultratone", 3: "potbelly", 4: "bass", 5: "snare",
         11: "arale", 12: "nonoka", 13: "ritsu", 14: "miyako", 15: "yuno",
@@ -329,7 +329,8 @@ def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, ite
                 raise ValueError("Missing five-level skill text")
             groups = sections(texts)
             facts.append(dict(name=s["name"], groups=groups, texts=texts))
-            effects = original_effects(dict(groups=groups))
+            duration = mew_duration_effect(texts) if mew and s["role"] == "激奏" else None
+            effects = duration or original_effects(dict(groups=groups))
         else:
             effects = skill_effects(s, s.get("annotation"), band_id=band, language="zh")
         icon = img("skill-icon", s["icon"])
