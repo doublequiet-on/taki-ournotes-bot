@@ -31,6 +31,17 @@ node render.cjs examples/card-73.json out/ave-73.png
 
 从同一目录运行 `node verify-skills.cjs out/skill-checks .cache` 可复跑两个反例。脚本在浏览器内核对 74 号卡新增条件和全部档位，以及 80 号卡改为单行后的五级完整原文，并保存两张 PNG。
 
+## 重建 MyGO 手写字体
+
+渲染直接使用仓内的两份 TTF。维护笔画时，在 `tools/member-cards` 目录运行下列命令。
+
+```sh
+python -m pip install fonttools==4.68.0
+python -B base/paper/lyric-source/build-font.py
+```
+
+两份字体会写入 `base/paper/`。加 `--out <目录>` 可把重建结果写到其他位置，便于比对。笔画源稿和部件路径见 [lyric-source](base/paper/lyric-source/)。两份现有的 `mygo-stat` TTF 提供已确认的数值字形。笔画文件每行写「字符 [字宽] | SVG 路径」。用 `@部件:左,上,宽,高` 指定部件的位置和尺寸，省略坐标时沿用部件原位置。
+
 ## 换卡与核对
 
 以同团的样例 JSON 为起点。`bandId` 选模板，`characterId` 选成员设备。卡名、日文副题、实装日期、原图与图标均由输入给出。`stats` 提供等级基础值，`cultivation` 提供特训、觉醒与满培养数据，梦限大还用 `levelCurve` 的逐级数据定位推子。
