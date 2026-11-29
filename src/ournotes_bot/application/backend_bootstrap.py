@@ -63,7 +63,7 @@ def _build_backend(args, settings, *, query_only, assert_recovery_current=None):
             from ..ai_query import AIQueryParser
             parser = AIQueryParser(settings)
         repository = SongRepository(settings.data_base, settings.cache_file, settings.cache_ttl_hours,
-                                    chart_source=settings.chart_source, data_source=settings.data_source)
+                                    chart_source=settings.chart_source, data_source=settings.data_source, haneoka_token_file=settings.haneoka_token_file)
         configure_sources(repository, settings)
         backend = Backend(repository, parser, settings, instance_id=args.instance_id,
                           app_id=args.app_id, ledger_path=Path(args.state_dir)/'deliveries-v1.sqlite3',

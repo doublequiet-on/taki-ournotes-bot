@@ -249,10 +249,11 @@ class SongRepository:
     CACHE_SCHEMA = 4
 
     def __init__(self, data_base: str, cache_file: Path, cache_ttl_hours: float = 6, *,
-                 chart_source="moenotes", data_source="yume") -> None:
+                 chart_source="moenotes", data_source="yume", haneoka_token_file=None) -> None:
         if data_source not in {"yume", "haneoka"}:
             raise ValueError("unsupported main data source")
         self.data_source = data_source
+        self.haneoka_token_file = haneoka_token_file
         self._catalog_repository = None
         self._records_publication = None
         self._published_source_snapshot = None
@@ -407,15 +408,37 @@ class SongRepository:
         self.last_successful_sync_at = self.metadata["cached_at"]
         self.cache_state = "fresh"
 
-    def _load_haneoka(self, refresh=False):
+    def _haneoka_catalog(self):
         from .sources.haneoka.catalog import CatalogRepository
+        if self._catalog_repository is None:
+            self._catalog_repository = CatalogRepository(
+                self.cache_file.with_name("haneoka-catalog-jp-v1.json"), self.cache_ttl_hours,
+                token_file=self.haneoka_token_file,
+            )
+        return self._catalog_repository
+
+    def _clear_catalog(self):
+        with self._song_lock:
+            self.songs, self.cards, self.support_cards = [], [], []
+            self.characters, self.gachas, self.activities = (), (), ()
+            self.activity_calendars = {}
+            self.metadata, self.cache_state = {}, "unknown"
+            self.last_successful_sync_at = None
+            self._records_publication = self._published_source_snapshot = None
+            self._detail_cards.clear()
+            self._detail_support_cards.clear()
+
+    def _load_haneoka(self, refresh=False):
         # Serialize preparation AND publication, so a delayed earlier load cannot
         # publish after a newer one. Readers never take this slow refresh lock.
         with self._catalog_refresh_lock:
-            if self._catalog_repository is None:
-                self._catalog_repository = CatalogRepository(
-                    self.cache_file.with_name("haneoka-catalog-jp-v1.json"), self.cache_ttl_hours)
-            records, metadata, info = self._catalog_repository.load_with_info(refresh)
+            source = self._haneoka_catalog()
+            try:
+                records, metadata, info = source.load_with_info(refresh)
+            except DataError:
+                if self.haneoka_token_file is not None:
+                    self._clear_catalog()
+                raise
             state = self._catalog_repository.state
             # Conversion returns new records/mappings; never update a published
             # view in place. HTTP, validation and persistence have already ended.
@@ -492,12 +515,10 @@ class SongRepository:
     def current_query_view(self):
         """A verified per-request view; does not switch legacy refresh/fallback policy."""
         from copy import copy
-        from .sources.haneoka.catalog import CatalogRepository
         if self.data_source != 'haneoka':
             raise DataError('Current natural queries require the verified Haneoka catalog adapter')
         with self._catalog_refresh_lock:
-            if self._catalog_repository is None:
-                self._catalog_repository = CatalogRepository(self.cache_file.with_name('haneoka-catalog-jp-v1.json'), self.cache_ttl_hours)
+            self._haneoka_catalog()
             records, metadata, info = self._catalog_repository.current_with_info()
             view = copy(self)
             view._captured_catalog = None
@@ -508,6 +529,7 @@ class SongRepository:
             view.activity_calendars = info.activity_calendars
             view._catalog_repository = copy(self._catalog_repository)
             view._catalog_repository.saved = self._catalog_repository._query_snapshot
+            view._catalog_repository._saved_access = self._catalog_repository._query_access
             view._published_source_snapshot = self._catalog_repository._query_snapshot
             view._catalog_repository._saved_publication = self._catalog_repository._query_publication
             view._detail_cards, view._detail_support_cards = {}, {}
@@ -521,22 +543,24 @@ class SongRepository:
             return {server:value['releaseId'] for server,value in identities.items()}
 
     def capture_source_snapshot(self):
-        """Capture a published Haneoka source reference; callers must not mutate it."""
+        """Get the public source for artwork preparation at the published release."""
         if self._captured_catalog is not None:
-            return self._captured_catalog.source_snapshot
+            if self.haneoka_token_file is None:
+                return self._captured_catalog.source_snapshot
+            source = self._catalog_repository
+            return source._read_public_snapshot() if source is not None else None
         with self._catalog_refresh_lock:
-            return self._catalog_repository.saved if self._catalog_repository is not None else None
+            source = self._catalog_repository
+            return source.public_snapshot(ensure_current=True) if source is not None else None
 
     def synchronize_catalog(self, force=False, expected=None):
         """Administrative refresh through the existing serialized publication owner."""
         if self.data_source != 'haneoka':
             raise DataError('Catalog synchronization requires Haneoka')
-        from .sources.haneoka.catalog import CatalogRepository
         with self._catalog_refresh_lock:
             if expected is not None and any(self.metadata.get(k) != v for k,v in expected.items()):
                 return {'code':'snapshot_changed','published':False,'persisted':None}
-            if self._catalog_repository is None:
-                self._catalog_repository = CatalogRepository(self.cache_file.with_name('haneoka-catalog-jp-v1.json'), self.cache_ttl_hours)
+            self._haneoka_catalog()
             records, metadata, info, report = self._catalog_repository.synchronize_with_info(force)
             if records is not None:
                 with self._song_lock:
@@ -549,6 +573,8 @@ class SongRepository:
                     self.last_successful_sync_at = metadata['last_successful_sync_at']
                     self._detail_cards.clear()
                     self._detail_support_cards.clear()
+            elif self.haneoka_token_file is not None:
+                self._clear_catalog()
             return report
 
     def card_with_detail(self, card: Card) -> Card:

@@ -24,7 +24,7 @@ import aiohttp
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from .config import runtime_data_dir
+from .config import haneoka_token_file, runtime_data_dir
 from .data import Card, Chart, Skill, Song, SupportCard, localized_text
 from .i18n import tr
 from .sources.yatta import ASSETS, BASE
@@ -408,7 +408,14 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             elif fetch is not None:
                 raw = fetch(url)
             elif catalog_asset:
-                raw = download_asset(url)
+                from .sources.errors import ChartDataError
+                try:
+                    raw = download_asset(url)
+                except ChartDataError:
+                    token_file = haneoka_token_file()
+                    if token_file is None:
+                        raise
+                    return decode(download_asset(url, token_file=token_file))
             else:
                 raw = None
             referer = "https://haneoka.org/" if url in MISSION_ICON_URLS.values() else BASE + "/"

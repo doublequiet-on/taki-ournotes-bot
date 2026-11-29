@@ -1,14 +1,15 @@
 # L3
-# Input: Anonymous Haneoka HTTPS URL, caller-owned response cap and total timeout.
+# Input: Haneoka HTTPS URL, response cap, total timeout and optional resource-read credential.
 # Output: public_get bytes/headers; public_response status/bytes/headers, or ChartDataError.
 # Pos: Data / Sources Haneoka public HTTP facility; see ../L2-2.md.
-# Effects/Dependencies: Scoped thread-local connections; HTTPS only, no redirects/implicit proxy.
-"""Public transport; resource permissions and refresh budgets belong to callers."""
+# Effects/Dependencies: Scoped connections; HTTPS only, no redirects; only public requests may use a proxy.
+"""Same-origin transport for public requests and authenticated resource reads."""
 from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack, contextmanager
 import os
+import re
 from threading import local
 from urllib.parse import urlsplit
 
@@ -70,9 +71,27 @@ def public_get(url, limit, timeout):
 
 def public_response(url, limit, timeout, *, header_retry=True, error_body=False):
     """Bounded anonymous response, including pending and rate-limit status."""
+    return _response(url, limit, timeout, header_retry=header_retry, error_body=error_body)
+
+
+def authorized_get(url, limit, timeout, token):
+    """Send the resource credential directly to the validated Haneoka origin."""
+    if not re.fullmatch(r"hnk_[A-Za-z0-9_-]{43}", token):
+        raise ChartDataError("Invalid Haneoka resource credential")
+    status, body, headers = _response(url, limit, timeout, header_retry=False, error_body=False, token=token)
+    if status != 200:
+        raise ChartDataError(f"Haneoka resource HTTP {status}")
+    return body, headers
+
+
+def _response(url, limit, timeout, *, header_retry, error_body, token=None):
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.netloc != "haneoka.org" or parts.fragment:
         raise ChartDataError("Invalid Haneoka URL")
+
+    request_headers = {"User-Agent": "Taki-chart/1", "Accept-Encoding": "gzip"}
+    if token is not None:
+        request_headers["Authorization"] = "Bearer " + token
 
     async def read():
         import aiohttp
@@ -91,8 +110,8 @@ def public_response(url, limit, timeout, *, header_retry=True, error_body=False)
                         response = await asyncio.wait_for(stack.enter_async_context(session.get(
                             url, allow_redirects=False,
                             timeout=aiohttp.ClientTimeout(total=timeout),
-                            headers={"User-Agent": "Taki-chart/1", "Accept-Encoding": "gzip"},
-                            **public_proxy_options(),
+                            headers=request_headers,
+                            **(public_proxy_options() if token is None else {}),
                         )), timeout / 2 if header_retry and attempt == 0 else None)
                         received_headers = True
                         if response.status != 200 and not error_body:
