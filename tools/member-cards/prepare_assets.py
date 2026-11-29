@@ -1,4 +1,5 @@
 """Fetch the reviewed sample assets and build the rarity frames. Requires Pillow."""
+from zipfile import ZipFile
 from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -38,6 +39,12 @@ def fetch(target, spec):
         data = response.read(48_000_001)
     if len(data) > 48_000_000:
         raise ValueError(f"Asset exceeds preview budget: {target.name}")
+    if "zipMember" in spec:
+        with ZipFile(BytesIO(data)) as archive:
+            info = archive.getinfo(spec["zipMember"])
+            if info.file_size > 12_000_000:
+                raise ValueError(f"Unexpected font size in {target.name}")
+            data = archive.read(info)
     if spec.get("trim"):
         with Image.open(BytesIO(data)) as im:
             buf = BytesIO()

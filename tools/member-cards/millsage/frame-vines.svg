@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 114 194" fill="#4d4a50">
+  <title>绕过装裱纸边的尖叶藤</title>
+  <view id="mount" viewBox="0 0 114 194"/>
+  <view id="rail" viewBox="150 0 22 78"/>
+  <view id="hem" viewBox="200 0 88 23"/>
+  <view id="event" viewBox="200 0 108 78"/>
+  <view id="plate" viewBox="320 0 114 66"/>
+  <view id="stat-vine" viewBox="320 0 189 66"/>
+  <view id="under-rim" viewBox="550 0 114 194"/>
+  <defs>
+    <!-- Flat charcoal from the stage-costume leaves. Only the lifted stem casts a shadow. -->
+    <path id="leaf" stroke="#38353a" stroke-width=".36" stroke-linejoin="round" d="M0 0C2.5-2.9 5.7-4.6 10.5-4.3Q13.2-4.2 15.8-6C13.4-2.2 9.6.8 5.8 1Q2.6 1.2 0 0Z"/>
+    <path id="edge-leaf" stroke="#38353a" stroke-width=".36" stroke-linejoin="round" d="M0 0C.1-3.5 1.8-6.8 4.4-8.9Q7-11 7.5-13.4C8.3-9.4 7.9-6.3 5.4-3.9Q2.8-1.6 0 0Z"/>
+    <!-- Only the part of the back shoot outside the mount is visible. -->
+    <clipPath id="outside-mount"><path d="M0 0H114V194H101V12H0Z"/></clipPath>
+    <filter id="lift" x="-28%" y="-24%" width="160%" height="160%">
+      <feDropShadow dx="-.65" dy="1.5" stdDeviation=".85" flood-color="#37353a" flood-opacity=".24"/>
+    </filter>
+    <!-- This loop is printed over the portrait and behind its coloured rim.
+         A small section at the entry crosses over the rim on the upper layer. -->
+    <g id="picture-loop" filter="url(#lift)">
+      <path d="M106 58C104 65 94 66.8 84 72.1C71 78.9 64.5 90.2 68.1 99.3C72 108.5 87.7 110.7 101.9 105.1L102.5 106.8C87.7 114.4 70.5 112.4 66.2 100.1C61.7 88.6 70.2 77.3 82.9 70.3C92.3 65.1 102.5 63.8 106 58Z"/>
+      <use href="#leaf" transform="translate(89 68.8) rotate(-41) scale(.80)"/>
+      <use href="#edge-leaf" transform="translate(76 77.7) rotate(-55) scale(.83)"/>
+      <use href="#leaf" transform="translate(67.6 88.1) rotate(125) scale(.87)"/>
+      <use href="#edge-leaf" transform="translate(74.5 106.6) rotate(85) scale(.78)"/>
+    </g>
+    <clipPath id="over-rim"><path d="M88 48H114V76H88Z"/></clipPath>
+    <mask id="under-stat-rule" maskUnits="userSpaceOnUse" x="107" y="0" width="65" height="30">
+      <rect x="107" width="65" height="30" fill="white"/>
+      <rect x="139" y="9" width="16" height="1.5" fill="black"/>
+    </mask>
+  </defs>
+
+  <!-- Upper right of the portrait. The paper edge is at x=101 and y=12. -->
+  <g clip-path="url(#outside-mount)" fill="#68666a">
+    <path fill="none" stroke="#68666a" stroke-width="1.1"
+      d="M6 16C17 10 28 8 38 13S56 19 66 12S87 1 97 8C107 15 91 32 99 42Q111 55 105 60M101.5 105.8Q105 106.5 103 111"/>
+    <use href="#leaf" transform="translate(24 10.5) rotate(-30) scale(.53)"/>
+    <use href="#edge-leaf" transform="translate(84 5.5) rotate(40) scale(.44)"/>
+    <use href="#leaf" transform="translate(104.5 51) rotate(-64) scale(.55)"/>
+    <path fill="none" stroke="#68666a" stroke-width="1.1"
+      d="M103 111C97 122 94 126 102 137S110 153 102 163S97 176 101 181Q106 188 102 193"/>
+    <use href="#leaf" transform="translate(106 145) rotate(-59) scale(.7)"/>
+    <use href="#leaf" transform="translate(103 184) rotate(-59) scale(.48)"/>
+  </g>
+  <g>
+    <path d="M10 14Q22 9 31 11C42 13 47 17 56 15Q64 13.5 68 10.4C64 15.2 56 17.3 50 16.8C40 16.6 37 13.2 30 12.1Q20 10.9 10 14Z"/>
+    <path d="M73 8.3C84 1.1 96.5 3.1 101 9.5C106 16.5 97.2 24.6 96.6 30.8Q95.8 36.7 101.6 43.4C94 39 93.6 34.6 94.6 29.8C95.9 23.8 103.1 16.5 99.8 10.7C96.1 4.6 84.9 2.9 73 8.3Z"/>
+    <use href="#picture-loop" clip-path="url(#over-rim)"/>
+    <use href="#leaf" transform="translate(34 12.4) rotate(-41) scale(.74)"/>
+    <use href="#leaf" transform="translate(38 14.2) rotate(27) scale(.67)"/>
+    <use href="#edge-leaf" transform="translate(64 13.2) rotate(-39) scale(.82)"/>
+    <use href="#leaf" transform="translate(84 4.7) rotate(38) scale(.54)"/>
+    <use href="#leaf" transform="translate(101 17.7) rotate(-42) scale(.82)"/>
+    <use href="#edge-leaf" transform="translate(96 29.1) rotate(153) scale(.67)"/>
+    <path d="M104 108C103 115 97 119 96.8 125.3C96.5 130.9 98.5 133.7 102 137.5C100.5 134 98.1 129.6 99 124.7C99.7 119.1 104.7 115.5 104 108Z"/>
+    <path d="M106.7 152.4C105.1 158.1 99.6 161.9 97.6 166.9C95.7 171.6 97.7 176.5 101.1 180.2C99.3 176.6 98.3 171.3 100 167.7C102.3 162.4 107.3 158.3 106.7 152.4Z"/>
+    <use href="#edge-leaf" transform="translate(99.8 117.8) rotate(49) scale(.91)"/>
+    <use href="#edge-leaf" transform="translate(97.9 127.2) rotate(171) scale(.65)"/>
+    <use href="#leaf" transform="translate(102 161) rotate(-45) scale(.80)"/>
+    <use href="#edge-leaf" transform="translate(98.3 168) rotate(155) scale(.53)"/>
+  </g>
+
+  <!-- A narrow vertical wrap. Its inner leaves stay in the skill box padding. -->
+  <g transform="translate(150)">
+    <path d="M11.4 1C8 8 6.5 12 9.8 18.2L12 22C9.1 20.6 7.1 16.7 7 13Q6.7 7.1 11.4 1Z"/>
+    <path fill="none" stroke="#68666a" stroke-width="1" d="M10.2 21Q4 27 7.2 35L10 40.3M10.3 56Q4 65 10.5 76"/>
+    <path d="M12.4 23.2C16.5 28.7 13.8 33 10.5 37.6Q6.4 43.3 8.1 47.4C4.4 42.8 7.6 38.3 9.9 35C13 30.7 14 28.3 12.4 23.2Z"/>
+    <path d="M8.2 46C8.6 50.2 14.1 52.9 13.4 56.8C12.8 61 7.6 64.4 9 69.6Q11.4 73.7 10.7 77Q13 73.1 10.5 69.3C9.6 65.3 14.8 61.1 15 56.7C15.2 51.8 9.5 49.8 8.2 46Z"/>
+    <use href="#edge-leaf" transform="translate(8 14.1) rotate(-49) scale(.72)"/>
+    <use href="#leaf" transform="translate(11.7 35.1) rotate(-58) scale(.60)"/>
+    <use href="#leaf" transform="translate(7.9 39.7) rotate(-112) scale(.74)"/>
+    <use href="#edge-leaf" transform="translate(12.8 54.2) rotate(143) scale(.58)"/>
+    <use href="#leaf" transform="translate(9.3 66.7) rotate(-113) scale(.50)"/>
+  </g>
+
+  <!-- A sprig winding along a horizontal edge at y=12. -->
+  <g transform="translate(200)">
+    <path fill="none" stroke="#68666a" stroke-width="1.1" d="M2 14Q13 18 26 12M44 12Q52 16.6 61 12.3M78 11.8Q82 14 86 12"/>
+    <path d="M7 15.4C18 16.2 25.6 10.5 33.1 9.3C40.3 8.1 43.7 11.9 48.4 13.3C40.8 12.7 38.6 9.6 33.3 10.6C24.2 12.1 19 17.2 7 15.4Z"/>
+    <path d="M57 13.4C66 10.8 70.2 5.7 77.2 7.1Q82 8.2 85.7 11Q80.7 8.5 76.6 8.4C70 8.3 64.8 13.5 57 13.4Z"/>
+    <use href="#edge-leaf" transform="translate(17 15.1) rotate(-32) scale(.62)"/>
+    <use href="#leaf" transform="translate(29 10.9) rotate(-41) scale(.78)"/>
+    <use href="#leaf" transform="translate(33 10) rotate(38) scale(.65)"/>
+    <use href="#leaf" transform="translate(62.1 12.1) rotate(32) scale(.59)"/>
+    <use href="#edge-leaf" transform="translate(69.3 9.1) rotate(-36) scale(.55)"/>
+    <!-- Only the event uses this continuation around the outer corner. -->
+    <path fill="none" stroke="#68666a" stroke-width="1" d="M85.7 11Q89.6 15.4 94.4 12.7M95 36.8C102 44.7 102.1 49.3 95.4 57.8M95 64.6Q99.2 71.4 96.4 77"/>
+    <path d="M91.2 13.6C96.2 12.9 98.4 15 97.7 19.2C97.2 23.1 92.2 26.3 92.6 30.6Q92.7 34 95.8 37.8C91.4 35.2 90.1 31.9 90.8 28.8C92.3 23.5 96.6 21.1 96.5 17.2Q96.2 13.8 91.2 13.6Z"/>
+    <path d="M99 52.1C97.6 55.8 92.9 59.1 92.6 62.1Q92.2 65.9 95.6 68.1Q93.2 63.6 95.3 60.6C96.7 58.2 99.3 55.4 99 52.1Z"/>
+    <use href="#edge-leaf" transform="translate(96.8 20.1) rotate(49) scale(.72)"/>
+    <use href="#edge-leaf" transform="translate(92 31.4) rotate(160) scale(.48)"/>
+    <use href="#leaf" transform="translate(98.7 44.3) rotate(-49) scale(.63)"/>
+    <use href="#edge-leaf" transform="translate(94 60.9) rotate(49) scale(.49)"/>
+  </g>
+
+  <!-- A long, shallow shoot turns at the clipped corner of the stat plate. -->
+  <g transform="translate(320)">
+    <path fill="none" stroke="#68666a" stroke-width="1.1"
+      d="M9.3 64C9.1 55.4 2.7 52.2 6.3 43.2L9.2 37.4M9 27.5C6 20.5 8.1 12.4 15 9.5M28.8 9Q38.3 14.2 47.8 8.8M76 8.8Q84 12 94 8.8"/>
+    <path d="M8.7 58.6C7 50.2 12.8 45.1 11.1 38.4C10.2 34.9 7.5 30.8 8.3 27.2C5.5 30.9 8.3 36.5 9.3 39.5C11.1 45.1 4.9 51.6 8.7 58.6Z"/>
+    <path d="M8.3 24.3C8.5 18.6 11.8 12.3 17.3 9.5C22.5 6.9 27.7 8.5 31.4 10.2C27.1 6.7 21.4 5.8 16.3 8.2C10.5 10.9 7.5 17.1 8.3 24.3Z"/>
+    <path d="M41 10.6C49.4 8.8 55.5 4.9 65.8 5.6C73.8 6.1 77.4 8.3 81.6 9.4C73.1 8.5 70.4 6.6 63.7 6.8C55.5 6.8 47.7 11.8 41 10.6Z"/>
+    <path d="M89.5 9.9C97.5 8.6 102 5.5 113 7.2Q104.4 6.8 97.1 9.2Q93.6 10.4 89.5 9.9Z"/>
+    <use href="#edge-leaf" transform="translate(8.2 53.2) rotate(-34) scale(.58)"/>
+    <use href="#leaf" transform="translate(10.3 37.4) rotate(-104) scale(.82)"/>
+    <use href="#edge-leaf" transform="translate(8 32.1) rotate(140) scale(.50)"/>
+    <use href="#leaf" transform="translate(13.1 12.3) rotate(-54) scale(.78)"/>
+    <use href="#leaf" transform="translate(23.4 7.9) rotate(35) scale(.65)"/>
+    <use href="#edge-leaf" transform="translate(45.3 9.8) rotate(-36) scale(.62)"/>
+    <use href="#leaf" transform="translate(51 8.2) rotate(35) scale(.77)"/>
+    <use href="#edge-leaf" transform="translate(68.4 6.2) rotate(36) scale(.46)"/>
+    <use href="#leaf" transform="translate(94.4 9.3) rotate(-37) scale(.57)"/>
+    <!-- The longer stat plate has one loose loop and a thin returning tip. -->
+    <path fill="none" stroke="#68666a" stroke-width="1.05" d="M163.8 8.5Q172.4 12.2 179.3 8.9"/>
+    <g mask="url(#under-stat-rule)">
+      <g filter="url(#lift)">
+        <path d="M110.8 7.1C117.8 7.6 117.5 18.1 127.2 18.6C138.4 19.4 143.4 6.2 153.2 4.9Q160.1 3.9 165.5 9.2Q159.9 6 154 6.5C144.9 7.7 139 21.9 126.9 20.6C117.2 19.5 116.4 8.9 110.8 7.1Z"/>
+        <use href="#edge-leaf" transform="translate(119.6 15.1) rotate(3) scale(.59)"/>
+        <use href="#leaf" transform="translate(128.1 19.4) rotate(-43) scale(.71)"/>
+      </g>
+    </g>
+    <path d="M176 9.9Q181.5 6 188 7.3Q182.1 7.4 178.7 9.6Z"/>
+    <use href="#leaf" transform="translate(156 4.8) rotate(40) scale(.67)"/>
+    <use href="#edge-leaf" transform="translate(177.5 9.5) rotate(-12) scale(.40)"/>
+  </g>
+  <use href="#picture-loop" transform="translate(550)"/>
+</svg>

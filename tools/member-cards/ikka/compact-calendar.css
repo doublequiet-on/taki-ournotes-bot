@@ -1,0 +1,63 @@
+/* The date range shares a line of paper with its weeks. Pool images keep
+   their original aspect ratio and the text column can grow for long names. */
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .relation-page {
+  & .calendar-head { margin-top: 15px; }
+  & .calendar-head::before { height: 25px; }
+  & .calendar-head:has(.event-window) { padding: 9px 8px 6px; }
+  & .event-window {
+    display: grid;
+    grid-template-columns: minmax(68px,.82fr) minmax(0,1.86fr);
+    gap: 5px 7px;
+    align-items: center;
+  }
+  & .period-heading { grid-column: 1 / -1; }
+  & .period-limits {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+    margin: 0;
+    padding-left: 6px;
+    border-left: 1.5px solid #c49372;
+  }
+  & .period-limits time { gap: 0; text-align: left; }
+  & .period-limits b { font-size: 23px; }
+  & .period-limits span { line-height: 1.2; white-space: nowrap; }
+  & .period-limits i { display: none; }
+  & .period-weeks { row-gap: 2px; }
+  & .week-label { line-height: 16px; }
+  & .week-date { font-size: 14px; line-height: 20px; }
+  & .week-date:has(small) { font-size: 13px; }
+  & .calendar-head + .relations { padding-block: 5px 7px; }
+  & .relations dt { margin-bottom: 4px; }
+  & .relations dd { gap: 3px; }
+  & .relations > div + div, & .events dd + dd { margin-top: 7px; padding-top: 5px; }
+  & .bonus-table :is(th,td) { padding-block: 2px; }
+  & .relations .gachas dd {
+    display: grid;
+    grid-template-columns: minmax(0,46%) minmax(0,1fr);
+    gap: 3px 7px;
+    align-items: center;
+  }
+  & .gachas dd .relation-banner { width: 100%; max-width: none; height: auto; }
+  & .gachas dd .relation-caption { min-width: 0; line-height: 1.25; }
+  & .gachas dd .relation-name { overflow-wrap: anywhere; }
+  & .relations .pool-list dt { display: block; }
+  & .relations .pool-list dd { grid-template-columns: minmax(0,36%) minmax(0,1fr); }
+  & .pool-list dd + dd { margin-top: 4px; padding-top: 4px; border-top: .7px solid var(--cal-rule); }
+  & .pool-list .relation-id { display: block; }
+  & .pool-list .pool-qualifier { display: inline-block; max-width: 100%; }
+  & .pool-list .ticket-type { white-space: nowrap; }
+  & .gachas:has(.pool-photo) dt { display: block; }
+  & .pool-photo { min-width: 0; margin: 0; }
+  & .pool-photo figcaption {
+    display: flex;
+    padding-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  & .pool-photo .relation-id {
+    color: #4b6050;
+    font-size: 13px;
+    line-height: 1.1;
+    letter-spacing: .02em;
+  }
+}

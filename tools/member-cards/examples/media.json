@@ -1,6 +1,14 @@
 {
   "release": "r-446fa5ab7a4d6ee030a2",
   "images": {
+    "portrait-48.png": {
+      "url": "https://bdon.yatta.moe/Resources/en/Assets/AddressableResources/MemberCard/48/member_full.webp",
+      "pixels": "ccc13ec584f1ae8df8cb8b8efd01895d063c51ca2a9ebb12fce66970db63819d",
+      "size": [
+        1440,
+        1920
+      ]
+    },
     "icon_skill_parameter_mygo_1.png": {
       "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_parameter_mygo_1.png?release=r-446fa5ab7a4d6ee030a2",
       "pixels": "01cd33892166e7793311e63fac500f34ec020bfc1ef1cafaf9e7fe2ce88ab999",
@@ -387,6 +395,145 @@
         26,
         26
       ]
+    },
+    "portrait-69.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/MemberCard/69/member_full.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "c15ed708f0cf1da1c5307d5751178515cf65bcbbfc8e3bb79974c2c6d35f8475",
+      "size": [
+        1440,
+        1920
+      ]
+    },
+    "wordmark-5.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Band/5/band_logo.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "48250c13ace3f6fd1cc6da01183f2055084ad0d01d2bcadb9ed7fe17709c9cc6",
+      "size": [
+        214,
+        79
+      ],
+      "trim": true
+    },
+    "band-5-emblem.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Band/5/band_small_Icon.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "645d0b39778d12a4ae9f105be57f6d4c63a6f12db0092b591aa834b7914636cc",
+      "size": [
+        62,
+        62
+      ]
+    },
+    "member_background5.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/MemberCard/MemberCommon/member_background5.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "3ffddb17f5148030618a7db933c65c2f2819f77b1191e5e9232cf608393fb759",
+      "size": [
+        1440,
+        1920
+      ]
+    },
+    "event-3.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Image/Event/03/Banner/event_banner_00003.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "c635085d7ad3f31566de0dbf59979758d91179eeed7aaef9445d6761e37b1772",
+      "size": [
+        420,
+        180
+      ]
+    },
+    "gacha-14.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Gacha/Banner/gacha_banner_00014.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "4ec1827a31ddec589741d0dd9732451293f6f3ef791d4c1a2da6bcef871c0d94",
+      "size": [
+        420,
+        180
+      ]
+    },
+    "portrait-16.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/MemberCard/16/member_full.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "a2f48656a085f089df5d98ba30edeac2425fbbf130b05fbbfcb3d6967a7897cd",
+      "size": [
+        1440,
+        1920
+      ]
+    },
+    "portrait-65.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/MemberCard/65/member_full.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "1b30e13af8ef20d4bda49c555bd17f26e64007fc11f070e47c5b63a2368df225",
+      "size": [
+        1440,
+        1920
+      ]
+    },
+    "portrait-71.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/MemberCard/71/member_full.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "dc63b47235fa4ce98a0e23562db6aa5070e7ca3c029936d7e70ccdcc7eb9e412",
+      "size": [
+        1440,
+        1920
+      ]
+    },
+    "wordmark-4.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Band/4/band_logo.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "b5cac872d099f4fe2834b8883f61721f71816863df5378d83aae39b79ea6f094",
+      "size": [
+        236,
+        69
+      ],
+      "trim": true
+    },
+    "band-4-emblem.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Band/4/band_small_Icon.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "3da73712b25b7ddd06df036ac3d64447691ead2bdb045d21dfc9968ae7690d12",
+      "size": [
+        62,
+        62
+      ],
+      "trim": true
+    },
+    "gacha-12.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Gacha/Banner/gacha_banner_00012.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "a70c38317c74d938aaa248a8299f4afbc145da1123f1ee9b59c1f162eec4abd7",
+      "size": [
+        420,
+        180
+      ]
+    },
+    "gacha-15.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Gacha/Banner/gacha_banner_00015.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "a137459458025a02dfba57c8e27cb38a0c48c0798da6c2f751fe28168c325060",
+      "size": [
+        420,
+        180
+      ]
+    },
+    "event-2.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Image/Event/02/Banner/event_banner_00002.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "d279d67200c18bdea2b1432fa46b1a348b0fe1f67bb88850a14317bb71d6dd83",
+      "size": [
+        420,
+        180
+      ]
+    },
+    "icon_skill_parameter_red_1.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_parameter_red_1.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "7ff3637922f6dd5fe5b630b6e6a66093e239988f0676acaa3a842c53fbbafa54",
+      "size": [
+        256,
+        256
+      ]
+    },
+    "RarityIconCenter_BD.png": {
+      "url": "https://haneoka.org/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/RarityIconCenter_BD--Sprite--4866403557233305093.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "8d64d41bc56653ff39ab5e0e5db5c29e133bbe583c3a2699a4f2d21710a5a056",
+      "size": [
+        133,
+        99
+      ]
+    },
+    "attr-Red.png": {
+      "url": "https://haneoka.org/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-Red--Sprite--3078178331931622915.png?release=r-446fa5ab7a4d6ee030a2",
+      "pixels": "997b622cda3c093633c4ca6b0bf15f9dea2ae5a340ac11fc3f24c67259ef8122",
+      "size": [
+        64,
+        64
+      ]
     }
   },
   "frames": {
@@ -467,6 +614,48 @@
           0.4000000059604645
         ]
       ]
+    ],
+    "BD": [
+      [
+        0.0,
+        [
+          0.7215686274509804,
+          0.30980392156862746,
+          0.5372549019607843
+        ]
+      ],
+      [
+        0.25,
+        [
+          1.0,
+          0.9411764705882353,
+          0.807843137254902
+        ]
+      ],
+      [
+        0.5,
+        [
+          0.8588235294117647,
+          0.5137254901960784,
+          0.7019607843137254
+        ]
+      ],
+      [
+        0.75,
+        [
+          1.0,
+          0.8823529411764706,
+          0.9372549019607843
+        ]
+      ],
+      [
+        1.0,
+        [
+          0.7215686274509804,
+          0.30980392156862746,
+          0.5372549019607843
+        ]
+      ]
     ]
   },
   "fonts": {
@@ -501,6 +690,15 @@
     "LXGWWenKai-Regular.ttf": {
       "url": "https://raw.githubusercontent.com/lxgw/LxgwWenKai/e52e0e1e9f561f1caa2e14c8154d3a1accee834a/fonts/TTF/LXGWWenKai-Regular.ttf",
       "sha256": "2d73eea94ad808999d90c0000c239a84a33b09d4bc6ab6c5b8bbf1eda8a7fc8b"
+    },
+    "SheHuiTi.otf": {
+      "url": "https://fonts.fontsforest.com/%E7%B4%A0%E6%9D%90%E9%9B%86%E5%B8%82%E7%A4%BE%E4%BC%9A%E4%BD%93/shehuiti.otf",
+      "sha256": "ffbe577d225fbc7ebaa3e55d1af24a91f866c857b0dd58e76a861f270aa5d06b"
+    },
+    "KuaikanWorld-1.4.ttf": {
+      "url": "https://f2.kkmh.com/front/%E5%BF%AB%E7%9C%8B%E4%B8%96%E7%95%8C%E4%BD%93V1.4.zip",
+      "sha256": "0bf2df86b51a5d35adff3258d95d770163fe3fe20053b918ee14d4344aa70178",
+      "zipMember": "σ┐½τ£ïΣ╕ûτòîΣ╜ô τëêµ£¼∩╝Ü1.4 2023σ╣┤12µ£êµ£Çµû░τëê/kuaikanshijieti20231213.ttf"
     }
   }
 }

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 345" preserveAspectRatio="none">
+  <title>沿玻璃边缘层层错开的碎片</title>
+  <defs>
+    <linearGradient id="clear" x1=".1" y1=".1" x2=".7" y2=".94">
+      <stop stop-color="#cbdde5" stop-opacity=".43"/><stop offset=".44" stop-color="#fff" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#b7aaca" stop-opacity=".38"/>
+    </linearGradient>
+    <linearGradient id="tilted" x1=".2" y1="0" x2=".75" y2="1">
+      <stop stop-color="#fff" stop-opacity=".12"/><stop offset=".48" stop-color="#d4c5e3" stop-opacity=".42"/>
+      <stop offset=".67" stop-color="#b4cfed" stop-opacity=".66"/><stop offset=".78" stop-color="#d1f5f3" stop-opacity=".85"/>
+      <stop offset=".87" stop-color="#fff" stop-opacity=".94"/><stop offset="1" stop-color="#dad7e5" stop-opacity=".28"/>
+    </linearGradient>
+    <linearGradient id="lip">
+      <stop stop-color="#746f84" stop-opacity=".58"/><stop offset=".26" stop-color="#a2cddd"/>
+      <stop offset=".57" stop-color="#e8d9ee"/><stop offset=".81" stop-color="#fff"/><stop offset="1" stop-color="#aba1bc" stop-opacity=".4"/>
+    </linearGradient>
+  </defs>
+  <!-- Nested broken plates. The gaps open towards the rim. -->
+  <g stroke-linejoin="bevel" stroke="#fff" stroke-opacity=".77" stroke-width=".4">
+    <path fill="url(#clear)" d="M1 50L26 46L41 39L37 48L18 60L1 65Z"/>
+    <path fill="url(#tilted)" d="M2 67L19 61L38 49L35 58L23 72L11 78L2 79Z"/>
+    <path fill="url(#clear)" d="M2 81L12 79L23 74L17 89L2 103Z"/>
+    <path fill="url(#clear)" d="M38 49L51 45L70 35L64 42L36.8 57.8Z"/>
+    <path fill="url(#tilted)" opacity=".72" d="M5 106L15.8 95L12 103L4 114Z"/>
+    <!-- A shallower split emerging from behind the level key. -->
+    <path fill="url(#clear)" d="M230 45L229 63L218 72L208 73L215 62Z"/>
+    <path fill="url(#tilted)" d="M230 65L229 76L210 83L198 84L218 74Z"/>
+    <path fill="url(#clear)" d="M210 74L201 81L184 87L192 81Z"/>
+    <!-- Small splinters near the training petal; broad planes by the stem. -->
+    <path fill="url(#clear)" d="M0 207L10 194L15 183L11 198L3 212Z"/>
+    <path fill="url(#tilted)" d="M1 216L9 204L8 212L2 223Z"/>
+    <path fill="url(#clear)" d="M230 232L230 249L216 258L206 259L214 247Z"/>
+    <path fill="url(#tilted)" d="M229 251L227 262L214 268L187 275L204 262L216 259Z"/>
+    <path fill="url(#clear)" d="M227 264L224 278L207 288L213 271Z"/>
+    <path fill="url(#clear)" d="M126 345L143 333L157 329L149 337L137 345Z"/>
+  </g>
+  <g fill="url(#lip)">
+    <path d="M2 79L11 78L23 72L32 62L23.7 73.4L12 79.4Z"/>
+    <path d="M3 103L17 89L21 80L17.5 90.9Z"/>
+    <path d="M40 54L64 42L69 36L64.4 43.1Z"/>
+    <path d="M200 84L210 83L228 76L222 80L211 84.4Z"/>
+    <path d="M188 275L214 268L227 262L215 269.3Z"/>
+    <path d="M127 345L143 333L152 330L144 334.6Z"/>
+  </g>
+  <g fill="none" stroke="#888698" stroke-opacity=".46" stroke-width=".37">
+    <path d="M1 65L18 60L37 48L51 44.5L65 37L80 33"/>
+    <path d="M2 81L12 79L23 74L35 59L49 53"/>
+    <path d="M230 63L218 72L207 73L193 80L182 82"/>
+    <path d="M230 249L216 258L205 260L187 275L177 278"/>
+  </g>
+</svg>

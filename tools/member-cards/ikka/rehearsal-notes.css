@@ -1,0 +1,78 @@
+/* A taped rehearsal sheet. The language and numbers come from the skill data. */
+.ikka-setlist.large-skill-icons { --skill-icon-size: 32px; }
+
+.ikka-setlist::after {
+  width: 58px;
+  height: 17px;
+  right: -5px;
+  top: -3px;
+  transform: rotate(10deg);
+}
+
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .ikka-setlist {
+  & .skills { gap: 13px; }
+  & .skills article {
+    display: grid;
+    grid-template-columns: var(--skill-icon-size, 16px) minmax(0, 1fr);
+    column-gap: 5px;
+    row-gap: 2px;
+    padding-bottom: 6px;
+  }
+  & .skill-icon {
+    width: var(--skill-icon-size, 16px);
+    height: var(--skill-icon-size, 16px);
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    margin: 0;
+  }
+  & .skillhead .kind {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    margin: 0;
+  }
+  & .skillhead h3 {
+    grid-column: 1 / -1;
+    text-wrap: pretty;
+  }
+  & .clauses {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+    gap: 5px;
+  }
+  & .skills article + article::before {
+    inset: -7px auto auto 0;
+    width: 47%;
+    height: 2.1px;
+    background: linear-gradient(90deg,#526456 0%,#7c806e 52%,#a29c84 84%,transparent);
+    clip-path: polygon(0 46%,8% 30%,25% 36%,39% 23%,60% 33%,85% 15%,100% 28%,96% 49%,77% 54%,55% 69%,32% 62%,15% 85%,0 86%);
+  }
+  & .skills article:last-child { padding-bottom: 10px; }
+  & article[data-skill-role="队长"] .effect + .effect:has(> .condition:only-child) {
+    position: relative;
+    margin: 0;
+    padding: 2px 0 2px 14px;
+    color: #364a40;
+  }
+  & article[data-skill-role="队长"] .effect + .effect:has(> .condition:only-child)::before {
+    inset: 1px auto 0 1px;
+    width: 8px;
+    height: auto;
+    border: 0;
+    background: url("./rehearsal-bracket.svg") center / 100% 100% no-repeat;
+  }
+  & .sequence {
+    width: 100%;
+    grid-template-columns: repeat(3,minmax(0,1fr)) minmax(0,1.15fr) minmax(0,1.33fr);
+  }
+  & .level:last-child {
+    justify-self: end;
+    width: 100%;
+  }
+  /* Use the space on either side of the pencil rules for the taller icons. */
+  &.large-skill-icons .section { margin-bottom: 7px; }
+  &.large-skill-icons .skills { gap: 11px; }
+  &.large-skill-icons .skills article { padding-bottom: 2px; }
+  &.large-skill-icons .skills article:last-child { padding-bottom: 7px; }
+}

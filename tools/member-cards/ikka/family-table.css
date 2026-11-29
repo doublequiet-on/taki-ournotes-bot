@@ -1,0 +1,63 @@
+.wall-study .relation-page { position: relative; }
+.wall-study .relation-page .relations { anchor-name: --calendar-leaf; }
+.wall-study .relation-page .family-table {
+  position: absolute;
+  position-anchor: --calendar-leaf;
+  inset: calc(anchor(bottom) + 11px) 0 1px 0;
+  background: url("./family-table.svg") right bottom / contain no-repeat;
+  pointer-events: none;
+}
+
+.wall-study .relation-page .family-table.with-rug {
+  container-type: size;
+  background: none;
+}
+.family-table.with-rug::before, .family-table.with-rug::after {
+  --scene-width: min(103cqw, 122cqh);
+  position: absolute;
+  content: "";
+}
+.family-table.with-rug::after {
+  right: 0;
+  bottom: 0;
+  width: var(--scene-width);
+  aspect-ratio: 252 / 204;
+  background: url("./dining-room.svg#grounded") center / 100% 100% no-repeat;
+}
+/* The view starts at x=-4; the lamp axis is x=143. Run the remaining
+   cable behind the calendar even when the three-pool layout scales the scene. */
+.family-table.with-rug::before {
+  right: calc(var(--scene-width) * 105 / 252 - .5px);
+  top: -10px;
+  bottom: calc(var(--scene-width) * 203 / 252);
+  width: 1px;
+  background: #8b8174;
+}
+
+/* Print all the way to the same trim as the MV ink and the opposite doorway. */
+.wall-study > .family-table.print-on-wall {
+  position: absolute;
+  position-anchor: --calendar-leaf;
+  inset: calc(anchor(bottom) + 5px) 0 0 anchor(left);
+  container-type: size;
+  overflow: clip;
+  pointer-events: none;
+}
+.family-table.print-on-wall::before, .family-table.print-on-wall::after {
+  --scene-width: min(105cqw, 133cqh);
+  --right-bleed: calc(var(--scene-width) * -.035);
+  --foot-bleed: calc(var(--scene-width) * -.05);
+}
+.family-table.print-on-wall::after {
+  right: var(--right-bleed);
+  bottom: var(--foot-bleed);
+  background-image: url("./dining-room.svg#overprint");
+}
+.family-table.print-on-wall::before {
+  right: calc(var(--right-bleed) + var(--scene-width) * 105 / 252 - .5px);
+  bottom: calc(var(--foot-bleed) + var(--scene-width) * 203 / 252);
+  background: #88838b;
+}
+.family-table.table-only::before { content: none; }
+.family-table.table-only::after { background-image: url("./dining-room.svg#table-only"); }
+.family-table.chair-perspective::after { background-image: url("./dining-room.svg#chair-perspective"); }

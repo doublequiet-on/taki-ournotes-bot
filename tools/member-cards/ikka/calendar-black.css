@@ -1,0 +1,10 @@
+/* Match the card title's black ink. Reserve the calendar colours for the date range. */
+.wall-study[data-edition][data-floor] main[data-band-id="5"] .relation-page {
+  --calendar-meta: #605b56;
+  & .period-heading strong, & .relations dt, & .relations .relation-name { color: #302e2c; }
+  & .period-heading > span, & .events .relation-id, & .pool-photo .relation-id,
+  & .event-targets, & .event-role, & .week-label, & .week-date:not(.in-period) { color: var(--calendar-meta); }
+  & .bonus-table caption, & .bonus-table tbody :is(th,td) { color: #38342f; }
+  & .bonus-table thead { color: #524d46; background: #f1ebdc; border-color: #bcb1a0; }
+  & .bonus-table tr.included :is(th,td) { color: var(--calendar-meta); }
+}

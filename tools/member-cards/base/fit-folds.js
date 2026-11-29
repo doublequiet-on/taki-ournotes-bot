@@ -34,7 +34,12 @@ async function fitFolds() {
   const preferredSkillWidth = Math.min(348, Math.max(278, 248+textLines*4));
   let best = null;
   // A run of three full-colour pool banners needs a stronger cover on the first fold.
-  const minCover = poolCount >= 3 ? 240 : related ? 228 : 200;
+  const millsage = sheet.dataset.bandId === '4';
+  const sleeve = sheet.dataset.bandId === '5';
+  const minCover = poolCount >= 3 || (sleeve && !related) ? 240 : related || millsage ? 228 : 200;
+  const millsageBonus = millsage && relatedList?.querySelector('.bonus-table');
+  const minExtras = millsageBonus ? 248 : sleeve && related ? 230 : related ? 202 : 0;
+  const maxExtras = millsageBonus ? 268 : sleeve && related ? 282 : related ? 250 : 0;
   // A short label beside the five level percentages needs more measure than
   // a row of numbers using the full fold. Measure its widest actual value.
   let minSkills = 260;
@@ -64,7 +69,7 @@ async function fitFolds() {
     minSkills = Math.max(minSkills, 286, Math.ceil(inset + 58 + 5 * (widest + 5)));
   }
   for (let art = minCover; art <= (related ? 282 : 248); art += 4) {
-    for (let extras = related ? 202 : 0; extras <= (related ? 250 : 0); extras += 4) {
+    for (let extras = minExtras; extras <= maxExtras; extras += 4) {
       const skills = width - art - extras;
       if (skills < minSkills) continue;
       const columns = (related ? [art,skills,extras] : [art,skills]).map(n=>n+'px').join(' ');
@@ -75,6 +80,7 @@ async function fitFolds() {
       if (overflow || (relatedList && relatedList.scrollWidth > relatedList.clientWidth + 1)) continue;
       // A wide percentage can fit the fold while spilling into the paper's inner margin.
       if ([...eventNotes].some(note => note.scrollWidth > note.clientWidth)) continue;
+      if (millsageBonus && millsageBonus.scrollWidth > millsageBonus.clientWidth) continue;
       const widths = related ? [art,skills,extras] : [art,skills];
       const unused = heights.reduce((area,h,i)=>area + (tallest-h)*widths[i]/width, 0);
       // A taller insert can afford a larger cover in the same three folds.

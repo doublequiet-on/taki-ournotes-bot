@@ -4,11 +4,13 @@ from itertools import groupby
 import re
 from unicodedata import normalize
 
-def signed_text(v):
+def signed_text(v, *, band_id=None):
     text=escape(v)
     text=text.replace('。达到 ', '。<br>达到 ')
     units=(r'LUCKY RUSH|(?:获得 )?LUCK pt|激奏 COMBO|LIFE [≥≤] [0-9]+|LIFE 门槛|PERFECT|GOOD|MyGO!!!!!'
            r'|(?:改为|提升|获得量) [+-]?[0-9]+(?:%| ?pt)?|得分提升|提升至|得分加成|[0-9]+(?: ?秒|%| ?pt)')
+    if band_id == 5:
+        units += r'|一家Dumb Rock!|成员的(?:表演|技巧|形象)值提升|抽选条累积量'
     return re.sub(units,r'<span class="keep">\g<0></span>',text)
 
 NOTE_COPY = {
@@ -41,12 +43,20 @@ def percent(bp):
     return f"{whole}.{fraction:02}".rstrip("0") if fraction else str(whole)
 
 
-def clause(x, marked_condition=None):
+def clause(x, marked_condition=None, *, band_id=None):
     values = x.get("values")
-    seq = ''.join(f'<span class="level">{escape(str(v))}</span>' for v in values) if isinstance(values, list) else ''
+    seq = ''
+    if isinstance(values, list):
+        cells = []
+        for i, value in enumerate(values):
+            style = "level full-duration" if band_id == 5 and i == len(values) - 1 and value == "全程" else "level"
+            cells.append(f'<span class="{style}">{escape(str(value))}</span>')
+        seq = ''.join(cells)
     nums = f'<span class="sequence">{seq}</span>' if seq else ''
     label = f'<span class="duration-label">{escape(x["label"])}</span>' if x.get("label") else ''
-    condition = signed_text(x.get("condition") or "")
+    condition = signed_text(x.get("condition") or "", band_id=band_id)
+    if band_id == 5:
+        condition = re.sub(r'^(LUCK 激奏中，)(?=.)', r'<span class="skill-trigger">\1</span>', condition)
     if x.get("breakBefore"):
         condition = condition.replace(escape(x["breakBefore"]), '<br>'+escape(x["breakBefore"]), 1)
     if marked_condition is not None:
@@ -73,7 +83,7 @@ def values_match(clause, values):
 
 def skill_effects(skill, note=None, *, band_id=None, language="zh"):
     clauses = skill.get("clauses") or []
-    plain = '<div class="clauses">' + ''.join(clause(c) for c in clauses) + '</div>'
+    plain = '<div class="clauses">' + ''.join(clause(c, band_id=band_id) for c in clauses) + '</div>'
     copy = NOTE_COPY.get(language)
     if not copy or not isinstance(note, dict) or len(clauses) != 2 or any(c.get("label") for c in clauses):
         return plain
@@ -151,12 +161,15 @@ def skill_name(skill, band):
         pos = match.end()
     parts.append(escape(value[pos:]))
     return ''.join(parts)
-def relation_name(title, group_ticket=False):
+def relation_name(title, group_ticket=False, *, keep_ticket=False):
     if group_ticket:
-        suffix = re.search(r'(?:期间限定\s*)?(?:SSR|SR|R)\s*必得券招募$', title)
+        suffix = re.search(r'(期间限定\s*)?((?:SSR|SR|R)\s*必得券招募)$', title)
         if suffix:
+            qualifier = escape(suffix.group())
+            if keep_ticket:
+                qualifier = escape(suffix[1] or '') + f'<wbr><span class="ticket-type">{escape(suffix[2])}</span>'
             return (relation_name(title[:suffix.start()]) + '<wbr>'
-                    + f'<span class="pool-qualifier">{escape(suffix.group())}</span>')
+                    + f'<span class="pool-qualifier">{qualifier}</span>')
     text = escape(title)
     phrases = r'#[A-Za-z0-9]+[～〜]?|(?:必得券|限定)?招募'
     return re.sub(phrases, r'<span class="keep">\g<0></span>', text)

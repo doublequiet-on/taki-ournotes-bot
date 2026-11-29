@@ -1,0 +1,12 @@
+/* Wordmark face #00d18b, midtone #008051. Use denser ink for small type. */
+.wall-study[data-edition][data-floor] main[data-band-id="5"] {
+  & .lyric-page h1 { color: #008957; text-shadow: .65px .85px #00d18b; }
+  & :is(.section, .relations dt, .growth-total strong) { color: #008051; }
+  & :is(.condition, .relation-name, .skillhead h3, .member-line strong) { color: #253d33; }
+  & :is(.jp, .traits, .kind, .levels-label, .relation-id, .event-targets, .bonus-table caption,
+         .bonus-entry caption, .bonus-entry td, .stats thead th, .growth-total, .period-heading > span) { color: #405e50; }
+  & .bonus-table tbody td, & .stats .reading td { color: #325443; }
+  & .stats .reading td:last-child, & .level { color: #006c4b; }
+  & .week-date:not(.in-period) { color: #657267; }
+  & .week-date.in-period:not(.opens,.closes) { color: #005840; background: #ceeedb; }
+}

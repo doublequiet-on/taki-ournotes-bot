@@ -1,12 +1,14 @@
-# 三团成员卡详情样稿
+# 五团成员卡详情样稿
 
-用 Chromium 把一张卡的查询数据排成完整的 3× PNG，供审阅三团定稿。此工具有独立的依赖和命令入口。线上 `/查卡` 继续使用 Taki 已有的渲染器。
+用 Chromium 把一张卡的查询数据排成完整的 3× PNG，供审阅五团定稿。此工具有独立的依赖和命令入口。线上 `/查卡` 继续使用 Taki 已有的渲染器。
 
 | 乐队 | 可复现的卡 ID | 建议先看 |
 | --- | --- | --- |
 | MyGO!!!!! | 4、72、74 | 卡 4 的两折歌词本，卡 72 的三折活动剪片与卡池票根 |
 | 梦限大 MewType | 61、80 | 两位成员的设备高亮、属性调音台与五档技能读数 |
 | Ave Mujica | 7、73、76 | 卡 7 的两页剧场，卡 73 的活动海报与三张金色卡池票 |
+| millsage | 16、65、71 | 百合属性、彩窗技能、琴键加成，以及生日限定的长技能 |
+| 一家Dumb Rock! | 48、69 | 泼墨底、属性账本、排练单、挂历，48 号两折，69 号三折 |
 
 ## 从干净的 checkout 出图
 
@@ -36,3 +38,7 @@ node render.cjs examples/card-73.json out/ave-73.png
 换用新卡时，把输入引用的图片放入同一素材目录，保持 JSON 中的文件名。随附清单覆盖表中的八张卡。卡面、徽标、技能图标、关联横幅的来源和校验值见 [素材清单](examples/media.json)。其中的游戏素材来自 [Haneoka](https://haneoka.org/) 提供的指定日服资源版本。
 
 模板的装饰与样式分别位于 [MyGO](base/)、[梦限大](mewtype/) 和 [Ave Mujica](ave/)。字体使用仓内的 MyGO 手写字形，以及固定版本的 Fontsource 字体包、猫啃什锦黑、霞鹜文楷和 Google Fonts 字体。字体上游见 [Fontsource](https://fontsource.org/)、[猫啃什锦黑](https://github.com/maoken-fonts/MaokenAssortedSans)、[霞鹜文楷](https://github.com/lxgw/LxgwWenKai) 和 [Google Fonts](https://github.com/google/fonts)。
+
+两团共用同一入口。例如 `node render.cjs examples/card-69.json out/ikka-69.png` 和 `node render.cjs examples/card-65.json out/millsage-65.png`。运行 `node millsage/verify.cjs` 可检查 16、65、71 三张卡的文字边界、技能档位和实际字体。素材下载地址、校验值和卡框配色见 examples/media.json。一家的卡名使用素材集市社会体，栏标题使用快看世界体 1.4。
+
+[一家 69 号预览](previews/card-69.png) · [millsage 65 号预览](previews/card-65.png)

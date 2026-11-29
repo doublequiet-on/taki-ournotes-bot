@@ -1,0 +1,135 @@
+/* Details for the printed setlist. The paper can tilt while the type and
+   the columns of figures stay square to the fold. */
+.ikka-setlist {
+  --sheet-edge: 5px -7px -5px;
+  --sheet-turn: rotate(-.32deg);
+  padding-inline: 2px;
+}
+.ikka-setlist::before {
+  inset: var(--sheet-edge);
+  transform: var(--sheet-turn);
+  background:
+    linear-gradient(135deg, transparent 45%, #d7c9a9 50%, #f0e7ce 57%, #fffaf0 83%) bottom right / 9px 9px no-repeat,
+    url("./setlist-stock.svg") left top / 100% 100% no-repeat,
+    #fffaee;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+  border-color: #a1947154;
+  box-shadow: inset 0 1px #fffdf6, inset -1px 0 #d1c19e28;
+}
+.ikka-setlist .skills::after {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: var(--sheet-edge);
+  transform: var(--sheet-turn);
+  background: linear-gradient(135deg, #71654d52 calc(100% - 7px), transparent 0);
+  filter: blur(1.4px);
+  translate: .6px 1.8px;
+  pointer-events: none;
+}
+.ikka-setlist::after {
+  width: 44px;
+  height: 13px;
+  top: -1px;
+  right: -5px;
+  transform: rotate(14deg);
+}
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .lyric-page > header:has(+ .ikka-setlist) {
+  border-bottom-color: transparent;
+}
+
+/* Use the same metrics on the orange sleeve and under the MV proof's print
+   overrides. A short skill name fits beside its role. A long one takes the
+   following line whole and then wraps at its existing phrase boundaries. */
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .ikka-setlist {
+  & .section {
+    margin: 15px 0 10px;
+    align-items: baseline;
+  }
+  & .levels-label {
+    color: #52645a;
+    font-variant-numeric: tabular-nums;
+  }
+  & .skills { gap: 13px; }
+  & .skills article {
+    display: block;
+    padding: 0 0 9px;
+    border: 0;
+    line-height: 1.38;
+  }
+  & .skill-icon {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    margin: 0 4px 0 0;
+    vertical-align: -.14em;
+  }
+  & .skillhead { display: contents; }
+  & .skillhead .kind {
+    display: inline-block;
+    margin: 0 8px 0 0;
+    color: #4a6154;
+    font-size: 14px;
+    font-weight: 620;
+  }
+  & .skillhead h3 {
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: baseline;
+    line-height: 1.32;
+    letter-spacing: -.017em;
+    text-wrap: balance;
+  }
+  & .clauses { margin-top: 5px; gap: 4px; }
+  & .effect + .effect {
+    padding-inline-start: 12px;
+    position: relative;
+  }
+  & .effect + .effect::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: .45em;
+    width: 5px;
+    height: .55em;
+    border: solid #618673;
+    border-width: 0 0 1.3px 1.3px;
+    border-radius: 0 0 0 2px;
+  }
+  & .condition { text-wrap: pretty; }
+  & .sequence {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.17fr) minmax(0, 1.3fr);
+    gap: 0;
+    margin-top: 4px;
+    background: none;
+    border: 0;
+    color: #274b3b;
+    font-variant-numeric: tabular-nums;
+  }
+  & .sequence .level {
+    position: relative;
+    padding: 4px 0;
+    text-align: center;
+  }
+  & .sequence .level + .level::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 27%;
+    height: 39%;
+    border-left: 1px solid #66806c50;
+  }
+  & .sequence .level:last-child {
+    color: #104d38;
+    font-weight: 760;
+    background: var(--setlist-loop, url("./setlist-circle.svg")) center / 100% 100% no-repeat;
+    box-shadow: none;
+  }
+  & .sequence .level:last-child::before { content: none; }
+  & .sequence:empty { display: none; }
+  & article + article::before {
+    inset: -8px 0 auto;
+    height: 1.3px;
+  }
+  & article:last-child { padding-bottom: 11px; }
+}

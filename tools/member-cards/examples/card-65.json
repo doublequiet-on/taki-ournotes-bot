@@ -1,0 +1,203 @@
+{
+  "id": 65,
+  "title": "划破薄明",
+  "jpTitle": "薄明を裂いて",
+  "character": "琴平凪",
+  "band": "millsage",
+  "bandId": 4,
+  "bandColor": "#AA22EE",
+  "category": "常驻",
+  "release": "r-8ad25d408b6ffea08ac9",
+  "portrait": "portrait-65.png",
+  "frame": "frame-SSR.png",
+  "rarityIcon": "RarityIconCenter_SSR.png",
+  "attributeIcon": "attr-Red.png",
+  "attributeName": "红赤",
+  "rarityLabel": "SSR",
+  "characterId": 18,
+  "jpDebutDate": "2026-10-09",
+  "logo": "wordmark-4.png",
+  "emblem": "band-4-emblem.png",
+  "relations": {
+    "events": [
+      {
+        "id": 2,
+        "name": "拜托了，倾心一掷",
+        "banner": "event-2.png",
+        "role": "加成",
+        "targets": {
+          "attributes": [
+            {
+              "image": "attr-Red.png",
+              "name": "红赤"
+            }
+          ],
+          "bands": [
+            {
+              "image": "band-4-emblem.png",
+              "name": "millsage"
+            }
+          ]
+        },
+        "cardBonuses": {
+          "scope": "活动 PT、本卡活动综合力",
+          "rows": [
+            {
+              "name": "合计",
+              "values": [
+                60,
+                70,
+                80,
+                90,
+                100
+              ]
+            },
+            {
+              "name": "其中专属",
+              "values": [
+                30,
+                35,
+                40,
+                45,
+                50
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "gachas": [
+      {
+        "id": 12,
+        "name": "光之所至，伊始之时招募",
+        "banner": "gacha-12.png",
+        "role": "当期精选"
+      }
+    ]
+  },
+  "skills": [
+    {
+      "role": "队长",
+      "name": "红赤 ＆ millsage 形象值UP",
+      "icon": "icon_skill_parameter_red_1.png",
+      "clauses": [
+        {
+          "condition": "红赤成员的形象值提升",
+          "values": [
+            "42%",
+            "52%",
+            "62%",
+            "72%",
+            "102%"
+          ]
+        },
+        {
+          "condition": "millsage 成员的形象值额外提升",
+          "values": [
+            "48%",
+            "48%",
+            "48%",
+            "48%",
+            "48%"
+          ]
+        }
+      ],
+      "kind": "leader",
+      "skillId": 55
+    },
+    {
+      "role": "演出",
+      "name": "得分UP",
+      "icon": "icon_skill_scoreup.png",
+      "clauses": [
+        {
+          "condition": "【简单】5 秒内得分提升",
+          "values": [
+            "70%",
+            "80%",
+            "90%",
+            "100%",
+            "130%"
+          ]
+        }
+      ],
+      "kind": "live",
+      "skillId": 3
+    },
+    {
+      "role": "激奏",
+      "name": "激奏 COMBO 获得量UP",
+      "icon": "icon_skill_combo.png",
+      "clauses": [
+        {
+          "condition": "COMBO 激奏开始后，激奏 COMBO 获得量 +3",
+          "values": [
+            "2 秒",
+            "3 秒",
+            "4 秒",
+            "5 秒",
+            "全程"
+          ],
+          "label": "持续时间"
+        }
+      ],
+      "kind": "gekisou",
+      "skillId": 6
+    }
+  ],
+  "maxLevel": 90,
+  "stats": [
+    {
+      "label": "表演",
+      "initial": 12118,
+      "max": 29798,
+      "color": "#FF8899"
+    },
+    {
+      "label": "技巧",
+      "initial": 12853,
+      "max": 31604,
+      "color": "#77BBDD"
+    },
+    {
+      "label": "形象",
+      "initial": 16158,
+      "max": 39730,
+      "color": "#FFDD88"
+    }
+  ],
+  "cultivation": {
+    "trainingStage": 5,
+    "trainingBonus": 10112,
+    "awakeningStage": 5,
+    "awakeningBonus": 10112,
+    "total": 121356,
+    "maxLevel": 90,
+    "stats": [
+      {
+        "key": "performance",
+        "initial": 12118,
+        "base": 29798,
+        "trainingBonus": 2979,
+        "awakeningBonus": 2979,
+        "full": 35756
+      },
+      {
+        "key": "technique",
+        "initial": 12853,
+        "base": 31604,
+        "trainingBonus": 3160,
+        "awakeningBonus": 3160,
+        "full": 37924
+      },
+      {
+        "key": "visual",
+        "initial": 16158,
+        "base": 39730,
+        "trainingBonus": 3973,
+        "awakeningBonus": 3973,
+        "full": 47676
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 60" preserveAspectRatio="none">
+  <title>黑键的哑光顶面、窄侧壁与前端斜面</title>
+  <defs>
+    <linearGradient id="top" x1=".13" y1="0" x2=".83" y2="1">
+      <stop stop-color="#29262c"/><stop offset=".25" stop-color="#38343b"/>
+      <stop offset=".69" stop-color="#444047"/><stop offset="1" stop-color="#504a50"/>
+    </linearGradient>
+    <linearGradient id="nose" x2=".09" y2="1">
+      <stop stop-color="#514c51"/><stop offset=".25" stop-color="#322e34"/><stop offset="1" stop-color="#211f25"/>
+    </linearGradient>
+  </defs>
+  <path d="M1 0H20.4L21.3 55.2Q21.4 58 19.8 58.6L2.5 59Q1.1 59 1 57.4Z" fill="#201e24"/>
+  <path d="M1.2 0H19.3L19.9 50.5Q19.8 51.5 18.8 51.7L2.8 52Q2 51.9 2 50.8Z" fill="url(#top)"/>
+  <path d="M19.3 0L20.4 0L21.3 55.2L19.9 50.5Z" fill="#28252c"/>
+  <path d="M2 51Q2.2 52 3.2 52L19 51.7L19.9 50.8L21 56Q21 57.4 19.6 57.9L2.7 58.3Q1.7 58.2 1.5 56.9Z" fill="url(#nose)"/>
+  <path d="M2.1 1L2.8 49.5M3.5 52L18.6 51.7" fill="none" stroke="#a298a3" stroke-opacity=".46" stroke-width=".65"/>
+</svg>
