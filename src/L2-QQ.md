@@ -21,6 +21,9 @@ M2 起，回复准备、QueryGate、分页与 DeliveryCursor 的实现移到 [�
 输入为 QQ 事件、Settings、SongRepository；内部 `PreparedReply(text, image)` 输出文字及可选图片字节；外部输出为被动回复或显式菜单变更。群标识、消息 ID 和 `msg_seq` 不进入 Query 事实模型。
 `PreparedReply.pages` 保存完整结果；`_expand_replies` 按被动回复容量发送当前批次，`DeliveryCursor` 保存剩余编码结果供 `/继续`，不重新查询。上传失败退文字，长文字保留续发；媒体发送不确定时阻止自动重发。QueryGate／ReplySequencer 与平台上限保持不变。
 
+QQ 旧入口和 Koishi 后端将实际会话身份交给 [未公开卡入口](ournotes_bot/application/restricted_cards.py)。
+启用方式见 [Haneoka 运行说明](../docs/HANEOKA_UNIFIED.md#qq-未公开卡)。
+
 ## Core Contracts
 
 `run_bot` 在实际 QQ SDK 构造前确保可用事件循环；同步下载调用 `asyncio.run()` 后或当前循环已关闭时新建，退出时仅关闭自身创建的循环。`test_reply_pipeline.py::SDKStartupLoopTests` 保留真实 SDK 构造器并阻止登录，验证冷启动及循环所有权。

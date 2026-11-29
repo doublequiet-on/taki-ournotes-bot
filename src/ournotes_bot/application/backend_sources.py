@@ -33,6 +33,10 @@ QUERY_CODE_FILES = (
     '../domain/knowledge.py', '../domain/model_calls.py', '../query/continuation.py',
     '../query/entity_lexicon.py', 'model_execution.py', 'conversation_state.py', 'query_runtime.py',
 )
+RESTRICTED_CARD_FILES = ('restricted_cards.py', '../config.py', '../sources/haneoka/restricted_cards.py',
+                         '../sources/haneoka/transport.py')
+QUERY_CODE_FILES += RESTRICTED_CARD_FILES
+CODE_FILES += RESTRICTED_CARD_FILES
 CODE_FILES += ('../natural_query/parser.py', '../domain/query_context.py', 'query_runtime.py', 'personal_runtime.py')
 CODE_FILES += ('recovery_entry.py',)
 CODE_FILES += ('hermes_chat.py', 'hermes_standby.py', 'hermes_worker.py')

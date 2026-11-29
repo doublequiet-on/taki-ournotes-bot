@@ -429,8 +429,17 @@ class Backend:
             return self.snapshot(self.ledger.request(request.request_id), request.gateway_epoch)
 
     async def prepare_command(self, work, content):
+        from .restricted_cards import is_restricted_card_command, prepare_restricted_cards
+
         if getattr(work,'mixed_modes',False):
             return replies.PreparedReply("查询和聊天请分开发送",business_status="invalid_argument")
+        if is_restricted_card_command(content):
+            request = work.request
+            return await prepare_restricted_cards(
+                self.gate, self.settings, content, kind=request.kind,
+                conversation_id=request.conversation_id, user_id=request.user_id,
+                direct=request.trigger == "command" and not work.chat and len(split_commands(request.body)) == 1,
+            )
         if replies.explicit_chat(content,allow_leading_mentions=self.query_runtime is None) and not work.chat:
             return replies.PreparedReply("聊天功能尚未启用，请使用 /查 查询资料。")
         if work.chat:
@@ -588,12 +597,13 @@ class Backend:
             if work.proactive is not None and any(part.text and part.business_status=='success' for part in parts):
                 self.diagnostics.chat_event(work.request.request_id,'reply_ready',self.clock())
             parts = [replace(p, context=ReadOnlyContext(p.text, p.parse_origin, p.evidence))
-                     if p.context is None and p.business_status!='processing_hint' else p for p in parts]
+                     if p.retain_context and p.context is None and p.business_status!='processing_hint' else p for p in parts]
             work.prepared = tuple(parts)
             complete = list(parts)
             if parts and isinstance(parts[-1].context, replies.DeliveryCursor):
                 complete.extend(parts[-1].context.remaining)
-            if not work.quote_turn_only and not work.addressed_context_sources:
+            if (not work.quote_turn_only and not work.addressed_context_sources
+                    and all(part.retain_context for part in complete)):
                 self.conversations.capture(work, complete)
             require(len(parts) <= QQ_PASSIVE_REPLY_LIMIT, 'send_budget', 422)
             require(self.retained_bytes() <= self.byte_capacity, 'byte_capacity', 503)

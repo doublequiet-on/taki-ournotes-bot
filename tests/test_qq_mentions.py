@@ -35,6 +35,29 @@ class MentionPayloadTests(unittest.IsolatedAsyncioTestCase):
                              sequencer=ReplySequencer(enabled=False), contexts=contexts if contexts is not None else ContextStore())
         return [payload for url, payload in self.requests if url.endswith('/messages')]
 
+    async def test_restricted_card_command_checks_the_qq_conversation(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.config import Settings
+        from ournotes_bot.platforms.qq.qq import QueryGate
+
+        token_path = Path("synthetic-token-file")
+        settings = Settings("", "", "", Path("unused"), 1, haneoka_token_file=token_path,
+                            haneoka_restricted_user_ids=frozenset({"PRIVATE"}))
+        gate = QueryGate(1, 0)
+        with patch("ournotes_bot.application.restricted_cards.read_restricted_cards",
+                   return_value=({"cardId": 98, "prefix": "合成未公开成员卡"},)) as read:
+            for group in (True, False):
+                message = self.message(group=group)
+                await reply_commands(
+                    message, "GROUP" if group else "PRIVATE", group, ["查未公开卡"],
+                    gate=gate, repository=None, ai_parser=None, limit=4,
+                    sequencer=ReplySequencer(enabled=False), contexts=ContextStore(), settings=settings,
+                )
+                text = self.requests[0][1]["content"]
+                self.assertIn("未开通" if group else "合成未公开成员卡", text)
+            read.assert_called_once_with("jp", "cards", token_path)
+
     async def test_group_replies_keep_native_reply_target_without_literal_tags(self):
         for image, failure in ((None, False), (b'image', False), (b'image', True)):
             with self.subTest(image=bool(image), upload_failure=failure):

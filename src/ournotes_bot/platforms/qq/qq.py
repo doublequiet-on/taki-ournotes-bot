@@ -36,6 +36,7 @@ from ...i18n import tr
 from ...query.continuation import ContextKey, ContextStore, MISSING, parse_operation
 from ...ai_client import AIClient
 from ...update_notice import UpdateNotifier
+from ...application.restricted_cards import is_restricted_card_command, prepare_restricted_cards
 
 
 logger = logging.getLogger("ournotes_bot.qq")
@@ -88,6 +89,8 @@ def install_gateway_host(host: str) -> bool:
 def describe(content: str) -> str:
     """Text for the log. Direct commands are shown; /问 bodies stay out of it."""
     cleaned = (content or "").strip()
+    if is_restricted_card_command(cleaned):
+        return "/查未公开卡"
     if is_ai_request(cleaned):
         return f"/问（{len(cleaned)} 字，正文不记录）"
     return cleaned[:60]
@@ -102,7 +105,7 @@ def _is_group_query(content: object) -> bool:
     if cleaned.startswith(("/", "／")) or is_ai_request(cleaned):
         return True
     first = cleaned.split(None, 1)[0].casefold()
-    return (first in ALIASES or parse_operation(cleaned) is not None
+    return (first in ALIASES or is_restricted_card_command(cleaned) or parse_operation(cleaned) is not None
             or first in {"帮助", "help", "ヘルプ", "数据状态", "状态", "status", "状態"})
 
 
@@ -274,7 +277,7 @@ def context_key(message, target_id, group):
 
 
 async def reply_commands(message, target_id, group, commands, *, gate, repository,
-                         ai_parser, limit, sequencer, contexts):
+                         ai_parser, limit, sequencer, contexts, settings=None):
     """Coordinate arrivals and explicit receipts; SDK objects stay in this module."""
     key = context_key(message, target_id, group)
     operation = parse_operation(commands[0]) if len(commands) == 1 else None
@@ -309,7 +312,16 @@ async def reply_commands(message, target_id, group, commands, *, gate, repositor
                 async with contexts.lock(key):
                     await followup()
             return
-        replies, overflow = await prepare_commands(commands, gate, repository, ai_parser, limit)
+        async def prepare(command):
+            if settings is not None and is_restricted_card_command(command):
+                return await prepare_restricted_cards(
+                    gate, settings, command, kind="group" if group else "c2c",
+                    conversation_id=target_id, user_id=key.user if key else None,
+                    direct=len(commands) == 1,
+                )
+            return await gate.prepare(command, repository, ai_parser)
+
+        replies, overflow = await prepare_commands(commands, gate, repository, ai_parser, limit, prepare=prepare)
         await sequencer.wait_turn(ticket)
         candidates = [r for r in replies if r.context is not None]
         confirmed_candidate = None
@@ -421,7 +433,7 @@ def run_bot(app_id: str, app_secret: str, repository: SongRepository, settings: 
             await reply_commands(message, target_id, group, commands, gate=query_gate,
                                  repository=repository, ai_parser=ai_parser,
                                  limit=settings.multi_command_limit,
-                                 sequencer=reply_sequencer, contexts=contexts)
+                                 sequencer=reply_sequencer, contexts=contexts, settings=settings)
 
         async def _reply_group(self, message: GroupMessage) -> None:
             if notifier:

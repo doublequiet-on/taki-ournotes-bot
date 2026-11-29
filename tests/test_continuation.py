@@ -421,6 +421,30 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(plan.get('processing_hint',False))
         return plan
 
+    async def test_restricted_card_delivery_does_not_create_a_quote_or_continuation(self):
+        self.backend.settings = replace(
+            self.backend.settings,
+            haneoka_token_file=self.repo.cache_file.with_name("token"),
+            haneoka_restricted_group_ids=frozenset({"g1"}),
+        )
+        request = self.request("secret-card", 1)
+        request["body"] = "/查未公开卡 国际服 留影 98"
+        with patch("ournotes_bot.application.restricted_cards.read_restricted_cards",
+                   return_value=({"supportCardId": 98, "cardName": {"zh-CN": "合成未公开留影"}},)) as read:
+            plan = await self.prepare(request)
+            read.assert_called_once_with("intl", "support-cards", self.backend.settings.haneoka_token_file)
+        parts = self.backend.works[plan["delivery_id"]].prepared
+        self.assertEqual(len(parts), 1)
+        self.assertIn("合成未公开留影", parts[0].text)
+        self.assertIsNone(parts[0].context)
+        self.backend.gate.prepare.assert_not_awaited()
+        self.event(plan, "intent")
+        self.event(plan, "ack")
+        self.assertFalse(self.backend.conversations.anchors)
+        followup = await self.prepare(self.quote("quote-secret", 2, plan, body="/继续"))
+        self.assertFalse(followup["send_allowed"])
+        self.assertEqual(followup["parts"], [])
+
     async def test_group_images_use_five_slots_without_synthetic_intro_or_page_loss(self):
         pages=tuple(PreparedReply('page-'+str(i),image=b'fixture',context=self.context()) for i in range(6))
         self.backend.gate.prepare.return_value=PreparedReply('',pages=pages,context=self.context())
