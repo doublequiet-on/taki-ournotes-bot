@@ -1,9 +1,9 @@
 # L3
-# Input: Haneoka HTTPS URL, response cap, total timeout and optional card-read credential.
+# Input: Haneoka HTTPS URL, response cap, total timeout and optional resource-read credential.
 # Output: public_get bytes/headers; public_response status/bytes/headers, or ChartDataError.
 # Pos: Data / Sources Haneoka public HTTP facility; see ../L2-2.md.
-# Effects/Dependencies: Scoped connections, HTTPS only, no redirects; only anonymous reads may use a proxy.
-"""Same-origin transport for public reads and authorized card indexes."""
+# Effects/Dependencies: Scoped connections; HTTPS only, no redirects; only public requests may use a proxy.
+"""Same-origin transport for public requests and authenticated resource reads."""
 from __future__ import annotations
 
 import asyncio
@@ -74,14 +74,14 @@ def public_response(url, limit, timeout, *, header_retry=True, error_body=False)
     return _response(url, limit, timeout, header_retry=header_retry, error_body=error_body)
 
 
-def restricted_card_response(url, limit, timeout, token):
-    """Send a bearer credential directly to the Haneoka card index."""
-    parts = urlsplit(url)
-    if (not re.fullmatch(r"/api/v1/servers/(?:jp|intl)/(?:cards|support-cards)", parts.path)
-            or not re.fullmatch(r"release=r-[a-f0-9]{20}", parts.query)
-            or not re.fullmatch(r"hnk_[A-Za-z0-9_-]{43}", token)):
-        raise ChartDataError("Invalid Haneoka restricted card request")
-    return _response(url, limit, timeout, header_retry=False, error_body=False, token=token)
+def authorized_get(url, limit, timeout, token):
+    """Send the resource credential directly to the validated Haneoka origin."""
+    if not re.fullmatch(r"hnk_[A-Za-z0-9_-]{43}", token):
+        raise ChartDataError("Invalid Haneoka resource credential")
+    status, body, headers = _response(url, limit, timeout, header_retry=False, error_body=False, token=token)
+    if status != 200:
+        raise ChartDataError(f"Haneoka resource HTTP {status}")
+    return body, headers
 
 
 def _response(url, limit, timeout, *, header_retry, error_body, token=None):

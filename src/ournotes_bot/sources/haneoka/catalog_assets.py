@@ -2,7 +2,7 @@
 # Input: Catalog/static UI paths and a verified JP/intl release identity, or a pinned image URL.
 # Output: Allowlisted pinned image URLs and bounded, release-checked image bytes.
 # Pos: Sources / Haneoka Catalog assets; see ../L2-2.md.
-# Effects/Dependencies: Anonymous Haneoka GET only; no redirects or other-source retry.
+# Effects/Dependencies: Same-origin Haneoka GET; optional resource token; verifies release before return.
 
 from urllib.parse import parse_qs, urlsplit
 from contextlib import contextmanager
@@ -65,10 +65,16 @@ def is_catalog_asset(url):
         return False
 
 
-def download_asset(url, *, timeout=12):
+def download_asset(url, *, timeout=12, token_file=None):
+    """Download an allowlisted image, with optional resource authorization."""
     if not is_catalog_asset(url):
         raise ValueError("unverified Haneoka image URL")
-    raw, headers = public_get(url, 6_000_000, timeout)
+    if token_file is None:
+        raw, headers = public_get(url, 6_000_000, timeout)
+    else:
+        from .catalog_access import read_token
+        from .transport import authorized_get
+        raw, headers = authorized_get(url, 6_000_000, timeout, read_token(token_file))
     release = parse_qs(urlsplit(url).query)["release"][0]
     if headers.get("x-haneoka-release-id") != release or not headers.get("x-haneoka-source-id"):
         raise ValueError("Haneoka image release mismatch")

@@ -52,6 +52,11 @@ def read_flag(name: str, default: bool) -> bool:
     return default
 
 
+def haneoka_token_file() -> Path | None:
+    value = os.getenv("OURNOTES_HANEOKA_TOKEN_FILE", "").strip()
+    return Path(value).expanduser() if value else None
+
+
 def runtime_data_dir() -> Path:
     """Keep installed copies out of the package's potentially read-only directory."""
     if os.getenv("OURNOTES_RUNTIME_DATA_DIR"):
@@ -131,16 +136,10 @@ class Settings:
     hermes_pilot_group: str = ''
     hermes_compact_standby: bool = False
     haneoka_token_file: Path | None = None
-    haneoka_restricted_user_ids: frozenset[str] = frozenset()
-    haneoka_restricted_group_ids: frozenset[str] = frozenset()
 
     @classmethod
     def from_env(cls) -> "Settings":
         load_dotenv()
-        haneoka_token_path = os.getenv("OURNOTES_HANEOKA_TOKEN_FILE", "").strip()
-
-        def configured_ids(name):
-            return frozenset(value.strip() for value in os.getenv(name, "").split(",") if value.strip())
         standard_pilot = os.getenv("OURNOTES_HERMES_PILOT_GROUP", "").strip()
         compact_pilot = os.getenv("OURNOTES_HERMES_COMPACT_PILOT_GROUP", "").strip()
         configured_cache = os.getenv("OURNOTES_CACHE_FILE", "").strip()
@@ -244,7 +243,5 @@ class Settings:
             moenotes_open_history_file=open_history,
             chart_source=chart_source,
             data_source=data_source,
-            haneoka_token_file=Path(haneoka_token_path).expanduser() if haneoka_token_path else None,
-            haneoka_restricted_user_ids=configured_ids("OURNOTES_HANEOKA_RESTRICTED_USER_IDS"),
-            haneoka_restricted_group_ids=configured_ids("OURNOTES_HANEOKA_RESTRICTED_GROUP_IDS"),
+            haneoka_token_file=haneoka_token_file(),
         )

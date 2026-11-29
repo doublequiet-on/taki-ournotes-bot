@@ -118,55 +118,23 @@ class Session(Response):
 
 
 class HaneokaFacilityTests(unittest.TestCase):
-    def test_restricted_cards_pin_both_views_and_use_bearer_only_directly(self):
-        import json
+    def test_haneoka_credential_bypasses_proxy_and_never_reaches_other_origins(self):
         import os
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
-        from ournotes_bot.sources.haneoka.restricted_cards import read_restricted_cards
-
-        ident = release()
-        header = {"X-Haneoka-Release-Id": ident["releaseId"], "X-Haneoka-Source-Id": ident["sourceId"]}
-        calls = []
-        public_cards = {"1": {"cardId": 1}}
-        private_cards = {**public_cards, "2": {"cardId": 2, "prefix": "Authorized only"}}
-        responses = iter((ident, private_cards, public_cards))
-
-        class CardSession(Session):
-            def get(self, url, **kwargs):
-                calls.append((url, kwargs))
-                response = Response()
-                response.headers = header
-                response.chunks = (json.dumps(next(responses)).encode(),)
-                return response
 
         token = "hnk_" + "x" * 43
-        with TemporaryDirectory() as directory:
-            token_file = Path(directory) / "token"
-            token_file.write_text(token + "\n", encoding="ascii")
-            with patch("aiohttp.ClientSession", return_value=CardSession()), patch.dict(
-                    os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": "http://proxy.example:3128"}):
-                self.assertEqual(read_restricted_cards("jp", "cards", token_file), (private_cards["2"],))
-
-        self.assertEqual(calls[1][0], calls[2][0])
-        self.assertTrue(calls[1][0].endswith("?release=" + ident["releaseId"]))
-        self.assertEqual(calls[1][1]["headers"]["Authorization"], "Bearer " + token)
-        self.assertNotIn("proxy", calls[1][1])
-        for _, options in (calls[0], calls[2]):
-            self.assertNotIn("Authorization", options["headers"])
-            self.assertEqual(options["proxy"], "http://proxy.example:3128")
-        self.assertTrue(all(options["allow_redirects"] is False for _, options in calls))
-
-    def test_restricted_credential_cannot_reach_another_origin_or_endpoint(self):
-        query = "?release=r-" + "1" * 20
-        good_path = "/api/v1/servers/jp/cards"
-        for url in ("https://example.com" + good_path + query,
-                    transport.ORIGIN + "/api/v1/open/me" + query,
-                    transport.ORIGIN + good_path):
-            with self.subTest(url=url), patch("aiohttp.ClientSession") as session:
-                with self.assertRaises(ChartDataError):
-                    transport.restricted_card_response(url, 100, 1, "hnk_" + "x" * 43)
-                session.assert_not_called()
+        session = Session()
+        with patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": "http://proxy.example:3128"}), \
+             patch("aiohttp.ClientSession", return_value=session) as opened:
+            transport.authorized_get(transport.ORIGIN + "/api/v1/content-visibility", 100, 2, token)
+            self.assertEqual(session.options["headers"]["Authorization"], "Bearer " + token)
+            self.assertNotIn("proxy", session.options)
+            self.assertFalse(session.options["allow_redirects"])
+            with self.assertRaises(ChartDataError):
+                transport.authorized_get("https://outside.example/cards", 100, 2, token)
+            opened.assert_called_once()
+            transport.public_get(transport.ORIGIN + "/api/v1/servers/jp/cards", 100, 2)
+            self.assertNotIn("Authorization", session.options["headers"])
+            self.assertEqual(session.options["proxy"], "http://proxy.example:3128")
 
     def test_records_error_body_is_bounded_and_legacy_get_still_rejects(self):
         response = Session()

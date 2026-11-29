@@ -22,7 +22,7 @@ ChatStore 启动会删除缺少投影来源证明的旧回复、派生摘要及�
 
 定义一个 Taki 进程如何选择模式、获得配置并进入业务/平台运行，以及共享运行工具的使用边界。它是应用外壳的地图，不是业务剩余文件的收纳域。
 
-[restricted_cards.py](ournotes_bot/application/restricted_cards.py) 根据 QQ 实际会话核对独立授权和令牌文件，组织直接文字查询。受限结果不建立可续查上下文。
+可选的 Haneoka 令牌文件沿现有主资料接线进入 QQ、Koishi 与本地查询。配置方式见 [Haneoka 运行说明](../docs/HANEOKA_UNIFIED.md#授权资料)。
 
 ## Responsibilities
 

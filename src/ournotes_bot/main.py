@@ -59,7 +59,7 @@ def main() -> None:
 def run_local(args, settings):
     repository = SongRepository(settings.data_base, settings.cache_file, settings.cache_ttl_hours,
                                 chart_source=settings.chart_source,
-                                data_source=settings.data_source)
+                                data_source=settings.data_source, haneoka_token_file=settings.haneoka_token_file)
     from .sources.cutoff_history import configure_sources
     configure_sources(repository, settings)
     ai_parser = AIQueryParser(settings)

@@ -89,7 +89,6 @@ def command_kind(content: str) -> str:
 def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> bool:
     """Read-only entry recognition; no repository, model, quota or context access."""
     from ..commands import ALIASES, UNAVAILABLE_COMMANDS
-    from .restricted_cards import is_restricted_card_command
     specials = {"介绍", "about", "简介", "帮助", "help", "菜单", "指令", "ヘルプ",
                 "语言", "language", "言語", "调试数据", "数据状态", "状态", "版本", "status", "状態"}
     if explicit_chat(content, allow_leading_mentions=allow_leading_mentions):
@@ -100,7 +99,6 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
         if (head in ALIASES or head in UNAVAILABLE_COMMANDS
                 or head in {"查角色", "查卡池", "查活动", "一图流", "查竞技场", "查激奏舞台", "查激奏榜线", "event", "イベント"}
                 or (joined and joined[0] == "查角色")
-                or is_restricted_card_command(text)
                 or text.casefold() in specials or parse_operation(text) is not None or is_ai_request(text)):
             return True
     return False
@@ -155,7 +153,6 @@ class PreparedReply:
     keep_text_lines: bool = False
     image_commands: tuple[str, ...] = ()
     infographic_name: str | None = None
-    retain_context: bool = True
 
     @property
     def passive_slots(self):

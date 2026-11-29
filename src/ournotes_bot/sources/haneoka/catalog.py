@@ -1,14 +1,15 @@
 # L3
-# Input: Independent cache path, TTL and anonymous release-pinned Catalog responses.
+# Input: Public cache path, TTL and anonymous or authorized release-pinned Catalog responses.
 # Output: Bounded validated JP/intl derivatives, captured persistence facts and same-release Meta inputs.
 # Pos: Sources / Haneoka main Catalog orchestration; see ../L2-2.md.
-# Effects/Dependencies: Scoped GET, atomic source cache and two-slot derived cache (64 MiB); no foreign source retry.
+# Effects/Dependencies: Fixed-release GET; persists public snapshots only; authorized snapshots stay in memory.
 
 from __future__ import annotations
 
 import hashlib
 from copy import deepcopy
 import json
+import logging
 import math
 import os
 import re
@@ -22,11 +23,14 @@ from dataclasses import dataclass, fields, is_dataclass
 from urllib.parse import urlencode
 
 from ...data import DataError
+from .catalog_access import check_access
 from .catalog_records import convert, integer
 from .info_catalog import convert_info
 from ..json_validation import decode_json
 from .transport import ORIGIN, public_get, public_http_scope
 from .identity import resource_identity as identity, check_headers
+
+logger = logging.getLogger(__name__)
 
 SOURCE = ORIGIN + "/api/v1/servers/jp/"
 ENTITIES = {"songs": "musicId", "cards": "cardId", "support-cards": "supportCardId",
@@ -192,9 +196,12 @@ def added_since(previous, candidate):
 
 class CatalogRepository:
     def __init__(self, path, ttl_hours=6, *, fetch=public_get, clock=time.time,
-                 derived_cache_bytes=DERIVED_CACHE_BYTES):
+                 derived_cache_bytes=DERIVED_CACHE_BYTES, token_file=None):
         self.path, self.ttl = path, ttl_hours * 3600
         self.fetch, self.clock = fetch, clock
+        self.token_file = token_file
+        self._access_checked = token_file is None
+        self._saved_access = self._query_access = None
         self.saved = None
         self._query_snapshot = None
         self._saved_publication = None
@@ -284,6 +291,15 @@ class CatalogRepository:
         validate(saved, self.clock())
         return saved
 
+    def public_snapshot(self):
+        with self.lock:
+            if self._saved_access is None:
+                return self.saved
+            try:
+                return self._read()
+            except ERRORS:
+                return None
+
     def _write(self, saved):
         body = encoded(persistent_snapshot(saved))
         checksum = hashlib.sha256(body).hexdigest().encode("ascii")
@@ -301,8 +317,29 @@ class CatalogRepository:
         finally:
             temporary.unlink(missing_ok=True)
 
+    def _access(self):
+        if self.token_file is None:
+            return None
+        try:
+            return check_access(self.token_file)
+        except ERRORS:
+            logger.warning("Haneoka 授权不可用，读取公开目录")
+            return None
+
+    def _discard_old_query_view(self, view):
+        if self._query_access is not None and self._query_access != view:
+            self._query_snapshot = self._query_publication = self._query_access = None
+
+    def _collect_visible(self, access):
+        if access is not None:
+            try:
+                return self._collect(access.fetcher()), access.key
+            except ERRORS:
+                logger.warning("Haneoka 授权目录刷新失败，读取公开目录")
+        return self._collect(), None
+
     @public_http_scope()
-    def _collect(self):
+    def _collect(self, authorized_fetch=None):
         started, total = time.monotonic(), 0
         budget_lock = threading.Lock()
         identities, documents = {}, {}
@@ -315,7 +352,8 @@ class CatalogRepository:
             query += [("id", key) for key in ids]
             query.extend(page)
             url = f"{ORIGIN}/api/v1/servers/{server}/{resource}?{urlencode(query)}"
-            raw, headers = self.fetch(url, 8_000_000, 20)
+            fetch = authorized_fetch if authorized_fetch is not None and ident else self.fetch
+            raw, headers = fetch(url, 8_000_000, 20)
             with budget_lock:
                 total += len(raw)
                 if len(raw) > 8_000_000 or total > MAX_DOWNLOAD_BYTES:
@@ -425,21 +463,26 @@ class CatalogRepository:
     def current_with_info(self):
         """Request-local current data: successful identity check, never stale fallback."""
         with self.lock:
+            access = self._access()
+            view = access.key if access else None
             current = self.probe_identities()
-            if self.saved is not None and self.saved['identities'] == current:
+            if self.saved is not None and self._saved_access == view and self.saved['identities'] == current:
                 result = self._saved_result()
                 publication = self._saved_publication
-            elif self._query_snapshot is not None and self._query_snapshot['identities'] == current:
+            elif (self._query_snapshot is not None and self._query_access == view
+                  and self._query_snapshot['identities'] == current):
                 publication = self._query_publication
                 if publication is None or publication.snapshot is not self._query_snapshot:
                     publication, result = self._new_publication(self._query_snapshot)
                 else:
                     result = self._derived(publication)
             else:
-                publication, result = self._new_publication(self._collect())
+                candidate, view = self._collect_visible(access)
+                publication, result = self._new_publication(candidate)
             # The request and background slots share a publication only when they
             # actually capture the same validated snapshot, not merely a label.
             self._query_snapshot = publication.snapshot
+            self._query_access = view
             if self._query_publication is not publication:
                 self._query_publication = publication
                 self._limit_derived(publication)
@@ -461,7 +504,7 @@ class CatalogRepository:
             result_code = None
             stage = 'identity' if not force else 'catalog'
             try:
-                if not force:
+                if not force and self.token_file is None:
                     current = self.probe_identities()
                     same = before is not None and all(
                         all(before['identities'][s][k] == current[s][k] for k in ('releaseId','sourceId')) for s in ('jp','intl'))
@@ -513,24 +556,36 @@ class CatalogRepository:
                     self._durable_fetched_at = self.saved["fetched_at"]
                 self._durable_initialized = True
             now = self.clock()
-            if not refresh and self.saved and 0 <= now - self.saved["fetched_at"] < self.ttl:
+            if (not refresh and self._access_checked and self.saved
+                    and 0 <= now - self.saved["fetched_at"] < self.ttl):
                 result = self._saved_result(stale=self.state == "stale")
                 if self.state not in {"unsaved", "stale"}:
                     self.state = "cached"
                 return self._publication(result)
             try:
-                candidate = self._collect()
-                candidate["change_summary"] = added_since(self.saved, candidate)
+                candidate, view = self._collect_visible(self._access())
+                previous = self.saved if self._saved_access == view else None
+                candidate["change_summary"] = added_since(previous, candidate)
                 publication, result = self._new_publication(candidate)
                 # Commit source and derivatives together only after validation.
                 self.saved, self._saved_publication = candidate, publication
+                self._saved_access, self._access_checked = view, True
+                self._discard_old_query_view(view)
                 self._limit_derived(publication)
             except ERRORS as exc:
+                # Missing or expired authorization never falls back to private data.
+                self._discard_old_query_view(None)
+                if self._saved_access is not None:
+                    self.saved = self.public_snapshot()
+                    self._saved_access = self._saved_publication = None
                 if self.saved is None:
+                    self.state = "unknown"
                     raise DataError("Haneoka 主资料同步失败，且无已验证缓存") from exc
                 self.state = "stale"
                 return self._publication(self._saved_result(stale=True))
             self.state = "fresh"
+            if self._saved_access is not None:
+                return self._publication(result)
             try:
                 self._write(candidate)
             except ERRORS:
