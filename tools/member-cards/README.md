@@ -43,4 +43,4 @@ node render.cjs examples/card-73.json out/ave-73.png
 
 两团共用同一入口。例如 `node render.cjs examples/card-69.json out/ikka-69.png` 和 `node render.cjs examples/card-65.json out/millsage-65.png`。运行 `node millsage/verify.cjs` 可检查 16、65、71 三张卡的文字边界、技能档位和实际字体。素材下载地址、校验值和卡框配色见 examples/media.json。一家的卡名使用素材集市社会体，栏标题使用快看世界体 1.4。
 
-[一家 69 号预览](previews/card-69.png) · [millsage 65 号预览](previews/card-65.png)
+[一家 69 号预览](previews/card-69.png) · [millsage 65 号预览](previews/card-65.png) · [70、64、73 号改前改后对照](previews/final-review.jpg)
