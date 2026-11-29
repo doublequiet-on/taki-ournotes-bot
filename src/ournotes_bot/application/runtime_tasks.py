@@ -43,10 +43,11 @@ async def finish_thread(function, *args):
 
 
 class RuntimeTasks:
-    def __init__(self, repository, settings, knowledge=None, infographic=None):
+    def __init__(self, repository, settings, knowledge=None, infographic=None, *, refresh_catalog_on_start=False):
         self.repository = repository
         self.knowledge = knowledge
         self.infographic = infographic
+        self.refresh_catalog_on_start = refresh_catalog_on_start
         self.tasks = []
         self.named_tasks = {}
         self.closing = False
@@ -81,11 +82,12 @@ class RuntimeTasks:
                         consecutive_failures=current.get('consecutive_failures',0)+1)
                 raise
 
-    async def loop(self, function, interval, aligned=False):
+    async def loop(self, function, interval, aligned=False, *, immediate=False):
         name=function.__name__
         try:
             while True:
-                delay=interval-time.time()%interval if aligned else 0
+                delay=interval-time.time()%interval if aligned and not immediate else 0
+                immediate=False
                 with self.observation_lock:
                     self.observations.setdefault(name,{})['next_run_at']=time.time()+delay
                 if delay:await asyncio.sleep(delay)
@@ -148,7 +150,8 @@ class RuntimeTasks:
             if old is not None and not old.done():
                 unchanged.append(name);continue
             if old is not None and not old.cancelled():old.exception()
-            self.named_tasks[name]=asyncio.create_task(self.loop(function,interval,aligned));restored.append(name)
+            self.named_tasks[name]=asyncio.create_task(self.loop(function,interval,aligned,
+                immediate=name=='catalog' and self.refresh_catalog_on_start));restored.append(name)
         if self.sampler:
             old=self.named_tasks.get('sampling')
             if old is None or old.done():
