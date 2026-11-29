@@ -11,7 +11,7 @@ from .transport import ORIGIN, public_get, public_http_scope, restricted_card_re
 
 _CARD_IDS = {"cards": "cardId", "support-cards": "supportCardId"}
 _INDEX_BYTES = 8_000_000
-_TIMEOUT = 6
+_TIMEOUT = 12
 
 
 class CardAccessDenied(ChartDataError):
