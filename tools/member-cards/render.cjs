@@ -39,6 +39,47 @@ function serve(route, html, mediaDirectory, bandId) {
   return route.fulfill({path:file,contentType:type});
 }
 
+// Fit a short overrun beside the role label once the theme and its fonts are ready.
+function fitLeaderHeading() {
+  const head = document.querySelector('.skills article[data-skill-role="队长"] .skillhead');
+  const title = head?.querySelector('h3');
+  const role = head?.querySelector('.kind');
+  if (!title) return;
+  const size = parseFloat(getComputedStyle(title).fontSize);
+  const original = title.style.fontSize;
+  const text = document.createRange();
+  text.selectNodeContents(title);
+  const fits = () => {
+    const rects = Array.from(text.getClientRects()).filter(rect => rect.width > 0);
+    const line = role?.getBoundingClientRect() ?? rects[0];
+    const right = title.parentElement.getBoundingClientRect().right;
+    return line && rects.every(rect => rect.top < line.bottom && rect.bottom > line.top &&
+      rect.right <= right + 0.5);
+  };
+  if (fits()) return;
+  for (let next = size - 0.25; next >= Math.max(14, size * 0.82); next -= 0.25) {
+    title.style.fontSize = next + 'px';
+    if (fits()) return;
+  }
+  title.style.fontSize = original;
+}
+
+// Reveal the continuous leadwork in the gutters after the final column widths are set.
+function shadeMillsageGlass() {
+  const glass = document.querySelector('.window-glass');
+  const bounds = glass.getBoundingClientRect();
+  const layers = ['linear-gradient(#0004, #0004)'];
+  for (const row of glass.querySelectorAll('.sequence')) {
+    const cells = Array.from(row.children, cell => cell.getBoundingClientRect());
+    for (let i = 1; i < cells.length; i++) {
+      const x = (cells[i - 1].right + cells[i].left) / 2 - bounds.left;
+      const y = (cells[i].top + cells[i].bottom) / 2 - bounds.top;
+      layers.push(`radial-gradient(ellipse 18px 21px at ${x}px ${y}px, black 30%, transparent)`);
+    }
+  }
+  glass.style.setProperty('--lead-mask', layers.join(', '));
+}
+
 async function render(input, output, mediaDirectory = path.join(__dirname,'.cache'), inspect) {
   const card = JSON.parse(fs.readFileSync(input,'utf8'));
   const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
@@ -72,6 +113,8 @@ async function render(input, output, mediaDirectory = path.join(__dirname,'.cach
         if (!entry.querySelector('.relation-banner')) throw Error('Missing banner: '+entry.textContent);
       }
     });
+    await page.evaluate(fitLeaderHeading);
+    if (card.bandId === 4) await page.evaluate(shadeMillsageGlass);
     if (missing.length) throw Error('Missing preview resources: '+missing.join(', '));
     const count = card.relations.events.length + card.relations.gachas.length;
     const panels = await page.locator('main > section').count();

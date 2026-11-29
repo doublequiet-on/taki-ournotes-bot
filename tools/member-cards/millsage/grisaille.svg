@@ -9,18 +9,7 @@
       <path d="M8 0V144" stroke="#95929d" stroke-width="1.25"/>
       <path d="M11 0V144" stroke="#e2cfa8"/>
       <path d="M3 55L7 51M3 114L7 118" stroke="#aca3b1" stroke-width=".7"/>
-      <g stroke="#938c96" stroke-width=".65" stroke-linejoin="round">
-        <path d="M8 96C24 77 23 57 10 46Q17 61 15 72Q10 87 8 96Z" fill="#c2c9c6" opacity=".46"/>
-        <path d="M16 75C17 65 24 59 32 58C30 64 24 73 16 75Z" fill="#c6d4d5" opacity=".58"/>
-        <path d="M19 66Q12 65 8 54Q16 55 19 66Z" fill="#dacbd8" opacity=".7"/>
-        <path d="M16 76Q22 68 29 61M17 62L10 56" fill="none" opacity=".55"/>
-      </g>
     </g>
   </defs>
-  <g fill="none" stroke="#aaa0af" stroke-linejoin="round">
-    <path d="M8 0L86 72L140 15L194 72L272 0M8 144L86 72L140 129L194 72L272 144" opacity=".075" stroke-width=".7"/>
-    <path d="M86 0V144M194 0V144" opacity=".18" stroke-width="1"/>
-  </g>
-  <path d="M8 0L86 72L8 144ZM194 72L272 0V144Z" fill="#cfc7dc" opacity=".045"/>
   <use href="#margin"/><use href="#margin" transform="translate(280 144) rotate(180)"/>
 </svg>

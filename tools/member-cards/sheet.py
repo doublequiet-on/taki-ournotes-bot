@@ -61,6 +61,9 @@ def related(card, *, event_dates=False, caption_pool_ids=True, legacy_calendar_l
             millsage = card["bandId"] == 4
             if millsage:
                 title = birthday_title(title)
+            role = rec.get("role")
+            if millsage and not event and role == "当期精选":
+                role = None
             print_note = millsage and not event and (rec.get("role") or rec.get("isReward"))
             stub = ikka and not event and not pool_list and not photo_id
             caption_text = title if stub or photo_id else (title + serial if mew or millsage else serial + title)
@@ -80,14 +83,16 @@ def related(card, *, event_dates=False, caption_pool_ids=True, legacy_calendar_l
             roles = []
             if rec.get("isReward"):
                 roles.append(rec.get("rewardLabel", "活动奖励"))
-            if rec.get("role") and not group_bonus and rec["role"] not in roles:
-                roles.append(rec["role"])
+            if role and not group_bonus and role not in roles:
+                roles.append(role)
             if roles:
                 role_text = escape("、".join(roles))
                 if print_note:
                     pieces.append(f'<p class="event-role print-note"><span>{role_text}</span>{serial}</p>')
                 else:
                     pieces.append(f'<p class="event-role">{role_text}</p>')
+            elif print_note:
+                pieces.append(f'<p class="print-note">{serial}</p>')
             targets = []
             for key, target_label in (("attributes","属性"), ("bands","乐队")):
                 items = rec.get("targets", {}).get(key, [])
@@ -153,9 +158,7 @@ def millsage_numbers(c):
     specimen = specimen.replace('href="lily-field.svg#', 'href="/millsage/lily-field.svg#')
     g = c["cultivation"]
     return f'''<section class="numbers"><div class="stats">
-      <header class="specimen-heading"><h2>等级基础值</h2><div class="specimen-key">
-        <span class="key-max">Lv.{c["maxLevel"]}</span><span>Lv.1</span>
-      </div></header>
+      <header class="specimen-heading"><h2>等级基础值</h2><span class="specimen-key"><span>Lv.{c["maxLevel"]}</span><span>Lv.1</span></span></header>
       <svg class="lily-readings" viewBox="-3 -67 246 332" role="group" aria-label="百合压花上的属性与培养值">
         {specimen}
         <defs>

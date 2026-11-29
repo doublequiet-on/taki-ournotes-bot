@@ -10,25 +10,14 @@
          share their positions with the leadwork below the springing. -->
     <path id="side" d="M2 98V93A77 77 0 0 1 44 25A77 77 0 0 1 86 93V98"/>
     <path id="middle" d="M86 98V93A106 106 0 0 1 140 2A106 106 0 0 1 194 93V98"/>
-    <g id="bud" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M0 16C-.4 7-1 1 0-8M0 7Q-8 2-13-2M0 3Q6-1 11-7"
-            fill="none" stroke="#77767b" stroke-width="1"/>
-      <path d="M-1 5C-11 4-16-2-16-10C-9-9-2-6-1 5Z" fill="#c4cfd0" stroke="#88878c" stroke-width=".7"/>
-      <path d="M1 1C1-8 7-13 14-15C15-8 10-1 1 1Z" fill="#d9cbd5" stroke="#8d858c" stroke-width=".7"/>
-      <path d="M0-6C-6-12-4-18 0-24C5-18 5-12 0-6Z" fill="#f1e4c8" stroke="#948977" stroke-width=".7"/>
-      <path d="M-13-7Q-7-4-2 3M11-12L2-1M0-20V-9" fill="none" stroke="#8c8786" stroke-width=".65"/>
-    </g>
     <g id="side-detail" fill="none">
       <path d="M5 98V93A74 74 0 0 1 44 29A74 74 0 0 1 83 93V98" stroke="url(#border)" stroke-width="4.2"/>
       <path d="M8 98V93A70 70 0 0 1 44 32A70 70 0 0 1 80 93V98"
             stroke="#95929d" stroke-width="1.25"/>
       <path d="M11 98V93A66 66 0 0 1 44 36A66 66 0 0 1 77 93V98" stroke="#e2cfa8"/>
-      <path d="M11 86Q16 69 25 72Q23 61 31 55M77 86Q72 69 63 72Q65 61 57 55"
-            stroke="#a29aa1" stroke-width="1.3"/>
-      <path d="M23 53L29 56M33 42L37 48M65 53L59 56M55 42L51 48" stroke="#9d9398" stroke-width=".85"/>
-      <path d="M44 37Q50 44 44 50Q38 44 44 37Z" fill="#d1c2d6" stroke="#99959f" stroke-width=".7"/>
-      <use href="#bud" transform="translate(44 79) scale(.89)"/>
-      <path d="M44 94Q38 98 31 98M44 94Q50 98 57 98" stroke="#b5afb3" stroke-width=".7"/>
+      <!-- Three pieces cut to the inner arch. The lead meets the jambs. -->
+      <path d="M44 36Q56 43 63 53L44 72L25 53Q33 42 44 36Z" fill="#e9e1eb" fill-opacity=".57"/>
+      <path d="M25 53L44 72L63 53M44 72V98" stroke="#a59ba7" stroke-width=".85"/>
     </g>
     <linearGradient id="stone" x2=".75" y2="1">
       <stop stop-color="#c7bfce"/><stop offset=".48" stop-color="#fffdf5"/><stop offset=".82" stop-color="#e1dae5"/><stop offset="1" stop-color="#fffbfa"/>

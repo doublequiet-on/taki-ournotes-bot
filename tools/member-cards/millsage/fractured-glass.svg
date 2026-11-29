@@ -42,6 +42,11 @@
     <path d="M188 275L214 268L227 262L215 269.3Z"/>
     <path d="M127 345L143 333L152 330L144 334.6Z"/>
   </g>
+  <!-- Only the facets tipped into the window catch a hard, cool reflection. -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M9 78.6L22.9 72.6L28.6 66.3M206 83.5L211 82.6L225 77.3" stroke="#7796ab" stroke-width="1.05"/>
+    <path d="M9.2 77.9L22.5 72L28.3 65.8M206 82.8L210.7 82L224.7 76.6" stroke="#f9ffff" stroke-width="1.35"/>
+  </g>
   <g fill="none" stroke="#888698" stroke-opacity=".46" stroke-width=".37">
     <path d="M1 65L18 60L37 48L51 44.5L65 37L80 33"/>
     <path d="M2 81L12 79L23 74L35 59L49 53"/>

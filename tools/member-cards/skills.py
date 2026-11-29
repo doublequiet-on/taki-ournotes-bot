@@ -159,8 +159,16 @@ def title_text(title):
 
 def skill_name(skill, band):
     # Keep actual names intact. Mark only the natural break points inside them.
+    band_phrase = re.escape(band)
+    if band == "millsage" and skill.get("role") == "队长":
+        band_phrase = r"(?:[^\s＆&]+\s*[＆&]\s*)?" + band_phrase
+    # The narrow millsage window can break before the complete bracketed qualifier.
+    trigger = ""
+    if band != "millsage" and skill.get("role") == "队长":
+        trigger = (r'|[&＆]?(?:演出|激奏)技能【[^】]+】'
+                   r'|[&＆]?(?:红赤|琉金|翡翠|绀碧|紫苑)(?:表演|技巧|形象)值[,，]')
     units = re.compile(
-        re.escape(band) + r'|&?(?:全部能力|表演|技巧|形象)值UP|&?激奏技能|激奏COMBO数'
+        band_phrase + trigger + r'|&?(?:全部能力|表演|技巧|形象)值UP|&?激奏技能|激奏COMBO数'
         r'|抽选条|累积量UP|获得量UP|&?(?:翡翠|琉金)以外|【[^】]+】|[（(][^）)]+[）)]'
     )
     value = skill['name']

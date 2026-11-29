@@ -33,7 +33,6 @@ function applyFacts(facts) {
   for (const [i, article] of articles.entries()) {
     const original = facts.articles[i];
     const head = article.querySelector('.skillhead');
-    head.querySelector('h3').textContent = original.name;
     const icon = article.querySelector('.skill-icon');
     article.replaceChildren(...[icon, head].filter(Boolean));
     const body = document.createElement('div');
