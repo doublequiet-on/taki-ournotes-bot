@@ -3,11 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const render = require('./render.cjs');
 
-const args = process.argv.slice(2);
-const phone = args.includes('--phone');
-const [outPath, mediaPath] = args.filter(arg => arg !== '--phone');
-const output = path.resolve(outPath || path.join(__dirname, 'out', 'skill-checks'));
-const media = path.resolve(mediaPath || path.join(__dirname, '.cache'));
+const output = path.resolve(process.argv[2] || path.join(__dirname, 'out', 'skill-checks'));
+const media = path.resolve(process.argv[3] || path.join(__dirname, '.cache'));
 
 async function checkCard(id, scenario, change, inspect) {
   const card = JSON.parse(fs.readFileSync(path.join(__dirname, 'examples', 'card-' + id + '.json'), 'utf8'));
@@ -19,7 +16,7 @@ async function checkCard(id, scenario, change, inspect) {
     assert.equal(await article.count(), 1);
     assert.equal(await article.locator('h3').textContent(), skill.name);
     await inspect(article, skill);
-  }, {phone});
+  });
 }
 
 async function main() {
@@ -29,17 +26,6 @@ async function main() {
     skill.clauses[1].condition = '编入同属性成员时，' + skill.clauses[1].condition;
     return skill;
   }, async (article, skill) => {
-    if (phone) {
-      const conditions = article.locator('.phone-effects > p');
-      const tables = article.locator('.phone-levels');
-      assert.equal(await conditions.count(), skill.clauses.length);
-      for (const [i, clause] of skill.clauses.entries()) {
-        assert.ok(await conditions.nth(i).isVisible());
-        assert.equal(await conditions.nth(i).innerText(), clause.condition);
-        assert.deepEqual(await tables.nth(i).locator('tbody td').allTextContents(), clause.values);
-      }
-      return;
-    }
     const rows = article.locator('.effect');
     assert.equal(await rows.count(), skill.clauses.length);
     for (const [i, clause] of skill.clauses.entries()) {
@@ -55,13 +41,13 @@ async function main() {
     skill.sourceTexts = skill.sourceTexts.map(text => text.replaceAll('\n', ' '));
     return skill;
   }, async (article, skill) => {
-    const groups = article.locator(phone ? '.phone-verbatim' : '.source-group');
+    const groups = article.locator('.source-group');
     assert.equal(await groups.count(), 5);
     for (const [i, text] of skill.sourceTexts.entries()) {
       const group = groups.nth(i);
-      const condition = group.locator(phone ? 'p' : '.condition');
+      const condition = group.locator('.condition');
       assert.ok(await condition.isVisible());
-      assert.equal(await group.locator(phone ? 'b' : '.source-level').innerText(), 'Lv.' + (i + 1) + (phone ? '' : ' 原文'));
+      assert.equal(await group.locator('.source-level').innerText(), 'Lv.' + (i + 1) + ' 原文');
       assert.equal(await condition.innerText(), text);
     }
   });

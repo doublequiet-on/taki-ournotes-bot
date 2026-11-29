@@ -15,7 +15,7 @@ function serve(route, html, mediaDirectory, bandId) {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
   if (url.pathname === '/') return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
-  const roots = {base:'base',ave:'ave',mewtype:'mewtype',millsage:'millsage',ikka:'ikka',phone:'phone','type-study':'type-study',media:mediaDirectory,
+  const roots = {base:'base',ave:'ave',mewtype:'mewtype',millsage:'millsage',ikka:'ikka','type-study':'type-study',media:mediaDirectory,
     fontsource:'node_modules/@fontsource-variable'};
   let file;
   if (url.pathname === '/fonts.css') file = path.join(__dirname,'fonts.css');
@@ -39,11 +39,11 @@ function serve(route, html, mediaDirectory, bandId) {
   return route.fulfill({path:file,contentType:type});
 }
 
-async function render(input, output, mediaDirectory = path.join(__dirname,'.cache'), inspect, {phone = false} = {}) {
+async function render(input, output, mediaDirectory = path.join(__dirname,'.cache'), inspect) {
   const card = JSON.parse(fs.readFileSync(input,'utf8'));
   const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const document = JSON.parse(execFileSync(python, ['-B',path.join(__dirname,'sheet.py'),path.resolve(input),
-    ...(card.bandId === 5 ? ['--bonus-breakdown','--simple-sweep'] : []), ...(phone ? ['--phone'] : [])],
+    ...(card.bandId === 5 ? ['--bonus-breakdown','--simple-sweep'] : [])],
     {encoding:'utf8',maxBuffer:8*1024*1024}));
   let browser;
   try {
@@ -72,29 +72,23 @@ async function render(input, output, mediaDirectory = path.join(__dirname,'.cach
         if (!entry.querySelector('.relation-banner')) throw Error('Missing banner: '+entry.textContent);
       }
     });
+    if (missing.length) throw Error('Missing preview resources: '+missing.join(', '));
     const count = card.relations.events.length + card.relations.gachas.length;
     const panels = await page.locator('main > section').count();
     if (panels !== (count ? 3 : 2)) throw Error('Wrong fold count');
-    if (phone) {
-      await page.addStyleTag({url:'/phone/layout.css'});
-      await page.evaluate(require('./phone/layout.cjs'), {card, receipt:document.phone});
-      target = page.locator('.phone-card');
-    }
     await inspect?.(page, card);
     const png = await target.screenshot({animations:'disabled'});
-    if (missing.length) throw Error('Missing preview resources: '+missing.join(', '));
     fs.mkdirSync(path.dirname(path.resolve(output)),{recursive:true});
     fs.writeFileSync(output,png);
-    console.log('Card',card.id,'·',phone ? 'phone' : panels+' folds','·',png.readUInt32BE(16),'×',png.readUInt32BE(20),output);
+    console.log('Card',card.id,'·',panels,'folds ·',png.readUInt32BE(16),'×',png.readUInt32BE(20),output);
   } finally {
     await browser?.close();
   }
 }
 
 if (require.main === module) {
-  const args = process.argv.slice(2);
-  const [input,output,media] = args.filter(arg=>arg!=='--phone');
-  if (!input || !output) throw Error('Usage: node render.cjs CARD.json OUTPUT.png [MEDIA_DIRECTORY] [--phone]');
-  render(input,output,media,undefined,{phone:args.includes('--phone')}).catch(error=>{console.error(error);process.exitCode=1;});
+  const [input,output,media] = process.argv.slice(2);
+  if (!input || !output) throw Error('Usage: node render.cjs CARD.json OUTPUT.png [MEDIA_DIRECTORY]');
+  render(input,output,media).catch(error=>{console.error(error);process.exitCode=1;});
 }
 module.exports = render;
