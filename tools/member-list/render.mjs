@@ -3,6 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
+import {PNG} from 'pngjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const origin = 'http://preview.invalid';
@@ -20,6 +21,7 @@ for (const id of ids) {
   if (cards[id]?.id !== id) throw Error('Missing member card: ' + id);
 }
 const count = Math.max(...sample.people.map(person => person.ids.length));
+const frames = new Set(ids.map(id => 'frame-' + cards[id].rarity + '.png'));
 const width = Math.max(320, 108 + count * 117 + (count - 1) * 4);
 const source = path.join(root, '.cache/haneoka');
 const bundle = await build({
@@ -71,9 +73,12 @@ try {
     const local = url.origin === origin && resource(url.pathname);
     if (local) {
       try {
-        return await route.fulfill({body: await readFile(local[0]), contentType: local[1]});
+        const body = await readFile(local[0]);
+        // Chromium can paint a partial PNG when the frame write stopped inside IDAT.
+        if (local[1] === 'image/png' && frames.has(path.basename(local[0]))) PNG.sync.read(body);
+        return await route.fulfill({body, contentType: local[1]});
       } catch (error) {
-        failures.push(error.message);
+        failures.push(url.pathname + ': ' + error.message);
       }
     }
     failures.push(url.href);
@@ -88,7 +93,7 @@ try {
   });
   if (failures.length) throw Error(failures.join('\n'));
   await mkdir(path.dirname(path.resolve(output)), {recursive: true});
-  await page.locator('#sheet').screenshot({path: output, animations: 'disabled'});
+  await page.locator('#sheet').screenshot({path: output, type: 'png', animations: 'disabled'});
   console.log(`${key}: ${sample.people.length} members, ${ids.length} cards → ${output}`);
 } finally {
   await browser.close();

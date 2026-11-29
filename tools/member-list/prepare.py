@@ -3,6 +3,7 @@ from argparse import ArgumentParser
 from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -12,6 +13,18 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".cache"
+
+
+def replace_file(target, data):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = NamedTemporaryFile(dir=target.parent, delete=False)
+    temp_path = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(data)
+        temp_path.replace(target)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def fetch(entry):
@@ -24,10 +37,7 @@ def fetch(entry):
     if actual != digest:
         hint = " Supply the original sample PNG with --media-dir." if target.parent == CACHE / "media" else ""
         raise ValueError(f"{target.name}: expected SHA-256 {digest}, got {actual} from {url}.{hint}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        tmp.write(data)
-    Path(tmp.name).replace(target)
+    replace_file(target, data)
 
 
 def stretch_sprite(image, size):
@@ -66,7 +76,9 @@ def prepare_frames(media, gradients):
         frame = Image.new("RGBA", outline.size)
         frame.alpha_composite(face, (2, 2))
         frame.alpha_composite(outline)
-        frame.save(media / f"frame-{rarity}.png")
+        output = BytesIO()
+        frame.save(output, format="PNG")
+        replace_file(media / f"frame-{rarity}.png", output.getvalue())
 
 
 def main():
