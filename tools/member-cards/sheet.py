@@ -11,7 +11,7 @@ import sys
 
 from event_calendar import event_window
 from seats import compact_bonus_items, cultivation_breakdown, ruler_row
-from skills import original_effects, relation_name, sections, skill_effects, skill_name, title_text
+from skills import original_effects, phone_effects, relation_name, sections, skill_effects, skill_name, title_text
 
 GEAR = {1: "mic", 2: "ultratone", 3: "potbelly", 4: "bass", 5: "snare",
         11: "arale", 12: "nonoka", 13: "ritsu", 14: "miyako", 15: "yuno",
@@ -263,7 +263,7 @@ def numbers(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, 
     return '<section class="numbers">' + table + '</section>' + gains
 
 
-def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, itemized=False, debut_calendar=False,
+def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, itemized=False, debut_calendar=False, phone=False,
          caption_pool_ids=True, legacy_calendar_labels=False):
     band, member = c["bandId"], c["characterId"]
     if band not in (1, 2, 3, 4, 5) or member not in range((band-1)*5+1, band*5+1):
@@ -322,7 +322,9 @@ def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, ite
         corner = '<div class="host-corner"><img class="maru" src="/mewtype/maru-edge.svg" alt="丸君"></div>'
     articles = []
     facts = []
+    phone_bodies = []
     for s in c["skills"]:
+        groups = None
         if band in (2, 3):
             texts = s["sourceTexts"]
             if len(texts) != 5 or not all(texts):
@@ -332,9 +334,12 @@ def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, ite
             effects = original_effects(dict(groups=groups))
         else:
             effects = skill_effects(s, s.get("annotation"), band_id=band, language="zh")
+        name = skill_name(s,c["band"])
+        if phone:
+            phone_bodies.append(dict(name=name, effects=phone_effects(s, groups)))
         icon = img("skill-icon", s["icon"])
         role = escape(s["role"])
-        name_html = f'<h3>{skill_name(s,c["band"])}</h3>'
+        name_html = f'<h3>{name}</h3>'
         kind = f'<span class="kind">{role}</span>'
         if millsage:
             heading = f'<div class="skillhead"><span class="role-label">{icon}</span><div>{kind}{name_html}</div></div>'
@@ -405,7 +410,10 @@ def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, ite
     stylesheets = ''.join(f'<link rel="stylesheet" href="/{file}">' for file in styles)
     script = "mewtype" if mew else "base"
     html = f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">{stylesheets}</head><body>{body}<script src="/{script}/fit-folds.js"></script></body></html>'
-    return dict(html=html, articles=facts)
+    result = dict(html=html, articles=facts)
+    if phone:
+        result["phone"] = dict(skills=phone_bodies, relations=links, title=title_text(c["title"]))
+    return result
 
 
 if __name__ == "__main__":
@@ -413,4 +421,4 @@ if __name__ == "__main__":
                           free_sweep="--free-sweep" in sys.argv[2:], compact_bonuses="--simple-sweep" in sys.argv[2:],
                           itemized="--bonus-breakdown" in sys.argv[2:], debut_calendar="--debut-calendar" in sys.argv[2:],
                           caption_pool_ids="--legacy-pool-ids" not in sys.argv[2:],
-                          legacy_calendar_labels="--legacy-calendar-labels" in sys.argv[2:])))
+                          legacy_calendar_labels="--legacy-calendar-labels" in sys.argv[2:], phone="--phone" in sys.argv[2:])))
