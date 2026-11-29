@@ -97,7 +97,7 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("51", bot.capture_source_snapshot()["documents"]["jp"]["cards"])
         self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
         with patch.object(self.repo, "_read_public_snapshot", return_value=None):
-            artwork = bot.capture_source_snapshot(ensure_current=True)
+            artwork = bot.capture_source_snapshot()
         self.assertNotIn("51", artwork["documents"]["jp"]["cards"])
         self.assertEqual(self.path.read_bytes(), public_bytes)
 

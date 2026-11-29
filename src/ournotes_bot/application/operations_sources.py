@@ -29,7 +29,7 @@ class SourceOperations:
 
     def snapshot(self, params):
         require(self.target() == params['snapshot'], 'ops_snapshot_changed', 409)
-        saved = self.repository.capture_source_snapshot(ensure_current=True)
+        saved = self.repository.capture_source_snapshot()
         require(saved is not None, 'ops_catalog_unavailable', 409)
         require({k:saved['identities'][s]['releaseId'] for k,s in (('data_version','jp'),('text_version','intl'))} == params['snapshot'],
                 'ops_snapshot_changed', 409)
