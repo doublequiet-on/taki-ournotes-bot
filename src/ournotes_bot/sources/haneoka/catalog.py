@@ -87,6 +87,7 @@ class CatalogPublication:
     snapshot: dict
     fingerprint: str
     variants: dict
+    authorized: bool
 
 
 def retained_size(*roots):
@@ -245,10 +246,12 @@ class CatalogRepository:
             self._derived_bypasses += 1
             self._derived_bytes = retained_size(*(p.variants for p in publications if p.variants))
 
-    def _new_publication(self, snapshot, *, stale=False):
+    def _new_publication(self, snapshot, *, stale=False, authorized=False):
         result = validate(snapshot, self.clock(), stale=stale)
         self._derived_builds += 1
-        return CatalogPublication(snapshot, hashlib.sha256(encoded(snapshot)).hexdigest(), {stale: result}), result
+        publication = CatalogPublication(snapshot, hashlib.sha256(encoded(snapshot)).hexdigest(),
+                                         {stale: result}, authorized)
+        return publication, result
 
     def _derived(self, publication, *, stale=False):
         # Currentness still requires the caller's identity probe; the timestamp
@@ -266,7 +269,8 @@ class CatalogRepository:
     def _saved_result(self, *, stale=False):
         publication = self._saved_publication
         if publication is None or publication.snapshot is not self.saved:
-            publication, result = self._new_publication(self.saved, stale=stale)
+            publication, result = self._new_publication(self.saved, stale=stale,
+                                                        authorized=self._saved_access is not None)
             self._saved_publication = publication
             self._limit_derived(publication)
             return result
@@ -291,14 +295,27 @@ class CatalogRepository:
         validate(saved, self.clock())
         return saved
 
-    def public_snapshot(self):
+    def _read_public_snapshot(self):
+        try:
+            return self._read()
+        except ERRORS:
+            return None
+
+    def public_snapshot(self, *, ensure_current=False):
         with self.lock:
             if self._saved_access is None:
                 return self.saved
+            cached = self._read_public_snapshot()
+            if not ensure_current or (cached and cached["identities"] == self.saved["identities"]):
+                return cached
             try:
-                return self._read()
+                candidate = self._collect()
+                if candidate["identities"] == self.saved["identities"]:
+                    validate(candidate, self.clock())
+                    return candidate
             except ERRORS:
-                return None
+                pass
+            return None
 
     def _write(self, saved):
         body = encoded(persistent_snapshot(saved))
@@ -330,13 +347,21 @@ class CatalogRepository:
         if self._query_access is not None and self._query_access != view:
             self._query_snapshot = self._query_publication = self._query_access = None
 
-    def _collect_visible(self, access):
+    def _collect_visible(self, access, *, summarize=False):
+        def prepare(fetch, view):
+            candidate = self._collect(fetch) if fetch is not None else self._collect()
+            if summarize:
+                previous = self.saved if self._saved_access == view else None
+                candidate["change_summary"] = added_since(previous, candidate)
+            publication, result = self._new_publication(candidate, authorized=view is not None)
+            return publication, result, view
+
         if access is not None:
             try:
-                return self._collect(access.fetcher()), access.key
+                return prepare(access.fetcher(), access.key)
             except ERRORS:
                 logger.warning("Haneoka 授权目录刷新失败，读取公开目录")
-        return self._collect(), None
+        return prepare(None, None)
 
     @public_http_scope()
     def _collect(self, authorized_fetch=None):
@@ -454,8 +479,11 @@ class CatalogRepository:
         Published snapshots are replaced, never mutated. Capture references without
         waiting for a background refresh; the Meta consumer revalidates its contract.
         """
-        for snapshot in (self._query_snapshot, self.saved):
-            if snapshot is not None and snapshot['identities'][server] == current:
+        for publication in (self._query_publication, self._saved_publication):
+            if publication is None or publication.authorized:
+                continue
+            snapshot = publication.snapshot
+            if snapshot['identities'][server] == current:
                 return snapshot['documents'][server]
         return None
 
@@ -473,12 +501,11 @@ class CatalogRepository:
                   and self._query_snapshot['identities'] == current):
                 publication = self._query_publication
                 if publication is None or publication.snapshot is not self._query_snapshot:
-                    publication, result = self._new_publication(self._query_snapshot)
+                    publication, result = self._new_publication(self._query_snapshot, authorized=view is not None)
                 else:
                     result = self._derived(publication)
             else:
-                candidate, view = self._collect_visible(access)
-                publication, result = self._new_publication(candidate)
+                publication, result, view = self._collect_visible(access)
             # The request and background slots share a publication only when they
             # actually capture the same validated snapshot, not merely a label.
             self._query_snapshot = publication.snapshot
@@ -499,6 +526,7 @@ class CatalogRepository:
                 except ERRORS:
                     pass
             before = self.saved
+            before_access = self._saved_access
             prior_ids = {name: set(before['documents']['jp'].get(name, {})) for name in CHANGE_RESOURCES} if before else None
             previous_version = {s: v['releaseId'] for s,v in before['identities'].items()} if before else None
             result_code = None
@@ -531,7 +559,8 @@ class CatalogRepository:
                     self.state, result_code = ('stale','refresh_failed_cached') if self.saved else ('unknown','no_available_data')
             summary = {'code':result_code,'stage':stage,'before_version':previous_version,
                        'after_version':{s:v['releaseId'] for s,v in self.saved['identities'].items()} if self.saved else None,
-                       'persisted':self.saved is not None and self._durable_fetched_at == self.saved['fetched_at'],
+                       'persisted':self._saved_access is None and self.saved is not None
+                       and self._durable_fetched_at == self.saved['fetched_at'],
                        'published':result_code in ('synchronized','updated_unsaved'),'data_available':self.saved is not None,
                        'added_counts':None,'checked_at':self.clock()}
             if self.saved is None:
@@ -539,7 +568,7 @@ class CatalogRepository:
             published = self._publication(self._saved_result(stale=self.state=='stale'))
             records, metadata = published
             info = published.info
-            if prior_ids is not None:
+            if prior_ids is not None and before_access == self._saved_access:
                 summary['added_counts'] = {name:len(set(self.saved['documents']['jp'].get(name, {}))-prior_ids[name]) for name in CHANGE_RESOURCES}
             return records, metadata, info, summary
 
@@ -563,10 +592,8 @@ class CatalogRepository:
                     self.state = "cached"
                 return self._publication(result)
             try:
-                candidate, view = self._collect_visible(self._access())
-                previous = self.saved if self._saved_access == view else None
-                candidate["change_summary"] = added_since(previous, candidate)
-                publication, result = self._new_publication(candidate)
+                publication, result, view = self._collect_visible(self._access(), summarize=True)
+                candidate = publication.snapshot
                 # Commit source and derivatives together only after validation.
                 self.saved, self._saved_publication = candidate, publication
                 self._saved_access, self._access_checked = view, True

@@ -542,13 +542,15 @@ class SongRepository:
             identities=self._catalog_repository.probe_identities()
             return {server:value['releaseId'] for server,value in identities.items()}
 
-    def capture_source_snapshot(self):
+    def capture_source_snapshot(self, *, ensure_current=False):
         """Capture a public Haneoka source for offline artwork preparation."""
         if self._captured_catalog is not None:
-            source = self._catalog_repository
-            return source.public_snapshot() if source is not None else self._captured_catalog.source_snapshot
+            if self.haneoka_token_file is None:
+                return self._captured_catalog.source_snapshot
+            return self._catalog_repository._read_public_snapshot()
         with self._catalog_refresh_lock:
-            return self._catalog_repository.public_snapshot() if self._catalog_repository is not None else None
+            source = self._catalog_repository
+            return source.public_snapshot(ensure_current=ensure_current) if source is not None else None
 
     def synchronize_catalog(self, force=False, expected=None):
         """Administrative refresh through the existing serialized publication owner."""

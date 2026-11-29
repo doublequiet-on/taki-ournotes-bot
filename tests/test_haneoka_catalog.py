@@ -95,6 +95,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([card.id for card in resolve_command("/查留影卡 51", bot).catalog.cards], [51])
         self.assertEqual(self.path.read_bytes(), public_bytes)
         self.assertNotIn("51", bot.capture_source_snapshot()["documents"]["jp"]["cards"])
+        self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+        with patch.object(self.repo, "_read_public_snapshot", return_value=None):
+            artwork = bot.capture_source_snapshot(ensure_current=True)
+        self.assertNotIn("51", artwork["documents"]["jp"]["cards"])
+        self.assertEqual(self.path.read_bytes(), public_bytes)
 
         identities = self.saved["identities"]
         self.repo.fetch = lambda url, limit, timeout: (
@@ -104,6 +109,19 @@ class CatalogTests(unittest.TestCase):
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
             current = bot.current_query_view()
             self.assertEqual([card.id for card in resolve_command("/查卡 51", current).catalog.cards], [51])
+        self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+
+        authorized["documents"]["jp"]["progression"]["memberCardLevels"] = None
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
+            records, _, _, report = self.repo.synchronize_with_info(force=True)
+        self.assertNotIn(51, [card.id for card in records[1]])
+        self.assertTrue(report["persisted"])
+        self.assertIsNone(report["added_counts"])
+        self.assertNotIn("51", self.repo.metrics_documents("jp", identities["jp"])["cards"])
+
+        authorized["documents"]["jp"]["progression"]["memberCardLevels"] = self.saved["documents"]["jp"]["progression"]["memberCardLevels"]
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
+            bot.refresh()
 
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get",
                    side_effect=ChartDataError("Haneoka resource HTTP 401")):
