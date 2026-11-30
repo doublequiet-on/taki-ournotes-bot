@@ -1,4 +1,4 @@
-import {readFile, mkdir} from 'node:fs/promises';
+import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -22,7 +22,7 @@ for (const id of ids) {
 }
 const count = Math.max(...sample.people.map(person => person.ids.length));
 const frames = new Set(ids.map(id => 'frame-' + cards[id].rarity + '.png'));
-const width = Math.max(320, 108 + count * 117 + (count - 1) * 4);
+const width = Math.max(320, 126 + count * 172);
 const source = path.join(root, '.cache/haneoka');
 const bundle = await build({
   absWorkingDir: root, entryPoints: ['list.js'], outdir: 'out', write: false,
@@ -60,6 +60,32 @@ function resource(url) {
   }
 }
 
+async function captureTallSheet(page, sheet, output) {
+  const {width,height,scale} = await sheet.evaluate(el=>({
+    width:el.offsetWidth, height:el.offsetHeight, scale:devicePixelRatio,
+  }));
+  const image = new PNG({width:width*scale,height:height*scale});
+  const viewportHeight = page.viewportSize().height;
+  try {
+    for (let y=0;y<height;y+=viewportHeight) {
+      const top = await page.evaluate(async requested=>{
+        window.scrollTo(0,requested);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return window.scrollY;
+      },y);
+      const tile = PNG.sync.read(await page.screenshot({animations:'disabled',scale:'device'}));
+      const sourceY = (y-top)*scale;
+      const rows = Math.min(viewportHeight,height-y)*scale;
+      if (tile.width!==image.width || sourceY<0 || sourceY+rows>tile.height)
+        throw new Error('Viewport does not cover the requested sheet rows at '+y);
+      PNG.bitblt(tile,image,0,sourceY,tile.width,rows,0,y*scale);
+    }
+    await writeFile(output,PNG.sync.write(image));
+  } finally {
+    await page.evaluate(()=>window.scrollTo(0,0));
+  }
+}
+
 const browser = await chromium.launch({executablePath: process.env.BROWSER_PATH || undefined});
 try {
   const page = await browser.newPage({viewport: {width, height: 900}, deviceScaleFactor: 3, locale: 'zh-CN'});
@@ -93,7 +119,7 @@ try {
   });
   if (failures.length) throw Error(failures.join('\n'));
   await mkdir(path.dirname(path.resolve(output)), {recursive: true});
-  await page.locator('#sheet').screenshot({path: output, type: 'png', animations: 'disabled'});
+  await captureTallSheet(page,page.locator('#sheet'),output);
   console.log(`${key}: ${sample.people.length} members, ${ids.length} cards → ${output}`);
 } finally {
   await browser.close();

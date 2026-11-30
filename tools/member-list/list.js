@@ -29,37 +29,17 @@ function card(id) {
         ${badge(entry.gekIcon, '激奏技能', entry.gek)}
       </div>
     </div>
-    <div class="copy"><strong>ID ${id}</strong></div>
+    <div class="copy"><strong><span class="prefix">ID</span> ${id}</strong></div>
   </article>`;
 }
 
-function person(entry) {
+function person(entry,index) {
   const names = entry.name.split(' / ');
-  return html`<section style=${'--accent:' + entry.color} aria-label=${entry.name}>
+  return html`<section class=${index && people[index-1].band !== entry.band ? 'band-start' : ''} style=${'--accent:' + entry.color} aria-label=${entry.name}>
     <div class="who"><img src=${media(entry.face)} alt=""><b>${names.map((name, i) =>
       html`<span class=${i < names.length - 1 ? 'stage-name' : 'name-part'}>${name}</span>`)}</b></div>
     <div class="cards">${entry.ids.map(card)}</div>
   </section>`;
-}
-
-// Give each of the three values the same column across every card in this image.
-function alignBadges(sheet) {
-  const bars = [...sheet.querySelectorAll('.skill-strip')];
-  if (!bars.length) return;
-  const rows = bars.map(bar => [...bar.querySelectorAll('.number b')]);
-  const widths = rows.map(row => row.map(label => parseFloat(getComputedStyle(label).width)));
-  const preferred = widths[0].map((_, i) => Math.max(18, ...widths.map(row => row[i])));
-  const total = preferred.reduce((sum, n) => sum + n, 0);
-  const room = bars[0].getBoundingClientRect().width - 8;
-  const factor = Math.min(1, room / total);
-  const extra = (room - factor * total) / 3;
-  const available = preferred.map(width => width * factor + extra);
-  const tracks = available.map((width, i) => (width + 2 + Number(i > 0)) + 'px').join(' ');
-  bars.forEach((bar, i) => {
-    bar.style.gridTemplateColumns = tracks;
-    rows[i].forEach((label, col) =>
-      label.style.setProperty('--fit', String(Math.min(1, available[col] / widths[i][col]))));
-  });
 }
 
 render(html`<main id="sheet" aria-label=${command}>${people.map(person)}</main>`, document.querySelector('#root'));
@@ -83,6 +63,5 @@ window.listReady = (async () => {
   }));
   await document.fonts.ready;
   await document.fonts.load('600 16px "Roboto Variable"', '0123456789+%pt');
-  alignBadges(document.querySelector('#sheet'));
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 })();
