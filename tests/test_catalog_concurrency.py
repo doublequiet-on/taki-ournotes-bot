@@ -439,8 +439,10 @@ class CatalogConcurrencyTests(unittest.TestCase):
     def test_cli_direct_query_uses_the_same_local_capture_contract(self):
         from ournotes_bot import main
         self.repo.load()
+        token_file = self.repo.cache_file.with_name('haneoka-token')
         settings = SimpleNamespace(data_base='', cache_file=self.repo.cache_file,
-                                   cache_ttl_hours=6, chart_source='moenotes', data_source='haneoka')
+                                   cache_ttl_hours=6, chart_source='moenotes', data_source='haneoka',
+                                   haneoka_token_file=token_file)
         args = SimpleNamespace(mode='query', message=['/查曲'])
 
         def answer(content, view):
@@ -450,11 +452,12 @@ class CatalogConcurrencyTests(unittest.TestCase):
             self.assertEqual((len(view.songs), len(self.repo.songs)), (2, 1))
             return handle_command(content, view)
 
-        with patch.object(main, 'SongRepository', return_value=self.repo), \
+        with patch.object(main, 'SongRepository', return_value=self.repo) as factory, \
              patch.object(main, 'AIQueryParser'), patch.object(self.repo, 'load'), \
              patch('ournotes_bot.sources.cutoff_history.configure_sources'), \
              patch.object(main, 'handle_command', side_effect=answer), patch('builtins.print') as output:
             main.run_local(args, settings)
+        self.assertEqual(factory.call_args.kwargs['haneoka_token_file'], token_file)
         self.assertTrue(output.called)
 
     def test_version_hash_uses_captured_references_without_holding_publication_lock(self):
@@ -508,7 +511,7 @@ class CatalogConcurrencyTests(unittest.TestCase):
         self.repo._catalog_refresh_lock = ObservedLock(self.repo._catalog_refresh_lock,
                                                       {"second-load": second_attempt})
 
-        def construct(*args):
+        def construct(path, ttl_hours, *, token_file):
             entered.set()
             if not release.wait(5):
                 raise RuntimeError("constructor fixture was not released")

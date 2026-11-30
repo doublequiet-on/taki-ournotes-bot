@@ -118,6 +118,24 @@ class Session(Response):
 
 
 class HaneokaFacilityTests(unittest.TestCase):
+    def test_haneoka_credential_bypasses_proxy_and_never_reaches_other_origins(self):
+        import os
+
+        token = "hnk_" + "x" * 43
+        session = Session()
+        with patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": "http://proxy.example:3128"}), \
+             patch("aiohttp.ClientSession", return_value=session) as opened:
+            transport.authorized_get(transport.ORIGIN + "/api/v1/content-visibility", 100, 2, token)
+            self.assertEqual(session.options["headers"]["Authorization"], "Bearer " + token)
+            self.assertNotIn("proxy", session.options)
+            self.assertFalse(session.options["allow_redirects"])
+            with self.assertRaises(ChartDataError):
+                transport.authorized_get("https://outside.example/cards", 100, 2, token)
+            opened.assert_called_once()
+            transport.public_get(transport.ORIGIN + "/api/v1/servers/jp/cards", 100, 2)
+            self.assertNotIn("Authorization", session.options["headers"])
+            self.assertEqual(session.options["proxy"], "http://proxy.example:3128")
+
     def test_records_error_body_is_bounded_and_legacy_get_still_rejects(self):
         response = Session()
         response.status = 503

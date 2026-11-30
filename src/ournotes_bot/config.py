@@ -52,6 +52,11 @@ def read_flag(name: str, default: bool) -> bool:
     return default
 
 
+def haneoka_token_file() -> Path | None:
+    value = os.getenv("OURNOTES_HANEOKA_TOKEN_FILE", "").strip()
+    return Path(value).expanduser() if value else None
+
+
 def runtime_data_dir() -> Path:
     """Keep installed copies out of the package's potentially read-only directory."""
     if os.getenv("OURNOTES_RUNTIME_DATA_DIR"):
@@ -130,6 +135,7 @@ class Settings:
     hermes_runtime_dir: Path | None = None
     hermes_pilot_group: str = ''
     hermes_compact_standby: bool = False
+    haneoka_token_file: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -237,4 +243,5 @@ class Settings:
             moenotes_open_history_file=open_history,
             chart_source=chart_source,
             data_source=data_source,
+            haneoka_token_file=haneoka_token_file(),
         )

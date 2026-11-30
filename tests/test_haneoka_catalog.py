@@ -28,6 +28,22 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_backend_can_start_from_validated_public_cache_without_authorization(self):
+        self.repo.load(refresh=True)
+        self.now += self.repo.ttl + 1
+        token_file = self.path.with_name("resource-token")
+        repository = self.main_repo()
+        repository.haneoka_token_file = token_file
+        repository._catalog_repository = source.CatalogRepository(
+            self.path, clock=lambda: self.now, token_file=token_file,
+            fetch=Mock(side_effect=AssertionError("startup made a public request")),
+        )
+
+        with patch.object(source, "check_access", side_effect=AssertionError("startup checked authorization")):
+            repository.load(prefer_public_cache=True)
+        self.assertEqual(repository.cache_state, "stale")
+        self.assertEqual(len(repository.songs), len(self.saved["documents"]["jp"]["songs"]))
+
     def test_current_cache_reuses_verified_conversion_and_bounds_shared_slot(self):
         self.repo.load(refresh=True)
         original_size = self.repo.cache_metrics()['retained_bytes']
@@ -48,6 +64,108 @@ class CatalogTests(unittest.TestCase):
         first[1]['info_catalog_available']['gachas'] = not second[1]['info_catalog_available']['gachas']
         self.assertNotEqual(first[1]['info_catalog_available'], second[1]['info_catalog_available'])
         self.assertEqual(self.repo.current_with_info()[1], second[1])
+
+    def test_normal_card_commands_include_authorized_catalog_and_fall_back_to_public(self):
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.sources.errors import ChartDataError
+
+        authorized = copy.deepcopy(self.saved)
+        for server in ("jp", "intl"):
+            documents = self.saved["documents"][server]
+            for resource in ("cards", "support-cards"):
+                del documents[resource]["51"]
+                documents["catalog"]["resources"][resource]["count"] -= 1
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        public_bytes = self.path.read_bytes()
+        token_file = self.path.with_name("resource-token")
+        token_file.write_text("hnk_" + "x" * 43, encoding="ascii")
+        self.repo.token_file = token_file
+        bot.haneoka_token_file = token_file
+        calls = []
+
+        def authenticated(url, limit, timeout, token):
+            self.assertEqual(token, "hnk_" + "x" * 43)
+            parts = urlsplit(url)
+            self.assertEqual(parts.netloc, "haneoka.org")
+            calls.append(parts.path)
+            if parts.path == "/api/v1/content-visibility":
+                return source.encoded({"group": "admin", "version": 5}), {}
+            server, resource = parts.path.split("/")[-2:]
+            ident = authorized["identities"][server]
+            query = parse_qs(parts.query)
+            self.assertEqual(query["release"], [ident["releaseId"]])
+            docs = authorized["documents"][server]
+            value = {"entries": {}} if resource in {"events", "gacha"} else docs[resource]
+            if "id" in query:
+                value = {"items": {key: value[key] for key in query["id"]}, "missing": []}
+            return source.encoded(value), {
+                "x-haneoka-release-id": ident["releaseId"], "x-haneoka-source-id": ident["sourceId"],
+            }
+
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
+            bot.refresh()
+        self.assertIn("/api/v1/servers/jp/cards", calls)
+        self.assertIn("/api/v1/servers/intl/support-cards", calls)
+        self.assertEqual([card.id for card in resolve_command("/查卡 51", bot).catalog.cards], [51])
+        self.assertEqual([card.id for card in resolve_command("/查留影卡 51", bot).catalog.cards], [51])
+        self.assertEqual(self.path.read_bytes(), public_bytes)
+        self.assertNotIn("51", bot.capture_source_snapshot()["documents"]["jp"]["cards"])
+        self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+        with patch.object(self.repo, "_read_public_snapshot", return_value=None):
+            artwork = bot.capture_source_snapshot()
+        self.assertNotIn("51", artwork["documents"]["jp"]["cards"])
+        self.assertEqual(self.path.read_bytes(), public_bytes)
+
+        identities = self.saved["identities"]
+        self.repo.fetch = lambda url, limit, timeout: (
+            self.probe_responses(identities)(url, limit, timeout) if limit == 512000
+            else self.respond(url, limit, timeout)
+        )
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
+            current = bot.current_query_view()
+            self.assertEqual([card.id for card in resolve_command("/查卡 51", current).catalog.cards], [51])
+        self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+
+        authorized["documents"]["jp"]["progression"]["memberCardLevels"] = None
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
+            records, _, _, report = self.repo.synchronize_with_info(force=True)
+        self.assertNotIn(51, [card.id for card in records[1]])
+        self.assertTrue(report["persisted"])
+        self.assertIsNone(report["added_counts"])
+        self.assertNotIn("51", self.repo.metrics_documents("jp", identities["jp"])["cards"])
+
+        authorized["documents"]["jp"]["progression"]["memberCardLevels"] = self.saved["documents"]["jp"]["progression"]["memberCardLevels"]
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
+            bot.refresh()
+
+        with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get",
+                   side_effect=ChartDataError("Haneoka resource HTTP 401")):
+            current = bot.current_query_view()
+            self.assertNotIn(51, [card.id for card in current.cards])
+            with patch.object(self.repo, "_collect", side_effect=OSError("public origin unavailable")):
+                bot.refresh()
+        self.assertEqual(bot.cache_state, "stale")
+        self.assertNotIn(51, [card.id for card in bot.cards])
+
+    def test_authorized_card_image_stays_out_of_public_disk_cache(self):
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.visuals import _asset
+
+        url = asset_url("/assets/jp/Assets/AddressableResources/MemberCard/51/member_full.png",
+                        self.saved["identities"]["jp"]["releaseId"])
+        token_file = self.path.with_name("resource-token")
+        payload = io.BytesIO()
+        Image.new("RGB", (32, 32), "red").save(payload, "PNG")
+        with patch.dict(os.environ, {"OURNOTES_HANEOKA_TOKEN_FILE": str(token_file)}), \
+             patch("ournotes_bot.visuals.runtime_data_dir", return_value=self.path.parent), \
+             patch("ournotes_bot.sources.haneoka.catalog_assets.download_asset",
+                   side_effect=[ChartDataError("Haneoka HTTP 403"), payload.getvalue()]) as download:
+            image = _asset(url, (16, 16))
+        self.assertIsNotNone(image)
+        image.close()
+        self.assertEqual(download.call_args.kwargs, {"token_file": token_file})
+        self.assertEqual(list((self.path.parent / "haneoka-asset-cache").glob("*.png")), [])
 
     def test_derived_budget_bypass_preserves_queries(self):
         self.repo.derived_cache_bytes = 0

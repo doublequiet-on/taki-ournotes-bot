@@ -2,6 +2,7 @@
 import logging
 import os
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from aiohttp import web
 from ..natural_query.parser import LocalQueryParser
@@ -63,7 +64,7 @@ def _build_backend(args, settings, *, query_only, assert_recovery_current=None):
             from ..ai_query import AIQueryParser
             parser = AIQueryParser(settings)
         repository = SongRepository(settings.data_base, settings.cache_file, settings.cache_ttl_hours,
-                                    chart_source=settings.chart_source, data_source=settings.data_source)
+                                    chart_source=settings.chart_source, data_source=settings.data_source, haneoka_token_file=settings.haneoka_token_file)
         configure_sources(repository, settings)
         backend = Backend(repository, parser, settings, instance_id=args.instance_id,
                           app_id=args.app_id, ledger_path=Path(args.state_dir)/'deliveries-v1.sqlite3',
@@ -76,13 +77,16 @@ def _build_backend(args, settings, *, query_only, assert_recovery_current=None):
             from .personal_runtime import configure_personal
             configure_personal(backend, args, settings)
         infographic = ActivityInfographic(repository) if not query_only and settings.data_source == 'haneoka' else None
-        backend.runtime_tasks = RuntimeTasks(repository, settings, backend.knowledge, infographic)
+        authorized_catalog = settings.data_source == 'haneoka' and settings.haneoka_token_file is not None
+        backend.runtime_tasks = RuntimeTasks(repository, settings, backend.knowledge, infographic,
+                                             refresh_catalog_on_start=authorized_catalog)
         SourceOperations(backend).register()
         RuntimeOperations(backend).register()
         backend.data_owner = owner
+        initialize = partial(repository.load, prefer_public_cache=True) if authorized_catalog else repository.load
         if assert_recovery_current is None:
-            return create_app(backend, token, repository.load)
-        return create_app(backend, token, repository.load, assert_recovery_current=assert_recovery_current)
+            return create_app(backend, token, initialize)
+        return create_app(backend, token, initialize, assert_recovery_current=assert_recovery_current)
     except BaseException:
         if backend is not None:
             if backend.knowledge is not None: backend.knowledge.close()

@@ -33,6 +33,10 @@ QUERY_CODE_FILES = (
     '../domain/knowledge.py', '../domain/model_calls.py', '../query/continuation.py',
     '../query/entity_lexicon.py', 'model_execution.py', 'conversation_state.py', 'query_runtime.py',
 )
+HANEOKA_ACCESS_FILES = ('../sources/haneoka/catalog_access.py', '../sources/haneoka/catalog.py',
+                         '../sources/haneoka/catalog_assets.py', '../sources/haneoka/transport.py')
+QUERY_CODE_FILES += HANEOKA_ACCESS_FILES
+CODE_FILES += HANEOKA_ACCESS_FILES
 CODE_FILES += ('../natural_query/parser.py', '../domain/query_context.py', 'query_runtime.py', 'personal_runtime.py')
 CODE_FILES += ('recovery_entry.py',)
 CODE_FILES += ('hermes_chat.py', 'hermes_standby.py', 'hermes_worker.py')
