@@ -162,6 +162,10 @@ _ACTIVITY_WHEN = r'(?:什[么麼][时時](?:候|[间間])|啥时候|哪天|哪�
 _ACTIVITY_START = r'[开開](?:始|[启啟]|打|放)?'
 _ACTIVITY_END = r'(?:[结結]束|截止)'
 _ACTIVITY_TODAY = r'今天|今日'
+_ACTIVITY_DURATION = r'(?:多久|多[长長][时時][间間]|(?:[几幾]|多少)(?:天|小[时時]|[钟鐘][头頭]|分[钟鐘]))'
+_ACTIVITY_REMAINING = (
+    rf'(?:(?:[还還][有剩]|剩下?|[还還]要等?|[还還]能打)\s*{_ACTIVITY_DURATION}\s*(?:(?:才能?|就)?{_ACTIVITY_END})?|'
+    rf'{_ACTIVITY_END}\s*(?:[还還][有剩]|剩下?)\s*{_ACTIVITY_DURATION})')
 _LIVE_ACTIVITY_TIME = re.compile(
     rf'(?P<today_before>{_ACTIVITY_TODAY})?\s*'
     rf'(?P<current>下(?:一)?[期次]|这期|這期|本期|当前|當前|现在|現在|最近)?(?:的)?\s*'
@@ -170,7 +174,8 @@ _LIVE_ACTIVITY_TIME = re.compile(
     rf'(?:{_ACTIVITY_WHEN}\s*(?:才|就|[会會])?\s*(?P<verb>{_ACTIVITY_START}|{_ACTIVITY_END})|'
     rf'(?P<field>{_ACTIVITY_START}|{_ACTIVITY_END})'
     rf'(?:(?:[时時][间間]|日期)(?:是(?:什[么麼]|啥|{_ACTIVITY_WHEN}))?|(?:是在?|在|到)?\s*{_ACTIVITY_WHEN})|'
-    rf'(?:打|[开開]|持[续續]|[还還]能打)?到\s*{_ACTIVITY_WHEN}(?:{_ACTIVITY_END})?)'
+    rf'(?:打|[开開]|持[续續]|[还還]能打)?到\s*{_ACTIVITY_WHEN}(?:{_ACTIVITY_END})?|'
+    rf'(?P<remaining>{_ACTIVITY_REMAINING}))'
     r'(?:的)?[啊呀呢吗嗎嘛吧?\s]*$', re.I)
 _ACTIVITY_DAY = rf'{_ACTIVITY_TODAY}|明天|后天|後天'
 _ACTIVITY_RELATIVE_END = re.compile(
@@ -182,7 +187,7 @@ _ACTIVITY_RELATIVE_END = re.compile(
     r'(?P<ask_end>吗|嗎|\?)?[啊呀呢?\s]*$', re.I)
 _ACTIVITY_PREFIX = re.compile(
     r'(?:\s|our\s*notes|\bon\b|那|所以|实际|到底|[请請][问問](?:一?下)?|[问問](?:一)?下|(?:我)?想[问問]|'
-    r'(?:[帮幫]我|麻[烦煩])(?:查|看看?)(?:一?下)?|有人知道|和|与|跟|及|、|以及|分别|的)*', re.I)
+    r'(?:[帮幫]我|麻[烦煩])(?:查|看看?)(?:一?下)?|有人知道|距[离離]|[离離]|和|与|跟|及|、|以及|分别|的)*', re.I)
 _ACTIVITY_ADDRESS = re.compile(r'^(?:taki(?![a-z0-9_])|立希)[\s，,、：:]*', re.I)
 _UNSCOPED_PITY = re.compile(
     r'(?:请问|谁知道|有人知道)?\s*(?:抽卡)?保底(?:到底|是|要|需要)?\s*(?:多少|几)抽(?:啊|呀|呢|吗)?[?。]*')
@@ -239,7 +244,7 @@ def activity_time_intent(question):
             continue
         fields = match.groupdict()
         action = fields.get('verb') or fields.get('field') or ''
-        verb = '开始' if re.fullmatch(_ACTIVITY_START, action) else '结束'
+        verb = '剩余' if fields.get('remaining') else '开始' if re.fullmatch(_ACTIVITY_START, action) else '结束'
         if fields.get('current') in ('下期', '下一期', '下次', '下一次'):
             if verb != '开始':
                 standalone = False

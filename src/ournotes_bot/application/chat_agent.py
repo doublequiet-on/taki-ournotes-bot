@@ -1659,6 +1659,8 @@ class ChatAgent:
             messages[0]['content']+=(f'\n本轮查询{activity_fields}，先用 catalog_info。先答结论，再说查到的时间和时区。'
                                      '未指定区服时会核对日服和国际服。同一活动的时间相同可合答，只有一服查到时注明该服。'
                                      '旧缓存用「旧缓存显示」标明。只知道最近一期或下期时，按工具区分。缺时间直接说不知道。')
+            if any(field == '剩余' for _, field in activity_questions):
+                messages[0]['content']+='\n剩余时间用工具给出的 remaining_time，附北京时间截止时刻。already_ended 为真时直接说活动已结束。'
             if queried_day:
                 messages[0]['content']+=(
                     f'用户说的「{relative_end_day}」是北京时间 {queried_day.isoformat()}。'
@@ -2267,7 +2269,8 @@ class ChatAgent:
     async def load_activity_evidence(self, work, questions, queried_day=None):
         runtime = self.runtime
         repository = await runtime.current_repository()
-        output = await runtime.backend.gate.run(self.read_activity_evidence, questions, repository, queried_day)
+        asked_at = work.request.timestamp_ms / 1000
+        output = await runtime.backend.gate.run(self.read_activity_evidence, questions, repository, queried_day, asked_at)
         if isinstance(output, PreparedReply):
             return {'status':output.business_status or 'not_available', 'retryable':True}
         expiries = [item['expires_at'] for item in output['data']['items'] if 'expires_at' in item]
@@ -2275,7 +2278,7 @@ class ChatAgent:
             work.content_deadline = min(work.content_deadline, time.monotonic()+min(expiries)-time.time())
         return output
 
-    def read_activity_evidence(self, questions, repository, queried_day=None):
+    def read_activity_evidence(self, questions, repository, queried_day, asked_at):
         repository = repository.capture_query_view()
         catalog = repository.capture_catalog()
         items = []
@@ -2285,6 +2288,9 @@ class ChatAgent:
             defaulted = (label, field) not in questions
             period = '下期' if field == '下期开始' else '这期'
             field = '开始' if period == '下期' else field
+            countdown = field == '剩余'
+            time_field = '结束' if countdown else field
+            activity_day = datetime.fromtimestamp(asked_at, _CALENDAR_ZONE).date() if countdown else queried_day
             item = dict(region=label, field=field)
             if period == '下期':
                 item['period'] = period
@@ -2296,14 +2302,14 @@ class ChatAgent:
                 continue
             query = '下期' if period == '下期' else ''
             result = execute(self.tools['catalog_info'], {'kind':'event','query':query},
-                             label+period+'活动什么时候'+field, repository)
+                             label+period+'活动什么时候'+time_field, repository)
             info = result.results[0].activity
             status = info.status
             calendar_time = info.calendar_time
             recent = info.recent_calendar_end
-            if (calendar_time is None and queried_day and field == '结束' and recent
+            if (calendar_time is None and activity_day and time_field == '结束' and recent
                     and not info.calendar_time_withheld
-                    and datetime.fromtimestamp(recent.at, _CALENDAR_ZONE).date() == queried_day):
+                    and datetime.fromtimestamp(recent.at, _CALENDAR_ZONE).date() == activity_day):
                 calendar_time = recent
                 item['already_ended'] = True
             elif info.calendar_time_status == 'related':
@@ -2315,6 +2321,15 @@ class ChatAgent:
                 item['time_withheld'] = True
             if status == 'success' and calendar_time is not None:
                 item['calendar_time'] = asdict(calendar_time)
+                if countdown and not item.get('already_ended'):
+                    seconds_left = calendar_time.at - asked_at
+                    if seconds_left <= 0:
+                        item['already_ended'] = True
+                    else:
+                        days, minutes = divmod(int(seconds_left // 60), 24 * 60)
+                        hours, minutes = divmod(minutes, 60)
+                        parts = (f'{value}{unit}' for value, unit in ((days, '天'), (hours, '小时'), (minutes, '分钟')) if value)
+                        item['remaining_time'] = ''.join(parts) or '不到1分钟'
                 if info.calendar_source_url:
                     item['calendar_source_url'] = info.calendar_source_url
             if status != 'success':
@@ -2366,7 +2381,9 @@ class ChatAgent:
             stale = item.get('cache_state') == 'stale' and not source_url
             lead = '旧缓存显示，' if stale else '是，' if confirm_day and local.date() == queried_day else ''
             state = '已' if item.get('already_ended') else ''
-            lines.append(f"{lead}{item['region']}《{value['title']}》{when}（北京时间）{state}{item['field']}。")
+            field = '结束' if item['field'] == '剩余' else item['field']
+            countdown = f"还剩{item['remaining_time']}，" if 'remaining_time' in item else ''
+            lines.append(f"{lead}{item['region']}《{value['title']}》{countdown}{when}（北京时间）{state}{field}。")
             if source_url:
                 lines.append(f'[活动公告详情]({source_url})')
         return '\n'.join(lines), 'success'
