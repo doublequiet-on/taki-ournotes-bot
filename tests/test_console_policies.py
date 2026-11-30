@@ -5496,6 +5496,7 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         intl = replace(jp,title='合成中文名')
         next_at = now + timedelta(days=1)
         next_jp = ActivityInfo(7,'次期日文名',{},start_at=next_at.timestamp(),end_at=(next_at+timedelta(days=7)).timestamp())
+        current_jp = replace(next_jp, start_at=self.now-60, end_at=next_at.timestamp())
         self.repo.activity_announcements = Mock()
         self.repo.activity_announcements.next.return_value = (None, '', False)
         scenarios = (
@@ -5507,6 +5508,8 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
              f'国际服《合成中文名》{later:%Y-%m-%d %H:%M:%S}（北京时间）结束'),
             ('taki下期活动几点开', (jp,next_jp), (intl,replace(next_jp,title='次期中文名')),
              f'两服《次期中文名》{next_at:%Y-%m-%d %H:%M:%S}（北京时间）开始'),
+            ('taki日服本期活动今天结束吗？', (jp,current_jp), (intl,),
+             f'日服《次期日文名》{next_at:%Y-%m-%d %H:%M:%S}（北京时间）结束'),
         )
         calendar_query = activity_query._calendar
         runtime = self.backend.model_runtime

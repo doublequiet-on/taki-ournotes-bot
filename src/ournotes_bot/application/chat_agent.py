@@ -2288,9 +2288,9 @@ class ChatAgent:
             status = info.status
             calendar_time = info.calendar_time
             recent = info.recent_calendar_end
-            if (queried_day and field == '结束' and recent and not info.calendar_time_withheld
-                    and datetime.fromtimestamp(recent.at, _CALENDAR_ZONE).date() == queried_day
-                    and (calendar_time is None or datetime.fromtimestamp(calendar_time.at, _CALENDAR_ZONE).date() != queried_day)):
+            if (calendar_time is None and queried_day and field == '结束' and recent
+                    and not info.calendar_time_withheld
+                    and datetime.fromtimestamp(recent.at, _CALENDAR_ZONE).date() == queried_day):
                 calendar_time = recent
                 item['already_ended'] = True
             elif info.calendar_time_status == 'related':
