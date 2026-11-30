@@ -6338,6 +6338,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.backend.lookup(plan['request_id'],'e1')['send_allowed'])
 
     async def test_continuation_uses_user_budget_when_proactive_service_is_disabled(self):
+        bodies=ChatAgentTests.capture_native_bodies(self)
         self.agent.services.policy.return_value=None
         self.client.request.return_value=self.result('可以，我们按这个顺序看。')
         plan,_=await self.prepare_native('/聊 一起看这个问题')
@@ -6346,6 +6347,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.client.request.return_value=self.result('{"participation":"reply","text":"先看第一部分"}')
         followup,attempts,candidate=await self.candidate(value)
         work=self.backend.works[followup['delivery_id']]
+        self.assertNotIn('能接住一个细节就倾向 reply',bodies[-1]['messages'][0]['content'])
         self.assertTrue(work.continuation);self.assertIsNone(work.service_policy)
         self.assertTrue(attempts);self.assertTrue(followup['send_allowed'])
         usage=self.backend.model_runtime.usage
@@ -6508,6 +6510,8 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),self.result('接住图里的情绪')]
         plan,attempts,_=await self.candidate(value)
         self.assertEqual(len(attempts),2)
+        for body in bodies:
+            self.assertNotIn('能接住一个细节就倾向 reply',str(body['input'][0]['content']))
         visual=next(m for m in bodies[-1]['input'] if isinstance(m.get('content'),list))
         source=json.loads(visual['content'][0]['text'])
         self.assertEqual((source['speaker_id'],source['message_id']),('u2','observed1'))
@@ -7616,6 +7620,25 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         rows=list(self.backend.model_runtime.usage.db.execute("SELECT state FROM attempts WHERE state<>'released'"))
         self.assertEqual([row['state'] for row in rows],['settled','settled'])
 
+    async def test_staged_ordinary_text_uses_the_same_opening_rule_for_decision_and_reply(self):
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',
+            wire_profile='openai-responses-v1'))
+        bodies=ChatAgentTests.capture_native_bodies(self)
+        self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),
+                                         self.result('卡了三天的换手终于接上，这下真能松口气')]
+        value=self.observation('第三天总算把副歌那下换手接上了！');self.tick+=1.6
+        plan,attempts,_=await self.candidate(value)
+        self.assertEqual(len(attempts),2)
+        self.assertEqual(len(bodies),2)
+        for body in bodies:
+            prompt=str(body['input'][0]['content'])
+            self.assertIn('能接住一个细节就倾向 reply',prompt)
+            self.assertIn('两人在互答',prompt)
+            self.assertIn('随手报个时间或进度时选 skip',prompt)
+            self.assertNotIn('值得交流的不同看法',prompt)
+        self.assertEqual(plan['parts'][0]['text'],'卡了三天的换手终于接上，这下真能松口气')
+        self.event(plan,'intent');self.event(plan,'ack')
+
     async def test_single_stage_proactive_echo_with_different_punctuation_is_skipped(self):
         self.client.request.return_value=self.result('{"participation":"reply","text":"练三天终于 FC 了！"}')
         value=self.observation('练三天终于 ＦＣ 了。');self.tick+=1.6
@@ -7633,7 +7656,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_staged_generation_can_withdraw_participation(self):
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',wire_profile='openai-responses-v1'))
         self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),self.result('<TAKI_SKIP>')]
-        value=self.observation();self.tick+=1.6
+        value=self.observation('小遥，这段谱面你刚说从哪练？');self.tick+=1.6
         plan,attempts,_=await self.candidate(value)
         self.assertEqual(len(attempts),2)
         self.assertEqual(plan['parts'],[])
@@ -7672,7 +7695,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         prompt=bodies[-1]['messages'][0]['content']
         self.assertIn('比较最近发言',prompt)
         self.assertIn('重复群友或自己已说过的内容，也选 skip',prompt)
-        self.assertIn('值得交流的不同看法或贴切玩笑，都可以 reply',prompt)
+        self.assertIn('一句贴着细节的共鸣、祝贺、玩笑',prompt)
         self.assertIn('不靠追问续聊',prompt)
         self.assertIn('不编造原因、经历或游戏规则',prompt)
         self.assertEqual(skipped['parts'],[])

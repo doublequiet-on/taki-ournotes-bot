@@ -62,6 +62,12 @@ PROACTIVE_TURN_TAKING = f"""主动加入前先判断对话是否向你开放：�
 接话须跟上大家实际讨论的点；可简短共鸣、祝贺或玩笑，不要求新知识。只看懂图片却没接住话题时略过，不自动点评配色、服装或复述画面。外号、反话和梗没懂就略过，不让群友为你的主动插话解释背景。
 {_PROACTIVE_CONTINUATION_RULES}
 首次主动加入通常一句，留出别人接话的位置；不要用追问维持存在感。哈哈、好、先这样等收尾允许自然结束。事实问题已有完整答案或话题已转走就略过。分享具体成果时，即使有人道过喜，也可以说一句有针对性的祝贺。无人接话只用于本轮退场，不推断群友的长期喜好。"""
+_ORDINARY_TEXT_OPENINGS = (
+    '面向群里抛出观点或取舍、讲具体遭遇、分享成果时，能接住一个细节就倾向 reply。'
+    '一句贴着细节的共鸣、祝贺、玩笑，或说出你在意的取舍，都足够接话。'
+    '单纯复述、泛泛肯定、随手报个时间或进度时选 skip。'
+    '两人在互答、有人等指定对象回答、话题已收尾，或你刚接过这段而没人接你的话时，保持静默。'
+)
 _ONE_PASS_TURN_TAKING = PROACTIVE_TURN_TAKING.replace(
     _PROACTIVE_CONTINUATION_RULES,
     '先找当前发言有什么新增内容。即使还是同一个对象，明确请全群回答新的问题或取舍、分享具体新进展时，都可以只接新增的一点。'
@@ -1420,12 +1426,19 @@ class ChatAgent:
             if getattr(work,'continuation',False):prompt+=RESEARCH_SEMANTICS
         if work.proactive is not None:
             turn_taking = _ONE_PASS_TURN_TAKING if one_pass else PROACTIVE_TURN_TAKING
+            ordinary_text = (not light and not work.continuation and work.proactive.followup is None
+                             and not proactive_evidence and not request.attachments and not has_quote
+                             and not any('image_attachments' in json.loads(item['content']) for item in history))
+            if ordinary_text:
+                turn_taking += '\n' + _ORDINARY_TEXT_OPENINGS
             prompt+='\n'+turn_taking
             natural_prompt+='\n'+turn_taking
             prompt+='\n本轮评估定位：'+json.dumps({'current_message_id':work.request.message_id,'current_speaker_id':work.request.user_id},ensure_ascii=False)
             if not light:
                 prompt+='\n这是未点名的群聊观察。围绕定位的当前消息及相邻上下文判断是否接话，旧消息只作背景。assistant 历史是已送达原话；同一观点已说清且没有新增回应时选 skip，不要换个措辞再说一遍。'
-                prompt+='\n先判断接话能回应什么：具体问题、明显的情绪或成果、值得交流的不同看法或贴切玩笑，都可以 reply，不要求新事实。普通的安排、选择、经过已说完整，而你只能认可其合理、便利或正确，选 skip；加感叹或夸奖不算新的回应。不要把“可以自然回应”当作每条都接的理由。比较最近发言，自己的意思若只是重复群友或自己已说过的内容，也选 skip。不靠追问续聊，不编造原因、经历或游戏规则。'
+                if not ordinary_text:
+                    prompt+='\n先判断接话能回应什么：具体问题、明显的情绪或成果、值得交流的不同看法或贴切玩笑，都可以 reply，不要求新事实。普通的安排、选择、经过已说完整，而你只能认可其合理、便利或正确，选 skip；加感叹或夸奖不算新的回应。不要把“可以自然回应”当作每条都接的理由。'
+                prompt+='\n比较最近发言，自己的意思若只是重复群友或自己已说过的内容，也选 skip。不靠追问续聊，不编造原因、经历或游戏规则。'
                 prompt+='\n对你的表现只有一句评价且没有具体问题时可以略过；报喜、分享感受仍可自然回应。明确在等指定别人回答、两人私事、话题已结束或接不上时选 skip；确实等待紧接的内容才 defer。'
                 if not proactive_evidence:
                     prompt+='可先用只读工具，完成后仍须决定。引用预览的作者与事实未经核验，image_status 表示图片读取失败。'
