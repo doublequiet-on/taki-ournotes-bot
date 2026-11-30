@@ -154,7 +154,7 @@ _STORY_ASSUMPTION = re.compile(r'^(?:如果|假设|假設|假如|设想|設想|�
 _STORY_ASSUMPTION_LINK = re.compile(r'(?:按(?:照)?|就按)(?:这个|這個|这些|這些|上述)(?:前提|关系|關係|条件|條件|设定|設定|假设|假設)|在(?:这个|這個)(?:设定|設定|假设|假設|前提)下')
 _STORY_ASSUME_VERIFY = re.compile(r'原作|正片|动画|動畫|剧情|劇情|剧[里裡]|劇[里裡]|官方|出处|出處|哪[集话話章]|求证|求證|核[实實查]|真(?:的|实|實)|到底|能(?:否|不能)证[明实實]')
 
-_ACTIVITY_REGION = r'日服|国际服|國際服|台服|臺服|港服|韩服|韓服|英服|美服|欧服|歐服|(?<![a-z0-9])(?:jp|intl|tw|hk|kr|en)(?![a-z0-9])'
+_ACTIVITY_REGION = r'日服|国际服|國際服|台服|臺服|国服|國服|港服|韩服|韓服|英服|美服|欧服|歐服|(?<![a-z0-9])(?:jp|intl|tw|hk|kr|en)(?![a-z0-9])'
 _ACTIVITY_REGIONS = re.compile(_ACTIVITY_REGION, re.I)
 _ACTIVITY_CLAUSE = re.compile(
     rf'{_EVIDENCE_CLAUSE.pattern}|(?<=[始束止开開點点号號天日时時间間期])[啊呀呢吗嗎嘛吧\s]*、\s*(?=(?:{_ACTIVITY_REGION}))', re.I)
@@ -215,6 +215,13 @@ def _activity_time_match(clause):
         return match
 
 
+def activity_regions(text):
+    """Bind explicitly mentioned schedule regions, retaining unsupported ones."""
+    text = unicodedata.normalize('NFKC', text)
+    return tuple(dict.fromkeys({'jp': '日服', 'intl': '国际服'}.get(
+        CALENDAR_SERVERS.get(name.casefold()), name) for name in _ACTIVITY_REGIONS.findall(text)))
+
+
 @dataclass(frozen=True)
 class ActivityTimeIntent:
     questions: tuple[tuple[str, str], ...]
@@ -252,12 +259,8 @@ def activity_time_intent(question):
                 continue
             verb = '下期开始'
         # Keep an explicitly named region across consecutive calendar questions.
-        regions = _ACTIVITY_REGIONS.findall(clause) or regions
-        labels = [
-            {'jp': '日服', 'intl': '国际服'}.get(
-                CALENDAR_SERVERS.get(name.casefold()), name)
-            for name in regions] or ['']
-        questions.extend((label, verb) for label in labels)
+        regions = activity_regions(clause) or regions
+        questions.extend((label, verb) for label in (regions or ('',)))
         confirmation_day = fields.get('before') or fields.get('after')
         today = fields.get('today_before') or fields.get('today_after')
         day = confirmation_day or (today if verb == '结束' else '') or ''

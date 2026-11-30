@@ -23,7 +23,7 @@ from ..domain.story import StoryError
 from ..domain.chat_images import ImageError, MAX_TOTAL_BYTES
 from ..sources.activity_infographic_store import ActivityInfographicStore
 from ..sources.chat_images import ImageLoader,ImageCache,SentQueryImages
-from ..natural_query.native_tools import TOOLS, Tool, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only
+from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only
 from ..natural_query.query_validation import EntityEvidence
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
@@ -41,7 +41,7 @@ from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,maximum_cost_mic
                        summary_candidate,summary_messages,validate_summary)
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
-from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_time_intent, approved_voice_prompt,
+from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_regions, activity_time_intent, approved_voice_prompt,
                       explicit_evidence_route, lightweight_image_reference, referenced_story_question,
                       story_clarification, supplied_story_premise, unscoped_pity_question)
 from .replies import PreparedReply
@@ -181,6 +181,14 @@ _JUST_EVIDENCE = {
 _REGION_NAME = {'jp':'日服','intl':'国际服','common':'各区服'}
 _CALENDAR_ZONE = timezone(timedelta(hours=8))
 _RELATIVE_DAY_OFFSETS = {'今天':0, '明天':1, '后天':2, '後天':2}
+_ACTIVITY_SCHEDULE_FIELDS = {
+    'current_start': '开始', 'current_end': '结束', 'current_remaining': '剩余', 'next_start': '下期开始',
+}
+_ACTIVITY_SCHEDULE_TOOL = Tool(
+    'activity_schedule',
+    '查《Our Notes》当期常规活动开场、截止、剩余时间，或下期活动开场。按语义选择 field，口语、省略和续问也可用。'
+    '后台从当前原话确定区服，未指定时核对日服和国际服。只用于常规活动日程，结算、奖励、卡池、特定历史活动及别的作品用对应工具。',
+    obj({'field': enum(_ACTIVITY_SCHEDULE_FIELDS)}, ('field',)), 'activity_schedule')
 _LEGACY_JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏里 JUST 区间怎么计分？'
 _JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏区间怎么计分？'
 _JUST_CARD_ID = re.compile(r'(?:留影|支援卡|判定卡|判卡)\s*(?:ID\s*|#\s*)?(\d+(?:\s*[/、]\s*\d+)*)(?![\d星级])', re.I)
@@ -1595,6 +1603,12 @@ class ChatAgent:
         work.chat_task.source_messages.update({row.message_id:row.timestamp_ms for row in getattr(work,'chat_additions',())})
         registry=dict(self.tools)
         if work.proactive is None or getattr(work,'continuation',False):registry.update(research_tools())
+        if (task_enabled and not (route or lookup or work.chat_task.goal or has_quote or request.attachments
+                                  or work.chat_addition_images)):
+            registry[_ACTIVITY_SCHEDULE_TOOL.name] = _ACTIVITY_SCHEDULE_TOOL
+            messages[0]['content']+=(
+                '\n问《Our Notes》当期常规活动何时开、何时截止、还剩多久，或问下期何时开始，先用 activity_schedule 核对。'
+                '按意思理解群友的说法。缺省区服交给工具处理，直接用它提供的确证时间作答。')
         image_handles=({json.loads(item['content']).get('message_id') for item in history if item['role']=='user'}
                        if quote_status!='image_unavailable' else set())
         image_handles.update(mid for _,mid in work.image_sources)
@@ -2123,6 +2137,8 @@ class ChatAgent:
                     if activity_questions and call.name=='catalog_info':
                         activity_result=output['status']
                         force_final=True
+                    if call.name=='activity_schedule' and output['status'] in ('not_available','no_results','partial','ok'):
+                        trace_evidence('catalog_info',output['status'])
                     if call.name=='knowledge_search':
                         if task_enabled and output['status'] in ('ok','already_visible'):
                             pending_knowledge_chunks.update(chunk_ids)
@@ -2621,6 +2637,11 @@ class ChatAgent:
                 output={'status':'ok','data':evidence,'_knowledge_scope':scope,'_knowledge_lease':lease}
             elif activity_questions and call.name=='catalog_info':
                 output=await self.load_activity_evidence(work,activity_questions,activity_day)
+            elif tool.kind=='activity_schedule':
+                regions = activity_regions(chat_query_question(meta_question or question)) or ('',)
+                selected = _ACTIVITY_SCHEDULE_FIELDS[args['field']]
+                output = await self.load_activity_evidence(work, tuple((region, selected) for region in regions))
+                output['answer'] = self.calendar_reply(output, '', None)[0]
             else:
                 repository=await runtime.current_repository()
                 if work.entity_evidence:
@@ -2647,8 +2668,11 @@ class ChatAgent:
                 return {'status':str(exc),'retryable':str(exc)=='invalid_argument',
                         'data':'歌曲指标查询未执行。按原句核对区服、难度、筛选、排序和数量；条件无法确认时只问缺少的条件。不能用候选详情替代全库排序。'},leases
             if tool.kind in ('field','info') and str(exc) in ('invalid_argument','query_entity_mismatch','tool_arguments_invalid'):
+                schedule_hint = ('问的是《Our Notes》活动日程时，改用 activity_schedule。'
+                                 if tool.name=='catalog_info' and registry and _ACTIVITY_SCHEDULE_TOOL.name in registry else '')
                 return {'status':str(exc),'retryable':True,
-                        'data':'此工具未能对应当前多项条件。可用site_search/site_read确认对象，再用research_task和read_entity_fields逐项读取比较。'},leases
+                        'data':'此工具未能对应当前多项条件。'+schedule_hint+
+                               '可用site_search/site_read确认对象，再用research_task和read_entity_fields逐项读取比较。'},leases
             if str(exc)=='execution_timeout':
                 runtime.check(work,turn_deadline,leases)
                 return {'status':'tool_timeout','retryable':False},leases

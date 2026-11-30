@@ -5561,6 +5561,48 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
                     self.event(plan,'intent');self.event(plan,'ack')
         self.client.request.assert_not_awaited()
 
+    async def test_calendar_tool_resolves_unseen_activity_questions_without_direct_match(self):
+        import time
+
+        from ournotes_bot.application.persona import activity_time_intent
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        now = time.time()
+        self.repo.activity_calendars = {
+            'jp': ActivityCalendar((ActivityInfo(7,'合成日服',{},start_at=now-60,end_at=now+3600),),
+                                   'jp-r1','jp-fixture','observation-jp'),
+            'intl': ActivityCalendar((ActivityInfo(7,'合成国际服',{},start_at=now-60,end_at=now+7200),),
+                                     'intl-r1','intl-fixture','observation-intl'),
+        }
+        bodies = self.capture_native_bodies()
+        scenarios = (
+            ('这轮活动还够我刷多久啊', 'current_remaining', ['jp','intl']),
+            ('国际服这个活动什么时候就刷不了了', 'current_end', ['intl']),
+        )
+        for seq,(question,field,servers) in enumerate(scenarios,1):
+            with self.subTest(question=question):
+                self.assertFalse(activity_time_intent(question).questions)
+                self.client.request.side_effect = [
+                    self.result(calls=(ToolCall('schedule','activity_schedule',json.dumps({'field':field})),)),
+                    self.result('按日程安排。'),
+                ]
+                plan,attempts = await self.prepare_native('/聊 '+question,seq=seq)
+                self.assertEqual(len(attempts),2,plan['parts'][0])
+                tool = next(t['function'] for t in bodies[-2]['tools'] if t['function']['name']=='activity_schedule')
+                self.assertEqual(set(tool['parameters']['properties']),{'field'})
+                output = json.loads(next(m['content'] for m in bodies[-1]['messages'] if m.get('tool_call_id')=='schedule'))
+                self.assertEqual(output['status'],'ok')
+                self.assertEqual([item.get('server') for item in output['data']['items']],servers)
+                self.assertIn('北京时间',output['answer'])
+                self.assertEqual('还剩' in output['answer'],field=='current_remaining')
+                self.event(plan,'intent');self.event(plan,'ack')
+        self.client.request.reset_mock()
+        plan,attempts = await self.prepare_native('/聊 港服这轮活动还来得及补票吗',seq=3)
+        self.assertEqual(attempts,[])
+        self.assertEqual(plan['parts'][0]['business_status'],'knowledge_server_unsupported')
+        self.client.request.assert_not_awaited()
+
     async def test_next_activity_chat_follows_notice_detail_and_cites_it(self):
         from datetime import datetime, timedelta, timezone
         from urllib.parse import parse_qs, urlsplit
