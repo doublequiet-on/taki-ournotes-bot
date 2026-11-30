@@ -5,9 +5,9 @@ import {LazyImages} from 'pinned/ui/lazy-images';
 
 function portraitGroup(people) {
   const ordered = [...people].sort((a, b) => a.band - b.band || a.id - b.id);
-  const longPair = ordered.length === 2 && ordered.some(person=>person.name.zh.length > 3);
-  if ((ordered.length > 2 || longPair)) return html`<div class="party roster names">${ordered.map(person=>html`<div><img alt="" src=${person.face}><b>${person.name.zh.split(' / ').map((name,i)=>html`${i ? ' / ' : ''}<span style="white-space:nowrap">${name}</span>`)}</b></div>`)}</div>`;
-  return html`<div class="party"><div class="faces">${ordered.map(person =>
+  const long = ordered.some(person=>person.name.zh.length > 4);
+  if (ordered.length > 1) return html`<div class=${'party roster names ' + (ordered.length === 2 ? 'duo' : 'many') + (long ? ' long' : '')}>${ordered.map(person=>html`<div><img alt="" src=${person.face}><b>${person.name.zh.split(' / ').map((name,i)=>html`${i ? ' / ' : ''}<span style="white-space:nowrap">${name}</span>`)}</b></div>`)}</div>`;
+  return html`<div class="party single"><div class="faces">${ordered.map(person =>
     html`<img alt="" src=${person.face}>`)}</div>
     <div class="names">${ordered.map(person => html`<b>${person.name.zh.split(' / ').map((name,i)=>html`${i ? ' / ' : ''}<span style="white-space:nowrap">${name}</span>`)}</b>`)}</div></div>`;
 }
@@ -19,19 +19,21 @@ function tile({record, display: d}) {
     rarityIcon:'', rarityLabel:''});
   return html`<article data-id=${record.id}><div class="art" style=${'--frame:url(/frames/'+d.rarity+'.png)'}>
         ${tileMedia(media)}<div class="skill-strip support-badges">
-          ${d.skills.map(skill=>html`<span class="skill"><img src=${skill.icon} alt=${skill.kind === 'supportSkill' ? '支援' : '激奏支援'}><b>${skill.reading}</b></span>`)}
+          ${d.skills.map(skill=>html`<span class="skill"><img src=${skill.icon} alt=${skill.kind === 'supportSkill' ? '支援' : '激奏支援'}><b>${skill.reading.replace(/([\u3400-\u9fff])(?=\d)|(\d)(?=[\u3400-\u9fff])/gu,'$&\u200a')}</b></span>`)}
         </div></div>
-        <div class="copy"><strong>ID ${record.id}</strong></div></article>`;
+        <div class="copy"><strong><span class="prefix">ID</span> ${record.id}</strong></div></article>`;
 }
 
-function entry(group) {
+function entry(group, index) {
   const {record,display:d} = group[0];
   const first = d.people[0];
   const mixed = d.people.some(person => person.band !== first.band);
   let accent = window.themes.band[first.band];
   if (mixed) accent = '#9FFDE3'; // Mint at the top-right corner of the EX frame.
   if (d.people.length === 1) accent = window.themes.character[first.id];
-  return html`<section class=${mixed ? 'mixed' : ''} style=${'--accent:'+accent} data-id=${record.id}>
+  const previous = index && window.groups[index-1][0].display.people;
+  const bandStart = previous && (previous[0].band !== first.band || previous.some(p=>p.band !== previous[0].band) !== mixed);
+  return html`<section class=${(mixed ? 'mixed ' : '') + (bandStart ? 'band-start' : '')} style=${'--accent:'+accent} data-id=${record.id}>
     <div class="identity">${portraitGroup(d.people)}
       <div class="tile-column">${group.map(tile)}</div></div>
     </section>`;

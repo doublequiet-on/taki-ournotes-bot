@@ -53,3 +53,138 @@ h2 {justify-self:start;font-size:18px;line-height:1.35;font-weight:700}
 .sample-120 #sheet.member-rows .party.roster {width:114px;margin-right:6px}
 .sample-120 #sheet.member-rows .roster>div {column-gap:4px}
 .sample-120 .roster img {flex:0 0 30px}
+
+:root {
+  --paper: #f6f3ed;
+  --sheet-ink: #262731;
+  --reading-ink: #252936;
+}
+html, body, #sheet { background:var(--paper); color:var(--sheet-ink); }
+#sheet, #sheet.member-rows { gap:3px; }
+#sheet section.band-start { margin-top:4px; }
+#sheet section {
+  --tab:94px;
+  --tint:color-mix(in srgb,var(--accent) 9%,#fffdf8);
+  --rule:color-mix(in srgb,var(--accent) 13%,#c6c2ba);
+  isolation:isolate;
+  position:relative;
+  border-radius:3px;
+  background:linear-gradient(95deg,var(--tint),color-mix(in srgb,var(--accent) 5%,#fffdf8));
+  box-shadow:inset 0 -1px var(--rule),inset 0 1px #fffc;
+}
+#sheet.member-rows section { --tab:120px; border-radius:3px; }
+#sheet section::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:0 auto 0 0;
+  box-sizing:border-box;
+  width:calc(var(--tab) - 4px);
+  border-left:3px solid color-mix(in srgb,var(--accent) 83%,#363841);
+  background:
+    linear-gradient(135deg,transparent 46%,rgb(79 72 80 / 16%) 47% 49%,transparent 50%) right bottom / 20px 20px no-repeat,
+    linear-gradient(110deg,color-mix(in srgb,var(--accent) 45%,#fffaf2),color-mix(in srgb,var(--accent) 26%,#fffaf2));
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%);
+}
+#sheet .who, #sheet .party { color:var(--sheet-ink); }
+#sheet :is(.who,.party) img {
+  border:2px solid #fffdf8;
+  outline:1px solid color-mix(in srgb,var(--accent) 70%,#6d6870);
+  box-shadow:0 1px 2px #24212a21;
+}
+#sheet .art { filter:drop-shadow(0 1px 1px rgb(47 34 39 / 15%)); }
+#sheet .copy {
+  display:flex;
+  justify-content:flex-start;
+  align-items:center;
+  gap:6px;
+  margin:3px 0 0;
+  width:100%;
+}
+#sheet .copy strong {
+  color:#494953;
+  font:550 16px/1.1 var(--app-font);
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+#sheet .copy::after { content:""; flex:1; height:1px; background:var(--rule); }
+#sheet .copy .prefix { color:#615e65; font-weight:425; }
+
+#sheet .skill-strip {background:rgb(255 255 255 / 60%);color:#202330;box-shadow:inset 0 1px #ffffff66}
+#sheet .skill + .skill {border-color:rgb(35 39 55 / 16%)}
+#sheet .skill b {font-weight:500;font-variant-numeric:lining-nums tabular-nums}
+#sheet .who img,#sheet.member-rows .party.single .faces img {width:50px;height:50px}
+#sheet.member-rows .party.single {width:116px;justify-self:start;margin:0 0 20px}
+.sample-120 #sheet.member-rows .party.roster {width:118px;justify-self:start;margin:0;align-self:center;padding-left:3px}
+.sample-120 #sheet.member-rows .party.roster.duo {margin-bottom:20px;row-gap:4px}
+.sample-120 #sheet.member-rows .party.roster>div {flex-direction:row;align-items:center;justify-content:flex-start;gap:4px}
+#sheet.member-rows .party.roster b {text-align:left;line-height:1.14}
+.sample-120 #sheet.member-rows .party.duo img {width:40px;height:40px;flex:0 0 40px}
+.sample-120 #sheet.member-rows .party:is(.many,.long) img {width:30px;height:30px;flex:0 0 30px}
+/* Give the longest roster the same right margin as a short one, at full type size. */
+.sample-120 #sheet.member-rows .identity {
+  grid-template-columns:var(--identity-width) minmax(0,1fr);
+}
+#sheet.member-rows section::before {
+  width:calc(var(--identity-width) - 2px);
+}
+.sample-120 #sheet.member-rows .party.single,
+.sample-120 #sheet.member-rows .party.roster {
+  width:calc(var(--identity-width) - 8px);
+}
+.sample-120 #sheet.member-rows .party.roster {
+  padding-inline:5px 7px;
+}
+.sample-120 #sheet.member-rows section .party.single {
+  position:absolute;
+  inset:0 auto 0 0;
+  width:calc(var(--identity-width) - 2px);
+  margin:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+}
+.sample-120 #sheet.member-rows .identity:has(.single) .tile-column {grid-column:2}
+.sample-120 #sheet.member-rows .party.single .names {max-width:calc(100% - 20px)}
+
+:root {--identity-width:150px}
+#sheet .support-badges .skill {display:flex;white-space:nowrap}
+#sheet .support-badges b {flex:none}
+#sheet.member-rows article {flex-basis:212px}
+#sheet .support-badges {
+  height:24px;
+  padding:0 5px 2px;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#sheet .support-badges .skill {
+  position:relative;
+  justify-content:flex-start;
+  align-items:center;
+  column-gap:4px;
+}
+#sheet .support-badges .skill + .skill {
+  border-left:0;
+  padding-left:5px;
+}
+#sheet .support-badges .skill + .skill::before {
+  content:'';
+  position:absolute;
+  left:0;
+  height:12px;
+  width:1px;
+  background:rgb(35 39 55 / 19%);
+}
+#sheet .support-badges img {
+  width:16px;
+  height:16px;
+  flex:0 0 16px;
+  align-self:center;
+  margin:0;
+  transform:none;
+}
+#sheet .support-badges b {
+  align-self:center;
+  line-height:18px;
+  margin:0;
+}

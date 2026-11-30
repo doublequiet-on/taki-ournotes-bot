@@ -68,7 +68,7 @@ async function main() {
     for (const group of groups) group.sort((a,b)=>rarity.indexOf(a.display.rarity)-rarity.indexOf(b.display.rarity)
       || a.record.card_type-b.record.card_type || a.record.id-b.record.id);
   }
-  const width = 148 + 188*Math.max(...groups.map(g=>g.length));
+  const width = 178 + 216*Math.max(...groups.map(g=>g.length));
   const assets = new Map(Object.entries((await example('media')).images).map(([name,spec])=>[spec.url,path.join(ref,'.cache/media',name)]));
   const themes = await example('themes');
   const source = path.join(ref,'.cache/haneoka');
@@ -123,7 +123,7 @@ async function main() {
     for (const [i,c] of checks.cards.entries()) {
       const d = groups.flat()[i].display;
       assert.deepEqual(c.names,[...d.people].sort((a,b)=>a.band-b.band||a.id-b.id).map(p=>p.name.zh));
-      assert.deepEqual(c.stats,d.skills.map(s=>s.reading));
+      assert.deepEqual(c.stats.map(value=>value.replace(/\u200a/g,'')),d.skills.map(s=>s.reading));
       assert.equal(c.skills.length,0);
     }
     assert.equal(await page.locator('section .party').count(),groups.length);
@@ -141,7 +141,7 @@ async function main() {
         const cardX=row.querySelector('.art').getBoundingClientRect().left;
         return [cardX-row.getBoundingClientRect().left,cardX];
       }));
-      assert.ok(positions.every(([column,x])=>column===120 && x===positions[0][1]));
+      assert.ok(positions.every(([column,x])=>column===150 && x===positions[0][1]));
     }
     await fs.mkdir(path.join(ref,'out'),{recursive:true});
     const name = process.argv.includes('--mewtype') ? 'out/mewtype' : 'out/all';
