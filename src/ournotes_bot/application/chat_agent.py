@@ -186,8 +186,7 @@ _ACTIVITY_SCHEDULE_FIELDS = {
 }
 _ACTIVITY_SCHEDULE_TOOL = Tool(
     'activity_schedule',
-    '查《Our Notes》当期常规活动开场、截止、剩余时间，或下期活动开场。按语义选择 field，口语、省略和续问也可用。'
-    '后台从当前原话确定区服，未指定时核对日服和国际服。只用于常规活动日程，结算、奖励、卡池、特定历史活动及别的作品用对应工具。',
+    '《Our Notes》当期常规活动开始、截止、还剩多久或下期开场，用本工具查证。按意思选 field，区服由后台处理。',
     obj({'field': enum(_ACTIVITY_SCHEDULE_FIELDS)}, ('field',)), 'activity_schedule')
 _LEGACY_JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏里 JUST 区间怎么计分？'
 _JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏区间怎么计分？'
@@ -1606,9 +1605,6 @@ class ChatAgent:
         if (task_enabled and not (route or lookup or work.chat_task.goal or has_quote or request.attachments
                                   or work.chat_addition_images)):
             registry[_ACTIVITY_SCHEDULE_TOOL.name] = _ACTIVITY_SCHEDULE_TOOL
-            messages[0]['content']+=(
-                '\n问《Our Notes》当期常规活动何时开、何时截止、还剩多久，或问下期何时开始，先用 activity_schedule 核对。'
-                '按意思理解群友的说法。缺省区服交给工具处理，直接用它提供的确证时间作答。')
         image_handles=({json.loads(item['content']).get('message_id') for item in history if item['role']=='user'}
                        if quote_status!='image_unavailable' else set())
         image_handles.update(mid for _,mid in work.image_sources)
@@ -2115,10 +2111,15 @@ class ChatAgent:
                         tool_message['content']=json.dumps(output)
                         image_input=None;force_final=True
                     else:
-                        next_tools = [tool.wire() for tool in registry.values()]
-                        if activity_questions:
-                            next_tools = []
-                        if runtime.input_bound(work,projected,next_tools)>work.model_snapshot.profile.max_input_tokens-2048:
+                        next_tools = [] if activity_questions else [tool.wire() for tool in registry.values()]
+                        next_limit = work.model_snapshot.profile.max_input_tokens - 2048
+                        next_bound = runtime.input_bound(work,projected,next_tools)
+                        schedule_name = _ACTIVITY_SCHEDULE_TOOL.name
+                        if next_bound>next_limit and schedule_name in registry and call.name!=schedule_name:
+                            # Drop the optional calendar selector before cutting an ongoing lookup short.
+                            registry = {name:tool for name,tool in registry.items() if name!=schedule_name}
+                            next_bound = runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                        if next_bound>next_limit:
                             force_final=True
                     if call.name in ('story_search','story_read') and output['status'] in (
                             'not_available','source_unavailable','no_results','ok','budget_exhausted'):
