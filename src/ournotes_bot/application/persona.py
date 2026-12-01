@@ -459,7 +459,10 @@ def team_builder_help_question(question):
         return False
     if re.search(r'(?:帮我|替我|代我)\s*(?:直接)?(?:配(?:一|个|最优)|[组組](?:一|个|[队隊])|算(?:一|个|最优)|登录|登入|绑定|綁定)', text):
         return False
-    return bool(re.search(r'怎么|怎麼|如何|哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|可以.{0,16}吗', text))
+    return bool(re.search(
+        r'怎么|怎麼|如何|哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|可以.{0,16}[吗嗎]|'
+        r'(?:能|支持)\s*(?:只|仅|僅)?\s*(?:使用|用|[选選])'
+        r'[^。!?,，；;\n]{0,16}(?:卡[牌库庫]?|留影)\s*[吗嗎]', text))
 
 
 def public_lookup_candidate(question):

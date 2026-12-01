@@ -9548,6 +9548,21 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(knowledge.refresh()['code'],'ready')
         return knowledge
 
+    def test_team_builder_help_recognizes_card_pool_questions(self):
+        from ournotes_bot.application.persona import team_builder_help_question
+
+        cases = {
+            'Haneoka 配队工具可以只用自己的卡吗': True,
+            'Haneoka 配队工具能只用自己的卡吗？': True,
+            'Haneoka 配隊工具支持只選自己有的卡牌嗎？': True,
+            '刚用 Haneoka 配队工具跑出来一队': False,
+            'Haneoka 配队工具能只用这队冲榜吗？': False,
+            'Haneoka 配队工具能帮我直接配一队吗？': False,
+        }
+        for question, expected in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(team_builder_help_question(question), expected)
+
     async def test_proactive_team_builder_help_reads_only_approved_guide(self):
         from ournotes_bot.domain.knowledge import KnowledgeScope
 
@@ -9555,7 +9570,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.agent.proactive.lightweight_groups=frozenset()
         knowledge = self.install_team_builder_help_fixture(approved=True)
         bodies = ChatAgentTests.capture_native_bodies(self)
-        question = '有人知道 Haneoka 配队工具怎么用自己的卡库吗？'
+        question = '有人知道 Haneoka 配队工具能只用自己的卡吗？'
         scope = KnowledgeScope(server='jp')
         old_lease = knowledge.retrieve('红色',scope,knowledge.approved_set_revision,document_ids=('fixture',)).lease
         self.assertEqual([chunk.doc_id for chunk in old_lease.chunks],['fixture'])
@@ -9581,6 +9596,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('我的资料',str(bodies[0]))
         last = str(bodies[1])
         self.assertIn('我的资料',last)
+        self.assertIn('我的卡牌',last)
         self.assertNotIn('红色夹具标记',last)
         self.event(plan,'intent');self.event(plan,'ack')
 
@@ -9589,7 +9605,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         knowledge = self.install_team_builder_help_fixture(approved=decision=='skip')
         self.client.request.side_effect = [self.result(json.dumps(
             dict(participation=decision,text='',delay_seconds=None)))]
-        value = self.observation('Haneoka 配队工具在哪里？')
+        value = self.observation('Haneoka 配队工具支持只用自己的卡吗？')
         self.tick += 1.6
         with patch.object(knowledge,'retrieve',wraps=knowledge.retrieve) as lookup:
             plan,attempts,candidate = await self.candidate(value)
