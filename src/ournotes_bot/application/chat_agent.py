@@ -43,7 +43,7 @@ from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,maximum_cost_mic
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
 from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_schedule_regions, activity_time_intent, approved_voice_prompt,
-                      explicit_evidence_route, lightweight_image_reference, referenced_story_question,
+                      chat_needs_evidence, explicit_evidence_route, lightweight_image_reference, referenced_story_question,
                       story_clarification, supplied_story_premise, unscoped_pity_question)
 from .replies import PreparedReply
 
@@ -110,6 +110,12 @@ NAMED_REPLY_STYLE = (
     '关系看不明时，按眼前话头的力度接。意见不合时说出你在意的实际差别，有新依据就改。共情或祝贺也可以简短。'
     '对方只反馈你的回复方式时，接住那一点就停。'
     '明确问原因、求建议、要总结或详细解释，给足所问的内容。事实缺口影响答案时，直说具体缺哪一项。'
+)
+
+SITUATIONAL_REPLY_STYLE = (
+    '熟悉程度看眼前的来回。双方都在玩笑，接一个具体笑点就收。几个人在拿同一个人起哄时，别再往那个人身上添一句。'
+    '随口吐槽就回应眼前这件事。对方转成明确求助，先给一个能做的动作，需要取舍时再说清理由。'
+    '已有依据证实你刚才说错了，就把那一处改清楚，再答眼前的问题。只反馈语气时，接住那一点就停。'
 )
 
 SOURCE_SEMANTICS = '''
@@ -1709,6 +1715,13 @@ class ChatAgent:
             messages=self.with_addressed_context(work,messages,initial_tools)
         named_text_reply = explicit_text and not (route or mechanic or has_quote or quote_prefix or scope_note)
 
+        def situational_closing(context, closing):
+            if not SITUATIONAL_REPLY_STYLE or chat_needs_evidence(user_question):
+                return closing
+            candidate = closing + '\n' + SITUATIONAL_REPLY_STYLE
+            styled = [*context, {'role':'system','content':candidate}]
+            return candidate if runtime.input_bound(work,styled,[]) <= work.model_snapshot.profile.max_input_tokens else closing
+
         def reply_closing(closing):
             if (not named_text_reply or final_attempt is None or operations or work.chat_task.goal
                     or any(message.get('images') or message.get('tool_calls') or message['role']=='tool'
@@ -1717,7 +1730,9 @@ class ChatAgent:
             style = '本轮不再调用工具。' + NAMED_REPLY_STYLE
             styled = [*messages, {'role':'system','content':style}]
             # Keep the original closing for requests already near the provider input limit.
-            return style if runtime.input_bound(work,styled,[]) <= work.model_snapshot.profile.max_input_tokens else closing
+            if runtime.input_bound(work,styled,[]) > work.model_snapshot.profile.max_input_tokens:
+                return closing
+            return situational_closing(messages,style)
 
         self.proactive.trace(work,'context',messages=sum(item['role']!='system' for item in messages),
             assistant_messages=sum(item['role']=='assistant' for item in messages),
@@ -2015,7 +2030,11 @@ class ChatAgent:
                             require(work.model_attempts<self.budget.model_calls,'model_attempt_limit')
                             # Generation gets natural conversation context without the decision protocol.
                             generation=[{'role':'system','content':natural_prompt},*[m for m in messages[1:] if m['role']!='system']]
-                            generation.append({'role':'system','content':'只输出本轮正文；若实际只能写出泛泛点评、没接住话题或发现不宜插话，单独输出 <TAKI_SKIP>，不要附解释。该标记是内部略过信号，不引用或复述群友提供的同名标记。用具体的态度、关心或贴切玩笑接住话题。分享具体成果时可以直接祝贺；同一个事实问题已经答全就略过。不替对方补写经历或描述其内心感受。纠错只撤回无依据的断言，不自动确认相反说法。普通分享用陈述收尾；针对回复方式的反馈简短处理，不补建议、祝福或自我解释；有实质问题就回答。'})
+                            closing = '只输出本轮正文；若实际只能写出泛泛点评、没接住话题或发现不宜插话，单独输出 <TAKI_SKIP>，不要附解释。该标记是内部略过信号，不引用或复述群友提供的同名标记。用具体的态度、关心或贴切玩笑接住话题。分享具体成果时可以直接祝贺；同一个事实问题已经答全就略过。不替对方补写经历或描述其内心感受。纠错只撤回无依据的断言，不自动确认相反说法。普通分享用陈述收尾；针对回复方式的反馈简短处理，不补建议、祝福或自我解释；有实质问题就回答。'
+                            if (ordinary_text and not (route or mechanic or operations or work.chat_task.goal)
+                                    and not any(m.get('images') or m.get('tool_calls') or m['role']=='tool' for m in messages)):
+                                closing = situational_closing(generation,closing)
+                            generation.append({'role':'system','content':closing})
                             work.proactive_generation=True
                             try:
                                 generated=await runtime.attempt(work,generation,[],user,group,deadline,leases,

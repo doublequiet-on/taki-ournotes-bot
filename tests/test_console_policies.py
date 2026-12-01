@@ -3469,8 +3469,8 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['parts'][0]['text'],'我喜欢鼓点清楚的音乐')
         self.event(plan,'intent');self.event(plan,'ack')
 
-    async def check_named_reply_style(self, *, closing=None, tight_input=False):
-        from ournotes_bot.application.chat_agent import NAMED_REPLY_STYLE
+    async def check_named_reply_style(self, *, closing=None, tight_input=False, tight_situation=False):
+        from ournotes_bot.application.chat_agent import NAMED_REPLY_STYLE, SITUATIONAL_REPLY_STYLE
         from ournotes_bot.domain.model_calls import ModelError
 
         profile=replace(self.snapshot.profile,provider='openai',model='gpt-6.2-sol',
@@ -3491,6 +3491,8 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         def bound_attempt(work,messages,tools,**options):
             if tight_input and any(m['role']=='system' and NAMED_REPLY_STYLE in m['content'] for m in messages):
                 return profile.max_input_tokens+1
+            if tight_situation and any(m['role']=='system' and SITUATIONAL_REPLY_STYLE in m['content'] for m in messages):
+                return profile.max_input_tokens+1
             return input_bound(work,messages,tools,**options)
 
         async def respond(_,body,**options):
@@ -3505,10 +3507,15 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         [body]=bodies
         self.assertEqual(bool(body.get('tools')),not closing)
         styles=[m for m in body['input'] if m['role']=='developer' and NAMED_REPLY_STYLE in m['content']]
+        self.assertEqual(any(SITUATIONAL_REPLY_STYLE in m['content'] for m in body['input']),
+                         bool(closing) and not (tight_input or tight_situation))
         if tight_input or not closing:
             self.assertEqual(styles,[])
         else:
-            self.assertEqual(styles,[{'role':'developer','content':'本轮不再调用工具。'+NAMED_REPLY_STYLE}])
+            expected = '本轮不再调用工具。'+NAMED_REPLY_STYLE
+            if not tight_situation:
+                expected += '\n'+SITUATIONAL_REPLY_STYLE
+            self.assertEqual(styles,[{'role':'developer','content':expected}])
             self.assertEqual(body['input'][-1],styles[0])
 
     async def test_named_reply_style_preserves_the_tool_enabled_first_request(self):
@@ -3522,6 +3529,9 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_named_reply_style_preserves_a_request_at_its_input_limit(self):
         await self.check_named_reply_style(closing='quota',tight_input=True)
+
+    async def test_named_reply_uses_original_style_when_situational_text_does_not_fit(self):
+        await self.check_named_reply_style(closing='quota',tight_situation=True)
 
     async def test_named_reply_keeps_original_closing_without_a_final_reservation(self):
         from ournotes_bot.application.chat_agent import NAMED_REPLY_STYLE
@@ -6104,7 +6114,7 @@ class ChatImageIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.event(plan,'intent');self.event(plan,'ack')
 
     async def test_named_reply_style_preserves_the_closing_after_reading_an_image(self):
-        from ournotes_bot.application.chat_agent import NAMED_REPLY_STYLE
+        from ournotes_bot.application.chat_agent import NAMED_REPLY_STYLE, SITUATIONAL_REPLY_STYLE
         from ournotes_bot.domain.model_calls import ToolCall
 
         self.client.request.return_value=self.result('这张照片我看到了')
@@ -6129,6 +6139,7 @@ class ChatImageIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             and any(part.get('type')=='input_image' for part in item['content'])
             for item in closing['input']))
         self.assertNotIn(NAMED_REPLY_STYLE,closing['input'][-1]['content'])
+        self.assertNotIn(SITUATIONAL_REPLY_STYLE,closing['input'][-1]['content'])
 
     async def test_failed_trusted_quote_image_answers_preview_with_revocable_source(self):
         from ournotes_bot.domain.chat_images import ImageError,parse_attachments
@@ -6808,7 +6819,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
 
     async def test_staged_default_budget_keeps_two_images_and_full_generation_rules(self):
         from ournotes_bot.application.chat_capabilities import VisionCapability
-        from ournotes_bot.application.chat_agent import CHAT_SEMANTICS, PROACTIVE_TURN_TAKING
+        from ournotes_bot.application.chat_agent import CHAT_SEMANTICS, PROACTIVE_TURN_TAKING, SITUATIONAL_REPLY_STYLE
         bodies=[]
         attachments=self.proactive_picture()
         image=self.agent.image_loader.load_many.return_value[0]
@@ -6836,6 +6847,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertIn('不再接力盘问',generation)
         self.assertIn(PROACTIVE_TURN_TAKING,decision)
         self.assertIn(PROACTIVE_TURN_TAKING,generation)
+        self.assertNotIn(SITUATIONAL_REPLY_STYLE,bodies[1]['input'][-1]['content'])
         for body in bodies:
             images=[part for row in body['input'] if isinstance(row.get('content'),list)
                     for part in row['content'] if part.get('type')=='input_image']
@@ -7488,8 +7500,20 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detail['chat_outcome'], expected)
         self.assertEqual(listed['chat_outcome'], expected)
 
-    async def test_empty_reply_decision_generates_natural_text_with_same_caps(self):
+    async def check_staged_natural_reply(self, *, tight_situation=False):
+        from ournotes_bot.application.chat_agent import CHAT_SEMANTICS, SITUATIONAL_REPLY_STYLE
+
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',wire_profile='openai-responses-v1'))
+        runtime = self.backend.model_runtime
+        input_bound = runtime.input_bound
+        rejected = []
+
+        def bound_attempt(work,messages,tools,**options):
+            if tight_situation and any(SITUATIONAL_REPLY_STYLE in m['content'] for m in messages):
+                rejected.append(True)
+                return self.snapshot.profile.max_input_tokens+1
+            return input_bound(work,messages,tools,**options)
+
         bodies=[]
         responses=iter([self.result('{"participation":"reply","text":"","delay_seconds":null}'),self.result('终于打顺了，这一下真痛快')])
         async def respond(profile,body,**kwargs):
@@ -7497,17 +7521,27 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             return next(responses)
         self.client.request.side_effect=respond
         value=self.observation('这段鼓终于练顺了');self.tick+=1.6
-        plan,attempts,_=await self.candidate(value)
+        with patch.object(runtime,'input_bound',side_effect=bound_attempt):
+            plan,attempts,_=await self.candidate(value)
         self.assertEqual(len(attempts),2)
         self.assertEqual(plan['parts'][0]['text'],'终于打顺了，这一下真痛快')
         self.assertEqual(bodies[0]['text']['format']['schema']['properties']['text']['enum'],[''])
         self.assertNotIn('text',bodies[1])
         self.assertEqual([b['max_output_tokens'] for b in bodies],[self.snapshot.profile.max_output_tokens]*2)
         self.assertNotIn('participation',bodies[1]['input'][0]['content'])
-        from ournotes_bot.application.chat_agent import CHAT_SEMANTICS
         self.assertNotIn(CHAT_SEMANTICS,bodies[0]['input'][0]['content'])
         self.assertIn(CHAT_SEMANTICS,bodies[1]['input'][0]['content'])
         self.assertNotIn('text 里只写',bodies[0]['input'][0]['content'])
+        self.assertFalse(any(SITUATIONAL_REPLY_STYLE in item['content'] for item in bodies[0]['input']))
+        self.assertEqual(SITUATIONAL_REPLY_STYLE in bodies[1]['input'][-1]['content'],not tight_situation)
+        self.assertIn('<TAKI_SKIP>',bodies[1]['input'][-1]['content'])
+        self.assertEqual(bool(rejected),tight_situation)
+
+    async def test_empty_reply_decision_generates_natural_text_with_same_caps(self):
+        await self.check_staged_natural_reply()
+
+    async def test_staged_ordinary_reply_keeps_original_closing_when_situational_text_does_not_fit(self):
+        await self.check_staged_natural_reply(tight_situation=True)
 
     async def test_staged_two_finals_fit_exact_global_cost_budget(self):
         from ournotes_bot.application.chat_jobs import maximum_cost_micro
@@ -7707,6 +7741,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.backend.model_runtime.usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
 
     async def test_staged_reply_keeps_six_call_budget_after_tools(self):
+        from ournotes_bot.application.chat_agent import SITUATIONAL_REPLY_STYLE
         from ournotes_bot.domain.model_calls import ToolCall
         # This case isolates the six-position ceiling. Two complete finals plus
         # the growing retrieval transcript must fit the separate input/weighted
@@ -7725,6 +7760,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['parts'][0]['business_status'],'success')
         self.assertNotIn('tools',bodies[-2]);self.assertNotIn('tools',bodies[-1])
         self.assertNotIn('text',bodies[-1])
+        self.assertNotIn(SITUATIONAL_REPLY_STYLE,bodies[-1]['input'][-1]['content'])
         prompt=bodies[0]['input'][0]['content']
         self.assertNotIn('research_task',str(prompt));self.assertNotIn('read_entity_fields',str(prompt))
         self.assertIn('Haneoka',str(prompt));self.assertIn('日服',str(prompt))
