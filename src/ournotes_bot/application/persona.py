@@ -453,16 +453,19 @@ def lightweight_needs_evidence(question):
 def team_builder_help_question(question):
     """Select public tool help, without treating team discussion as a help request."""
     text = unicodedata.normalize('NFKC', question).strip()
-    if len(text) > 500 or not re.search(
-            r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|team[ -]?builder|haneoka.{0,16}配[队隊]',
-            text, re.I):
+    tool_name = (r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|'
+                 r'team[ -]?builder|haneoka[^。!?；;\n]{0,16}配[队隊]')
+    if len(text) > 500 or not re.search(tool_name, text, re.I):
         return False
     if re.search(r'(?:帮我|替我|代我)\s*(?:直接)?(?:配(?:一|个|最优)|[组組](?:一|个|[队隊])|算(?:一|个|最优)|登录|登入|绑定|綁定)', text):
         return False
+    if re.search(r'怎么|怎麼|如何|哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|可以.{0,16}[吗嗎]', text):
+        return True
     return bool(re.search(
-        r'怎么|怎麼|如何|哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|可以.{0,16}[吗嗎]|'
-        r'(?:能|支持)\s*(?:只|仅|僅)?\s*(?:使用|用|[选選])'
-        r'[^。!?,，；;\n]{0,16}(?:卡[牌库庫]?|留影)\s*[吗嗎]', text))
+        rf'(?:{tool_name})[ \t]*(?:(?:[里裡]面?|中|上)[ \t]*)?[,]?[ \t]*'
+        r'(?:能|支持)[ \t]*(?:只|仅|僅)?[ \t]*(?:使用|用|[选選])[ \t]*'
+        r'(?:(?:我?自己|我)(?:已有|有|持有)?的|(?:自有|已有|已持有)的?)'
+        r'(?:成[员員]卡|卡[牌库庫]?|留影)[ \t]*[吗嗎]', text, re.I))
 
 
 def public_lookup_candidate(question):
