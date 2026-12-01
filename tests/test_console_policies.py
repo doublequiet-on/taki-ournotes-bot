@@ -7795,6 +7795,76 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         rows=list(self.backend.model_runtime.usage.db.execute("SELECT state FROM attempts WHERE state<>'released'"))
         self.assertEqual([row['state'] for row in rows],['settled','settled'])
 
+    async def test_staged_proactive_echo_of_nearby_group_message_is_skipped(self):
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',
+            wire_profile='openai-responses-v1'))
+        self.observation('这段鼓架垫薄橡胶就不响了')
+        self.now+=.01
+        self.current_user='u2'
+        value=self.observation('鼓架垫薄橡胶还是会打滑',seq=2)
+        self.tick+=1.6
+        self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),
+                                         self.result('这段鼓架垫薄橡胶就不响了！')]
+        plan,attempts,_=await self.candidate(value)
+        self.assertEqual(len(attempts),2)
+        self.assertFalse(plan['send_allowed'])
+        self.assertEqual(plan['parts'],[])
+        events=self.backend.diagnostics.read(plan['request_id'])['chat_events']
+        self.assertTrue(any(e['kind']=='decision' and e['data'].get('reason')=='recent_echo'
+                            and e['data']['decision']=='skip' for e in events))
+
+    async def test_proactive_echo_of_acked_reply_is_skipped_until_asked_again(self):
+        self.policy=replace(self.policy,proactive=replace(self.policy.proactive,cooldown_seconds=0))
+        self.agent.services.policy.return_value=self.policy
+        repeated='先把落地鼓架的位置标出来'
+        self.client.request.return_value=self.result(json.dumps(dict(participation='reply',text=repeated)))
+        first=self.observation('落地鼓架总是滑到门口')
+        self.tick+=1.6
+        plan,_,_=await self.candidate(first)
+        self.assertEqual(plan['parts'][0]['text'],repeated)
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+        self.now+=.01
+        self.current_user='u2'
+        second=self.observation('落地鼓架又滑了，门口被挡了一半',seq=2)
+        self.tick+=1.6
+        plan,attempts,_=await self.candidate(second,2)
+        self.assertEqual(len(attempts),1)
+        self.assertFalse(plan['send_allowed'])
+        self.assertEqual(plan['parts'],[])
+        events=self.backend.diagnostics.read(plan['request_id'])['chat_events']
+        self.assertTrue(any(e['kind']=='decision' and e['data'].get('reason')=='recent_echo'
+                            and e['data']['decision']=='skip' for e in events))
+        self.now+=.01
+        third=self.observation('落地鼓架的第一步能再说一遍吗？我没看到上一句',seq=3)
+        self.tick+=1.6
+        plan,attempts,_=await self.candidate(third,3)
+        self.assertEqual(len(attempts),1)
+        self.assertTrue(plan['send_allowed'])
+        self.assertEqual(plan['parts'][0]['text'],repeated)
+
+    async def test_lightweight_one_pass_echo_of_nearby_group_message_is_skipped(self):
+        self.enable_lightweight_fact_fixture()
+        self.agent.proactive.one_pass_groups=frozenset({'g1'})
+        bodies=ChatAgentTests.capture_native_bodies(self)
+        prior=self.observation('这段鼓架垫薄橡胶就不响了')
+        self.now+=.01
+        self.current_user='u2'
+        value=self.observation('鼓架垫薄橡胶还是会打滑',seq=2)
+        self.tick+=1.6
+        self.client.request.return_value=self.result(json.dumps(dict(
+            participation='reply',text='这段鼓架垫薄橡胶就不响了！',delay_seconds=None,
+            target_message_id=value['message_id'],anchor_message_ids=[prior['message_id']],reply_kind='opinion')))
+        plan,attempts,candidate=await self.candidate(value)
+        self.assertTrue(candidate[0].lightweight)
+        self.assertEqual(len(attempts),1)
+        self.assertIn('用别的词再说一遍',str(bodies[0]['input'][0]['content']))
+        self.assertFalse(plan['send_allowed'])
+        self.assertEqual(plan['parts'],[])
+        events=self.backend.diagnostics.read(plan['request_id'])['chat_events']
+        self.assertTrue(any(e['kind']=='decision' and e['data'].get('reason')=='recent_echo'
+                            and e['data']['decision']=='skip' for e in events))
+
     async def test_staged_ordinary_text_uses_the_same_opening_rule_for_decision_and_reply(self):
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',
             wire_profile='openai-responses-v1'))
@@ -7810,6 +7880,8 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertIn('能接住一个细节就倾向 reply',prompt)
             self.assertIn('两人在互答',prompt)
             self.assertIn('随手报个时间或进度时选 skip',prompt)
+            self.assertIn('Taki 已送达的回复',prompt)
+            self.assertIn('用别的词再说一遍',prompt)
             self.assertNotIn('值得交流的不同看法',prompt)
         self.assertEqual(plan['parts'][0]['text'],'卡了三天的换手终于接上，这下真能松口气')
         self.event(plan,'intent');self.event(plan,'ack')

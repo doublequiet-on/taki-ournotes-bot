@@ -63,10 +63,15 @@ PROACTIVE_TURN_TAKING = f"""主动加入前先判断对话是否向你开放：�
 接话须跟上大家实际讨论的点；可简短共鸣、祝贺或玩笑，不要求新知识。只看懂图片却没接住话题时略过，不自动点评配色、服装或复述画面。外号、反话和梗没懂就略过，不让群友为你的主动插话解释背景。
 {_PROACTIVE_CONTINUATION_RULES}
 首次主动加入通常一句，留出别人接话的位置；不要用追问维持存在感。哈哈、好、先这样等收尾允许自然结束。事实问题已有完整答案或话题已转走就略过。分享具体成果时，即使有人道过喜，也可以说一句有针对性的祝贺。无人接话只用于本轮退场，不推断群友的长期喜好。"""
+_PROACTIVE_REPETITION_RULES = (
+    '先看群友最近说了什么和 Taki 已送达的回复。用别的词再说一遍、给同一个观点再盖一次章、'
+    '把同一个笑点再讲一遍，都算复述。只有复述就选 skip。'
+    '有人分享新进展或抛出新问题，只接这次变化的地方。'
+)
 _ORDINARY_TEXT_OPENINGS = (
     '面向群里抛出观点或取舍、讲具体遭遇、分享成果时，能接住一个细节就倾向 reply。'
     '一句贴着细节的共鸣、祝贺、玩笑，或说出你在意的取舍，都足够接话。'
-    '单纯复述、泛泛肯定、随手报个时间或进度时选 skip。'
+    + _PROACTIVE_REPETITION_RULES + '泛泛肯定、随手报个时间或进度时选 skip。'
     '两人在互答、有人等指定对象回答、话题已收尾，或你刚接过这段而没人接你的话时，保持静默。'
 )
 _ONE_PASS_TURN_TAKING = PROACTIVE_TURN_TAKING.replace(
@@ -979,7 +984,8 @@ class ChatAgent:
                   '旧问题、旧情绪和已接完的梗只作背景。当前明确向全群打开新问题、分享感受或报喜，'
                   '可以自然回应。开放接龙有新笑点也可以接，能接上不代表一定要接。'
                   '开放吐槽若指出了具体对象，仍有一个影响交流的缺口，且群友还没接住，'
-                  '可只问一句关于对方体验或看法的具体问题。已有答案、只能泛问背景或需要确认外部事实时不追问。')
+                  '可只问一句关于对方体验或看法的具体问题。已有答案、只能泛问背景或需要确认外部事实时不追问。'
+                  + _PROACTIVE_REPETITION_RULES)
         decision_rules=(
             '\n明确说马上补充，或当前发言明显没说完、在等紧接的一句时，选 defer。'
             '仅凭同人连发或话题尚可继续，不选 defer。已经说完且没有合适的接话点，选 skip。')
@@ -1064,7 +1070,8 @@ class ChatAgent:
                     text = '<TAKI_SKIP>'
                 answer = (dict(participation='skip') if text == '<TAKI_SKIP>'
                           else dict(participation='reply', text=text))
-            text=self.proactive.decision(work,json.dumps(answer,ensure_ascii=False))
+            text=self.proactive.decision(work,json.dumps(answer,ensure_ascii=False),
+                                         check_recent=work.proactive.followup is None)
             if text is None:return PreparedReply('',business_status='proactive_'+work.participation)
             runtime.check(work,deadline,())
             return PreparedReply(text,parse_origin='model',processing_route='model',business_status='success')
@@ -2017,7 +2024,11 @@ class ChatAgent:
                     decision_text=result.text
                     if proactive_evidence:
                         decision_text=json.dumps(dict(participation='reply',text=result.text),ensure_ascii=False)
-                    text=self.proactive.decision(work,decision_text) if work.proactive is not None else result.text
+                    if work.proactive is not None:
+                        check_recent = ordinary_text and not (route or mechanic or operations or work.chat_task.goal)
+                        text = self.proactive.decision(work, decision_text, check_recent=check_recent)
+                    else:
+                        text = result.text
                     if text is None:return PreparedReply('',business_status='proactive_'+work.participation)
                     text = quote_prefix + text
                     if work.chat_task.goal:

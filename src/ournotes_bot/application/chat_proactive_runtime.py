@@ -43,6 +43,8 @@ _SUPPLEMENT = re.compile(r'^(?:补充|再补|漏说|忘了说|我说的是|我�
 _ANSWER = re.compile(r'^(?:答案是|选[的是]|直接选|原因是|因为|可以用|用.+就行)')
 _ANSWER_UNCERTAIN = re.compile(r'[?？]|是不是|会不会|能不能|可不可以|要不要|有没有|能否|是否|不确定'
                                r'|(?:吗|么|吧)[。.!！…]*$')
+_REPLY_REQUEST = re.compile(r'怎么|怎样|如何|什么|哪个|哪里|哪一步|多少|几点|谁能|请问|麻烦|帮我|'
+                            r'(?:再|重)(?:说|讲|发|贴|解释)一遍|复述')
 _WAITING = re.compile(r'(?:(?:等我|我马上|我一会儿|我这就|等下我)(?:再|去)?'
                       r'(?:发(?:个图|张图|截图|图片|视频|出来|一下)?'
                       r'|补(?:充)?(?:一句|一条|一段|一下)?'
@@ -51,6 +53,33 @@ _WAITING = re.compile(r'(?:(?:等我|我马上|我一会儿|我这就|等下我)
                       r'|我还没说完|等我说完|先听我说完)')
 _WEB_URL = re.compile(r'[a-z][a-z0-9+.-]*://|www\.', re.I)
 _REPLY_KINDS = ('react', 'opinion', 'joke', 'question')
+
+
+def _recent_text_echo(work, reply_key):
+    # Short reactions and answers to a fresh request can legitimately recur.
+    current = _echo_key(work.request.body)
+    if (len(reply_key) < 6 or _ANSWER_UNCERTAIN.search(work.request.body)
+            or _REPLY_REQUEST.search(current)):
+        return False
+    rows = [json.loads(item['content']) for item in work.participating_history[-6:]
+            if item['role'] in ('user', 'assistant')]
+    scene = []
+    for row in reversed(rows):
+        if not row.get('message_id') or not row.get('text'):
+            continue
+        scene.append(row)
+        if row['role'] == 'user' and _TOPIC_SHIFT.match(_echo_key(row['text'])):
+            break
+    sources = {row['message_id']: row for row in scene if row['role'] == 'user'}
+    current_keys = topic_keys(work.request.body)
+    for row in scene:
+        if row['message_id'] == work.request.message_id or _echo_key(row['text']) != reply_key:
+            continue
+        source = row if row['role'] == 'user' else sources.get(row.get('reply_to'))
+        # Compare assistant lines only when their acknowledged source is still visible.
+        if source and any(len(key) >= 3 for key in current_keys & topic_keys(source['text'])):
+            return True
+    return False
 
 
 def _observation_turn(target, request, *, lightweight=False):
@@ -975,7 +1004,7 @@ class ProactiveChat:
                   if row['state'] in ('reserved','started') else Fraction(row['reference_cost_micro']) for row in active),Fraction())
         require(cost+amount<=budget['opportunity_cost_micro'],'quota_exceeded')
 
-    def decision(self,work,text):
+    def decision(self,work,text,*,check_recent=False):
         require(self.valid(work),'proactive_stale')
         # Accept a whole JSON code block; never extract an object from prose.
         if isinstance(text,str):
@@ -1000,6 +1029,9 @@ class ProactiveChat:
                 if reply_key and reply_key == _echo_key(work.request.body):
                     mode = 'skip'
                     metadata['reason'] = 'echo'
+                elif check_recent and _recent_text_echo(work, reply_key):
+                    mode = 'skip'
+                    metadata['reason'] = 'recent_echo'
         if mode=='defer':require(type(value['delay_seconds']) is int and 2<=value['delay_seconds']<=5,'model_protocol_error')
         self.controller.decide(work.proactive,mode,**self.cost(work),defer_seconds=value['delay_seconds'] if mode=='defer' else 2)
         self.trace(work,'decision',decision=mode,model_attempts=work.model_attempts,**metadata)
