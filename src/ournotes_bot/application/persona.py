@@ -454,18 +454,24 @@ def team_builder_help_question(question):
     """Select public tool help, without treating team discussion as a help request."""
     text = unicodedata.normalize('NFKC', question).strip()
     tool_name = (r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|'
-                 r'team[ -]?builder|haneoka[^。!?；;\n]{0,16}配[队隊]')
+                 r'team[ -]?builder|haneoka[^，,。!?；;\n]{0,16}配[队隊]')
     if len(text) > 500 or not re.search(tool_name, text, re.I):
         return False
     if re.search(r'(?:帮我|替我|代我)\s*(?:直接)?(?:配(?:一|个|最优)|[组組](?:一|个|[队隊])|算(?:一|个|最优)|登录|登入|绑定|綁定)', text):
         return False
-    if re.search(r'怎么|怎麼|如何|哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|可以.{0,16}[吗嗎]', text):
+    help_question = (
+        r'怎么|怎麼|如何|在?哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|'
+        r'可以[^，,。!?；;\n]{0,16}[吗嗎]')
+    if any(re.search(tool_name, clause, re.I) and re.search(help_question, clause)
+           for clause in _EVIDENCE_CLAUSE.split(text)):
         return True
-    return bool(re.search(
-        rf'(?:{tool_name})[ \t]*(?:(?:[里裡]面?|中|上)[ \t]*)?[,]?[ \t]*'
+    owned_cards = (
         r'(?:能|支持)[ \t]*(?:只|仅|僅)?[ \t]*(?:使用|用|[选選])[ \t]*'
         r'(?:(?:我?自己|我)(?:已有|有|持有)?的|(?:自有|已有|已持有)的?)'
-        r'(?:成[员員]卡|卡[牌库庫]?|留影)[ \t]*[吗嗎]', text, re.I))
+        r'(?:成[员員]卡|卡[牌库庫]?|留影)[ \t]*[吗嗎]')
+    return bool(re.search(
+        rf'(?:{tool_name})[ \t]*(?:(?:[里裡]面?|中|上)[ \t]*)?,?[ \t]*(?:{help_question}|{owned_cards})',
+        text, re.I))
 
 
 def public_lookup_candidate(question):

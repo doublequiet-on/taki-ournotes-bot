@@ -9556,10 +9556,12 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             'Haneoka 配队工具能只用自己的卡吗？': True,
             'Haneoka 配隊工具支持只選自己有的卡牌嗎？': True,
             'Haneoka 配队工具里，能只用我的卡库吗？': True,
+            'Haneoka 配队工具，在哪里？': True,
             '刚用 Haneoka 配队工具跑出来一队': False,
             'Haneoka 配队工具能只用这队冲榜吗？': False,
             'Haneoka 配队工具能帮我直接配一队吗？': False,
             '刚用 Haneoka 配队工具跑出来一队；这期活动能用上期的券换卡吗？': False,
+            '刚用 Haneoka 配队工具跑出来一队，这期活动可以用上期的券换卡吗？': False,
             'Haneoka 配队工具算出这套队，能用手头这张卡替换原卡吗？': False,
         }
         for question, expected in cases.items():
