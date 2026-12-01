@@ -1432,8 +1432,12 @@ class ChatAgent:
         if scope_note:prompt+='\n'+scope_note
         if work.proactive is None or getattr(work,'continuation',False):prompt+=RESEARCH_SEMANTICS
         staged=work.proactive is not None and work.model_snapshot.profile.wire_profile=='openai-responses-v1'
+        # A short answer can complete an evidence request whose scope lives
+        # outside the fitted history. Save the input space for the tool result.
+        has_knowledge_scope = ((work.proactive is None or work.proactive.followup is not None)
+                               and (self.context.scope(work.request),work.request.user_id) in self.knowledge_scopes)
         plain_conversation = not (light or route or mechanic or has_quote or quote_prefix or request.attachments
-                                  or scope_note or chat_needs_evidence(user_question)
+                                  or scope_note or has_knowledge_scope or chat_needs_evidence(user_question)
                                   or any('image_attachments' in json.loads(item['content']) for item in history))
         natural_prompt=prompt + ('\n'+_SPEAK_DIRECTLY if plain_conversation else '')
         if not staged:

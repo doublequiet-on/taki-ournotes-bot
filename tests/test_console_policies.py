@@ -7024,6 +7024,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.domain.model_calls import ToolCall
         bodies=ChatAgentTests.capture_native_bodies(self)
         _,key,_,answer=await self.knowledge_followup_fixture()
+        self.assertFalse(any('从那句话直接起笔' in body['messages'][0]['content'] for body in bodies))
         self.event(answer,'intent');self.event(answer,'ack')
         saved=self.agent.knowledge_scopes[key]
         self.assertEqual((saved[1].server,saved[1].date,saved[3]),('jp','2020-01-01',None))
