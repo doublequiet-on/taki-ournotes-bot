@@ -1,33 +1,81 @@
-# Taki · Our Notes QQ 查询机器人
+<h1 align="center">Taki</h1>
 
-激奏舞台查询默认日服，可指定 `jp/hk/kr/en` 和 `赛季=N`。
+<p align="center">
+  <strong>《BanG Dream! Our Notes》非官方 QQ 机器人</strong><br>
+  查歌曲、卡牌和谱面，追踪活动歌榜与激奏舞台，在群里聊玩法。
+</p>
 
-- `/查激奏舞台 [服] [乐队] [概览|规则|排期|乐曲|段位与奖励]`。空参看当前赛季五联赛概览，指定乐队看当前规则及接下来三次轮换。可单查 `段位` 或 `奖励`。概览只读赛季资料。
-- `/查激奏榜线 [服] 乐队 [榜单|人数|人数明细] [排名条件] [仅数值]`。例如 `/查激奏榜线 hk MyGO T100` 或 `/问 hk MyGO激奏榜线 T100多少` 查询指定位置的舞台积分。省略排名默认列 T1、T2、T3、T10、T100，写 `榜单` 则列前 20。裸数字 `50` 查 T40–T60，`20-40` 查连续位置，`T1 T10 T100` 查离散位置。一次最多跨 100 个响应位置，离散最多五个。`人数` 显示联赛上榜总人数和各大段人数，`人数明细` 展开已开放的小段。积分为来源观测。
-- 旧 `/查竞技场` 语法可继续使用。
+<p align="center">
+  <a href="LOCAL_QQ_TEST.md"><img alt="平台：QQ" src="https://img.shields.io/badge/Platform-QQ-427DD1?style=flat-square"></a>
+  <a href="koishi/README.md"><img alt="网关：Koishi" src="https://img.shields.io/badge/Gateway-Koishi-7853AB?style=flat-square"></a>
+  <a href="https://haneoka.org/jp/zh-CN/songs/"><img alt="默认资料源：Haneoka" src="https://img.shields.io/badge/Data-Haneoka-805C77?style=flat-square"></a>
+</p>
 
-`/查活动` 默认查看日服已收录活动列表，输入活动 ID 查看详情。加成档位、奖励、任务及关联卡池均在详情图内，长结果使用 `/继续`。实时活动使用 `/查活动 当前` 或指定区服，只有活动 ID 和起止时间与资料一致时才补充明细。
+<p align="center">
+  <a href="#现在能做什么">功能</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#查询手册">查询手册</a> ·
+  <a href="#文档与项目来源">文档与项目来源</a>
+</p>
 
-竞技场匿名读取 Haneoka 公开接口；资料使用 jp／intl 固定版本，实时区域独立为 jp／tw／en／kr（用户 hk 对应 tw）。来源待统计、限流和不可用分别提示，不回退到另一服。榜单内存缓存60秒，人数30分钟；来源失败不会更新成功时间，Retry-After 冷却期间不重复请求。
-
-`/查 MyGO激奏舞台排期`、`/查 MyGO激奏榜线人数`、`/查 本期活动奖励` 使用本地固定语法并复用同一执行器，不调用模型。QQ 群面板将 `/介绍` 的快捷位用于新增激奏查询，群里仍可手动发 `/介绍`。已安装的 QQ 面板通过 `ournotes-bot setup-menu` 单独同步。
-
-消息入口：`/查 内容` 进行自然语言资料查询（旧 `/问`、`/ask` 保留为查询别名）。启用 Koishi 聊天 Agent 后，`/聊 内容` 或正文提到“立希”／`taki` 可触发聊天，不必 @机器人；非 @触发需要平台实际下发群消息。明确查询命令优先。查询回复 @发送者，聊天回复不 @，整条聊天正文末尾省略句号。旧 bot／CLI 不提供聊天 Agent。
-
-
-Taki 是《BanG Dream! Our Notes》日服的非官方社区 QQ 机器人，提供歌曲颜色／激奏组合、谱面、角色卡和 SNAP 查询，以及日服活动资料、卡池资料和人物档案；也支持四服当前／最近活动与挑战歌曲 Top 100 观测。普通指令直接查询资料；自然语言 `/问` 优先在本地解析，需要模型辅助时也只让模型提取条件，实际结果由程序检索数据生成。群内先 @Taki，发送 `/介绍` 了解机器人，`/帮助` 查看用法。
-
-本项目基于 [NeriWST/ournotes-qq-bot](https://github.com/NeriWST/ournotes-qq-bot) 开发。当前默认通过 [Haneoka](https://haneoka.org/jp/zh-CN/songs/) 读取日服歌曲、卡牌、完整谱面、四服活动与挑战歌曲榜；榜单上游仍为 MoeNotes tracker。Project Yume、MoeNotes 等旧适配器保留供显式选择，失败时只使用有时限的同源已验证缓存。第三方资料的完整性和更新时效不等于官方保证；仓库不包含 QQ 凭据、全量上游数据或可再分发的游戏素材包。
-
-[Codex 开发约定](AGENTS.md) · [仓库地图](L1.md) · [开发导航](docs/DEV_GUIDE.md) · [更新日志](更新日志.md) · [QQ 接入与验收](LOCAL_QQ_TEST.md) · [自动更新与群通知](自动更新说明.md) · [昵称词表维护](昵称词表维护规范.md) · [数据与素材说明](THIRD_PARTY.md)
-
-主资料按整点／半点刷新；配置、已知缺失与来源边界见 [统一来源说明](docs/HANEOKA_UNIFIED.md)。
-
-挑战歌曲榜显示当前分数、数字 ID 和用户名，历史从启用采集后积累，四服周期采样需显式启用。见[榜线规则](docs/EVENT_CUTOFFS.md)与[历史采样配置](docs/CUTOFF_HISTORY.md)。发布、服务器运行和真实 QQ 送达分别验收；当前阶段见[交接文档](交接文档.md)，受管更新见 [Linux 更新说明](deploy/LINUX_OFFLINE.md)。
+---
 
 ## 现在能做什么
 
-以下是已实现的功能；后文“后续开发方向”单独列出尚未开放的内容。
+群聊里先 **@Taki**，发送 `/帮助` 查看用法。单聊可直接发送指令。
+
+| 想做什么 | 试试这样发 |
+| --- | --- |
+| 歌曲和谱面 | `/查曲 迷星叫` · `/查谱面 迷星叫 EX` |
+| 成员卡和留影 | `/查卡 mygo SSR` · `/查留影卡 EX 延长` |
+| 日服活动与卡池 | `/查活动 当前` · `/查卡池 当前` |
+| 挑战歌榜与激奏舞台 | `/查榜线 hk T100` · `/查激奏舞台 MyGO 排期` |
+| 自然语言查询与群聊 | `/查 迷星叫 EX 多少 Note` · 启用聊天后可用 `/聊 内容` |
+
+## 快速开始
+
+需要 **Python 3.10 以上**。图片绘制还需要可用的中日韩字体，例如 Windows 微软雅黑或 Noto Sans CJK；缺少字体时会记录原因并退回文字。Noto Sans SC／Roboto 字体按 OFL 随包分发。
+
+以下命令适用于 Windows PowerShell，在项目根目录执行。发布包名为 `taki-ournotes-bot`，兼容命令名 `ournotes-bot` 和模块名 `ournotes_bot`。
+
+### 先在本地查资料
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m ournotes_bot.main --help
+.\.venv\Scripts\python.exe -m ournotes_bot.main sync
+.\.venv\Scripts\python.exe -m ournotes_bot.main query 查曲 迷星叫
+.\.venv\Scripts\python.exe -m ournotes_bot.main query 查卡 SSR
+.\.venv\Scripts\python.exe -m ournotes_bot.main repl
+```
+
+`--help` 不需要 QQ 凭据或缓存；`sync` 下载资料并构建技能索引，首次使用需要网络。`query` 和 `repl` 可在不连接 QQ 的情况下测试文字查询，输入 `exit` 退出交互台。图片及部分卡牌详情按需获取，不意味着所有查询都能完全离线运行。
+
+### 再连接 QQ
+
+- **Koishi 接入**支持资料查询，并可按配置启用群聊。见 [Koishi 网关](koishi/README.md) 和 [Linux 部署](deploy/LINUX_OFFLINE.md)。
+- **独立 Python 接入**可直接连接 QQ 做资料查询。下面是 Windows 上的启动方式。
+
+首次配置可从模板建立 `.env`，保留已经存在的文件：
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+填写 `QQ_APP_ID`、`QQ_APP_SECRET`；也可以使用已有的用户环境变量。不要公开 `.env` 或真实密钥。平台接入和测试步骤见 [LOCAL_QQ_TEST.md](LOCAL_QQ_TEST.md)。
+
+```powershell
+.\deploy\start-bot.ps1
+```
+
+`start-bot.ps1` 会识别已有自动更新管理状态，避免再启动一个实例。`setup-menu` 可单独安装单聊菜单和单聊／群聊快捷指令面板，两个面板均提供 `/查榜线`；会修改 QQ 配置，内容一致时不重复写入。应在运行版本已支持新指令后更新面板；基础查询无需先安装菜单。
+
+## 查询手册
+
+<details>
+<summary>完整功能与指令表</summary>
 
 | 功能 | 当前能力 | 示例 |
 |---|---|---|
@@ -50,7 +98,29 @@ Taki 是《BanG Dream! Our Notes》日服的非官方社区 QQ 机器人，提�
 
 QQ 彩蛋：发送 `/查卡 947` 会直接回复维护者提供的固定图片，独立于普通卡牌查询；其他 ID、筛选条件、`/查卡面` 和自然语言查询沿用正常流程。
 
+</details>
+
+<details>
+<summary>激奏舞台与激奏榜线</summary>
+
+激奏舞台查询默认日服，可指定 `jp/hk/kr/en` 和 `赛季=N`。
+
+- `/查激奏舞台 [服] [乐队] [概览|规则|排期|乐曲|段位与奖励]`。空参看当前赛季五联赛概览，指定乐队看当前规则及接下来三次轮换。可单查 `段位` 或 `奖励`。概览只读赛季资料。
+- `/查激奏榜线 [服] 乐队 [榜单|人数|人数明细] [排名条件] [仅数值]`。例如 `/查激奏榜线 hk MyGO T100` 或 `/问 hk MyGO激奏榜线 T100多少` 查询指定位置的舞台积分。省略排名默认列 T1、T2、T3、T10、T100，写 `榜单` 则列前 20。裸数字 `50` 查 T40–T60，`20-40` 查连续位置，`T1 T10 T100` 查离散位置。一次最多跨 100 个响应位置，离散最多五个。`人数` 显示联赛上榜总人数和各大段人数，`人数明细` 展开已开放的小段。积分为来源观测。
+- 旧 `/查竞技场` 语法可继续使用。
+
+竞技场匿名读取 Haneoka 公开接口；资料使用 jp／intl 固定版本，实时区域独立为 jp／tw／en／kr（用户 hk 对应 tw）。来源待统计、限流和不可用分别提示，不回退到另一服。榜单内存缓存60秒，人数30分钟；来源失败不会更新成功时间，Retry-After 冷却期间不重复请求。
+
+`/查 MyGO激奏舞台排期`、`/查 MyGO激奏榜线人数`、`/查 本期活动奖励` 使用本地固定语法并复用同一执行器，不调用模型。QQ 群面板将 `/介绍` 的快捷位用于新增激奏查询，群里仍可手动发 `/介绍`。已安装的 QQ 面板通过 `ournotes-bot setup-menu` 单独同步。
+
+</details>
+
+<details>
+<summary>歌曲、卡牌、活动等详细查询用法</summary>
+
 ### 活动、卡池与人物资料
+
+`/查活动` 默认查看日服已收录活动列表，输入活动 ID 查看详情。加成档位、奖励、任务及关联卡池均在详情图内，长结果使用 `/继续`。实时活动使用 `/查活动 当前` 或指定区服，只有活动 ID 和起止时间与资料一致时才补充明细。
 
 - `/一图流` 读取日服当前或最近一期活动的单张图片。后台在活动开场后准备固定奖励、徽章兑换和挑战曲配队，成图保存到服务器。空缓存启动时也会补生成最近一期已结束的活动。
 - 在群里引用 Taki 刚发的查询图并点名追问时，支持视觉的聊天模型可读取同群近期发送的原图。图片最多在进程内复用 5 分钟，重启或缓存淘汰后可直接重发原图。
@@ -207,46 +277,34 @@ QQ 列表展示完整结果，未发送完时使用 `/继续`。详情直接发�
 
 上下文按平台、群／单聊、会话和用户隔离；10 分钟没有成功续查或机器人重启后失效。资料或昵称版本更新后需重新查询。只有 QQ 接口确认发送成功才建立或推进上下文；发送失败、不明或请求取消不会推进。同消息多个列表没有默认上下文，依赖上一条结果的自然续查须分开发送。完整新查询使用自己写明的条件；榜线省略服务器始终为日服。
 
-## 快速开始
+</details>
 
-榜线历史与周期采样配置见 [历史采样运维说明](docs/CUTOFF_HISTORY.md)。默认开启查询历史写入，周期采样需显式启用；四服发布配置为每 300 秒采样、长期保留，磁盘可用空间低于 512 MiB 时暂停。数据从启用后积累，不补造过去。
+<details>
+<summary>自然语言查询与群聊入口</summary>
 
-需要 **Python 3.10 以上**。图片绘制还需要可用的中日韩字体，例如 Windows 微软雅黑或 Noto Sans CJK；缺少字体时会记录原因并退回文字。Noto Sans SC／Roboto 字体按 OFL 随包分发。
+消息入口：`/查 内容` 进行自然语言资料查询（旧 `/问`、`/ask` 保留为查询别名）。启用 Koishi 聊天 Agent 后，`/聊 内容` 或正文提到“立希”／`taki` 可触发聊天，不必 @机器人；非 @触发需要平台实际下发群消息。明确查询命令优先。查询回复 @发送者，聊天回复不 @，整条聊天正文末尾省略句号。旧 bot／CLI 不提供聊天 Agent。
 
-以下命令适用于 Windows PowerShell，在项目根目录执行。发布包名为 `taki-ournotes-bot`，兼容命令名 `ournotes-bot` 和模块名 `ournotes_bot`。
+</details>
 
-### 先在本地查资料
+## 文档与项目来源
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\python.exe -m ournotes_bot.main --help
-.\.venv\Scripts\python.exe -m ournotes_bot.main sync
-.\.venv\Scripts\python.exe -m ournotes_bot.main query 查曲 迷星叫
-.\.venv\Scripts\python.exe -m ournotes_bot.main query 查卡 SSR
-.\.venv\Scripts\python.exe -m ournotes_bot.main repl
-```
+| 用途 | 入口 |
+| --- | --- |
+| 安装与运维 | [QQ 接入与验收](LOCAL_QQ_TEST.md) · [Linux 更新](deploy/LINUX_OFFLINE.md) · [自动更新与群通知](自动更新说明.md) |
+| 资料与查询 | [统一来源说明](docs/HANEOKA_UNIFIED.md) · [榜线规则](docs/EVENT_CUTOFFS.md) · [历史采样配置](docs/CUTOFF_HISTORY.md) · [昵称词表规范](昵称词表维护规范.md) |
+| 开发与维护 | [更新日志](更新日志.md) · [仓库地图](L1.md) · [开发导航](docs/DEV_GUIDE.md) · [Codex 开发约定](AGENTS.md) · [交接文档](交接文档.md) |
+| 项目与许可 | [数据与素材说明](THIRD_PARTY.md) · [MIT 许可证](LICENSE) |
 
-`--help` 不需要 QQ 凭据或缓存；`sync` 下载资料并构建技能索引，首次使用需要网络。`query` 和 `repl` 可在不连接 QQ 的情况下测试文字查询，输入 `exit` 退出交互台。图片及部分卡牌详情按需获取，不意味着所有查询都能完全离线运行。
-
-### 再连接 QQ
-
-首次配置可从模板建立 `.env`，保留已经存在的文件：
-
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-notepad .env
-```
-
-填写 `QQ_APP_ID`、`QQ_APP_SECRET`；也可以使用已有的用户环境变量。不要公开 `.env` 或真实密钥。平台接入和测试步骤见 [LOCAL_QQ_TEST.md](LOCAL_QQ_TEST.md)。
-
-```powershell
-.\deploy\start-bot.ps1
-```
-
-`start-bot.ps1` 会识别已有自动更新管理状态，避免再启动一个实例。`setup-menu` 可单独安装单聊菜单和单聊／群聊快捷指令面板，两个面板均提供 `/查榜线`；会修改 QQ 配置，内容一致时不重复写入。应在运行版本已支持新指令后更新面板；基础查询无需先安装菜单。
+本项目基于 [NeriWST/ournotes-qq-bot](https://github.com/NeriWST/ournotes-qq-bot) 开发。当前默认通过 [Haneoka](https://haneoka.org/jp/zh-CN/songs/) 读取日服歌曲、卡牌、完整谱面、四服活动与挑战歌曲榜；榜单上游仍为 MoeNotes tracker。Project Yume、MoeNotes 等旧适配器保留供显式选择，失败时只使用有时限的同源已验证缓存。第三方资料的完整性和更新时效不等于官方保证；仓库不包含 QQ 凭据、全量上游数据或可再分发的游戏素材包。
 
 ## 自然语言、数据与运行设置
+
+<details>
+<summary>查看查询方式、缓存与配置</summary>
+
+主资料按整点／半点刷新；配置、已知缺失与来源边界见 [统一来源说明](docs/HANEOKA_UNIFIED.md)。
+
+挑战歌曲榜显示当前分数、数字 ID 和用户名，历史从启用采集后积累，四服周期采样需显式启用。见[榜线规则](docs/EVENT_CUTOFFS.md)与[历史采样配置](docs/CUTOFF_HISTORY.md)。发布、服务器运行和真实 QQ 送达分别验收；当前阶段见[交接文档](交接文档.md)，受管更新见 [Linux 更新说明](deploy/LINUX_OFFLINE.md)。
 
 ### `/问` 的工作方式
 
@@ -319,7 +377,14 @@ legacy 模型仅生成受限的结构化动作；实体和技能关键词必须�
 
 源码运行时配置和数据放在项目根目录。普通 Python 包安装从启动目录读取 `.env`，默认数据目录为 Windows 的 `%LOCALAPPDATA%\ournotes-qq-bot` 或 Linux/macOS 的用户数据目录。相对缓存、额度和统计路径按配置目录解析，避免把运行数据写进 Python 安装目录。
 
+</details>
+
 ## 自动更新与群通知
+
+<details>
+<summary>查看 Windows／Linux 更新与群通知说明</summary>
+
+榜线历史与周期采样配置见 [历史采样运维说明](docs/CUTOFF_HISTORY.md)。默认开启查询历史写入，周期采样需显式启用；四服发布配置为每 300 秒采样、长期保留，磁盘可用空间低于 512 MiB 时暂停。数据从启用后积累，不补造过去。
 
 Windows 单实例可启用[五分钟自动更新](自动更新说明.md)：功能分支／PR → CI → 合并 main → 主分支 CI → 独立环境验证 → 切换运行版本。首次需单独初始化并安装任务，安装 Python 包不会自动开启部署。
 
@@ -333,7 +398,12 @@ Linux（Ubuntu 24.04、x86_64、Python 3.12）另有[离线发布与更新协议
 
 发送记录保存在缓存旁的 `update-notices.sqlite3`，仅在本机使用，不进仓库。不要删除记录来补发通知。普通本地查询或未经过更新器的启动不会仅因启动而广播。
 
+</details>
+
 ## 后续开发方向
+
+<details>
+<summary>查看开发方向</summary>
 
 这是基于当前实现整理的路线图，**不是已开放功能，也不是一次性开工承诺**。技能详情、成员技能反查、两类卡牌稀有度筛选、谱面方向修复、版本更新群通知已经完成，不再列作待开发。
 
@@ -369,7 +439,12 @@ Linux（Ubuntu 24.04、x86_64、Python 3.12）另有[离线发布与更新协议
 
 建议下一批先处理**同义问法、缺失值与简洁回复**，同时整理 ON 新字段的可得性表；再按真实群使用反馈选择局部谱面或卡牌对比。每批单独交付，数据调查没有结论时明确留空，不拖住已经可以完成的小改进。
 
+</details>
+
 ## 验证与贡献
+
+<details>
+<summary>查看验证、图片输出及词表维护</summary>
 
 提交和发布以完整离线测试及 Python 3.10／3.12 的测试、打包 CI 为自动门槛。测试数量会随合并和拆分变化，不在文档中手工维护固定数字。自动测试不连接真实 QQ，也不调用收费模型。
 
@@ -398,3 +473,5 @@ QQ 查询尽量以一张原字号图片展示完整结果，超出图片预算�
 词库读取或结构校验失败时保留本进程最后有效版本，修复后自动加载；`/数据状态` 显示词库状态及当前资料未确认的目标数量。最后有效版本仅存在内存，重启前应修复坏文件。空目标、重复键、未知分类和同分类规范化名称冲突会拒绝整次更新；跨分类同名留给查询入口消歧。未收录的目标不会成为有效匹配，也不因资料不完整导致整份词库被拒绝。有效内容更新会失效旧查询缓存及续查上下文。
 
 人工词库收录与证据见 [别名来源](docs/ALIAS_SOURCES.md)。
+
+</details>
