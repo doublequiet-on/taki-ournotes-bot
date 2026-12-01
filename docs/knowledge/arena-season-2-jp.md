@@ -10,7 +10,7 @@
   "applicability": {
     "mode": "current",
     "game_version": "1.2.0",
-    "valid_from": "2026-11-29",
+    "valid_from": "2026-11-28",
     "valid_to": "2026-12-28",
     "scope_note": "只适用于日服 S1 至 S2 的切换及 S2 期间。正文日期采用公告的日本时间（UTC+9）。"
   },
