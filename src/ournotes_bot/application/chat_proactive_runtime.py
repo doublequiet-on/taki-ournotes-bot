@@ -161,7 +161,7 @@ class ProactiveChat:
         return value
 
     @staticmethod
-    def response_format(*, one_pass=False, lookup=False):
+    def response_format(*, one_pass=False, lookup=False, text_last=False):
         properties = {
             'participation': {'type': 'string', 'enum': ['reply', 'skip', 'defer']},
             'text': {'type': 'string'},
@@ -178,6 +178,8 @@ class ProactiveChat:
         if lookup:
             properties['public_query']={'type':'string'}
             properties['clarification']={'type':'string'}
+        if text_last:
+            properties['text'] = properties.pop('text')
         return {'type': 'json_schema', 'name': 'proactive_one_pass' if one_pass else 'proactive_participation',
                 'strict': True, 'schema': {'type': 'object', 'properties': properties,
                     'required': list(properties), 'additionalProperties': False}}

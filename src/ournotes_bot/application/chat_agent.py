@@ -43,7 +43,7 @@ from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,maximum_cost_mic
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
 from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_schedule_regions, activity_time_intent, approved_voice_prompt,
-                      explicit_evidence_route, lightweight_image_reference, referenced_story_question,
+                      chat_needs_evidence, explicit_evidence_route, lightweight_image_reference, referenced_story_question,
                       story_clarification, supplied_story_premise, unscoped_pity_question)
 from .replies import PreparedReply
 
@@ -63,10 +63,15 @@ PROACTIVE_TURN_TAKING = f"""主动加入前先判断对话是否向你开放：�
 接话须跟上大家实际讨论的点；可简短共鸣、祝贺或玩笑，不要求新知识。只看懂图片却没接住话题时略过，不自动点评配色、服装或复述画面。外号、反话和梗没懂就略过，不让群友为你的主动插话解释背景。
 {_PROACTIVE_CONTINUATION_RULES}
 首次主动加入通常一句，留出别人接话的位置；不要用追问维持存在感。哈哈、好、先这样等收尾允许自然结束。事实问题已有完整答案或话题已转走就略过。分享具体成果时，即使有人道过喜，也可以说一句有针对性的祝贺。无人接话只用于本轮退场，不推断群友的长期喜好。"""
+_SPEAK_DIRECTLY = (
+    '日常聊天里，先想好这句要对发言人做什么，再从那句话直接起笔。'
+    '想道贺就直接道贺，想接梗就回梗，有不同意见就说自己怎么选，'
+    '对方求助就先给眼前能用的一步。普通闲聊一句够了就停，明确要详细讲的就把所问讲完。'
+    '已经讲清的经过留在上下文里。引用原话留给接梗、消除歧义或对方明确要复述的时候。'
+)
 _PROACTIVE_REPETITION_RULES = (
-    '先看群友最近说了什么和 Taki 已送达的回复。用别的词再说一遍、给同一个观点再盖一次章、'
-    '把同一个笑点再讲一遍，都算复述。只有复述就选 skip。'
-    '有人分享新进展或抛出新问题，只接这次变化的地方。'
+    '看相邻发言和 Taki 已送达的回复。能接新的细节、新问题或给出自己的反应就接。'
+    '如果这次只能换词复述、接已经接完的梗或再附和一次，选 skip。'
 )
 _ORDINARY_TEXT_OPENINGS = (
     '面向群里抛出观点或取舍、讲具体遭遇、分享成果时，能接住一个细节就倾向 reply。'
@@ -86,7 +91,7 @@ _ONE_PASS_FIELDS = (
     '仅 defer 的 delay_seconds 是 2 至 5 的整数，其余为 null。'
     'reply 的 text 是一行群聊正文，target_message_id 必须等于当前消息 ID。'
     'anchor_message_ids 只填确实影响理解的可见前文 ID，最多两个，不填当前消息或重复 ID。'
-    'reply_kind 按正文选 react（接感受或成果）、opinion（回应开放意见）、joke（接梗）'
+    'reply_kind 表示这句在做什么，可选 react（接感受或成果）、opinion（回应开放意见）、joke（接梗）'
     '或 question（有必要才问一次，正文只用一个问号并以问号结尾）。'
     'skip 或 defer 时 text 为空字符串，target_message_id 和 reply_kind 为 null，anchor_message_ids 为空数组。'
 )
@@ -990,14 +995,14 @@ class ChatAgent:
             '\n明确说马上补充，或当前发言明显没说完、在等紧接的一句时，选 defer。'
             '仅凭同人连发或话题尚可继续，不选 defer。已经说完且没有合适的接话点，选 skip。')
         generation_rules=(
-            '\n写之前再确认这句话接的是当前发言。用一两句具体的态度、关心、祝贺或贴切玩笑，最多 90 字。'
+            '\n' + _SPEAK_DIRECTLY + '围绕当前发言，正文最多 90 字。'
             '需要追问时正文只留一个具体问题，不代群友补写细节、原因、经历或游戏规则。')
         reconsider=(
             '发现事实问题已答全、仍在补充、对话已收束，或自己只会复述、换词附和、绕过当前发言去回应更早的人，'
         )
         if one_pass:
             decision_header={'role':'system','content':natural_prompt+'\n'+rules+decision_rules+generation_rules+
-                '按指定 JSON 一次给出决定和正文。'+reconsider+
+                '按指定 JSON 一次作答。选 reply 时，先确定对谁接话和 reply_kind，再写 text。'+reconsider+
                 '重新判断是否值得回应。确实在等补充时 defer，其余不宜插话的情形选 skip。'
                 + _ONE_PASS_FIELDS}
         else:
@@ -1426,8 +1431,13 @@ class ChatAgent:
                     if background_only else '')
         if scope_note:prompt+='\n'+scope_note
         if work.proactive is None or getattr(work,'continuation',False):prompt+=RESEARCH_SEMANTICS
-        natural_prompt=prompt
         staged=work.proactive is not None and work.model_snapshot.profile.wire_profile=='openai-responses-v1'
+        plain_conversation = not (light or route or mechanic or has_quote or quote_prefix or request.attachments
+                                  or scope_note or chat_needs_evidence(user_question)
+                                  or any('image_attachments' in json.loads(item['content']) for item in history))
+        natural_prompt=prompt + ('\n'+_SPEAK_DIRECTLY if plain_conversation else '')
+        if not staged:
+            prompt=natural_prompt
         if staged and not one_pass:
             # The decision emits no prose. Keep identity, source and participation
             # rules here; the untouched natural_prompt owns the eventual reply.
