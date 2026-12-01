@@ -8,6 +8,8 @@ class TurnBudget:
     tool_calls: int = 8
     execution_seconds: float = 60
     final_seconds: float = 5
+    named_group_execution_seconds: float = 80
+    named_group_final_seconds: float = 15
 
 
 @dataclass(frozen=True)

@@ -11293,6 +11293,90 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(charge['billing_incomplete'],0)
         self.event(plan,'intent');self.event(plan,'ack')
 
+    async def replay_addressed_web_timing(self, question, seq, completions, *, old_timing=False):
+        import time
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from ournotes_bot.application import chat_agent, model_execution, model_runtime, query_runtime
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        runtime = self.backend.model_runtime
+        runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture-public-probe'))
+        native = self.web_result()
+        results = (
+            self.result(calls=(ToolCall('search', 'web_search', '{"query":"BanG Dream 官方乐队"}'),)),
+            native,
+            self.result('计时回放完成。'),
+        )
+        started = time.monotonic()
+        elapsed = 0.0
+        requests = []
+        virtual_time = SimpleNamespace(**{**vars(time), 'monotonic': lambda: started + elapsed})
+
+        async def provider(profile, body, *, timeout, transport):
+            nonlocal elapsed
+            index = len(requests)
+            has_tools = bool(body.get('tools'))
+            requests.append((elapsed + timeout, has_tools))
+            completed = completions[index]
+            if completed >= elapsed + timeout:
+                elapsed += timeout + .001
+                raise asyncio.TimeoutError
+            elapsed = completed
+            return results[2] if not has_tools else results[index]
+
+        self.client.request.side_effect = provider
+        with ExitStack() as stack:
+            for module in (chat_agent, model_execution, model_runtime, query_runtime):
+                stack.enter_context(patch.object(module, 'time', virtual_time))
+            stack.enter_context(patch.object(self.backend.permissions, 'clock', virtual_time.monotonic))
+            if old_timing:
+                stack.enter_context(patch.object(runtime.agent, 'named_group_turn', return_value=False))
+            plan, attempts = await self.prepare_native(question, seq=seq)
+        self.assertEqual(len(attempts), len(requests))
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+        return plan['parts'][0]['business_status'], requests
+
+    ranking_timing = ('taki，邦邦的乐队按你的喜好怎么排', (14, 44, 61.6))
+    preference_timing = ('@Taki 比起千早爱音，你更偏爱长崎爽世吗', (11, 38, 61.6))
+
+    async def check_named_timing_replay(self, scenario, *, old_timing=False):
+        question, completions = scenario
+        status, requests = await self.replay_addressed_web_timing(question, 1, completions, old_timing=old_timing)
+        self.assertEqual(status, 'execution_timeout' if old_timing else 'success')
+        self.assertEqual(len(requests), 3)
+        self.assertAlmostEqual(requests[1][0], 55 if old_timing else 65, places=3)
+        if old_timing:
+            self.assertAlmostEqual(requests[2][0], 60, places=3)
+
+    async def test_chat_ranking_old_timing(self):
+        await self.check_named_timing_replay(self.ranking_timing, old_timing=True)
+
+    async def test_chat_ranking_named_timing(self):
+        await self.check_named_timing_replay(self.ranking_timing)
+
+    async def test_chat_preference_old_timing(self):
+        await self.check_named_timing_replay(self.preference_timing, old_timing=True)
+
+    async def test_chat_preference_named_timing(self):
+        await self.check_named_timing_replay(self.preference_timing)
+
+    async def test_named_cutoff_leaves_final_attempt_after_routing_or_search_timeout(self):
+        question = 'taki，聊聊邦邦乐队'
+        for index, completions in enumerate(((70, 76), (10, 70, 76))):
+            with self.subTest(completions=completions):
+                status, requests = await self.replay_addressed_web_timing(question, index + 1, completions)
+                self.assertEqual(status, 'success')
+                self.assertEqual(len(requests), len(completions))
+                for cutoff, has_tools in requests[:-1]:
+                    self.assertTrue(has_tools)
+                    self.assertAlmostEqual(cutoff, 65, places=3)
+                final_cutoff, has_tools = requests[-1]
+                self.assertFalse(has_tools)
+                self.assertAlmostEqual(final_cutoff, 80, places=3)
+
     def test_native_budget_counts_all_actions_and_private_queries_are_rejected(self):
         from ournotes_bot.sources.model_provider import decode_attempt
         from ournotes_bot.application.chat_agent import public_search_query
