@@ -80,3 +80,17 @@
 模型输出须是唯一 JSON 对象：`source_key`、按原顺序复制的 `message_ids`、不超过 2000 字的 `summary`。`validate_summary(text, candidate)` 返回摘要字符串或 `None`，拒绝来源不符、重复键、额外字段、超长正文和图片签名 URL。结构校验不能证明摘要每句话的语义正确；原文和源关联由宿主保留，失败不删除或覆盖原文，也不追加第二次润色调用。
 
 测试在现有 `tests/test_console_policies.py` 的独立 `ChatServiceJobsTests` 中。默认关闭、批准/profile/币种、同群预算、重启未知费用、小时次数、成功回执冷却及摘要来源均可离线验证，无真实模型或 QQ 调用。
+
+## Hermes 日摘要离线回放
+
+从目标仓库根目录手动运行 [回放脚本](../scripts/replay_hermes_daily_memory.py)。在已安装 Taki 依赖的 Python 3.12 环境中，另外准备 Hermes v0.23.2 源码和记忆模块依赖。
+
+```powershell
+git clone --depth 1 --branch v0.23.2 https://github.com/NousResearch/hermes-agent.git "$env:TEMP/taki-hermes-v0.23.2"
+python -m pip install "ruamel.yaml==0.18.16" "ruamel.yaml.clib==0.2.15" "croniter==6.2.4" "tzdata==2025.3"
+$env:TAKI_HERMES_NATIVE_SOURCE = "$env:TEMP/taki-hermes-v0.23.2"
+$env:PYTHONPATH = ".;src;tests"
+python -B scripts/replay_hermes_daily_memory.py -v
+```
+
+脚本核对 Hermes 提交 `ae2a81ccc00e9b7c06301523e5bb09608397149c`，使用临时 SQLite 和分群记忆目录。回放检查每日到期、无增量和重复批次跳过、仅选已确认送达的同群对话、第 31 天的回忆输入，以及删除原始来源后撤回笔记和已送达的派生回复。调度时间计算和记忆读写使用 Hermes 原生代码，摘要和回复使用确定性替身。90 天期限只用于离线样例。此脚本是手动验收工具，生产启动路径、付费模型和 QQ 发送均未接入。
