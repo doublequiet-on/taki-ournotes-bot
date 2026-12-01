@@ -3039,6 +3039,25 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(activity_time_intent(question).questions, ())
                 self.assertNotEqual(explicit_evidence_route(question), 'activity_time')
 
+    def test_activity_countdown_intent_keeps_duration_separate_from_deadline(self):
+        from ournotes_bot.application.persona import activity_time_intent, explicit_evidence_route
+
+        for question, region in (('taki这期活动还有几天结束', ''),
+                                 ('国际服这期活动还剩多久', '国际服'),
+                                 ('距离这期日服活动结束还有几天', '日服'),
+                                 ('活动还要等几天才结束', ''),
+                                 ('國際服活動還剩多少小時就結束？', '国际服'),
+                                 ('這期活動還能打幾天', '')):
+            with self.subTest(question=question):
+                intent = activity_time_intent(question)
+                self.assertEqual(intent.questions, ((region, '剩余'),))
+                self.assertTrue(intent.standalone)
+                self.assertEqual(explicit_evidence_route(question), 'activity_time')
+        for question in ('学校活动还有几天结束', '这期活动奖励还有多久发', '下一期活动还有几天结束',
+                         'taki这期活动还要等几天', '等活动结束还有几天才能结算', '昨天的活动还剩多久'):
+            with self.subTest(question=question):
+                self.assertEqual(activity_time_intent(question).questions, ())
+
 
     def test_story_pronoun_does_not_choose_two_people_from_three(self):
         from ournotes_bot.application.persona import referenced_story_question
@@ -5369,6 +5388,7 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             ('国际服这期活动什么时候开始？这期活动什么时候结束？',(('intl','开始'),('intl','结束')),'ok',False),
             ('这期日服、国际服活动哪天结束？',(('jp','结束'),('intl','结束')),'ok',False),
             ('英服这期活动哪天结束？',(('intl','结束'),),'ok',False),
+            ('这期活动还有几天结束？',(('jp','剩余'),('intl','剩余')),'ok',False),
             ('明天日服活动就要结束了吗',(('jp','结束'),),'ok',False),
             ('这期国际服活动哪天结束？',(),'no_results',False),
             ('明天日服活动就要结束了吗',(),'partial',False),
@@ -5403,6 +5423,9 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
                     if item['status']=='success':
                         self.assertEqual(item['release'],item['server']+'-r1')
                         self.assertIn('合成日服活动' if item['server']=='jp' else '合成国际服活动',item['text'])
+                        if item['field']=='剩余':
+                            self.assertIn('remaining_time',item)
+                            self.assertFalse(item.get('already_ended'))
                     else:
                         self.assertEqual(item['missing'], item['field']+'时间')
                 if not any(item.get('server')=='jp' for item in data['data']['items']):
@@ -5497,6 +5520,10 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         next_at = now + timedelta(days=1)
         next_jp = ActivityInfo(7,'次期日文名',{},start_at=next_at.timestamp(),end_at=(next_at+timedelta(days=7)).timestamp())
         current_jp = replace(next_jp, start_at=self.now-60, end_at=next_at.timestamp())
+        countdown_end = now + timedelta(days=7,hours=16,minutes=50,seconds=59)
+        countdown_jp = replace(jp,end_at=countdown_end.timestamp())
+        countdown_intl = replace(intl,end_at=countdown_end.timestamp())
+        last_minute = now + timedelta(seconds=15)
         self.repo.activity_announcements = Mock()
         self.repo.activity_announcements.next.return_value = (None, '', False)
         scenarios = (
@@ -5510,6 +5537,12 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
              f'两服《次期中文名》{next_at:%Y-%m-%d %H:%M:%S}（北京时间）开始'),
             ('taki日服本期活动今天结束吗？', (jp,current_jp), (intl,),
              f'日服《次期日文名》{next_at:%Y-%m-%d %H:%M:%S}（北京时间）结束'),
+            ('taki这期活动还有几天结束', (countdown_jp,), (countdown_intl,),
+             f'两服《合成中文名》还剩7天16小时50分钟，{countdown_end:%Y-%m-%d %H:%M:%S}（北京时间）结束'),
+            ('taki国际服这期活动还剩多久', (countdown_jp,), (replace(intl,end_at=last_minute.timestamp()),),
+             f'国际服《合成中文名》还剩不到1分钟，{last_minute:%Y-%m-%d %H:%M:%S}（北京时间）结束'),
+            ('taki日服活动结束还剩几天', (jp,), (countdown_intl,),
+             f'日服《合成日文名》{ended:%Y-%m-%d %H:%M:%S}（北京时间）已结束'),
         )
         calendar_query = activity_query._calendar
         runtime = self.backend.model_runtime
@@ -5527,6 +5560,93 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(plan['parts'][0]['business_status'],'success')
                     self.assertEqual(plan['parts'][0]['text'],expected)
                     self.event(plan,'intent');self.event(plan,'ack')
+        self.client.request.assert_not_awaited()
+
+    async def test_countdown_keeps_the_event_from_message_time_across_rollover(self):
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+
+        boundary = int(self.now) - 1
+        previous = ActivityInfo(7,'合成上一期',{},start_at=boundary-3600,end_at=boundary)
+        current = ActivityInfo(8,'合成下一期',{},start_at=boundary,end_at=boundary+86400)
+        self.repo.activity_calendars = {
+            'jp': ActivityCalendar((previous,current),'jp-r1','jp-fixture','observation-jp'),
+        }
+        raw = self.request('native1',1)
+        raw['timestamp_ms'] = (boundary-1)*1000
+        with patch.object(self,'request',return_value=raw):
+            plan,attempts = await self.prepare_native('taki日服这期活动还有几天结束')
+        self.assertEqual(attempts,[])
+        answer = plan['parts'][0]['text']
+        self.assertIn('《合成上一期》',answer)
+        self.assertIn('已结束',answer)
+        self.assertNotIn('合成下一期',answer)
+        self.assertNotIn('还剩',answer)
+
+    async def test_mixed_countdown_leaves_a_lookup_round_for_another_question(self):
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        current = ActivityInfo(7,'合成当前',{},start_at=self.now-60,end_at=self.now+3600)
+        upcoming = ActivityInfo(8,'合成下期',{},start_at=self.now+7200,end_at=self.now+10800)
+        self.repo.activity_calendars = {
+            'jp': ActivityCalendar((current,),'jp-r1','jp-fixture','observation-jp'),
+            'intl': ActivityCalendar((current,upcoming),'intl-r1','intl-fixture','observation-intl'),
+        }
+        bodies = self.capture_native_bodies()
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('first','catalog_info','{"kind":"event","query":"当前"}'),)),
+            self.result(calls=(ToolCall('next','activity_schedule','{"field":"next_start"}'),)),
+            self.result('两项均已核对。'),
+        ]
+        plan,attempts = await self.prepare_native('/聊 这期日服活动还有几天结束？国际服下期活动多久开始？')
+        self.assertEqual(len(attempts),3,plan['parts'][0])
+        self.assertIn('activity_schedule',{tool['function']['name'] for tool in bodies[-2]['tools']})
+        outputs = {row['tool_call_id']:json.loads(row['content']) for row in bodies[-1]['messages'] if row['role']=='tool'}
+        self.assertEqual(outputs['first']['data']['items'][0]['server'],'jp')
+        self.assertIn('remaining_time',outputs['first']['data']['items'][0])
+        next_intl = next(item for item in outputs['next']['data']['items'] if item['server']=='intl')
+        self.assertEqual(next_intl['calendar_time']['title'],'合成下期')
+
+    async def test_calendar_tool_resolves_unseen_activity_questions_without_direct_match(self):
+        import time
+
+        from ournotes_bot.application.persona import activity_time_intent
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        now = time.time()
+        self.repo.activity_calendars = {
+            'jp': ActivityCalendar((ActivityInfo(7,'合成日服',{},start_at=now-60,end_at=now+3600),),
+                                   'jp-r1','jp-fixture','observation-jp'),
+            'intl': ActivityCalendar((ActivityInfo(7,'合成国际服',{},start_at=now-60,end_at=now+7200),),
+                                     'intl-r1','intl-fixture','observation-intl'),
+        }
+        bodies = self.capture_native_bodies()
+        scenarios = (
+            ('这轮活动还够我刷多久啊', 'current_remaining', ['jp','intl']),
+            ('国际服这个活动什么时候就刷不了了', 'current_end', ['intl']),
+        )
+        for seq,(question,field,servers) in enumerate(scenarios,1):
+            with self.subTest(question=question):
+                self.assertFalse(activity_time_intent(question).questions)
+                self.client.request.side_effect = [
+                    self.result(calls=(ToolCall('schedule','activity_schedule',json.dumps({'field':field})),)),
+                    self.result('按日程安排。'),
+                ]
+                plan,attempts = await self.prepare_native('/聊 '+question,seq=seq)
+                self.assertEqual(len(attempts),2,plan['parts'][0])
+                tool = next(t['function'] for t in bodies[-2]['tools'] if t['function']['name']=='activity_schedule')
+                self.assertEqual(set(tool['parameters']['properties']),{'field'})
+                output = json.loads(next(m['content'] for m in bodies[-1]['messages'] if m.get('tool_call_id')=='schedule'))
+                self.assertEqual(output['status'],'ok')
+                self.assertEqual([item.get('server') for item in output['data']['items']],servers)
+                self.assertIn('北京时间',output['answer'])
+                self.assertEqual('还剩' in output['answer'],field=='current_remaining')
+                self.event(plan,'intent');self.event(plan,'ack')
+        self.client.request.reset_mock()
+        plan,attempts = await self.prepare_native('/聊 港服这轮活动还来得及补票吗',seq=3)
+        self.assertEqual(attempts,[])
+        self.assertEqual(plan['parts'][0]['business_status'],'knowledge_server_unsupported')
         self.client.request.assert_not_awaited()
 
     async def test_next_activity_chat_follows_notice_detail_and_cites_it(self):

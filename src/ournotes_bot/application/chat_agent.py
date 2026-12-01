@@ -23,8 +23,9 @@ from ..domain.story import StoryError
 from ..domain.chat_images import ImageError, MAX_TOTAL_BYTES
 from ..sources.activity_infographic_store import ActivityInfographicStore
 from ..sources.chat_images import ImageLoader,ImageCache,SentQueryImages
-from ..natural_query.native_tools import TOOLS, Tool, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only
+from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only
 from ..natural_query.query_validation import EntityEvidence
+from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query
@@ -41,7 +42,7 @@ from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,maximum_cost_mic
                        summary_candidate,summary_messages,validate_summary)
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
-from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_time_intent, approved_voice_prompt,
+from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_regions, activity_time_intent, approved_voice_prompt,
                       explicit_evidence_route, lightweight_image_reference, referenced_story_question,
                       story_clarification, supplied_story_premise, unscoped_pity_question)
 from .replies import PreparedReply
@@ -181,6 +182,13 @@ _JUST_EVIDENCE = {
 _REGION_NAME = {'jp':'日服','intl':'国际服','common':'各区服'}
 _CALENDAR_ZONE = timezone(timedelta(hours=8))
 _RELATIVE_DAY_OFFSETS = {'今天':0, '明天':1, '后天':2, '後天':2}
+_ACTIVITY_SCHEDULE_FIELDS = {
+    'current_start': '开始', 'current_end': '结束', 'current_remaining': '剩余', 'next_start': '下期开始',
+}
+_ACTIVITY_SCHEDULE_TOOL = Tool(
+    'activity_schedule',
+    '《Our Notes》当期常规活动开始、截止、还剩多久或下期开场，用本工具查证。按意思选 field，区服由后台处理。',
+    obj({'field': enum(_ACTIVITY_SCHEDULE_FIELDS)}, ('field',)), 'activity_schedule')
 _LEGACY_JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏里 JUST 区间怎么计分？'
 _JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏区间怎么计分？'
 _JUST_CARD_ID = re.compile(r'(?:留影|支援卡|判定卡|判卡)\s*(?:ID\s*|#\s*)?(\d+(?:\s*[/、]\s*\d+)*)(?![\d星级])', re.I)
@@ -1282,6 +1290,8 @@ class ChatAgent:
         mechanic_server = (requested_server(chat_query_question(user_question)) or 'jp') if mechanic or just_evidence else None
         activity = local_activity or (activity_time_intent(chat_query_question(user_question)) if route == 'activity_time' else None)
         activity_questions = activity.questions if activity else ()
+        mixed_countdown = bool(explicit_text and activity and not activity.standalone
+                               and any(field == '剩余' for _, field in activity_questions))
         relative_end_day = activity.relative_end_day if activity else ''
         confirm_day = relative_end_day if activity and activity.asks_end_day else ''
         queried_day = None
@@ -1595,6 +1605,10 @@ class ChatAgent:
         work.chat_task.source_messages.update({row.message_id:row.timestamp_ms for row in getattr(work,'chat_additions',())})
         registry=dict(self.tools)
         if work.proactive is None or getattr(work,'continuation',False):registry.update(research_tools())
+        if (task_enabled and (mixed_countdown or not (route or lookup))
+                and not (work.chat_task.goal or has_quote or request.attachments
+                                  or work.chat_addition_images)):
+            registry[_ACTIVITY_SCHEDULE_TOOL.name] = _ACTIVITY_SCHEDULE_TOOL
         image_handles=({json.loads(item['content']).get('message_id') for item in history if item['role']=='user'}
                        if quote_status!='image_unavailable' else set())
         image_handles.update(mid for _,mid in work.image_sources)
@@ -1659,6 +1673,8 @@ class ChatAgent:
             messages[0]['content']+=(f'\n本轮查询{activity_fields}，先用 catalog_info。先答结论，再说查到的时间和时区。'
                                      '未指定区服时会核对日服和国际服。同一活动的时间相同可合答，只有一服查到时注明该服。'
                                      '旧缓存用「旧缓存显示」标明。只知道最近一期或下期时，按工具区分。缺时间直接说不知道。')
+            if any(field == '剩余' for _, field in activity_questions):
+                messages[0]['content']+='\n剩余时间用工具给出的 remaining_time，附北京时间截止时刻。already_ended 为真时直接说活动已结束。'
             if queried_day:
                 messages[0]['content']+=(
                     f'用户说的「{relative_end_day}」是北京时间 {queried_day.isoformat()}。'
@@ -1951,7 +1967,7 @@ class ChatAgent:
                     require(len(result.tool_calls)==1,'model_protocol_error')
                 if not result.tool_calls:
                     require(isinstance(result.text,str) and bool(result.text.strip()),'model_protocol_error')
-                    if activity_questions and (activity_result not in ('ok','partial')
+                    if activity_questions and not mixed_countdown and (activity_result not in ('ok','partial')
                                                or confirm_day and activity_result!='ok' and
                                                all(label for label, _ in activity_questions)):
                         text=quote_prefix+(f'我不知道{confirm_day}是不是结束。' if confirm_day else '我不知道。')
@@ -2074,7 +2090,8 @@ class ChatAgent:
                                                          knowledge_cache=knowledge_cache if explicit_text and work.chat_task.goal and not mechanic else None,
                                                          meta_question=meta_question,evidence_route=route,just_card=just_card,
                                                          mechanic_server=mechanic_server if mechanic else None,
-                                                         activity_questions=activity_questions, activity_day=queried_day)
+                                                         activity_questions=activity_questions if activity_result is None else (),
+                                                         activity_day=queried_day)
                     if call.name=='research_task' and output.get('data')=={'task':'cancelled'}:
                         pending_knowledge_chunks.clear()
                     image_input=output.pop('_image_input',None)
@@ -2099,10 +2116,16 @@ class ChatAgent:
                         tool_message['content']=json.dumps(output)
                         image_input=None;force_final=True
                     else:
-                        next_tools = [tool.wire() for tool in registry.values()]
-                        if activity_questions:
-                            next_tools = []
-                        if runtime.input_bound(work,projected,next_tools)>work.model_snapshot.profile.max_input_tokens-2048:
+                        next_tools = ([] if activity_questions and not mixed_countdown
+                                      else [tool.wire() for tool in registry.values()])
+                        next_limit = work.model_snapshot.profile.max_input_tokens - 2048
+                        next_bound = runtime.input_bound(work,projected,next_tools)
+                        schedule_name = _ACTIVITY_SCHEDULE_TOOL.name
+                        if next_bound>next_limit and schedule_name in registry and call.name!=schedule_name:
+                            # Drop the optional calendar selector before cutting an ongoing lookup short.
+                            registry = {name:tool for name,tool in registry.items() if name!=schedule_name}
+                            next_bound = runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                        if next_bound>next_limit:
                             force_final=True
                     if call.name in ('story_search','story_read') and output['status'] in (
                             'not_available','source_unavailable','no_results','ok','budget_exhausted'):
@@ -2118,9 +2141,12 @@ class ChatAgent:
                         coverage=work.chat_task.coverage()
                         output['data']['coverage']=dict(status=coverage['status'],missing=[item['label'] for item in coverage['items'] if not item['complete']])
                         tool_message['content']=json.dumps(output,ensure_ascii=False)
-                    if activity_questions and call.name=='catalog_info':
+                    if activity_questions and call.name=='catalog_info' and activity_result is None:
                         activity_result=output['status']
-                        force_final=True
+                        if not mixed_countdown:
+                            force_final=True
+                    if call.name=='activity_schedule' and output['status'] in ('not_available','no_results','partial','ok'):
+                        trace_evidence('catalog_info',output['status'])
                     if call.name=='knowledge_search':
                         if task_enabled and output['status'] in ('ok','already_visible'):
                             pending_knowledge_chunks.update(chunk_ids)
@@ -2267,15 +2293,18 @@ class ChatAgent:
     async def load_activity_evidence(self, work, questions, queried_day=None):
         runtime = self.runtime
         repository = await runtime.current_repository()
-        output = await runtime.backend.gate.run(self.read_activity_evidence, questions, repository, queried_day)
+        asked_at = work.request.timestamp_ms / 1000
+        observed_at = max(asked_at, runtime.backend.clock())
+        output = await runtime.backend.gate.run(self.read_activity_evidence, questions, repository, queried_day,
+                                                asked_at, observed_at)
         if isinstance(output, PreparedReply):
             return {'status':output.business_status or 'not_available', 'retryable':True}
         expiries = [item['expires_at'] for item in output['data']['items'] if 'expires_at' in item]
         if expiries:
-            work.content_deadline = min(work.content_deadline, time.monotonic()+min(expiries)-time.time())
+            work.content_deadline = min(work.content_deadline, time.monotonic()+min(expiries)-runtime.backend.clock())
         return output
 
-    def read_activity_evidence(self, questions, repository, queried_day=None):
+    def read_activity_evidence(self, questions, repository, queried_day, asked_at, observed_at):
         repository = repository.capture_query_view()
         catalog = repository.capture_catalog()
         items = []
@@ -2285,6 +2314,9 @@ class ChatAgent:
             defaulted = (label, field) not in questions
             period = '下期' if field == '下期开始' else '这期'
             field = '开始' if period == '下期' else field
+            countdown = field == '剩余'
+            time_field = '结束' if countdown else field
+            activity_day = datetime.fromtimestamp(asked_at, _CALENDAR_ZONE).date() if countdown else queried_day
             item = dict(region=label, field=field)
             if period == '下期':
                 item['period'] = period
@@ -2294,27 +2326,36 @@ class ChatAgent:
             if server is None:
                 items.append(dict(item,status='not_available',missing=field+'时间'))
                 continue
-            query = '下期' if period == '下期' else ''
-            result = execute(self.tools['catalog_info'], {'kind':'event','query':query},
-                             label+period+'活动什么时候'+field, repository)
-            info = result.results[0].activity
+            mode = '下期' if period == '下期' else '日程开始' if time_field == '开始' else '日程'
+            info = execute_activity(f'{server} {mode}', repository, now=asked_at if countdown else None)
             status = info.status
             calendar_time = info.calendar_time
             recent = info.recent_calendar_end
-            if (calendar_time is None and queried_day and field == '结束' and recent
+            if (calendar_time is None and activity_day and time_field == '结束' and recent
                     and not info.calendar_time_withheld
-                    and datetime.fromtimestamp(recent.at, _CALENDAR_ZONE).date() == queried_day):
+                    and datetime.fromtimestamp(recent.at, _CALENDAR_ZONE).date() == activity_day):
                 calendar_time = recent
                 item['already_ended'] = True
             elif info.calendar_time_status == 'related':
                 status = 'partial'
             elif info.calendar_time_status != 'exact' and status == 'success':
                 status = 'not_available'
-            item.update(server=server,status=status,text=result.texts[0])
+            item.update(server=server,status=status,text=info.text)
             if info.calendar_time_withheld:
                 item['time_withheld'] = True
             if status == 'success' and calendar_time is not None:
                 item['calendar_time'] = asdict(calendar_time)
+                if countdown and not item.get('already_ended'):
+                    if calendar_time.at <= observed_at:
+                        item['already_ended'] = True
+                        item['text'] = f'《{calendar_time.title}》已结束。'
+                    else:
+                        seconds_left = calendar_time.at - asked_at
+                        days, minutes = divmod(int(seconds_left // 60), 24 * 60)
+                        hours, minutes = divmod(minutes, 60)
+                        parts = (f'{value}{unit}' for value, unit in ((days, '天'), (hours, '小时'), (minutes, '分钟')) if value)
+                        item['remaining_time'] = ''.join(parts) or '不到1分钟'
+                        item['expires_at'] = calendar_time.at
                 if info.calendar_source_url:
                     item['calendar_source_url'] = info.calendar_source_url
             if status != 'success':
@@ -2366,7 +2407,9 @@ class ChatAgent:
             stale = item.get('cache_state') == 'stale' and not source_url
             lead = '旧缓存显示，' if stale else '是，' if confirm_day and local.date() == queried_day else ''
             state = '已' if item.get('already_ended') else ''
-            lines.append(f"{lead}{item['region']}《{value['title']}》{when}（北京时间）{state}{item['field']}。")
+            field = '结束' if item['field'] == '剩余' else item['field']
+            countdown = f"还剩{item['remaining_time']}，" if 'remaining_time' in item else ''
+            lines.append(f"{lead}{item['region']}《{value['title']}》{countdown}{when}（北京时间）{state}{field}。")
             if source_url:
                 lines.append(f'[活动公告详情]({source_url})')
         return '\n'.join(lines), 'success'
@@ -2604,6 +2647,11 @@ class ChatAgent:
                 output={'status':'ok','data':evidence,'_knowledge_scope':scope,'_knowledge_lease':lease}
             elif activity_questions and call.name=='catalog_info':
                 output=await self.load_activity_evidence(work,activity_questions,activity_day)
+            elif tool.kind=='activity_schedule':
+                regions = activity_regions(chat_query_question(meta_question or question)) or ('',)
+                selected = _ACTIVITY_SCHEDULE_FIELDS[args['field']]
+                output = await self.load_activity_evidence(work, tuple((region, selected) for region in regions))
+                output['answer'] = self.calendar_reply(output, '', None)[0]
             else:
                 repository=await runtime.current_repository()
                 if work.entity_evidence:
@@ -2630,8 +2678,11 @@ class ChatAgent:
                 return {'status':str(exc),'retryable':str(exc)=='invalid_argument',
                         'data':'歌曲指标查询未执行。按原句核对区服、难度、筛选、排序和数量；条件无法确认时只问缺少的条件。不能用候选详情替代全库排序。'},leases
             if tool.kind in ('field','info') and str(exc) in ('invalid_argument','query_entity_mismatch','tool_arguments_invalid'):
+                schedule_hint = ('问的是《Our Notes》活动日程时，改用 activity_schedule。'
+                                 if tool.name=='catalog_info' and registry and _ACTIVITY_SCHEDULE_TOOL.name in registry else '')
                 return {'status':str(exc),'retryable':True,
-                        'data':'此工具未能对应当前多项条件。可用site_search/site_read确认对象，再用research_task和read_entity_fields逐项读取比较。'},leases
+                        'data':'此工具未能对应当前多项条件。'+schedule_hint+
+                               '可用site_search/site_read确认对象，再用research_task和read_entity_fields逐项读取比较。'},leases
             if str(exc)=='execution_timeout':
                 runtime.check(work,turn_deadline,leases)
                 return {'status':'tool_timeout','retryable':False},leases
