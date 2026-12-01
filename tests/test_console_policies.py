@@ -5688,7 +5688,7 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([item['server'] for item in outputs[key]['data']['items']],[server])
 
     def test_calendar_clause_does_not_inherit_a_conflicting_region(self):
-        from ournotes_bot.application.persona import activity_schedule_regions
+        from ournotes_bot.application.persona import activity_schedule_regions, explicit_evidence_route
 
         followup = '下轮什么时候能开打'
         question = '日服这轮能刷多久？'+followup+'？'
@@ -5700,6 +5700,9 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertEqual(activity_schedule_regions(question,'国际服下期开场在几点'),('国际服',))
         question = '日服活动截止时间和国际服一样吗'
         self.assertEqual(activity_schedule_regions(question),('日服','国际服'))
+        question = '国际服这个卡池能抽吗、日服这期活动几点结束'
+        self.assertEqual(explicit_evidence_route(question),'')
+        self.assertEqual(activity_schedule_regions(question,'日服这期活动几点结束'),('日服',))
 
     async def test_next_activity_chat_follows_notice_detail_and_cites_it(self):
         from datetime import datetime, timedelta, timezone

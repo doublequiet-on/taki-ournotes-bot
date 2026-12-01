@@ -156,12 +156,14 @@ _STORY_ASSUME_VERIFY = re.compile(r'原作|正片|动画|動畫|剧情|劇情|�
 
 _ACTIVITY_REGION = r'日服|国际服|國際服|台服|臺服|国服|國服|港服|韩服|韓服|英服|美服|欧服|歐服|(?<![a-z0-9])(?:jp|intl|tw|hk|kr|en)(?![a-z0-9])'
 _ACTIVITY_REGIONS = re.compile(_ACTIVITY_REGION, re.I)
+_ACTIVITY_CLAUSE = re.compile(
+    rf'{_EVIDENCE_CLAUSE.pattern}|(?<=[始束止开開點点号號天日时時间間期])[啊呀呢吗嗎嘛吧\s]*、\s*(?=(?:{_ACTIVITY_REGION}))', re.I)
 _ACTIVITY_WHEN = r'(?:什[么麼][时時](?:候|[间間])|啥时候|哪天|哪日|[何几幾][时時]|[几幾][号號]|[几幾][点點](?:[钟鐘])?)'
 _ACTIVITY_START = r'[开開](?:始|[启啟]|打|放)?'
 _ACTIVITY_END = r'(?:[结結]束|截止)'
 _ACTIVITY_TODAY = r'今天|今日'
 _ACTIVITY_DURATION = r'(?:多久|多[长長][时時][间間]|(?:[几幾]|多少)(?:天|小[时時]|[钟鐘][头頭]|分[钟鐘]))'
-_ACTIVITY_CLAUSE = re.compile(
+_ACTIVITY_SCHEDULE_CLAUSE = re.compile(
     rf'{_EVIDENCE_CLAUSE.pattern}|'
     rf'(?<=[始束止开開點点号號天日时時间間期啊呀呢吗嗎嘛吧])\s*、\s*(?=(?:{_ACTIVITY_REGION}))|'
     rf'(?<=[始束止开開打久候點点号號天日时時间間啊呀呢吗嗎嘛吧了])\s*(?:以及|和|[与與跟]|[还還]有)\s*'
@@ -226,19 +228,19 @@ def activity_regions(text):
         CALENDAR_SERVERS.get(name.casefold()), name) for name in _ACTIVITY_REGIONS.findall(text)))
 
 
-def _activity_clauses(question):
+def _activity_clauses(question, separator):
     text = _ACTIVITY_ADDRESS.sub('', unicodedata.normalize('NFKC', question).strip())
-    return tuple(part for clause in _ACTIVITY_CLAUSE.split(text) if (part := clause.strip()))
+    return tuple(part for clause in separator.split(text) if (part := clause.strip()))
 
 
 def activity_schedule_regions(question, selected_clause=None):
     """Derive the region from a complete clause in the actual user turn."""
-    clauses = _activity_clauses(question)
+    clauses = _activity_clauses(question, _ACTIVITY_SCHEDULE_CLAUSE)
     scopes = {frozenset(regions) for clause in clauses if (regions := activity_regions(clause))}
     fallback = (activity_regions(question) or ('',)) if len(scopes) <= 1 else None
     if selected_clause is None:
         return fallback
-    selection = _activity_clauses(selected_clause)
+    selection = _activity_clauses(selected_clause, _ACTIVITY_SCHEDULE_CLAUSE)
     if len(selection) != 1 or selection[0].rstrip(' ?') not in (clause.rstrip(' ?') for clause in clauses):
         return None
     return activity_regions(selection[0]) or fallback
@@ -259,7 +261,7 @@ def activity_time_intent(question):
     days = set()
     asks_end_day = True
     standalone = True
-    for clause in _activity_clauses(question):
+    for clause in _activity_clauses(question, _ACTIVITY_CLAUSE):
         match = _activity_time_match(clause)
         if not match:
             if _ACTIVITY_PREFIX.fullmatch(clause):
