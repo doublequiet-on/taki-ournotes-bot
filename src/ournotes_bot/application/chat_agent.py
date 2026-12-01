@@ -25,6 +25,7 @@ from ..sources.activity_infographic_store import ActivityInfographicStore
 from ..sources.chat_images import ImageLoader,ImageCache,SentQueryImages
 from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only
 from ..natural_query.query_validation import EntityEvidence
+from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query
@@ -1289,6 +1290,8 @@ class ChatAgent:
         mechanic_server = (requested_server(chat_query_question(user_question)) or 'jp') if mechanic or just_evidence else None
         activity = local_activity or (activity_time_intent(chat_query_question(user_question)) if route == 'activity_time' else None)
         activity_questions = activity.questions if activity else ()
+        mixed_countdown = bool(explicit_text and activity and not activity.standalone
+                               and any(field == '剩余' for _, field in activity_questions))
         relative_end_day = activity.relative_end_day if activity else ''
         confirm_day = relative_end_day if activity and activity.asks_end_day else ''
         queried_day = None
@@ -1602,7 +1605,8 @@ class ChatAgent:
         work.chat_task.source_messages.update({row.message_id:row.timestamp_ms for row in getattr(work,'chat_additions',())})
         registry=dict(self.tools)
         if work.proactive is None or getattr(work,'continuation',False):registry.update(research_tools())
-        if (task_enabled and not (route or lookup or work.chat_task.goal or has_quote or request.attachments
+        if (task_enabled and (mixed_countdown or not (route or lookup))
+                and not (work.chat_task.goal or has_quote or request.attachments
                                   or work.chat_addition_images)):
             registry[_ACTIVITY_SCHEDULE_TOOL.name] = _ACTIVITY_SCHEDULE_TOOL
         image_handles=({json.loads(item['content']).get('message_id') for item in history if item['role']=='user'}
@@ -1963,7 +1967,7 @@ class ChatAgent:
                     require(len(result.tool_calls)==1,'model_protocol_error')
                 if not result.tool_calls:
                     require(isinstance(result.text,str) and bool(result.text.strip()),'model_protocol_error')
-                    if activity_questions and (activity_result not in ('ok','partial')
+                    if activity_questions and not mixed_countdown and (activity_result not in ('ok','partial')
                                                or confirm_day and activity_result!='ok' and
                                                all(label for label, _ in activity_questions)):
                         text=quote_prefix+(f'我不知道{confirm_day}是不是结束。' if confirm_day else '我不知道。')
@@ -2086,7 +2090,8 @@ class ChatAgent:
                                                          knowledge_cache=knowledge_cache if explicit_text and work.chat_task.goal and not mechanic else None,
                                                          meta_question=meta_question,evidence_route=route,just_card=just_card,
                                                          mechanic_server=mechanic_server if mechanic else None,
-                                                         activity_questions=activity_questions, activity_day=queried_day)
+                                                         activity_questions=activity_questions if activity_result is None else (),
+                                                         activity_day=queried_day)
                     if call.name=='research_task' and output.get('data')=={'task':'cancelled'}:
                         pending_knowledge_chunks.clear()
                     image_input=output.pop('_image_input',None)
@@ -2111,7 +2116,8 @@ class ChatAgent:
                         tool_message['content']=json.dumps(output)
                         image_input=None;force_final=True
                     else:
-                        next_tools = [] if activity_questions else [tool.wire() for tool in registry.values()]
+                        next_tools = ([] if activity_questions and not mixed_countdown
+                                      else [tool.wire() for tool in registry.values()])
                         next_limit = work.model_snapshot.profile.max_input_tokens - 2048
                         next_bound = runtime.input_bound(work,projected,next_tools)
                         schedule_name = _ACTIVITY_SCHEDULE_TOOL.name
@@ -2135,9 +2141,10 @@ class ChatAgent:
                         coverage=work.chat_task.coverage()
                         output['data']['coverage']=dict(status=coverage['status'],missing=[item['label'] for item in coverage['items'] if not item['complete']])
                         tool_message['content']=json.dumps(output,ensure_ascii=False)
-                    if activity_questions and call.name=='catalog_info':
+                    if activity_questions and call.name=='catalog_info' and activity_result is None:
                         activity_result=output['status']
-                        force_final=True
+                        if not mixed_countdown:
+                            force_final=True
                     if call.name=='activity_schedule' and output['status'] in ('not_available','no_results','partial','ok'):
                         trace_evidence('catalog_info',output['status'])
                     if call.name=='knowledge_search':
@@ -2287,15 +2294,17 @@ class ChatAgent:
         runtime = self.runtime
         repository = await runtime.current_repository()
         asked_at = work.request.timestamp_ms / 1000
-        output = await runtime.backend.gate.run(self.read_activity_evidence, questions, repository, queried_day, asked_at)
+        observed_at = max(asked_at, runtime.backend.clock())
+        output = await runtime.backend.gate.run(self.read_activity_evidence, questions, repository, queried_day,
+                                                asked_at, observed_at)
         if isinstance(output, PreparedReply):
             return {'status':output.business_status or 'not_available', 'retryable':True}
         expiries = [item['expires_at'] for item in output['data']['items'] if 'expires_at' in item]
         if expiries:
-            work.content_deadline = min(work.content_deadline, time.monotonic()+min(expiries)-time.time())
+            work.content_deadline = min(work.content_deadline, time.monotonic()+min(expiries)-runtime.backend.clock())
         return output
 
-    def read_activity_evidence(self, questions, repository, queried_day, asked_at):
+    def read_activity_evidence(self, questions, repository, queried_day, asked_at, observed_at):
         repository = repository.capture_query_view()
         catalog = repository.capture_catalog()
         items = []
@@ -2317,10 +2326,8 @@ class ChatAgent:
             if server is None:
                 items.append(dict(item,status='not_available',missing=field+'时间'))
                 continue
-            query = '下期' if period == '下期' else ''
-            result = execute(self.tools['catalog_info'], {'kind':'event','query':query},
-                             label+period+'活动什么时候'+time_field, repository)
-            info = result.results[0].activity
+            mode = '下期' if period == '下期' else '日程开始' if time_field == '开始' else '日程'
+            info = execute_activity(f'{server} {mode}', repository, now=asked_at if countdown else None)
             status = info.status
             calendar_time = info.calendar_time
             recent = info.recent_calendar_end
@@ -2333,20 +2340,22 @@ class ChatAgent:
                 status = 'partial'
             elif info.calendar_time_status != 'exact' and status == 'success':
                 status = 'not_available'
-            item.update(server=server,status=status,text=result.texts[0])
+            item.update(server=server,status=status,text=info.text)
             if info.calendar_time_withheld:
                 item['time_withheld'] = True
             if status == 'success' and calendar_time is not None:
                 item['calendar_time'] = asdict(calendar_time)
                 if countdown and not item.get('already_ended'):
-                    seconds_left = calendar_time.at - asked_at
-                    if seconds_left <= 0:
+                    if calendar_time.at <= observed_at:
                         item['already_ended'] = True
+                        item['text'] = f'《{calendar_time.title}》已结束。'
                     else:
+                        seconds_left = calendar_time.at - asked_at
                         days, minutes = divmod(int(seconds_left // 60), 24 * 60)
                         hours, minutes = divmod(minutes, 60)
                         parts = (f'{value}{unit}' for value, unit in ((days, '天'), (hours, '小时'), (minutes, '分钟')) if value)
                         item['remaining_time'] = ''.join(parts) or '不到1分钟'
+                        item['expires_at'] = calendar_time.at
                 if info.calendar_source_url:
                     item['calendar_source_url'] = info.calendar_source_url
             if status != 'success':

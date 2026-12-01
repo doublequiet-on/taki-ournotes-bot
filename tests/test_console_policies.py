@@ -3045,6 +3045,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         for question, region in (('taki这期活动还有几天结束', ''),
                                  ('国际服这期活动还剩多久', '国际服'),
                                  ('距离这期日服活动结束还有几天', '日服'),
+                                 ('活动还要等几天才结束', ''),
                                  ('國際服活動還剩多少小時就結束？', '国际服'),
                                  ('這期活動還能打幾天', '')):
             with self.subTest(question=question):
@@ -3053,7 +3054,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(intent.standalone)
                 self.assertEqual(explicit_evidence_route(question), 'activity_time')
         for question in ('学校活动还有几天结束', '这期活动奖励还有多久发', '下一期活动还有几天结束',
-                         '等活动结束还有几天才能结算', '昨天的活动还剩多久'):
+                         'taki这期活动还要等几天', '等活动结束还有几天才能结算', '昨天的活动还剩多久'):
             with self.subTest(question=question):
                 self.assertEqual(activity_time_intent(question).questions, ())
 
@@ -5560,6 +5561,51 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(plan['parts'][0]['text'],expected)
                     self.event(plan,'intent');self.event(plan,'ack')
         self.client.request.assert_not_awaited()
+
+    async def test_countdown_keeps_the_event_from_message_time_across_rollover(self):
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+
+        boundary = int(self.now) - 1
+        previous = ActivityInfo(7,'合成上一期',{},start_at=boundary-3600,end_at=boundary)
+        current = ActivityInfo(8,'合成下一期',{},start_at=boundary,end_at=boundary+86400)
+        self.repo.activity_calendars = {
+            'jp': ActivityCalendar((previous,current),'jp-r1','jp-fixture','observation-jp'),
+        }
+        raw = self.request('native1',1)
+        raw['timestamp_ms'] = (boundary-1)*1000
+        with patch.object(self,'request',return_value=raw):
+            plan,attempts = await self.prepare_native('taki日服这期活动还有几天结束')
+        self.assertEqual(attempts,[])
+        answer = plan['parts'][0]['text']
+        self.assertIn('《合成上一期》',answer)
+        self.assertIn('已结束',answer)
+        self.assertNotIn('合成下一期',answer)
+        self.assertNotIn('还剩',answer)
+
+    async def test_mixed_countdown_leaves_a_lookup_round_for_another_question(self):
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        current = ActivityInfo(7,'合成当前',{},start_at=self.now-60,end_at=self.now+3600)
+        upcoming = ActivityInfo(8,'合成下期',{},start_at=self.now+7200,end_at=self.now+10800)
+        self.repo.activity_calendars = {
+            'jp': ActivityCalendar((current,),'jp-r1','jp-fixture','observation-jp'),
+            'intl': ActivityCalendar((current,upcoming),'intl-r1','intl-fixture','observation-intl'),
+        }
+        bodies = self.capture_native_bodies()
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('first','catalog_info','{"kind":"event","query":"当前"}'),)),
+            self.result(calls=(ToolCall('next','activity_schedule','{"field":"next_start"}'),)),
+            self.result('两项均已核对。'),
+        ]
+        plan,attempts = await self.prepare_native('/聊 这期日服活动还有几天结束？国际服下期活动多久开始？')
+        self.assertEqual(len(attempts),3,plan['parts'][0])
+        self.assertIn('activity_schedule',{tool['function']['name'] for tool in bodies[-2]['tools']})
+        outputs = {row['tool_call_id']:json.loads(row['content']) for row in bodies[-1]['messages'] if row['role']=='tool'}
+        self.assertEqual(outputs['first']['data']['items'][0]['server'],'jp')
+        self.assertIn('remaining_time',outputs['first']['data']['items'][0])
+        next_intl = next(item for item in outputs['next']['data']['items'] if item['server']=='intl')
+        self.assertEqual(next_intl['calendar_time']['title'],'合成下期')
 
     async def test_calendar_tool_resolves_unseen_activity_questions_without_direct_match(self):
         import time

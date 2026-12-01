@@ -164,7 +164,8 @@ _ACTIVITY_END = r'(?:[结結]束|截止)'
 _ACTIVITY_TODAY = r'今天|今日'
 _ACTIVITY_DURATION = r'(?:多久|多[长長][时時][间間]|(?:[几幾]|多少)(?:天|小[时時]|[钟鐘][头頭]|分[钟鐘]))'
 _ACTIVITY_REMAINING = (
-    rf'(?:(?:[还還][有剩]|剩下?|[还還]要等?|[还還]能打)\s*{_ACTIVITY_DURATION}\s*(?:(?:才能?|就)?{_ACTIVITY_END})?|'
+    rf'(?:(?:[还還][有剩]|剩下?|[还還]能打)\s*{_ACTIVITY_DURATION}\s*(?:(?:才能?|就)?{_ACTIVITY_END})?|'
+    rf'[还還]要等?\s*{_ACTIVITY_DURATION}\s*(?:才能?|就)?{_ACTIVITY_END}|'
     rf'{_ACTIVITY_END}\s*(?:[还還][有剩]|剩下?)\s*{_ACTIVITY_DURATION})')
 _LIVE_ACTIVITY_TIME = re.compile(
     rf'(?P<today_before>{_ACTIVITY_TODAY})?\s*'
