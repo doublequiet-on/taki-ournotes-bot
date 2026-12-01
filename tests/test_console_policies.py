@@ -9557,9 +9557,23 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             'Haneoka 配隊工具支持只選自己有的卡牌嗎？': True,
             'Haneoka 配队工具里，能只用我的卡库吗？': True,
             'Haneoka 配队工具，在哪里？': True,
+            '配队器怎么用？': True,
+            '那配队器能只用自己的卡吗？': True,
+            '想问一下 Our Notes 的配队器怎么设置？': True,
+            '有人知道这个配队工具怎么导入卡库吗？': True,
+            '请问怎么用 Haneoka 配队工具？': True,
+            'Haneoka 的配队工具算出的分数怎么看？': True,
+            'Haneoka 配队工具算出来的分数为什么和游戏里不一样？': True,
+            '配队工具里的平均分和单次最高分有什么区别？': True,
             '刚用 Haneoka 配队工具跑出来一队': False,
             'Haneoka 配队工具能只用这队冲榜吗？': False,
+            'Haneoka 配队工具算出这套队能不能冲榜？': False,
+            'Haneoka 配队工具算出这套队又该怎么替换原卡？': False,
             'Haneoka 配队工具能帮我直接配一队吗？': False,
+            'Haneoka 配队工具可以帮我代配冲榜吗？': False,
+            '原神配队工具怎么用？': False,
+            '原神 配队工具怎么用？': False,
+            '刚看 Haneoka 配队工具才想起来这期活动怎么把上期券换成卡': False,
             '刚用 Haneoka 配队工具跑出来一队；这期活动能用上期的券换卡吗？': False,
             '刚用 Haneoka 配队工具跑出来一队，这期活动可以用上期的券换卡吗？': False,
             'Haneoka 配队工具算出这套队，能用手头这张卡替换原卡吗？': False,
@@ -9604,6 +9618,18 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertIn('我的卡牌',last)
         self.assertNotIn('红色夹具标记',last)
         self.event(plan,'intent');self.event(plan,'ack')
+
+    async def test_team_builder_mention_preserves_public_game_lookup(self):
+        self.enable_lightweight_fact_fixture()
+        self.agent.proactive.one_pass_groups=frozenset({'g1'})
+        self.client.request.return_value=self.result(json.dumps(dict(
+            participation='skip',text='',delay_seconds=None,public_query='',clarification='')))
+        value=self.observation('刚看 Haneoka 配队工具才想起来这期活动怎么把上期券换成卡')
+        self.tick+=1.6
+        plan,attempts,candidate=await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route,'public_lookup')
+        self.assertEqual(len(attempts),1)
+        self.assertEqual(plan['parts'],[])
 
     async def check_team_builder_help_skip(self, decision):
         self.enable_lightweight_fact_fixture()

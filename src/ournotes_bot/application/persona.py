@@ -453,24 +453,31 @@ def lightweight_needs_evidence(question):
 def team_builder_help_question(question):
     """Select public tool help, without treating team discussion as a help request."""
     text = unicodedata.normalize('NFKC', question).strip()
-    tool_name = (r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|'
-                 r'team[ -]?builder|haneoka[^，,。!?；;\n]{0,16}配[队隊]')
-    if len(text) > 500 or not re.search(tool_name, text, re.I):
+    tool_name = r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|team[ -]?builder'
+    branded = rf'haneoka[ \t]*(?:的[ \t]*)?(?:{tool_name}|配[队隊])'
+    lead = (r'(?:^|[，,。；;！!?\n])\s*'
+            r'(?:(?:(?:有人|有?[谁誰])知道|(?:我)?想[问問](?:一下)?|[问問]一下|[请請][问問]|'
+            r'[这這那][个個]|那(?:么|麼)?)\s*){0,2}')
+    scope = r'(?:(?:Our[ \t]*Notes|日服|[国國][际際]服)[ \t]*(?:的[ \t]*)?)?'
+    tool_subject = rf'(?:{branded}|{lead}{scope}(?:{tool_name}))'
+    if len(text) > 500:
         return False
-    if re.search(r'(?:帮我|替我|代我)\s*(?:直接)?(?:配(?:一|个|最优)|[组組](?:一|个|[队隊])|算(?:一|个|最优)|登录|登入|绑定|綁定)', text):
+    if re.search(r'代配|(?:帮我|替我|代我)\s*(?:直接)?(?:配(?:一|个|最优)|[组組](?:一|个|[队隊])|算(?:一|个|最优)|登录|登入|绑定|綁定)', text):
         return False
     help_question = (
-        r'怎么|怎麼|如何|在?哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|'
+        r'怎么|怎麼|如何|为什么|為什麼|在?哪[里裡个個]|有?什么[区區][别別]|有何不同|能不能|'
         r'可以[^，,。!?；;\n]{0,16}[吗嗎]')
-    if any(re.search(tool_name, clause, re.I) and re.search(help_question, clause)
-           for clause in _EVIDENCE_CLAUSE.split(text)):
-        return True
     owned_cards = (
         r'(?:能|支持)[ \t]*(?:只|仅|僅)?[ \t]*(?:使用|用|[选選])[ \t]*'
         r'(?:(?:我?自己|我)(?:已有|有|持有)?的|(?:自有|已有|已持有)的?)'
         r'(?:成[员員]卡|卡[牌库庫]?|留影)[ \t]*[吗嗎]')
+    feature = (r'(?:入口|我的[资資]料|卡牌[范範][围圍]|卡[库庫]|搜索[时時]限|搜索[进進]度|'
+               r'平均分|[单單]次最高分|最高[综綜]合力|[冲沖]榜|'
+               r'(?:算出[来來]?的)?(?:分[数數]|得分|[结結]果))')
     return bool(re.search(
-        rf'(?:{tool_name})[ \t]*(?:(?:[里裡]面?|中|上)[ \t]*)?,?[ \t]*(?:{help_question}|{owned_cards})',
+        rf'{tool_subject}[ \t]*(?:(?:(?:[里裡]面?|中|上)[ \t]*的?|的)[ \t]*)?,?[ \t]*'
+        rf'(?:{feature}(?:[ \t]*(?:和|[与與]|跟|、)[ \t]*{feature})?[ \t]*)?(?:{help_question}|{owned_cards})'
+        rf'|{lead}(?:怎么|怎麼|如何)(?:使用|用|操作|打[开開]|找(?:到)?)\s*(?:{branded}|{tool_name})',
         text, re.I))
 
 
