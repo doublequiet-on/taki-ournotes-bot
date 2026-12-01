@@ -42,7 +42,7 @@ from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,maximum_cost_mic
                        summary_candidate,summary_messages,validate_summary)
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
-from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_regions, activity_time_intent, approved_voice_prompt,
+from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_schedule_regions, activity_time_intent, approved_voice_prompt,
                       explicit_evidence_route, lightweight_image_reference, referenced_story_question,
                       story_clarification, supplied_story_premise, unscoped_pity_question)
 from .replies import PreparedReply
@@ -187,8 +187,8 @@ _ACTIVITY_SCHEDULE_FIELDS = {
 }
 _ACTIVITY_SCHEDULE_TOOL = Tool(
     'activity_schedule',
-    '《Our Notes》当期常规活动开始、截止、还剩多久或下期开场，用本工具查证。按意思选 field，区服由后台处理。',
-    obj({'field': enum(_ACTIVITY_SCHEDULE_FIELDS)}, ('field',)), 'activity_schedule')
+    '查《Our Notes》当期开场、截止、剩余或下期开场。多问分别指定区服时，clause 原样填所问的完整原句。',
+    obj({'field': enum(_ACTIVITY_SCHEDULE_FIELDS), 'clause': string(300)}, ('field',)), 'activity_schedule')
 _LEGACY_JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏里 JUST 区间怎么计分？'
 _JUST_CLARIFY = '你问的是 JUST 扩窗怎么叠，还是激奏区间怎么计分？'
 _JUST_CARD_ID = re.compile(r'(?:留影|支援卡|判定卡|判卡)\s*(?:ID\s*|#\s*)?(\d+(?:\s*[/、]\s*\d+)*)(?![\d星级])', re.I)
@@ -2648,7 +2648,10 @@ class ChatAgent:
             elif activity_questions and call.name=='catalog_info':
                 output=await self.load_activity_evidence(work,activity_questions,activity_day)
             elif tool.kind=='activity_schedule':
-                regions = activity_regions(chat_query_question(meta_question or question)) or ('',)
+                regions = activity_schedule_regions(chat_query_question(meta_question or question), args.get('clause'))
+                if regions is None:
+                    return {'status':'activity_scope_unclear','retryable':True,
+                            'data':'请在 clause 中原样填所问的一个完整子句，保留那句的区服。仍无法区分时再澄清。'},leases
                 selected = _ACTIVITY_SCHEDULE_FIELDS[args['field']]
                 output = await self.load_activity_evidence(work, tuple((region, selected) for region in regions))
                 output['answer'] = self.calendar_reply(output, '', None)[0]
