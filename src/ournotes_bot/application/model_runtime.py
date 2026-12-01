@@ -585,7 +585,7 @@ class ModelRuntime:
                 'model_protocol_error')
         body=request_body(profile,messages,[])
         if not generation:
-            body['text']={'format':self.agent.proactive.response_format(one_pass=one_pass)}
+            body['text']={'format':self.agent.proactive.response_format(one_pass=one_pass, text_last=one_pass)}
         bound=self.input_bound(work,messages,[],body=body)
         if check_bound:
             require(bound<=profile.max_input_tokens,'model_input_too_large')
