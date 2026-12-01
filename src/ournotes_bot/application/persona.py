@@ -163,6 +163,11 @@ _ACTIVITY_START = r'[开開](?:始|[启啟]|打|放)?'
 _ACTIVITY_END = r'(?:[结結]束|截止)'
 _ACTIVITY_TODAY = r'今天|今日'
 _ACTIVITY_DURATION = r'(?:多久|多[长長][时時][间間]|(?:[几幾]|多少)(?:天|小[时時]|[钟鐘][头頭]|分[钟鐘]))'
+_ACTIVITY_SCHEDULE_CLAUSE = re.compile(
+    rf'{_EVIDENCE_CLAUSE.pattern}|'
+    rf'(?<=[始束止开開點点号號天日时時间間期啊呀呢吗嗎嘛吧])\s*、\s*(?=(?:{_ACTIVITY_REGION}))|'
+    rf'(?<=[始束止开開打久候點点号號天日时時间間啊呀呢吗嗎嘛吧了])\s*(?:以及|和|[与與跟]|[还還]有)\s*'
+    rf'(?=(?:{_ACTIVITY_REGION})[^，,。；;！!\n?]{{0,32}}?(?:{_ACTIVITY_WHEN}|{_ACTIVITY_DURATION}))', re.I)
 _ACTIVITY_REMAINING = (
     rf'(?:(?:[还還][有剩]|剩下?|[还還]能打)\s*{_ACTIVITY_DURATION}\s*(?:(?:才能?|就)?{_ACTIVITY_END})?|'
     rf'[还還]要等?\s*{_ACTIVITY_DURATION}\s*(?:才能?|就)?{_ACTIVITY_END}|'
@@ -223,6 +228,24 @@ def activity_regions(text):
         CALENDAR_SERVERS.get(name.casefold()), name) for name in _ACTIVITY_REGIONS.findall(text)))
 
 
+def _activity_clauses(question, separator):
+    text = _ACTIVITY_ADDRESS.sub('', unicodedata.normalize('NFKC', question).strip())
+    return tuple(part for clause in separator.split(text) if (part := clause.strip()))
+
+
+def activity_schedule_regions(question, selected_clause=None):
+    """Derive the region from a complete clause in the actual user turn."""
+    clauses = _activity_clauses(question, _ACTIVITY_SCHEDULE_CLAUSE)
+    scopes = {frozenset(regions) for clause in clauses if (regions := activity_regions(clause))}
+    fallback = (activity_regions(question) or ('',)) if len(scopes) <= 1 else None
+    if selected_clause is None:
+        return fallback
+    selection = _activity_clauses(selected_clause, _ACTIVITY_SCHEDULE_CLAUSE)
+    if len(selection) != 1 or selection[0].rstrip(' ?') not in (clause.rstrip(' ?') for clause in clauses):
+        return None
+    return activity_regions(selection[0]) or fallback
+
+
 @dataclass(frozen=True)
 class ActivityTimeIntent:
     questions: tuple[tuple[str, str], ...]
@@ -233,16 +256,12 @@ class ActivityTimeIntent:
 
 def activity_time_intent(question):
     """Bind calendar fields, relative date and scope from the same clauses."""
-    text = _ACTIVITY_ADDRESS.sub('', unicodedata.normalize('NFKC', question).strip())
     questions = []
     regions = []
     days = set()
     asks_end_day = True
     standalone = True
-    for clause in _ACTIVITY_CLAUSE.split(text):
-        clause = clause.strip()
-        if not clause:
-            continue
+    for clause in _activity_clauses(question, _ACTIVITY_CLAUSE):
         match = _activity_time_match(clause)
         if not match:
             if _ACTIVITY_PREFIX.fullmatch(clause):
