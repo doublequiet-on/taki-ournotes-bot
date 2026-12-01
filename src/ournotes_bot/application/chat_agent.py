@@ -180,6 +180,7 @@ _JUST_EVIDENCE = {
     'just_minimum': ('两个JUST扩窗怎么叠加', ('jp110-just-window-structure', 'jp110-just-window-rounding')),
 }
 _REGION_NAME = {'jp':'日服','intl':'国际服','common':'各区服'}
+_TEAM_BUILDER_HELP = 'on-haneoka-team-builder-help'
 _CALENDAR_ZONE = timezone(timedelta(hours=8))
 _RELATIVE_DAY_OFFSETS = {'今天':0, '明天':1, '后天':2, '後天':2}
 _ACTIVITY_SCHEDULE_FIELDS = {
@@ -1074,8 +1075,10 @@ class ChatAgent:
                 runtime.usage.release(generation_id,'generation_not_needed')
             if not work.active:self.audit(self.proactive.settle_cost,work)
 
-    async def public_lookup_reply(self, work, query, messages, user, group, deadline, leases, *, local_checked=False):
+    async def public_lookup_reply(self, work, query, messages, user, group, deadline, leases, *,
+                                  local_checked=False, evidence_route='public_lookup'):
         runtime = self.runtime
+        team_builder_help = evidence_route=='team_builder_help'
 
         def finish(text=None):
             decision = {'participation': 'reply', 'text': text} if text else {'participation': 'skip'}
@@ -1089,6 +1092,9 @@ class ChatAgent:
                       '资料不够或话题已结束只输出 <TAKI_SKIP>。简短回答，不编经历，不输出网址或来源列表。')
             if refs:
                 prompt += '每项网页事实在对应说法旁写 [1] 等来源编号。'
+            if team_builder_help:
+                prompt += ('这轮是配队工具帮助。先回答所问入口、操作或结果含义，给群友一个可以照做的步骤。'
+                           '只说明资料核实的功能和适用条件，不代算个人最优队、不猜实机结果。')
             context = [*messages, {'role': 'system', 'content': prompt},
                        {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
             work.proactive_generation = True
@@ -1119,13 +1125,15 @@ class ChatAgent:
             args = dict(server=region, date=dates[0] if dates else None, version=versions[0] if versions else None)
             lookup = ToolCall('public_lookup_local', 'knowledge_search', json.dumps(args))
             local, leases = await self.execute(work, lookup, work.request.body, None, leases, deadline, deadline,
-                                               evidence_route='public_lookup', meta_question=query)
+                                               evidence_route=evidence_route, meta_question=query)
             self.proactive.trace(work, 'tool', name='knowledge_search', status=local['status'])
             if local['status'] == 'ok':
                 body = await compose(local['data'])
                 if body:
                     return finish(body)
 
+        if team_builder_help:
+            return finish()
         web = runtime.capabilities_for(work).web(work.model_snapshot)
         if not web or web.max_calls < 1 or work.model_attempts + 2 > self.budget.model_calls:
             return finish()
@@ -1488,6 +1496,9 @@ class ChatAgent:
                     + _CONCRETE_FOLLOWUP + 'public_query 只写可公开搜索的游戏名、区服、版本、对象及所问机制，不复制群聊原话、身份或私人称呼。'
                     '公开新梗按其名称查询。当前在玩梗时可查懂再接梗。对象仍不明确且确实在求助，'
                     'clarification 只写一个简短问题。查询和澄清只选一项，skip/defer 时两项均为空。')
+            elif proactive_evidence=='team_builder_help':
+                decision_prompt += ('只在群友公开求助《Our Notes》的 Haneoka 配队工具入口、操作、功能区别或结果含义时参与。'
+                                    '所指不明、在问别的游戏、分享成果、请人代配卡库或已有回答时略过。')
             decision_messages=self.initial_context(work,[{'role':'system','content':decision_prompt},*history],[])
             if work.proactive.peer_reply_id:
                 visible = {row.get('message_id'): row for item in decision_messages[1:]
@@ -1643,6 +1654,9 @@ class ChatAgent:
             if not lookup_query:
                 return skip_proactive_evidence('lightweight_context_required')
             return await self.public_lookup_reply(work,lookup_query,messages,user,group,deadline,leases)
+        if route == 'team_builder_help':
+            return await self.public_lookup_reply(work,user_question,messages,user,group,deadline,leases,
+                                                  evidence_route=route)
         if story_premise:
             trace_evidence('story_premise','provided')
         if story_fact:
@@ -2544,8 +2558,10 @@ class ChatAgent:
                             'data':{'source':'approved_knowledge','server':requested_server(scope_question) or 'jp'}},leases
                 previous=None
                 focus = {}
-                if evidence_route == 'public_lookup':
+                if evidence_route in ('public_lookup', 'team_builder_help'):
                     args = {**args, 'query': meta_question}
+                if evidence_route == 'team_builder_help':
+                    focus = {'document_ids': (_TEAM_BUILDER_HELP,), 'focus_query': 'Haneoka 配队工具使用'}
                 if evidence_route in _JUST_EVIDENCE:
                     focus_query, document_ids = _JUST_EVIDENCE[evidence_route]
                     if just_card:
@@ -2587,13 +2603,16 @@ class ChatAgent:
                 retrieval_options = dict(focus)
                 if scope.server == mechanic_server and not args.get('followup'):
                     retrieval_options['prioritize_adjacent'] = True
+                retrieval_identity = (focus.get('focus_query'), focus.get('document_ids'),
+                                      retrieval_options.get('prioritize_adjacent', False))
                 if context_version and scope.version is None and scope.date is None:
                     # A configured evidence baseline supplements general documents;
                     # it does not turn their unknown version into a verified one.
                     scopes=(scope,replace(scope,version=context_version))
                     await finish_thread(knowledge.observe)
                     cache=self.proactive.controller.knowledge_leases(work.proactive) if work.proactive is not None else knowledge_cache
-                    key=(args.get('query') or question,scopes,knowledge.approved_set_revision,work.proactive_authority)
+                    key=(args.get('query') or question,scopes,knowledge.approved_set_revision,
+                         work.proactive_authority,retrieval_identity)
                     new_leases=cache.get(key) if cache is not None else None
                     if new_leases is not None and not await finish_thread(partial(knowledge.validate_current,new_leases)):
                         cache.pop(key,None)
@@ -2603,7 +2622,7 @@ class ChatAgent:
                         if results[0].code!='ok':
                             return {'status':results[0].code,'data':results[0].message,'retryable':True},leases
                         new_leases=tuple(r.lease for r in results if r.lease.chunks)
-                    if focus:
+                    if evidence_route in _JUST_EVIDENCE:
                         new_leases=tuple(narrowed for lease in new_leases
                                          if (narrowed:=just_lease(lease,evidence_route,just_card)).chunks)
                         if not new_leases:
@@ -2623,7 +2642,8 @@ class ChatAgent:
                 await finish_thread(knowledge.observe)
                 runtime.check(work,turn_deadline,leases)
                 cache=self.proactive.controller.knowledge_leases(work.proactive) if work.proactive is not None else knowledge_cache
-                key=(args.get('query') or question,scope,knowledge.approved_set_revision,work.proactive_authority)
+                key=(args.get('query') or question,scope,knowledge.approved_set_revision,
+                     work.proactive_authority,retrieval_identity)
                 lease=cache.get(key) if cache is not None else None
                 if lease is not None and not await finish_thread(partial(knowledge.validate_current,(lease,))):
                     # A concurrent policy/source clear may already have emptied it.
@@ -2634,7 +2654,7 @@ class ChatAgent:
                     if retrieval.code!='ok':
                         return {'status':retrieval.code,'data':retrieval.message,'retryable':True},leases
                     lease=retrieval.lease
-                if focus:
+                if evidence_route in _JUST_EVIDENCE:
                     lease=just_lease(lease,evidence_route,just_card)
                     if not lease.chunks:
                         return {'status':'missing','retryable':False},leases

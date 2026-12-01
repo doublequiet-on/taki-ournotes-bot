@@ -9467,6 +9467,88 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             os.environ['OURNOTES_PROACTIVE_ONE_PASS_GROUPS']='g2,g3'
             self.assertEqual(ProactiveChat(self.agent).one_pass_groups,{'g2'})
 
+    def install_team_builder_help_fixture(self, *, approved):
+        from ournotes_bot.sources.knowledge_files import parse_document
+
+        fixture = NativeRuntimeTests.reviewed_fixture(self)
+        candidate = Path(__file__).resolve().parents[1]/'docs/knowledge/on-haneoka-team-builder-help.md'
+        text = candidate.read_text(encoding='utf-8')
+        document = parse_document(text)
+        self.assertEqual(document.review_status,'draft')
+        target = fixture.with_name(candidate.name)
+        if approved:
+            _, metadata, body = text.split('---',2)
+            fields = json.loads(metadata)
+            fields.update(review_status='approved',reviewed_by='ISOLATED-FIXTURE',reviewed_at='2026-12-01')
+            text = '---\n'+json.dumps(fields,ensure_ascii=False)+'\n---'+body
+            approvals = fixture.with_name('approvals.json')
+            ledger = json.loads(approvals.read_text(encoding='utf-8'))
+            ledger.update(revision=2)
+            ledger['approved'].append(dict(id=document.id,content_sha256=document.content_sha256,
+                approval_revision=2,approved_by='ISOLATED-FIXTURE',approved_at='2026-12-01',
+                confirmation_ref='fixture://isolated'))
+            approvals.write_text(json.dumps(ledger),encoding='utf-8')
+        target.write_text(text,encoding='utf-8')
+        knowledge = self.backend.knowledge
+        self.assertEqual(knowledge.refresh()['code'],'ready')
+        return knowledge
+
+    async def test_proactive_team_builder_help_reads_only_approved_guide(self):
+        from ournotes_bot.domain.knowledge import KnowledgeScope
+
+        self.enable_lightweight_fact_fixture()
+        self.agent.proactive.lightweight_groups=frozenset()
+        knowledge = self.install_team_builder_help_fixture(approved=True)
+        bodies = ChatAgentTests.capture_native_bodies(self)
+        question = '有人知道 Haneoka 配队工具怎么用自己的卡库吗？'
+        scope = KnowledgeScope(server='jp')
+        old_lease = knowledge.retrieve('红色',scope,knowledge.approved_set_revision,document_ids=('fixture',)).lease
+        self.assertEqual([chunk.doc_id for chunk in old_lease.chunks],['fixture'])
+
+        async def respond(*args, **kwargs):
+            if len(bodies)==1:
+                work = next(work for work in self.backend.works.values() if work.proactive and work.active)
+                cache = self.agent.proactive.controller.knowledge_leases(work.proactive)
+                key = (question,scope,knowledge.approved_set_revision,work.proactive_authority,(None,None,False))
+                cache[key] = old_lease
+                return self.result('{"participation":"reply","text":"","delay_seconds":null}')
+            return self.result('在「我的资料」录入，再把卡牌范围选成「我的卡牌」。')
+
+        self.client.request.side_effect = respond
+        value = self.observation(question)
+        self.tick += 1.6
+        with patch.object(knowledge,'retrieve',wraps=knowledge.retrieve) as lookup:
+            plan,attempts,candidate = await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route,'team_builder_help')
+        self.assertEqual(len(attempts),2)
+        self.assertTrue(plan['send_allowed'],plan)
+        self.assertEqual(lookup.call_args.kwargs['document_ids'],('on-haneoka-team-builder-help',))
+        self.assertNotIn('我的资料',str(bodies[0]))
+        last = str(bodies[1])
+        self.assertIn('我的资料',last)
+        self.assertNotIn('红色夹具标记',last)
+        self.event(plan,'intent');self.event(plan,'ack')
+
+    async def check_team_builder_help_skip(self, decision):
+        self.enable_lightweight_fact_fixture()
+        knowledge = self.install_team_builder_help_fixture(approved=decision=='skip')
+        self.client.request.side_effect = [self.result(json.dumps(
+            dict(participation=decision,text='',delay_seconds=None)))]
+        value = self.observation('Haneoka 配队工具在哪里？')
+        self.tick += 1.6
+        with patch.object(knowledge,'retrieve',wraps=knowledge.retrieve) as lookup:
+            plan,attempts,candidate = await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route,'team_builder_help')
+        self.assertEqual(plan['parts'],[])
+        self.assertEqual(len(attempts),1)
+        self.assertEqual(lookup.call_count,int(decision=='reply'))
+
+    async def test_proactive_team_builder_help_stays_quiet_without_approval(self):
+        await self.check_team_builder_help_skip('reply')
+
+    async def test_proactive_team_builder_help_stays_quiet_after_skip(self):
+        await self.check_team_builder_help_skip('skip')
+
     async def test_public_game_lookup_prefers_reviewed_local_answer(self):
         self.enable_lightweight_fact_fixture()
         self.agent.proactive.one_pass_groups=frozenset({'g1'})

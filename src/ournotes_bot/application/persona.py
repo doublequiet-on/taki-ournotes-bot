@@ -431,6 +431,18 @@ def lightweight_needs_evidence(question):
         mechanic_context |= mechanic
     return False
 
+def team_builder_help_question(question):
+    """Select public tool help, without treating team discussion as a help request."""
+    text = unicodedata.normalize('NFKC', question).strip()
+    if len(text) > 500 or not re.search(
+            r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|team[ -]?builder|haneoka.{0,16}配[队隊]',
+            text, re.I):
+        return False
+    if re.search(r'(?:帮我|替我|代我)\s*(?:直接)?(?:配(?:一|个|最优)|[组組](?:一|个|[队隊])|算(?:一|个|最优)|登录|登入|绑定|綁定)', text):
+        return False
+    return bool(re.search(r'怎么|怎麼|如何|哪[里裡]|哪个|哪個|什么[区區][别別]|有何不同|能不能|可以.{0,16}吗', text))
+
+
 def public_lookup_candidate(question):
     """Public game questions and named cultural references in the lightweight pilot."""
     text = unicodedata.normalize('NFKC', question).strip()
