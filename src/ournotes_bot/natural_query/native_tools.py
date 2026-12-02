@@ -142,7 +142,7 @@ _SERVER_TERM = rf'(?:{_JP_SERVER}|{_INTL_SERVER}|{_OTHER_SERVER})'
 # Only a denied region followed by an affirmative personal query loses its scope.
 _QUERY_TARGET = re.compile(
     rf'(?:(?:不是|并非)\s*{_SERVER_TERM}\s*[，,。；;：:]\s*)?'
-    rf'(?P<affirmed>(?:我|本人)?(?:(?:问|指|说)的是|(?:想|要)问)\s*(?P<region>{_SERVER_TERM}))', re.I)
+    rf'(?P<affirmed>(?:(?:我|本人)?(?:(?:问|指|说)的是|(?:想|要)问)|(?:我|本人)问)\s*(?P<region>{_SERVER_TERM}))', re.I)
 
 
 def _supported_server(text):
@@ -195,12 +195,11 @@ def knowledge_server_correction(question):
             return None
         region = declaration['region']
     tail = clause[declaration.end():].strip(' \t\r\n，,。；;：:！!？?')
-    # A named request for another server or a fresh question takes precedence
-    # over the correction. An elliptical continuation may keep the old topic.
-    if tail and (not re.match(r'(?:那(?:么)?[我也还没能会是要这怎有不]|这样|这种|所以|也|还|同样|刚才)', tail)
-                 or re.search(r'另外|另问|换(?:一个|个)?(?:话题|问题)|再问一[个句]|顺便问', tail)):
-        return None
-    if re.search(_SERVER_TERM, tail, re.I):
+    # Inherit a topic only when the entire follow-up can be read without a new subject.
+    tail = re.sub(r'^(?:那(?:么)?|所以)?(?:我|本人)(?:还|也)?(?:想|要)问[\s，,：:]*', '', tail)
+    if tail and not re.fullmatch(
+            r'(?:那(?:么)?|所以)?(?:我|这样|这种情况|刚才那(?:个|条))?(?:也|还|仍然|同样)?'
+            r'(?:算(?:不算|数)?|适用|一样|相同|可以|行|怎么算|怎么办)(?:吗|呢|么)?', tail):
         return None
     return _supported_server(region)
 

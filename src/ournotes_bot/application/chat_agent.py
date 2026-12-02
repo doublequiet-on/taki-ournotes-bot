@@ -2665,8 +2665,12 @@ class ChatAgent:
                                     'data':'上一条资料问题已不可用，请说明要查的规则。'},leases
                         rows.extend(topic_rows)
                         work.knowledge_topic_id=topic_id
-                        if not args.get('query'):
-                            args={**args,'query':topic_rows[0]['text']}
+                        query_limit=500  # KnowledgeService.retrieve accepts at most 500 characters.
+                        topic=topic_rows[0]['text'][:query_limit]
+                        hint=args.get('query')
+                        if hint and hint not in topic:
+                            topic=topic[:query_limit-len(hint)-1]+' '+hint
+                        args={**args,'query':topic}
                     pending_valid=(not pending or pending[1] in recent and pending[1] in found
                         and found[pending[1]]['role']=='user' and found[pending[1]]['speaker_id']==work.request.user_id)
                     if not saved or saved[0] not in recent or saved[0] not in found or not pending_valid or not knowledge.validate_current(saved[2]):

@@ -10580,7 +10580,9 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         original='日服，留影算乐队评价吗？没有对应成员也算吗？'
         profile=self.snapshot.profile
         turns=((original,'jp'),('说错了，我玩的是国际服','intl'),('不对，我玩的是日服','jp'),
-               ('我玩的是国际服','intl'),('我朋友玩国际服，我想问日服','jp'),('不是日服，我问的是国际服','intl'))
+               ('我玩的是国际服','intl'),('我朋友玩国际服，我想问日服','jp'),('不是日服，我问的是国际服','intl'),
+               ('不是国际服，我问日服','jp'),
+               ('朋友在日服，我问国际服','intl'))
         for seq,(question,server) in enumerate(turns,1):
             if seq==2:
                 # The scope candidate and one retrieval tool fit this window.
@@ -10589,7 +10591,10 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
             elif seq==4:
                 self.snapshot=replace(self.snapshot,profile=profile)
             # Neither a rewritten search query nor a followup flag supplies the topic.
-            args=json.dumps(dict(server=server,date=None,version=None))
+            search_args=dict(server=server,date=None,version=None)
+            if question=='朋友在日服，我问国际服':
+                search_args['query']='国际服'
+            args=json.dumps(search_args)
             calls=[self.result(calls=(ToolCall(str(i),'knowledge_search',args),))
                    for i in range(1 if seq==1 else 2)]
             self.client.request.side_effect=[*calls,self.result('已查到规则')]
@@ -10604,10 +10609,13 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.natural_query.native_tools import knowledge_server_correction,chat_query_question,requested_server
         for text in ('我玩的是国际服','我刚才说错了，我朋友玩的是国际服',
                      '说错了，我玩的是国际服。那换个话题，LIVE SKIP 奖励怎么算？',
+                     '不是日服，我问国际服。那我刷蓝色齿轮要什么材料？',
+                     '我问国际服，那我还想问蓝色齿轮要什么材料？',
                      '说错了，我玩的是国际服，不过我想问日服','说错了，我玩的是韩服'):
             with self.subTest(text=text):
                 self.assertIsNone(knowledge_server_correction(text))
         self.assertEqual(knowledge_server_correction('刚刚弄错了，其实我在玩国际服。那也算吗？'),'intl')
+        self.assertEqual(knowledge_server_correction('我问国际服。那我想问，还算吗？'),'intl')
         self.assertEqual(knowledge_server_correction('我问的是日服'),'jp')
         self.assertEqual(requested_server(chat_query_question('我朋友玩的是国际服，我想问日服：留影算乐队评价吗？')),'jp')
 
