@@ -14,7 +14,9 @@ from ournotes_bot.commands import handle_command, parse_query, resolve_command, 
 from ournotes_bot.config import Settings
 from ournotes_bot.data import DataError, SongRepository
 from ournotes_bot.sources.yatta import BASE, build_data, build_skills, build_support_cards, fetch_json
-from ournotes_bot.platforms.qq.qq import _image_from_result, _image_reply
+from ournotes_bot.application.replies import prepare_reply
+from ournotes_bot.platforms.qq.qq import _image_from_result
+from ournotes_bot.rendering.readable_pages import ImagePart
 
 
 CHARACTERS = {"1": {"id": 1, "name": ["高松 燈", "Tomori Takamatsu", "高松燈", "高松灯"], "band": 1}}
@@ -156,17 +158,16 @@ class QueryTests(unittest.TestCase):
     def test_chart_image_loads_notes_for_direct_and_natural_queries(self):
         score = {"notes": [{"t": 0, "pos": 6, "size": 6}]}
         with patch("ournotes_bot.application.replies.load_chart_score", return_value=score) as load, \
-             patch("ournotes_bot.application.replies.render_chart", return_value=b"full chart") as render:
-            self.assertEqual(_image_reply("/查谱面 1 EXPERT", self.repo), b"full chart")
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"full chart",)) as render:
+            self.assertEqual(prepare_reply("/查谱面 1 EXPERT", self.repo, None).image, b"full chart")
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1])
-            self.assertIs(render.call_args.args[3], score)
+            self.assertIs(render.call_args.args[2], score)
         settings = Settings("", "", BASE, self.repo.cache_file, 6, "test-key", "test-model", "https://ai.example", 4)
         parser = AIQueryParser(settings)
         with patch.object(parser, "_request", return_value={"intent": "chart", "query": "迷星叫", "difficulty": "EXPERT"}), \
              patch("ournotes_bot.application.replies.load_chart_score", return_value=score) as load, \
-             patch("ournotes_bot.application.replies.render_chart", return_value=b"full chart"):
-            parser.answer("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo)
-            self.assertEqual(_image_reply("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo, parser), b"full chart")
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"full chart",)):
+            self.assertEqual(prepare_reply("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo, parser).image, b"full chart")
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1])
 
     def test_haneoka_chart_source_is_used_for_direct_and_structured_queries(self):
@@ -178,13 +179,13 @@ class QueryTests(unittest.TestCase):
         parser = AIQueryParser(settings)
         with patch("ournotes_bot.application.replies.load_chart_data", return_value=result) as load, \
              patch("ournotes_bot.application.replies.load_chart_score", side_effect=AssertionError("old source")), \
-             patch("ournotes_bot.application.replies.render_chart", return_value=b"chart") as render:
-            self.assertEqual(_image_reply("/查谱面 1 EXPERT", self.repo), b"chart")
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
+            self.assertEqual(prepare_reply("/查谱面 1 EXPERT", self.repo, None).image, b"chart")
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1], source="haneoka")
-            self.assertIs(render.call_args.args[3], score)
-            self.assertIn("旧缓存", render.call_args.kwargs["source_notice"])
+            self.assertIs(render.call_args.args[2], score)
+            self.assertIn("旧缓存", render.call_args.kwargs["notice"])
             with patch.object(parser, "_request", return_value={"intent": "chart", "query": "迷星叫", "difficulty": "EXPERT"}):
-                self.assertEqual(_image_reply("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo, parser), b"chart")
+                self.assertEqual(prepare_reply("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo, parser).image, b"chart")
                 load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1], source="haneoka")
 
     def test_only_yatta_assets_and_localized_data(self):
@@ -237,8 +238,9 @@ class QueryTests(unittest.TestCase):
         self.assertEqual((card.performance, card.technic, card.visual), (600, 500, 400))
         self.assertEqual(card.skills[0].description, "提升25.0%")
         with patch.object(self.repo, "support_card_with_detail", return_value=card), \
-             patch("ournotes_bot.application.replies.render_support_card", return_value=b"support image"):
-            self.assertEqual(_image_reply("/查支援卡 1", self.repo), b"support image")
+             patch("ournotes_bot.rendering.card_detail_layout.render", return_value=(ImagePart(b"support image", 0, 1),)) as render:
+            self.assertEqual(prepare_reply("/查支援卡 1", self.repo, None).image, b"support image")
+            self.assertEqual(render.call_args.args[0], card)
 
     def test_ask_skill_and_support_queries_use_regular_list_renderers(self):
         skills = build_skills([{
@@ -247,12 +249,14 @@ class QueryTests(unittest.TestCase):
         }])
         self.repo.cards = [replace(self.repo.cards[0], skills=skills)]
         parser = AIQueryParser(Settings("", "", BASE, self.repo.cache_file, 6))
-        with patch("ournotes_bot.application.replies.render_card_list", return_value=b"skill cards") as render:
-            self.assertEqual(_image_reply("/问 得分提升技能的成员卡有哪些", self.repo, parser), b"skill cards")
-        self.assertEqual([card.id for card in render.call_args.args[0]], [1])
-        with patch("ournotes_bot.application.replies.render_support_card_list", return_value=b"support cards") as render:
-            self.assertEqual(_image_reply("/问 tmr的支援卡有哪些", self.repo, parser), b"support cards")
-        self.assertEqual([card.id for card in render.call_args.args[0]], [1])
+        for command, card in (("/问 得分提升技能的成员卡有哪些", self.repo.cards[0]),
+                              ("/问 tmr的支援卡有哪些", self.repo.support_cards[0])):
+            parts = ((ImagePart(b"list", 0, 1),), (card,), ((0, 1),))
+            with self.subTest(command=command), patch("ournotes_bot.rendering.catalog_layout.render_list",
+                                                      return_value=parts) as render:
+                reply = prepare_reply(command, self.repo, parser)
+                self.assertEqual(reply.image, b"list")
+                self.assertEqual(tuple(render.call_args.args[0]), (card,))
 
     def test_model_is_query_parser_only_and_budgeted(self):
         settings = Settings("", "", BASE, self.repo.cache_file, 6, "test-key", "test-model", "https://ai.example", 1)
@@ -297,8 +301,11 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(len(song_matches(self.repo, "mygo lv<=25")), 1)
         self.assertEqual(song_matches(self.repo, "mygo lv<25"), [])
         self.assertEqual(song_matches(self.repo, "mygo lv>=25.5 diff=EXPERT"), [])
-        with patch("ournotes_bot.application.replies.render_song_list", return_value=b"song image"):
-            self.assertEqual(_image_reply("/问 mygo25级以上的歌曲", self.repo, parser), b"song image")
+        with patch("ournotes_bot.rendering.song_layout.render_list",
+                   return_value=((ImagePart(b"song image", 0, 1),), ((0, 1),))) as render:
+            reply = prepare_reply("/问 mygo25级以上的歌曲", self.repo, parser)
+            self.assertEqual(reply.image, b"song image")
+            self.assertEqual(tuple(render.call_args.args[0]), tuple(self.repo.songs))
 
     def test_model_can_return_bounded_song_level_filter(self):
         settings = Settings("", "", BASE, self.repo.cache_file, 6, "test-key", "test-model", "https://ai.example", 4)
@@ -361,11 +368,12 @@ class QueryTests(unittest.TestCase):
         settings = Settings("", "", BASE, self.repo.cache_file, 6, "test-key", "test-model", "https://ai.example", 2)
         parser = AIQueryParser(settings)
         with patch.object(parser, "_request", return_value={"intent": "card", "query": "1", "difficulty": ""}), \
-             patch("ournotes_bot.sources.yatta.card_detail", return_value={}):
-            self.assertIn("高松灯", parser.answer("/问 1号卡面", self.repo))
-        with patch.object(self.repo, "card_with_detail", return_value=self.repo.cards[0]), \
-             patch("ournotes_bot.application.replies.render_card", return_value=b"image"):
-            self.assertEqual(_image_reply("/问 1号卡面", self.repo, parser), b"image")
+             patch.object(self.repo, "card_with_detail", return_value=self.repo.cards[0]), \
+             patch("ournotes_bot.rendering.card_detail_layout.render", return_value=(ImagePart(b"image", 0, 1),)) as render:
+            reply = prepare_reply("/问 1号卡面", self.repo, parser)
+            self.assertIn("高松灯", reply.text)
+            self.assertEqual(reply.image, b"image")
+            self.assertEqual(render.call_args.args[0].id, 1)
 
 
 if __name__ == "__main__":

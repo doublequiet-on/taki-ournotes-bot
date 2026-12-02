@@ -516,6 +516,15 @@ class ChatAgent:
         self.proactive=ProactiveChat(self)
         self.recovery=ChatRecovery(self)
 
+    @staticmethod
+    def named_group_turn(work):
+        return work.request.kind == 'group' and work.proactive is None
+
+    def turn_timing(self, work):
+        if self.named_group_turn(work):
+            return self.budget.named_group_execution_seconds, self.budget.named_group_final_seconds
+        return self.budget.execution_seconds, self.budget.final_seconds
+
     async def maybe_summary(self,work,deadline,*,after_ms=None):
         runtime=self.runtime
         # Low priority: ordinary replies have finished first, and this task may
@@ -582,7 +591,7 @@ class ChatAgent:
 
     async def image_messages(self,work,history,deadline,*,quote_preview=''):
         request=work.request;scope=self.image_scope(request);references=[]
-        image_deadline=deadline-self.budget.final_seconds
+        image_deadline=deadline-self.turn_timing(work)[1]
         quoted_id=request.reference['message_id'] if request.reference and not work.missing_anchor else None
         automatic=False
         if request.attachments:
@@ -689,7 +698,7 @@ class ChatAgent:
             return None
         try:
             loaded=await self.load_images(work,request.quoted_attachments,request.timestamp_ms,
-                                          deadline-self.budget.final_seconds,cached=cached)
+                                          deadline-self.turn_timing(work)[1],cached=cached)
         except ImageError as exc:
             self.runtime.backend.diagnostics.chat_event(request.request_id,'image',self.runtime.backend.clock(),
                 status=exc.code,loaded_images=0,automatic=False)
@@ -1231,6 +1240,8 @@ class ChatAgent:
         work.addressed_context_sources = ()
         require(self.recovery.recover(scope=work.request.scope),'chat_retention_unavailable')
         deadline=min(deadline,work.content_deadline)
+        _, final_seconds = self.turn_timing(work)
+        tool_deadline = deadline - final_seconds
         work.model_attempt_limit=self.budget.model_calls
         request=work.request
         caption=self.sent_query_images.caption(request.quoted_text)
@@ -1834,7 +1845,7 @@ class ChatAgent:
                 if self.story:
                     if explicit_text:
                         search_status, result = await finish_thread(partial(self.read_story_fact, source_question,
-                            tool_limit=self.budget.tool_calls, read_deadline=deadline-self.budget.final_seconds))
+                            tool_limit=self.budget.tool_calls, read_deadline=tool_deadline))
                     else:
                         search_status, result = await finish_thread(self.read_story_fact, source_question)
                     trace_evidence('story_search', search_status)
@@ -1857,7 +1868,7 @@ class ChatAgent:
                 call = ToolCall('host_knowledge','knowledge_search',json.dumps(args))
                 started = time.monotonic()
                 try:
-                    result, leases = await self.execute(work,call,question,site,leases,deadline-self.budget.final_seconds,
+                    result, leases = await self.execute(work,call,question,site,leases,tool_deadline,
                         deadline,registry=registry,meta_question=meta_question,evidence_route=route,just_card=just_card,
                         mechanic_server=mechanic_server if draw_guarantee else None)
                 except KnowledgeError as exc:
@@ -1972,7 +1983,7 @@ class ChatAgent:
             next_lookup=''
             for index in range(self.budget.model_calls):
                 runtime.check(work,deadline,leases)
-                final=force_final or work.model_attempts>=self.budget.model_calls-1 or index==self.budget.model_calls-1 or operations>=self.budget.tool_calls or deadline-time.monotonic()<=self.budget.final_seconds
+                final=force_final or work.model_attempts>=self.budget.model_calls-1 or index==self.budget.model_calls-1 or operations>=self.budget.tool_calls or time.monotonic()>=tool_deadline
                 if staged and work.model_attempts>=self.budget.model_calls-2:final=True
                 required=lookup if index==0 else next_lookup if not final else ''
                 next_lookup=''
@@ -2000,16 +2011,27 @@ class ChatAgent:
                         if name in active_registry and name not in story_tools_prepared:
                             trace_evidence(name,'prepared')
                             story_tools_prepared.add(name)
+                wire_tools = [] if final else [tool.wire() for tool in active_registry.values()]
+                # Tool-enabled attempts can spend only the time before closing.
+                attempt_deadline = tool_deadline if wire_tools and self.named_group_turn(work) else deadline
                 try:
                     work.proactive_generation=bool(proactive_evidence and final)
-                    result=await runtime.attempt(work,messages,[] if final else [tool.wire() for tool in active_registry.values()],
-                                                 user,group,deadline,leases,reservation=reservation,require_tool=bool(required),
+                    result=await runtime.attempt(work,messages,wire_tools,
+                                                 user,group,attempt_deadline,leases,reservation=reservation,require_tool=bool(required),
                                                  visual_one_pass=visual_one_pass)
-                except ModelError as exc:
-                    if proactive_evidence and required and str(exc) in ('quota_exceeded','primary_budget_exceeded'):
+                except (ModelError, ProtocolError, asyncio.TimeoutError) as exc:
+                    code = exc.code if isinstance(exc, ProtocolError) else str(exc)
+                    if (attempt_deadline < deadline and time.monotonic() >= attempt_deadline
+                            and (isinstance(exc, asyncio.TimeoutError) or code=='execution_timeout')):
+                        runtime.check(work, deadline, leases)
+                        force_final = True
+                        continue
+                    if not isinstance(exc, ModelError):
+                        raise
+                    if proactive_evidence and required and code in ('quota_exceeded','primary_budget_exceeded'):
                         return skip_proactive_evidence('proactive_evidence_budget_exhausted')
-                    if str(exc) not in ('quota_exceeded','primary_budget_exceeded') or final or final_attempt is None: raise
-                    if str(exc)=='primary_budget_exceeded' and work.model_attempts==0 and not (staged or optional_story):raise
+                    if code not in ('quota_exceeded','primary_budget_exceeded') or final or final_attempt is None: raise
+                    if code=='primary_budget_exceeded' and work.model_attempts==0 and not (staged or optional_story):raise
                     # No HTTP/permit has started on a failed reserve. Consume the
                     # already held final request instead of another retrieval.
                     final=True
@@ -2146,7 +2168,7 @@ class ChatAgent:
                 for call in calls:
                     tool_started=time.monotonic()
                     runtime.check(work,deadline,leases)
-                    if (force_final or operations>=self.budget.tool_calls or deadline-time.monotonic()<=self.budget.final_seconds
+                    if (force_final or operations>=self.budget.tool_calls or time.monotonic()>=tool_deadline
                             or staged and work.model_attempts>=self.budget.model_calls-2
                             or work.proactive is not None and not self.proactive.controller.take_tool(work.proactive,self.budget.tool_calls)):
                         output={'status':'budget_exhausted','retryable':False}
@@ -2157,7 +2179,7 @@ class ChatAgent:
                         output={'status':'budget_exhausted','reason':'chapter_read_requires_slot','retryable':False}
                     else:
                         operations+=1
-                        output,leases=await self.execute(work,call,question,site,leases,deadline-self.budget.final_seconds,deadline,
+                        output,leases=await self.execute(work,call,question,site,leases,tool_deadline,deadline,
                                                          registry=active_registry,web=web,user=user,group=group,story_handles=story_handles,image_handles=image_handles,vision=vision,
                                                          fact_windows=fact_windows if story_fact and explicit_text else None,
                                                          chapter_lookup=chapter_lookup,
@@ -2204,6 +2226,15 @@ class ChatAgent:
                             # Drop the optional calendar selector before cutting an ongoing lookup short.
                             registry = {name:tool for name,tool in registry.items() if name!=schedule_name}
                             next_bound = runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                        if (next_bound>next_limit and explicit_text and call.name in ('story_search','story_read')
+                                and output['status']=='ok' and story_handles and 'story_read' in registry):
+                            # Keep selection optional: the model can read an issued handle,
+                            # refine a poor search, or finish without citing a candidate.
+                            for names in (('story_search','story_read'), ('story_read',)):
+                                registry={name:registry[name] for name in names if name in registry}
+                                next_bound=runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                                if next_bound<=next_limit:
+                                    break
                         if next_bound>next_limit:
                             force_final=True
                     if call.name in ('story_search','story_read') and output['status'] in (
@@ -2820,7 +2851,14 @@ class ChatAgent:
             if str(exc) not in ('source_unavailable','model_input_too_large'):
                 raise
             return {'status':str(exc),'retryable':True},leases
-        except (DataError,ChartDataError,OSError):
+        except (ProtocolError, DataError, ChartDataError, OSError) as exc:
+            timed_out = (isinstance(exc, asyncio.TimeoutError)
+                         or isinstance(exc, ProtocolError) and exc.code=='execution_timeout')
+            if timed_out and self.named_group_turn(work) and time.monotonic() >= deadline:
+                runtime.check(work,turn_deadline,leases)
+                return {'status':'tool_timeout','retryable':False},leases
+            if isinstance(exc, ProtocolError):
+                raise
             return {'status':'source_unavailable','retryable':True},leases
         except StoryError as exc:
             return {'status':str(exc),'retryable':False},leases

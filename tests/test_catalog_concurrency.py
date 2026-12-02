@@ -349,7 +349,7 @@ class CatalogConcurrencyTests(unittest.TestCase):
                         publish()
                     rendered.append(tuple((c.id, c.title) for c in result.catalog.cards))
                     self.assertIs(view.capture_source_snapshot(), old_source)
-                    self.assertIs(view._catalog_repository.saved, old_source)
+                    self.assertIs(view.capture_catalog().source_snapshot, old_source)
                     self.assertEqual(view.capture_catalog().metadata, before.metadata)
                     self.assertEqual(view.search_cards('NeedleTitle')[0].id, 1)
                     self.assertIsNotNone(candidate)
@@ -408,7 +408,7 @@ class CatalogConcurrencyTests(unittest.TestCase):
         self.assertEqual((first.text, second.text), ('1', '26'))
         self.assertNotEqual(first.context.version, second.context.version)
 
-    def test_preview_and_followup_read_captured_catalog_while_owner_refreshes(self):
+    def test_followup_reads_captured_catalog_while_owner_refreshes(self):
         self.repo.load()
         old_cards = self.repo.cards
         context = capture_context(resolve_command('/查卡 1', self.repo), self.repo)
@@ -426,15 +426,6 @@ class CatalogConcurrencyTests(unittest.TestCase):
         self.assertIn(old_cards[0].title, reply.text)
         self.assertNotEqual(reply.text, CHANGED)
         self.assertEqual(replies.prepare_followup(context, Operation('detail', ''), self.repo).text, CHANGED)
-        current_cards = self.repo.cards
-
-        def preview(result, view, locale):
-            self.assertIs(view.cards, current_cards)
-            self.assertIsNot(view, self.repo)
-            return b'preview'
-
-        with patch.object(replies, 'image_from_result', side_effect=preview):
-            self.assertEqual(replies.image_reply('/查卡 1', self.repo), b'preview')
 
     def test_cli_direct_query_uses_the_same_local_capture_contract(self):
         from ournotes_bot import main

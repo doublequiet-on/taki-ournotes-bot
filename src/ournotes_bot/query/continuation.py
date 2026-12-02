@@ -111,12 +111,16 @@ def catalog_version(repository) -> str:
     capture = getattr(repository, "capture_catalog", None)
     catalog = capture() if capture is not None else repository
     digest = hashlib.sha256()
+    metadata = getattr(catalog, "metadata", {})
+    if "identity_checked_at" in metadata:
+        # A successful probe renews freshness even when it verifies the same records.
+        metadata = {key: value for key, value in metadata.items() if key != "identity_checked_at"}
     records_version = getattr(catalog, "records_version", None)
     if records_version is None:
-        values = (getattr(catalog, "metadata", {}), getattr(catalog, "songs", ()),
+        values = (metadata, getattr(catalog, "songs", ()),
                   getattr(catalog, "cards", ()), getattr(catalog, "support_cards", ()))
     else:
-        values = ("haneoka-records/1", records_version, getattr(catalog, "metadata", {}))
+        values = ("haneoka-records/1", records_version, metadata)
     for value in (*values, getattr(repository, "chart_source", "moenotes"),
                   getattr(repository, "data_source", "yume")):
         digest.update(repr(value).encode("utf-8"))

@@ -4673,6 +4673,57 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(agent.entity_valid(work))
         self.assertFalse(self.backend.lookup(plan['request_id'],'e1')['send_allowed'])
 
+    async def check_song_field_probes(self, *, replace_notes):
+        from copy import deepcopy
+        from ournotes_bot.sources.haneoka.catalog import CatalogRepository
+
+        snapshot = json.loads((Path(__file__).parent / 'fixtures/haneoka_catalog.json').read_bytes())['snapshot']
+        checked_at = snapshot['fetched_at']
+        self.repo.data_source = 'haneoka'
+        del self.repo.current_query_view  # Use the real request-local verification path.
+        source = CatalogRepository(self.repo.cache_file, clock=lambda: checked_at)
+        self.repo._catalog_repository = source
+        source.saved = deepcopy(snapshot)
+        source.probe_identities = Mock(return_value=snapshot['identities'])
+        source._collect = Mock(side_effect=lambda: deepcopy(snapshot))
+        self.repo.load(refresh=True)
+
+        def read(field):
+            return self.result(calls=(self.call('read_entity_fields', entity_refs=['song:100014'],
+                                                fields=[field], difficulty='EXPERT'),))
+
+        fields = []
+        async def respond(profile, body, **kwargs):
+            nonlocal checked_at
+            outputs = [json.loads(row['content']) for row in body['messages'] if row['role'] == 'tool']
+            if not outputs:
+                return read('level')
+            fields.append(outputs[-1]['data']['items'][0]['fields'])
+            if len(fields) == 1:
+                if replace_notes:
+                    chart = next(c for c in snapshot['documents']['jp']['songs']['100014']['difficulty']
+                                 if c['difficultyName'] == 'expert')
+                    chart['noteCount'] = 999
+                    source.load(refresh=True)
+                else:
+                    checked_at += 1
+                return read('notes')
+            return self.result('砂寸奏的 EXPERT 有 725 个 Note。')
+
+        self.client.request.side_effect = respond
+        plan, _ = await self.prepare_native('/聊 砂寸奏的 EXPERT 等级和 Note 数是多少？')
+        return plan['parts'][0], fields
+
+    async def test_song_field_probes_one_second_apart(self):
+        part, fields = await self.check_song_field_probes(replace_notes=False)
+        self.assertEqual(part['business_status'], 'success')
+        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}, {'notes': {'EXPERT': 725}}])
+
+    async def test_song_field_probes_reject_same_release_replacement(self):
+        part, fields = await self.check_song_field_probes(replace_notes=True)
+        self.assertEqual(part['business_status'], 'query_source_changed')
+        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}])
+
     async def test_research_does_not_mix_current_view_versions_between_tools(self):
         from copy import copy
         self.catalog()
@@ -5010,6 +5061,46 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             reply, attempts = await self.prepare_native('/聊 立希和爱音是什么关系？请比较第1章和第2章。')
         self.assertEqual(len(attempts), 1)
         self.assertEqual(reply['parts'][0]['business_status'], 'story_revoked')
+
+    async def test_story_search_retains_read_choice_when_full_menu_exceeds_budget(self):
+        from ournotes_bot.domain.model_calls import ToolCall
+        from test_platform_boundary import StoryPublicationTests
+
+        fixture = StoryPublicationTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.publish()
+        runtime = self.backend.model_runtime
+        runtime.agent.story = fixture.service
+        input_bound = runtime.input_bound
+
+        def crowded_menu(work, messages, tools, **kwargs):
+            # Reproduce a search result that fits alongside the story tools only.
+            if messages[-1]['role'] == 'tool' and len(tools) > 2:
+                return work.model_snapshot.profile.max_input_tokens
+            return input_bound(work, messages, tools, **kwargs)
+
+        menus = []
+        passages = []
+        async def respond(profile, body, **kwargs):
+            menus.append({tool['function']['name'] for tool in body.get('tools', [])})
+            results = [json.loads(row['content']) for row in body['messages'] if row['role'] == 'tool']
+            if not results:
+                return self.result(calls=(ToolCall('search', 'story_search', json.dumps({'query': '立希 练习'})),))
+            if len(results) == 1 and 'story_read' in menus[-1]:
+                handle = results[0]['items'][0]['handle']
+                return self.result(calls=(ToolCall('read', 'story_read', json.dumps({'handle': handle, 'before': 0, 'after': 0})),))
+            passages.extend(scene for result in results for scene in result.get('scenes', []))
+            return self.result('已找到这一段。' if passages else '只有检索线索。')
+
+        self.client.request.side_effect = respond
+        with patch.object(runtime, 'input_bound', side_effect=crowded_menu):
+            reply, attempts = await self.prepare_native('/聊 她们在哪一话同场说过话，能给个场景吗？')
+        self.assertEqual(reply['parts'][0]['business_status'], 'success')
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(menus[1], {'story_search', 'story_read'})
+        self.assertEqual(passages[0]['source_id'], 'test-story')
+        self.assertTrue(passages[0]['utterances'])
 
     async def test_story_fact_can_read_neighbors_and_another_chapter_without_extra_simple_round(self):
         from test_platform_boundary import StoryPublicationTests
@@ -11367,6 +11458,90 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(charge['charged'],'10014')
         self.assertEqual(charge['billing_incomplete'],0)
         self.event(plan,'intent');self.event(plan,'ack')
+
+    async def replay_addressed_web_timing(self, question, seq, completions, *, old_timing=False):
+        import time
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from ournotes_bot.application import chat_agent, model_execution, model_runtime, query_runtime
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        runtime = self.backend.model_runtime
+        runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture-public-probe'))
+        native = self.web_result()
+        results = (
+            self.result(calls=(ToolCall('search', 'web_search', '{"query":"BanG Dream 官方乐队"}'),)),
+            native,
+            self.result('计时回放完成。'),
+        )
+        started = time.monotonic()
+        elapsed = 0.0
+        requests = []
+        virtual_time = SimpleNamespace(**{**vars(time), 'monotonic': lambda: started + elapsed})
+
+        async def provider(profile, body, *, timeout, transport):
+            nonlocal elapsed
+            index = len(requests)
+            has_tools = bool(body.get('tools'))
+            requests.append((elapsed + timeout, has_tools))
+            completed = completions[index]
+            if completed >= elapsed + timeout:
+                elapsed += timeout + .001
+                raise asyncio.TimeoutError
+            elapsed = completed
+            return results[2] if not has_tools else results[index]
+
+        self.client.request.side_effect = provider
+        with ExitStack() as stack:
+            for module in (chat_agent, model_execution, model_runtime, query_runtime):
+                stack.enter_context(patch.object(module, 'time', virtual_time))
+            stack.enter_context(patch.object(self.backend.permissions, 'clock', virtual_time.monotonic))
+            if old_timing:
+                stack.enter_context(patch.object(runtime.agent, 'named_group_turn', return_value=False))
+            plan, attempts = await self.prepare_native(question, seq=seq)
+        self.assertEqual(len(attempts), len(requests))
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+        return plan['parts'][0]['business_status'], requests
+
+    ranking_timing = ('taki，邦邦的乐队按你的喜好怎么排', (14, 44, 61.6))
+    preference_timing = ('@Taki 比起千早爱音，你更偏爱长崎爽世吗', (11, 38, 61.6))
+
+    async def check_named_timing_replay(self, scenario, *, old_timing=False):
+        question, completions = scenario
+        status, requests = await self.replay_addressed_web_timing(question, 1, completions, old_timing=old_timing)
+        self.assertEqual(status, 'execution_timeout' if old_timing else 'success')
+        self.assertEqual(len(requests), 3)
+        self.assertAlmostEqual(requests[1][0], 55 if old_timing else 65, places=3)
+        if old_timing:
+            self.assertAlmostEqual(requests[2][0], 60, places=3)
+
+    async def test_chat_ranking_old_timing(self):
+        await self.check_named_timing_replay(self.ranking_timing, old_timing=True)
+
+    async def test_chat_ranking_named_timing(self):
+        await self.check_named_timing_replay(self.ranking_timing)
+
+    async def test_chat_preference_old_timing(self):
+        await self.check_named_timing_replay(self.preference_timing, old_timing=True)
+
+    async def test_chat_preference_named_timing(self):
+        await self.check_named_timing_replay(self.preference_timing)
+
+    async def test_named_cutoff_leaves_final_attempt_after_routing_or_search_timeout(self):
+        question = 'taki，聊聊邦邦乐队'
+        for index, completions in enumerate(((70, 76), (10, 70, 76))):
+            with self.subTest(completions=completions):
+                status, requests = await self.replay_addressed_web_timing(question, index + 1, completions)
+                self.assertEqual(status, 'success')
+                self.assertEqual(len(requests), len(completions))
+                for cutoff, has_tools in requests[:-1]:
+                    self.assertTrue(has_tools)
+                    self.assertAlmostEqual(cutoff, 65, places=3)
+                final_cutoff, has_tools = requests[-1]
+                self.assertFalse(has_tools)
+                self.assertAlmostEqual(final_cutoff, 80, places=3)
 
     def test_native_budget_counts_all_actions_and_private_queries_are_rejected(self):
         from ournotes_bot.sources.model_provider import decode_attempt

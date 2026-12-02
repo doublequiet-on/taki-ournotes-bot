@@ -256,7 +256,7 @@ class SongRepository:
         self.haneoka_token_file = haneoka_token_file
         self._catalog_repository = None
         self._records_publication = None
-        self._published_source_snapshot = None
+        self._source_publication = None
         self._captured_catalog = None
         if chart_source not in {"moenotes", "haneoka"}:
             raise ValueError("unsupported chart source")
@@ -424,7 +424,7 @@ class SongRepository:
             self.activity_calendars = {}
             self.metadata, self.cache_state = {}, "unknown"
             self.last_successful_sync_at = None
-            self._records_publication = self._published_source_snapshot = None
+            self._records_publication = self._source_publication = None
             self._detail_cards.clear()
             self._detail_support_cards.clear()
 
@@ -445,7 +445,7 @@ class SongRepository:
             with self._song_lock:
                 self.songs, self.cards, self.support_cards = records
                 self._records_publication = records
-                self._published_source_snapshot = self._catalog_repository.saved
+                self._source_publication = self._catalog_repository.saved_publication
                 self.characters, self.gachas, self.activities = info.characters, info.gachas, info.activities
                 self.activity_calendars = info.activity_calendars
                 self.metadata = metadata
@@ -466,7 +466,7 @@ class SongRepository:
         with self._song_lock:
             publication = self._records_publication
             state = self.cache_state
-            source = self._published_source_snapshot
+            source = self._source_publication.snapshot if self._source_publication is not None else None
             metadata = self.metadata
             if self.data_source == 'haneoka' and source is not None:
                 clock = self._catalog_repository.clock if self._catalog_repository is not None else time.time
@@ -484,7 +484,7 @@ class SongRepository:
             return CatalogView(self.songs, self.cards, self.support_cards, self.metadata,
                                state, self.last_successful_sync_at,
                                self.characters, self.gachas, self.activities, self.activity_calendars, version,
-                               self._published_source_snapshot)
+                               source)
 
     def capture_query_view(self):
         """Borrow one published Haneoka catalog for a complete local query.
@@ -506,9 +506,6 @@ class SongRepository:
             view.last_successful_sync_at = captured.last_successful_sync_at
             view.characters, view.gachas, view.activities = captured.characters, captured.gachas, captured.activities
             view.activity_calendars = captured.activity_calendars
-            if self._catalog_repository is not None:
-                view._catalog_repository = copy(self._catalog_repository)
-                view._catalog_repository.saved = captured.source_snapshot
             view._detail_cards, view._detail_support_cards = {}, {}
             return view
 
@@ -518,8 +515,9 @@ class SongRepository:
         if self.data_source != 'haneoka':
             raise DataError('Current natural queries require the verified Haneoka catalog adapter')
         with self._catalog_refresh_lock:
-            self._haneoka_catalog()
-            records, metadata, info = self._catalog_repository.current_with_info()
+            publication, result = self._haneoka_catalog().current_query_publication()
+            records, metadata = result
+            info = result.info
             view = copy(self)
             view._captured_catalog = None
             view.songs, view.cards, view.support_cards = records
@@ -527,11 +525,7 @@ class SongRepository:
             view.metadata, view.cache_state = metadata, 'fresh'
             view.characters, view.gachas, view.activities = info.characters, info.gachas, info.activities
             view.activity_calendars = info.activity_calendars
-            view._catalog_repository = copy(self._catalog_repository)
-            view._catalog_repository.saved = self._catalog_repository._query_snapshot
-            view._catalog_repository._saved_access = self._catalog_repository._query_access
-            view._published_source_snapshot = self._catalog_repository._query_snapshot
-            view._catalog_repository._saved_publication = self._catalog_repository._query_publication
+            view._source_publication = publication
             view._detail_cards, view._detail_support_cards = {}, {}
             return view
 
@@ -545,13 +539,11 @@ class SongRepository:
     def capture_source_snapshot(self):
         """Get the public source for artwork preparation at the published release."""
         if self._captured_catalog is not None:
-            if self.haneoka_token_file is None:
-                return self._captured_catalog.source_snapshot
             source = self._catalog_repository
-            return source._read_public_snapshot() if source is not None else None
+            return source.public_snapshot_for(self._source_publication) if source is not None else None
         with self._catalog_refresh_lock:
             source = self._catalog_repository
-            return source.public_snapshot(ensure_current=True) if source is not None else None
+            return source.public_snapshot_for(self._source_publication, ensure_current=True) if source is not None else None
 
     def synchronize_catalog(self, force=False, expected=None):
         """Administrative refresh through the existing serialized publication owner."""
@@ -566,7 +558,7 @@ class SongRepository:
                 with self._song_lock:
                     self.songs, self.cards, self.support_cards = records
                     self._records_publication = records
-                    self._published_source_snapshot = self._catalog_repository.saved
+                    self._source_publication = self._catalog_repository.saved_publication
                     self.characters, self.gachas, self.activities = info.characters, info.gachas, info.activities
                     self.activity_calendars = info.activity_calendars
                     self.metadata, self.cache_state = metadata, self._catalog_repository.state

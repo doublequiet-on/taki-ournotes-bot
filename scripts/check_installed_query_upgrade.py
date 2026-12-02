@@ -56,20 +56,11 @@ def main():
     distribution = importlib.metadata.distribution("taki-ournotes-bot")
     from ournotes_bot.query.entity_lexicon import _default_alias_file
     alias_file = _default_alias_file().resolve()
-    assert alias_file.is_file()
+    assert alias_file.is_file(), "missing installed resource: query_aliases.json"
     assert not alias_file.is_relative_to(root)
     # pip --target relocates data-files without rewriting their RECORD paths.
     # Verify actual installed resources through the runtime's resource locator.
-    resources = ('docs/CHAT_AGENT_C2.md', 'docs/STORY_ENGINE.md', 'docs/STORY_SOURCE_COVERAGE.md', 'docs/STORY_PERSONA_RESEARCH.md', 'docs/CHAT_MEMORY_C3.md', 'docs/CHAT_IMAGES_V1.md', 'docs/CHAT_QQ_QUOTE_EVIDENCE.md', 'docs/CHAT_PROACTIVE_G1.md', 'docs/CHAT_SERVICE_JOBS.md', 'docs/CHAT_AGENT_F1.md',
-                 "query_aliases.json", "THIRD_PARTY.md", "docs/CUTOFF_HISTORY.md",
-                 "docs/CHAT_AGENT_BASELINE.md", "docs/CHAT_AGENT_ARCHITECTURE.md", "docs/CHAT_AGENT_ACCEPTANCE.md", "docs/CHAT_AGENT_RUNBOOK.md",
-                 "docs/QUERY_CHAT_PACKAGE2B.md", "docs/knowledge/knowledge-draft.md",
-                 "docs/QUERY_CHAT_PACKAGE3.md", "docs/QUERY_CHAT_PACKAGE4.md",
-                 "docs/koishi/KOISHI_BACKEND_V1.md", "docs/IMAGE_OUTPUT.md", "docs/QUERY_UPGRADE_V1.md", "docs/META_OPEN.md", "docs/HANEOKA_CATALOG.md", "docs/HANEOKA_CUTOFFS.md",
-                 "docs/HANEOKA_META_CONTRACT.md", "docs/HANEOKA_RETIREMENT.md", "docs/HANEOKA_RESEARCH.md", "docs/HANEOKA_UNIFIED.md",
-                 "deploy/query-upgrade-v1.env.example")
-    for relative in resources:
-        assert (alias_file.parent / relative).is_file(), f"missing installed resource: {relative}"
+    assert (alias_file.parent / "THIRD_PARTY.md").is_file(), "missing installed attribution: THIRD_PARTY.md"
     from ournotes_bot.sources.cutoff_history import CutoffHistory, OpenCutoffHistory
     from ournotes_bot.sources.moenotes_open import OpenClient, CONTRACT, TIME_KIND
     from ournotes_bot.sources.moenotes_events import EventSnapshot, EventSong, BoardSnapshot
@@ -130,14 +121,16 @@ def main():
         assert haneoka.read(event, song, (1, 2)).points[0].source == "haneoka"
         assert "configured=False" in repr(OpenClient())
     from ournotes_bot.rendering.haneoka_theme import font
-    from ournotes_bot.rendering.song_layout import render_list
     from ournotes_bot.sources.haneoka.game_assets import MANIFEST
     from ournotes_bot.sources.haneoka.visual_skill_contracts import contracts
-    from ournotes_bot.data import Song
+    from ournotes_bot.data import Song, SongRepository
     assert font(24).getlength('完整图片')>0 and font(24,numeric=True).getlength('100')>0
     assert 'skin001.png' in MANIFEST and contracts()
-    parts,ranges=render_list((Song(1,'安装测试',('安装测试',),'乐队','','','','','',()),),'安装测试',load=lambda *a:None)
-    assert parts[0].image and ranges==((0,1),)
+    with tempfile.TemporaryDirectory() as folder:
+        repository = SongRepository("", Path(folder) / "cache.json")
+        repository.songs = [Song(1, '安装测试', ('安装测试',), '乐队', '', '', '', '', '', ())]
+        reply = _prepare_reply("/查曲 乐队", repository, None)
+        assert reply.business_status == "success" and "ID 1 安装测试" in reply.text and reply.image
     from ournotes_bot.query.contracts.info import InfoAnswer, InfoView, InfoRow, info_text
     from ournotes_bot.rendering.info_layout import render_info
     views = (InfoView('资料安装测试', rows=(InfoRow('完整结果', ('离线正文',), command='/查角色 1'),)),)

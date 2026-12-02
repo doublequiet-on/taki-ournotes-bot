@@ -64,6 +64,10 @@ class CatalogTests(unittest.TestCase):
         first[1]['info_catalog_available']['gachas'] = not second[1]['info_catalog_available']['gachas']
         self.assertNotEqual(first[1]['info_catalog_available'], second[1]['info_catalog_available'])
         self.assertEqual(self.repo.current_with_info()[1], second[1])
+        self.now += 1
+        latest = self.repo.current_with_info()[1]
+        self.assertEqual((second[1]['identity_checked_at'], latest['identity_checked_at']),
+                         (self.now - 1, self.now))
 
     def test_normal_card_commands_include_authorized_catalog_and_fall_back_to_public(self):
         from ournotes_bot.commands import resolve_command
@@ -126,6 +130,17 @@ class CatalogTests(unittest.TestCase):
             current = bot.current_query_view()
             self.assertEqual([card.id for card in resolve_command("/查卡 51", current).catalog.cards], [51])
         self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+
+        captured = current.capture_query_view()
+        public = captured.capture_source_snapshot()
+        self.assertNotIn("51", public["documents"]["jp"]["cards"])
+        newer = copy.deepcopy(public)
+        newer["identities"]["jp"]["releaseId"] = "r-" + "b" * 20
+        self.repo._write(newer)
+        self.assertEqual(self.repo._read()["identities"], newer["identities"])
+        self.assertIsNone(captured.capture_source_snapshot())
+        self.assertEqual([card.id for card in resolve_command("/查卡 51", captured).catalog.cards], [51])
+        self.path.write_bytes(public_bytes)
 
         authorized["documents"]["jp"]["progression"]["memberCardLevels"] = None
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
