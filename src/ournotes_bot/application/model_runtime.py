@@ -484,7 +484,8 @@ class ModelRuntime:
                 if local_activity:
                     return await self.agent.run(work,question,user,group,deadline,local_activity=local_activity)
                 return await self.routed(work,lambda end:self.agent.run(work,question,user,group,end),deadline)
-            seconds=min(self.agent.budget.execution_seconds,work.content_deadline-time.monotonic(),
+            execution_seconds, _ = self.agent.turn_timing(work)
+            seconds=min(execution_seconds,work.content_deadline-time.monotonic(),
                         work.request.timestamp_ms/1000+298-self.backend.clock()-5)
             expires_at = work.content_deadline if work.proactive is not None else None
             if expires_at is not None:
