@@ -147,7 +147,7 @@ _DENIED_PAIR = re.compile(
     rf'(?:而?是|{_ASK_TARGET})\s*(?P<region>{_SERVER_TERM})', re.I)
 _BOTH = r'(?:这|那)?两(?:个)?(?:服务器|区服|服(?!务))'
 _COMPARE_PAIR = re.compile(
-    rf'(?P<negated>不(?:想|要|用|必)?)?(?:比较|对比)\s*{_BOTH}|{_BOTH}(?:有(?:什么)?区别|一样吗)')
+    rf'(?P<negated>(?:不(?:想|要|用|必)?|别)(?:再)?)?(?:比较|对比)\s*{_BOTH}|{_BOTH}(?:有(?:什么)?区别|一样吗)')
 
 
 def _affirmed_scope(pair):

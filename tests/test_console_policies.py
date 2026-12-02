@@ -10631,7 +10631,9 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 ('不是日服，是国际服。那我想问蓝色齿轮要什么材料？','intl',None),
                 ('不是日服，是国际服。但我想比较日服和国际服。','common',None),
                 ('不是日服，是国际服。但我还想比较这两个服。','common',None),
-                ('不是日服，是国际服。不用比较这两个服。','intl',None)):
+                ('不是日服，是国际服。不用比较这两个服。','intl',None),
+                ('不是日服，是国际服。别比较这两个服。','intl',None),
+                ('不是日服，是国际服。不用再比较这两个服。','intl',None)):
             with self.subTest(text=text):
                 self.assertEqual(requested_server(text),expected)
                 self.assertEqual(knowledge_server_correction(text),correction)
