@@ -2205,6 +2205,15 @@ class ChatAgent:
                             # Drop the optional calendar selector before cutting an ongoing lookup short.
                             registry = {name:tool for name,tool in registry.items() if name!=schedule_name}
                             next_bound = runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                        if (next_bound>next_limit and explicit_text and call.name in ('story_search','story_read')
+                                and output['status']=='ok' and story_handles and 'story_read' in registry):
+                            # Keep selection optional: the model can read an issued handle,
+                            # refine a poor search, or finish without citing a candidate.
+                            for names in (('story_search','story_read'), ('story_read',)):
+                                registry={name:registry[name] for name in names if name in registry}
+                                next_bound=runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                                if next_bound<=next_limit:
+                                    break
                         if next_bound>next_limit:
                             force_final=True
                     if call.name in ('story_search','story_read') and output['status'] in (
