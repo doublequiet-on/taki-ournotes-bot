@@ -978,8 +978,8 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             from ..sources.haneoka.ranking_art import cards_for, event_marks, bands_for
             answer=result.cutoff
             reply=captured_text(answer)
-            source=getattr(repository,'_catalog_repository',None)
-            saved=source.saved if source else None
+            capture=getattr(repository, 'capture_catalog', None)
+            saved=capture().source_snapshot if capture is not None else None
             from ..data import Card, SupportCard
             from ..sources.moenotes_events import SERVERS, display_time, zone_label
             records=cards_for(saved,answer.event.server) if answer.event and not answer.request.numeric_only else ({},{})

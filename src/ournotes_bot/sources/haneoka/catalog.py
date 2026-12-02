@@ -204,8 +204,7 @@ class CatalogRepository:
         self._access_checked = token_file is None
         self._saved_access = self._query_access = None
         self.saved = None
-        self._query_snapshot = None
-        self._saved_publication = None
+        self.saved_publication = None
         self._query_publication = None
         if type(derived_cache_bytes) is not int or derived_cache_bytes < 0:
             raise ValueError("invalid Catalog derived cache budget")
@@ -229,7 +228,7 @@ class CatalogRepository:
 
     def _publications(self):
         publications = []
-        for publication in (self._saved_publication, self._query_publication):
+        for publication in (self.saved_publication, self._query_publication):
             if publication is not None and all(publication is not old for old in publications):
                 publications.append(publication)
         return publications
@@ -267,11 +266,11 @@ class CatalogRepository:
         return result
 
     def _saved_result(self, *, stale=False):
-        publication = self._saved_publication
+        publication = self.saved_publication
         if publication is None or publication.snapshot is not self.saved:
             publication, result = self._new_publication(self.saved, stale=stale,
                                                         authorized=self._saved_access is not None)
-            self._saved_publication = publication
+            self.saved_publication = publication
             self._limit_derived(publication)
             return result
         return self._derived(publication, stale=stale)
@@ -305,17 +304,30 @@ class CatalogRepository:
         with self.lock:
             if self._saved_access is None:
                 return self.saved
-            cached = self._read_public_snapshot()
-            if not ensure_current or (cached and cached["identities"] == self.saved["identities"]):
-                return cached
+            if not ensure_current:
+                return self._read_public_snapshot()
+            return self.public_snapshot_for(self.saved_publication, ensure_current=True)
+
+    def public_snapshot_for(self, publication, *, ensure_current=False):
+        """Use only anonymous artwork sources matching this query's JP and intl identities."""
+        if publication is None:
+            return None
+        if not publication.authorized:
+            return publication.snapshot
+        identities = publication.snapshot["identities"]
+        cached = self._read_public_snapshot()
+        if cached and cached["identities"] == identities:
+            return cached
+        if ensure_current:
             try:
-                candidate = self._collect()
-                if candidate["identities"] == self.saved["identities"]:
+                with self.lock:
+                    candidate = self._collect()
+                if candidate["identities"] == identities:
                     validate(candidate, self.clock())
                     return candidate
             except ERRORS:
                 pass
-            return None
+        return None
 
     def _write(self, saved):
         body = encoded(persistent_snapshot(saved))
@@ -345,7 +357,7 @@ class CatalogRepository:
 
     def _discard_old_query_view(self, view):
         if self._query_access is not None and self._query_access != view:
-            self._query_snapshot = self._query_publication = self._query_access = None
+            self._query_publication = self._query_access = None
 
     def _collect_visible(self, access, *, summarize=False):
         def prepare(fetch, view):
@@ -479,7 +491,7 @@ class CatalogRepository:
         Published snapshots are replaced, never mutated. Capture references without
         waiting for a background refresh; the Meta consumer revalidates its contract.
         """
-        for publication in (self._query_publication, self._saved_publication):
+        for publication in (self._query_publication, self.saved_publication):
             if publication is None or publication.authorized:
                 continue
             snapshot = publication.snapshot
@@ -487,35 +499,35 @@ class CatalogRepository:
                 return snapshot['documents'][server]
         return None
 
-    @public_http_scope()
     def current_with_info(self):
-        """Request-local current data: successful identity check, never stale fallback."""
+        _, result = self.current_query_publication()
+        return result[0], result[1], result.info
+
+    @public_http_scope()
+    def current_query_publication(self):
+        """Return the verified publication together with records derived from that same snapshot."""
         with self.lock:
             access = self._access()
             view = access.key if access else None
             current = self.probe_identities()
             if self.saved is not None and self._saved_access == view and self.saved['identities'] == current:
                 result = self._saved_result()
-                publication = self._saved_publication
-            elif (self._query_snapshot is not None and self._query_access == view
-                  and self._query_snapshot['identities'] == current):
+                publication = self.saved_publication
+            elif (self._query_publication is not None and self._query_access == view
+                  and self._query_publication.snapshot['identities'] == current):
                 publication = self._query_publication
-                if publication is None or publication.snapshot is not self._query_snapshot:
-                    publication, result = self._new_publication(self._query_snapshot, authorized=view is not None)
-                else:
-                    result = self._derived(publication)
+                result = self._derived(publication)
             else:
                 publication, result, view = self._collect_visible(access)
             # The request and background slots share a publication only when they
             # actually capture the same validated snapshot, not merely a label.
-            self._query_snapshot = publication.snapshot
             self._query_access = view
             if self._query_publication is not publication:
                 self._query_publication = publication
                 self._limit_derived(publication)
             published = self._publication(result)
             published[1]['identity_checked_at'] = self.clock()
-            return published[0], published[1], published.info
+            return publication, published
 
     def synchronize_with_info(self, force=False):
         """Explicit administration refresh; separates publication from durable success."""
@@ -600,7 +612,7 @@ class CatalogRepository:
                 publication, result, view = self._collect_visible(access, summarize=True)
                 candidate = publication.snapshot
                 # Commit source and derivatives together only after validation.
-                self.saved, self._saved_publication = candidate, publication
+                self.saved, self.saved_publication = candidate, publication
                 self._saved_access, self._access_checked = view, not public_start or self.token_file is None
                 self._discard_old_query_view(view)
                 self._limit_derived(publication)
@@ -609,7 +621,7 @@ class CatalogRepository:
                 self._discard_old_query_view(None)
                 if self._saved_access is not None:
                     self.saved = self.public_snapshot()
-                    self._saved_access = self._saved_publication = None
+                    self._saved_access = self.saved_publication = None
                 if self.saved is None:
                     self.state = "unknown"
                     raise DataError("Haneoka 主资料同步失败，且无已验证缓存") from exc

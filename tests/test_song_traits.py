@@ -30,7 +30,7 @@ class SongTraitsTests(unittest.TestCase):
         from types import SimpleNamespace
         self.repo.data_source = 'haneoka'
         self.repo.cache_state = 'fresh'
-        self.repo._published_source_snapshot = {'fetched_at': 100}
+        self.repo._source_publication = SimpleNamespace(snapshot={'fetched_at': 100})
         self.repo._catalog_repository = SimpleNamespace(clock=lambda: 100000)
         captured = self.repo.capture_query_view()
         self.assertEqual(captured.cache_state, 'stale')

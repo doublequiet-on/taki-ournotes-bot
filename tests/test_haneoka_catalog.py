@@ -127,6 +127,17 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual([card.id for card in resolve_command("/查卡 51", current).catalog.cards], [51])
         self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
 
+        captured = current.capture_query_view()
+        public = captured.capture_source_snapshot()
+        self.assertNotIn("51", public["documents"]["jp"]["cards"])
+        newer = copy.deepcopy(public)
+        newer["identities"]["jp"]["releaseId"] = "r-" + "b" * 20
+        self.repo._write(newer)
+        self.assertEqual(self.repo._read()["identities"], newer["identities"])
+        self.assertIsNone(captured.capture_source_snapshot())
+        self.assertEqual([card.id for card in resolve_command("/查卡 51", captured).catalog.cards], [51])
+        self.path.write_bytes(public_bytes)
+
         authorized["documents"]["jp"]["progression"]["memberCardLevels"] = None
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
             records, _, _, report = self.repo.synchronize_with_info(force=True)
