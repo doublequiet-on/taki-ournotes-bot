@@ -144,12 +144,45 @@ def requested_server(question):
     return 'common' if jp and intl else 'intl' if intl else 'jp' if jp else None
 
 
+_PLAY_SERVER = re.compile(
+    r'(?P<speaker>(?:我(?:的)?|他(?:的)?|她(?:的)?)?(?:朋友|同学|室友)|我|本人|他|她)'
+    r'(?:平时|主要|一直|现在)?(?:玩的是|在玩|玩|在|是)\s*'
+    r'(?P<region>日服|国际服|國際服|台服|臺服|港服|韩服|美服|欧服|\b(?:jp|intl|tw|hk|kr|en)\b)'
+    r'(?:的?玩家)?(?=\s*(?:[，,。；;！!？?、]|\n|$))', re.I)
+
+
 def chat_query_question(question):
-    """Remove only a separate personal play-server statement, preserving requested scopes."""
-    region = r'(?:日服|国际服|國際服|台服|臺服|港服|韩服|美服|欧服|\b(?:jp|intl|tw|hk|kr|en)\b)'
-    background = (r'(?:我|本人)(?:平时|主要|一直|现在)?(?:玩的是|在玩|玩|是)\s*'
-                  + region + r'(?:的?玩家)?(?=\s*(?:[，,。；;！!？?]|\n|$))')
-    return re.sub(background, '', question, flags=re.I).strip()
+    """Separate the player's or a friend's background from the requested server."""
+    return _PLAY_SERVER.sub('', question).strip()
+
+
+def knowledge_server_correction(question):
+    """A correction to the preceding lookup, with an optional dependent follow-up."""
+    lead = re.match(r'^[\s啊哦噢诶哎，,。！!]*(?:(?:我|你)?(?:刚才|刚刚|前面)?'
+                    r'(?:说错|弄错|搞错|记错|说反|搞反)(?:了|啦)?|不对|更正一下|纠正一下)'
+                    r'[\s，,。；;：:！!]*(?:其实)?', question)
+    clause = question[lead.end():] if lead else question.strip()
+    declaration = _PLAY_SERVER.match(clause)
+    if lead and declaration and declaration['speaker'] in ('我', '本人'):
+        region = declaration['region']
+    else:
+        declaration = re.match(r'(?:我|本人)?(?:问|指|说)的是\s*(日服|国际服|國際服|台服|臺服|\bjp\b|\bintl\b)', clause, re.I)
+        if not declaration:
+            return None
+        region = declaration[1]
+    tail = clause[declaration.end():].strip(' \t\r\n，,。；;：:！!？?')
+    # A named request for another server or a fresh question takes precedence
+    # over the correction. An elliptical continuation may keep the old topic.
+    if tail and (not re.match(r'(?:那(?:么)?[我也还没能会是要这怎有不]|这样|这种|所以|也|还|同样|刚才)', tail)
+                 or re.search(r'另外|另问|换(?:一个|个)?(?:话题|问题)|再问一[个句]|顺便问', tail)):
+        return None
+    if re.search(r'日服|国际服|國際服|台服|臺服|港服|韩服|美服|欧服|\b(?:jp|intl|tw|hk|kr|en)\b', tail, re.I):
+        return None
+    if re.fullmatch(r'日服|jp', region, re.I):
+        return 'jp'
+    if re.fullmatch(r'国际服|國際服|台服|臺服|intl', region, re.I):
+        return 'intl'
+    return None
 
 
 def chat_background_only(question, scoped):

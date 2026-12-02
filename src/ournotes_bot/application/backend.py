@@ -132,6 +132,8 @@ class Work:
     knowledge_context: object = None
     knowledge_target: object = None
     knowledge_scope_at_start: object = None
+    knowledge_correction: str | None = None
+    knowledge_topic_id: str | None = None
     image_deadline: float = float('inf')
     image_bytes: int = 0
 
