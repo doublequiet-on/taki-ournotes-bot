@@ -5009,6 +5009,45 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(attempts), 1)
         self.assertEqual(reply['parts'][0]['business_status'], 'story_revoked')
 
+    async def test_story_search_retains_read_choice_when_full_menu_exceeds_budget(self):
+        from test_platform_boundary import StoryPublicationTests
+
+        fixture = StoryPublicationTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.publish()
+        runtime = self.backend.model_runtime
+        runtime.agent.story = fixture.service
+        input_bound = runtime.input_bound
+
+        def crowded_menu(work, messages, tools, **kwargs):
+            # Reproduce a search result that fits alongside the story tools only.
+            if messages[-1]['role'] == 'tool' and len(tools) > 2:
+                return work.model_snapshot.profile.max_input_tokens
+            return input_bound(work, messages, tools, **kwargs)
+
+        menus = []
+        passages = []
+        async def respond(profile, body, **kwargs):
+            menus.append({tool['function']['name'] for tool in body.get('tools', [])})
+            results = [json.loads(row['content']) for row in body['messages'] if row['role'] == 'tool']
+            if not results:
+                return self.result(calls=(self.call('story_search', query='立希 练习'),))
+            if len(results) == 1 and 'story_read' in menus[-1]:
+                handle = results[0]['items'][0]['handle']
+                return self.result(calls=(self.call('story_read', handle=handle, before=0, after=0),))
+            passages.extend(scene for result in results for scene in result.get('scenes', []))
+            return self.result('已找到这一段。' if passages else '只有检索线索。')
+
+        self.client.request.side_effect = respond
+        with patch.object(runtime, 'input_bound', side_effect=crowded_menu):
+            reply, attempts = await self.prepare_native('/聊 她们在哪一话同场说过话，能给个场景吗？')
+        self.assertEqual(reply['parts'][0]['business_status'], 'success')
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(menus[1], {'story_search', 'story_read'})
+        self.assertEqual(passages[0]['source_id'], 'test-story')
+        self.assertTrue(passages[0]['utterances'])
+
     async def test_story_fact_can_read_neighbors_and_another_chapter_without_extra_simple_round(self):
         from test_platform_boundary import StoryPublicationTests
         from ournotes_bot.domain.model_calls import ToolCall
