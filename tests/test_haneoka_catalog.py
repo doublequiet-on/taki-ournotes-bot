@@ -64,6 +64,10 @@ class CatalogTests(unittest.TestCase):
         first[1]['info_catalog_available']['gachas'] = not second[1]['info_catalog_available']['gachas']
         self.assertNotEqual(first[1]['info_catalog_available'], second[1]['info_catalog_available'])
         self.assertEqual(self.repo.current_with_info()[1], second[1])
+        self.now += 1
+        latest = self.repo.current_with_info()[1]
+        self.assertEqual((second[1]['identity_checked_at'], latest['identity_checked_at']),
+                         (self.now - 1, self.now))
 
     def test_normal_card_commands_include_authorized_catalog_and_fall_back_to_public(self):
         from ournotes_bot.commands import resolve_command
