@@ -349,7 +349,7 @@ class CatalogConcurrencyTests(unittest.TestCase):
                         publish()
                     rendered.append(tuple((c.id, c.title) for c in result.catalog.cards))
                     self.assertIs(view.capture_source_snapshot(), old_source)
-                    self.assertIs(view._catalog_repository.saved, old_source)
+                    self.assertIs(view.capture_catalog().source_snapshot, old_source)
                     self.assertEqual(view.capture_catalog().metadata, before.metadata)
                     self.assertEqual(view.search_cards('NeedleTitle')[0].id, 1)
                     self.assertIsNotNone(candidate)
