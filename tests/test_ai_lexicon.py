@@ -12,7 +12,7 @@ from ournotes_bot.commands import card_matches, handle_command, song_matches
 from ournotes_bot.config import Settings
 from ournotes_bot.data import Card, Chart, Song, SongRepository
 from ournotes_bot.query.entity_lexicon import EntityRef, find_anchor, resolve_entity
-from ournotes_bot.platforms.qq.qq import _image_reply
+from ournotes_bot.application.replies import prepare_reply
 from ournotes_bot.structured_query import QuerySpec, cards_for
 
 
@@ -119,9 +119,11 @@ class AIEntityLexiconTests(unittest.TestCase):
                 self.assertIn("睦卡2", handle_command(f"/查卡 {term}", self.repo))
                 with patch.object(self.parser, "_request", side_effect=AssertionError("model called")):
                     self.assertIn("睦卡2", self.parser.answer(f"/问 {term}的卡有哪些", self.repo))
-        with patch("ournotes_bot.application.replies.render_card_list", return_value=b"cards") as render:
-            self.assertEqual(_image_reply("/查卡 墨缇丝", self.repo), b"cards")
-            self.assertEqual([card.id for card in render.call_args.args[0]], expected)
+        with patch("ournotes_bot.application.replies.visual_asset", return_value=None), \
+             patch("ournotes_bot.sources.haneoka.game_assets.asset_bytes", return_value=None):
+            reply = prepare_reply("/查卡 墨缇丝", self.repo, None)
+        self.assertTrue(reply.image)
+        self.assertCountEqual([choice.entity_id for choice in reply.context.visible], expected)
 
     def test_ambiguous_manual_nickname_does_not_choose_first(self):
         self.repo.songs.append(replace(
@@ -135,8 +137,10 @@ class AIEntityLexiconTests(unittest.TestCase):
             }, ensure_ascii=False), encoding="utf-8")
             with patch("ournotes_bot.query.entity_lexicon.ALIAS_FILE", alias_file):
                 self.assertEqual(song_matches(self.repo, "撞名"), [])
-                self.assertIn("没有找到", handle_command("/查曲 撞名", self.repo))
-                self.assertIsNone(_image_reply("/查曲 撞名", self.repo))
+                reply = prepare_reply("/查曲 撞名", self.repo, None)
+                self.assertIn("没有找到", reply.text)
+                self.assertIsNone(reply.image)
+                self.assertFalse(reply.pages)
                 self.assertEqual([song.id for song in song_matches(self.repo, "迷星叫")], [100001])
                 self.assertEqual([song.id for song in song_matches(self.repo, "100002")], [100002])
 

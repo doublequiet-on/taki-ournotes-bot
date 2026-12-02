@@ -799,7 +799,6 @@ class UpdateNoticeLifecycleTests(unittest.IsolatedAsyncioTestCase):
 class EasterEggTests(unittest.TestCase):
     def test_original_image_without_repository_or_ai(self):
         import hashlib
-        from ournotes_bot.platforms.qq.qq import _image_reply
         for content in ("/查卡 947", "查卡 947", "／查卡 947", "<@!12345> /查卡  947", " /查卡\t947 "):
             with self.subTest(content=content), patch(
                 "ournotes_bot.application.replies.resolve_command", side_effect=AssertionError("normal query called")
@@ -807,7 +806,6 @@ class EasterEggTests(unittest.TestCase):
                 reply = _prepare_reply(content, None, None)
                 self.assertEqual(hashlib.sha256(reply.image).hexdigest(),
                                  "ed23f7f33a54c01b5b636cb312f606662d177cfb3d74cdb459d0b6c1315aa81c")
-                self.assertEqual(_image_reply(content, None), reply.image)
                 self.assertIsNone(reply.context)
 
     def test_other_queries_keep_the_normal_route(self):
