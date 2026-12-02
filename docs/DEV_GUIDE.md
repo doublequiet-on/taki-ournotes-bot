@@ -125,7 +125,7 @@ $env:PYTHONPATH = 'src'
 
 单模块测试替换 `pattern` 为导航表对应文件；入口依据为 CI 的 `unittest discover -s tests -q`，这里用等价 loader 在 Python 进程内清空凭据，避免 Windows PowerShell 空环境变量处理差异。测试使用桩和临时数据；新增测试同样不得依赖生产缓存或收费服务。不要把 `query`/`repl` 当纯只读离线验证：启动会 `SongRepository.load`，可能刷新缓存；`/问` 还可能调用模型。
 
-CI 完整配置在 [.github/workflows/checks.yml](../.github/workflows/checks.yml)：Python 3.10/3.12、离线测试、构建并检查包，以及 wheel／sdist 分别隔离安装后的模块、别名、运维说明和临时历史库检查。涉及打包时，在隔离开发环境执行现有命令：
+CI 在 Python 3.10/3.12 上执行离线测试，构建 wheel 和 sdist 并检查随包文件、许可证和归属。两种包分别隔离安装后，检查模块、默认别名、实际查曲出图和临时历史库。完整配置见 [checks.yml](../.github/workflows/checks.yml)。涉及打包时，在隔离开发环境执行现有命令：
 
 ```powershell
 python -m pip wheel . --no-deps --no-build-isolation -w dist

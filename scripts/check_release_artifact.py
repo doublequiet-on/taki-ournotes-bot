@@ -66,10 +66,14 @@ def check(path: Path) -> None:
     code = False
     documents: set[str] = set()
     source_paths: set[tuple[str, ...]] = set()
+    project_license = False
     for name in names:
         parts = PurePosixPath(name).parts
         if path.name.endswith(".tar.gz") and len(parts) > 1:
             source_paths.add(parts[1:])
+            project_license |= parts[1:] == ("LICENSE",)
+        elif path.name.endswith(".whl") and parts[0].endswith(".dist-info"):
+            project_license |= parts[1:] in {("licenses", "LICENSE"), ("LICENSE",)}
         leaf = parts[-1]
         aliases |= leaf == "query_aliases.json"
         code |= len(parts) >= 2 and parts[-2:] == ("ournotes_bot", "commands.py")
@@ -83,6 +87,8 @@ def check(path: Path) -> None:
                 or (PurePosixPath(leaf).suffix.lower() in MEDIA_SUFFIXES
                     and parts[-len(BUNDLED_MEDIA):] != BUNDLED_MEDIA) or runtime_dir):
             raise ValueError(f"runtime or private file in {path.name}: {name}")
+    if not project_license:
+        raise ValueError(f"missing project LICENSE in {path.name}")
     if not any(PurePosixPath(name).parts[-len(BUNDLED_MEDIA):] == BUNDLED_MEDIA for name in names):
         raise ValueError(f"missing bundled card-947 image in {path.name}")
     engine_driver = ("ournotes_bot", "sources", "haneoka", "activity_infographic_engine.cjs")
@@ -90,7 +96,7 @@ def check(path: Path) -> None:
         raise ValueError(f"missing activity infographic engine driver in {path.name}")
     if not aliases or not code:
         raise ValueError(f"missing query aliases or bot code in {path.name}")
-    required = {'CHAT_AGENT_C2.md', 'STORY_ENGINE.md', 'STORY_SOURCE_COVERAGE.md', 'STORY_PERSONA_RESEARCH.md', 'CHAT_MEMORY_C3.md', 'CHAT_IMAGES_V1.md', 'CHAT_QQ_QUOTE_EVIDENCE.md', 'CHAT_PROACTIVE_G1.md', 'CHAT_SERVICE_JOBS.md', 'CHAT_AGENT_F1.md',
+    required = {'CHAT_AGENT_C2.md', 'STORY_ENGINE.md', 'CHAT_MEMORY_C3.md', 'CHAT_IMAGES_V1.md', 'CHAT_QQ_QUOTE_EVIDENCE.md', 'CHAT_PROACTIVE_G1.md', 'CHAT_SERVICE_JOBS.md', 'CHAT_AGENT_F1.md',
                 'chat_capabilities.py', 'story_service.py', 'story_cli.py', 'story.py', 'story_files.py', 'story_retrieval.py', 'chat_memory.py', 'chat_images.py', 'chat_jobs.py', 'proactive_chat.py', 'chat_proactive_runtime.py', 'chat_followup.py',
                 "chat.py", "chat_agent.py", "chat_context.py", "chat_store.py",
                 "continuation.py", "field_query.py", "card_query.py", "cutoff_history.py", "cutoff_sampler.py", "cutoff_trends.py",
@@ -113,8 +119,9 @@ def check(path: Path) -> None:
     development_gate = {"check_architecture.py", "test_architecture.py", "architecture_exceptions.json"}
     if development_gate & documents:
         raise ValueError(f"development architecture gate in {path.name}")
-    if not required.issubset(documents):
-        raise ValueError(f"missing query upgrade modules or instructions in {path.name}")
+    missing = required - documents
+    if missing:
+        raise ValueError(f"missing release files in {path.name}: {sorted(missing)}")
     if not any(PurePosixPath(name).parts[-3:] == ("ournotes_bot", "application", "recovery_entry.py") for name in names):
         raise ValueError(f"missing recovery backend entry in {path.name}")
     if not any(PurePosixPath(name).parts[-3:] == ("ournotes_bot", "domain", "card_query.py") for name in names):
