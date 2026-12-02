@@ -23,7 +23,7 @@ from ..domain.story import StoryError
 from ..domain.chat_images import ImageError, MAX_TOTAL_BYTES
 from ..sources.activity_infographic_store import ActivityInfographicStore
 from ..sources.chat_images import ImageLoader,ImageCache,SentQueryImages
-from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only
+from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only, knowledge_server_correction, personal_play_server
 from ..natural_query.query_validation import EntityEvidence
 from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
@@ -1454,6 +1454,20 @@ class ChatAgent:
         background_only=chat_background_only(question,scoped_question)
         scope_note=('本轮资料查询范围已按产品约定确定为日服；用户的游玩服务器只是背景，并未要求跨服核对。直接回答数值和分析，来源尾注由程序添加。'
                     if background_only else '')
+        saved_scope=self.knowledge_scopes.get((self.context.scope(request),request.user_id))
+        if explicit_text and not has_quote and not route and saved_scope and saved_scope[0] in history_ids:
+            work.knowledge_correction=knowledge_server_correction(user_question)
+            if work.knowledge_correction:
+                work.knowledge_scope_at_start=saved_scope
+                lookup='knowledge_search'
+                scoped_question=_REGION_NAME[work.knowledge_correction]+' '+scoped_question
+                scope_note=(f'玩家将上一条资料问题的区服更正为{_REGION_NAME[work.knowledge_correction]}。'
+                            '用 knowledge_search 按新服重查原问题，日期和版本按本轮确认的范围处理。')
+            elif (play_server:=personal_play_server(user_question)) and play_server!=saved_scope[1].server:
+                # This may just be small talk. Only a model-selected follow-up can bind it to the prior lookup.
+                work.knowledge_scope_at_start=saved_scope
+                scope_note=('玩家提到自己的游玩区服。若承接刚才的资料问题，用 knowledge_search 按玩家的区服重查原题；'
+                            '单纯分享游玩情况则正常接话。')
         if scope_note:prompt+='\n'+scope_note
         if work.proactive is None or getattr(work,'continuation',False):prompt+=RESEARCH_SEMANTICS
         staged=work.proactive is not None and work.model_snapshot.profile.wire_profile=='openai-responses-v1'
@@ -1633,7 +1647,7 @@ class ChatAgent:
         activity_result = None
         just_card,just_levels = '',()
         web_citations={}
-        site=SiteLookup(runtime.backend.repository,chat_query_question(question),allow_rewrite=True,max_operations=self.budget.tool_calls)
+        site=SiteLookup(runtime.backend.repository,scoped_question,allow_rewrite=True,max_operations=self.budget.tool_calls)
         named=(explicit_entities(runtime.backend.repository,('SNAP ' if route=='just_card' else '')+user_question)
                if (task_enabled or proactive_evidence=='just_card') and not activity_questions and not (story_fact or story_premise)
                and requested_server(chat_query_question(user_question)) in (None,'jp') else {})
@@ -1966,11 +1980,13 @@ class ChatAgent:
                     # count against service, group and daily limits before HTTP.
                     generation_attempt=uuid.uuid4().hex
                     runtime.reserve(work,generation_attempt,user,group,work.model_snapshot.profile.max_input_tokens)
+            next_lookup=''
             for index in range(self.budget.model_calls):
                 runtime.check(work,deadline,leases)
                 final=force_final or work.model_attempts>=self.budget.model_calls-1 or index==self.budget.model_calls-1 or operations>=self.budget.tool_calls or time.monotonic()>=tool_deadline
                 if staged and work.model_attempts>=self.budget.model_calls-2:final=True
-                required = lookup if index == 0 else ''
+                required=lookup if index==0 else next_lookup if not final else ''
+                next_lookup=''
                 if proactive_evidence and required and final:
                     return skip_proactive_evidence('proactive_evidence_budget_exhausted')
                 if final and not visual_one_pass:
@@ -2196,12 +2212,17 @@ class ChatAgent:
                         tool_message['content']=json.dumps(output)
                         image_input=None;force_final=True
                     else:
-                        next_tools = ([] if activity_questions and not mixed_countdown
-                                      else [tool.wire() for tool in registry.values()])
+                        if work.knowledge_correction and call.name=='knowledge_search':
+                            # The next call reads this topic in its corrected region.
+                            # Budget exactly the registry offered for that read.
+                            next_lookup='knowledge_search' if output['status']=='knowledge_context' else ''
+                        next_tools = ([registry[next_lookup].wire()] if next_lookup else
+                                      [] if activity_questions and not mixed_countdown else
+                                      [tool.wire() for tool in registry.values()])
                         next_limit = work.model_snapshot.profile.max_input_tokens - 2048
                         next_bound = runtime.input_bound(work,projected,next_tools)
                         schedule_name = _ACTIVITY_SCHEDULE_TOOL.name
-                        if next_bound>next_limit and schedule_name in registry and call.name!=schedule_name:
+                        if next_bound>next_limit and not next_lookup and schedule_name in registry and call.name!=schedule_name:
                             # Drop the optional calendar selector before cutting an ongoing lookup short.
                             registry = {name:tool for name,tool in registry.items() if name!=schedule_name}
                             next_bound = runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
@@ -2600,8 +2621,10 @@ class ChatAgent:
             elif tool.kind=='site':
                 if call.name=='site_search':
                     scoped=chat_query_question(question)
+                    if work.knowledge_correction:
+                        scoped=_REGION_NAME[work.knowledge_correction]+' '+scoped
+                    elif chat_background_only(question,scoped):args={**args,'server':'jp'}
                     server=requested_server(scoped)
-                    if chat_background_only(question,scoped):args={**args,'server':'jp'}
                     # Each site's result retains its own server provenance during a comparison.
                     scope_for(scoped,dict(server='common' if server=='common' else args['server'],date=None,version=None))
                 evidence=await finish_thread(lambda:site.execute(call.name,args,deadline))
@@ -2626,7 +2649,14 @@ class ChatAgent:
                 source_question = (meta_question or question) if evidence_route in _JUST_EVIDENCE else question
                 scope_question=chat_query_question(source_question)
                 background_only=chat_background_only(source_question,scope_question)
-                if background_only:args={**args,'server':'jp'}
+                if (background_only and not work.knowledge_correction and work.proactive is None
+                        and work.knowledge_scope_at_start is not None):
+                    work.knowledge_correction=requested_server(source_question)
+                if work.knowledge_correction:
+                    scope_question=_REGION_NAME[work.knowledge_correction]+' '+scope_question
+                    background_only=False
+                    args={**args,'followup':True}
+                elif background_only:args={**args,'server':'jp'}
                 knowledge=runtime.backend.knowledge
                 if knowledge is None:
                     return {'status':'not_available','retryable':False,
@@ -2648,11 +2678,30 @@ class ChatAgent:
                 if args.get('followup'):
                     group=self.context.scope(work.request)
                     saved=work.knowledge_context or self.knowledge_scopes.get((group,work.request.user_id))
+                    if work.knowledge_correction and self.knowledge_scopes.get((group,work.request.user_id))!=work.knowledge_scope_at_start:
+                        return {'status':'knowledge_context_unavailable','retryable':True,
+                                'data':'之前的资料问题已变更，请说明要查的规则。'},leases
                     recent={row.message_id for row in self.context.scopes.get(group,())}
                     pending=saved[3] if saved and len(saved)>3 else None
                     ids=[saved[0],*([pending[1]] if pending else [])] if saved else []
                     rows=self.store.read(work.request.scope,ids)['messages'] if ids else []
                     found={row['message_id']:row for row in rows}
+                    if work.knowledge_correction and saved and saved[0] in found:
+                        # The ACK points to the previous question. Keep its original
+                        # topic through repeated corrections and verify its owner on read.
+                        topic_id=(saved[4] if len(saved)>4 and saved[4] else found[saved[0]]['reply_to'])
+                        topic_rows=self.store.read(work.request.scope,[topic_id])['messages'] if topic_id in recent else []
+                        if not topic_rows or topic_rows[0]['role']!='user' or topic_rows[0]['speaker_id']!=work.request.user_id:
+                            return {'status':'knowledge_context_unavailable','retryable':True,
+                                    'data':'上一条资料问题已不可用，请说明要查的规则。'},leases
+                        rows.extend(topic_rows)
+                        work.knowledge_topic_id=topic_id
+                        query_limit=500  # KnowledgeService.retrieve accepts at most 500 characters.
+                        topic=topic_rows[0]['text'][:query_limit]
+                        hint=args.get('query')
+                        if hint and hint not in topic:
+                            topic=topic[:query_limit-len(hint)-1]+' '+hint
+                        args={**args,'query':topic}
                     pending_valid=(not pending or pending[1] in recent and pending[1] in found
                         and found[pending[1]]['role']=='user' and found[pending[1]]['speaker_id']==work.request.user_id)
                     if not saved or saved[0] not in recent or saved[0] not in found or not pending_valid or not knowledge.validate_current(saved[2]):
@@ -2663,7 +2712,7 @@ class ChatAgent:
                                 'data':'没有可继承的近期知识范围。若当前问题完整，可独立查询；否则请结合对话自然澄清缺少的条件。'},leases
                     if work.knowledge_context is None:
                         scope=saved[1]
-                        explicit=requested_server(work.request.body)
+                        explicit=requested_server(scope_question)
                         target=(explicit,work.request.message_id) if explicit else pending
                         return {'status':'knowledge_context','retryable':True,
                                 'data':{'server':scope.server,'date':scope.date,'version':scope.version,
@@ -2859,12 +2908,13 @@ class ChatAgent:
                 except (sqlite3.Error,OSError):
                     valid_previous=valid_new=False
                 if valid_new and (previous is None or valid_previous) and (not trusted_followup or valid_target and valid_delivery):
-                    self.knowledge_scopes[key]=(message_id,work.knowledge_scope,work.knowledge_scope_leases,None)
+                    self.knowledge_scopes[key]=(message_id,work.knowledge_scope,work.knowledge_scope_leases,None,
+                                                work.knowledge_topic_id)
                     while len(self.knowledge_scopes)>1024:self.knowledge_scopes.pop(next(iter(self.knowledge_scopes)))
                 elif work.proactive is not None:
                     return
                 elif valid_previous and valid_target and work.knowledge_scope is None and not work.knowledge_scope_ambiguous:
-                    self.knowledge_scopes[key]=(*previous[:3],target)
+                    self.knowledge_scopes[key]=(*previous[:3],target,*previous[4:])
                 else:
                     self.knowledge_scopes.pop(key,None)
 
