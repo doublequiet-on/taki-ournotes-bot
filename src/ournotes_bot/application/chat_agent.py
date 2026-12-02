@@ -2851,7 +2851,7 @@ class ChatAgent:
             if str(exc) not in ('source_unavailable','model_input_too_large'):
                 raise
             return {'status':str(exc),'retryable':True},leases
-        except (ProtocolError, DataError, ChartDataError, OSError) as exc:
+        except (ProtocolError, DataError, ChartDataError, OSError, asyncio.TimeoutError) as exc:
             timed_out = (isinstance(exc, asyncio.TimeoutError)
                          or isinstance(exc, ProtocolError) and exc.code=='execution_timeout')
             if timed_out and self.named_group_turn(work) and time.monotonic() >= deadline:
