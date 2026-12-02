@@ -2100,6 +2100,8 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.domain.model_calls import ModelError
         defaults=dict(server='jp',version=None,date=None)
         cases=[('韩服规则',{},'knowledge_server_unsupported'),
+               ('不是日服，是韩服。',{},'knowledge_server_unsupported'),
+               ('我想比较韩服和国际服。',{},'knowledge_server_unsupported'),
                ('台服规则',{},'query_server_mismatch'),
                ('日服和国际服规则',{},'query_server_mismatch'),
                ('国际服规则',{},'query_server_mismatch'),
@@ -10582,7 +10584,7 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         turns=((original,'jp'),('说错了，我玩的是国际服','intl'),('不对，我玩的是日服','jp'),
                ('我玩的是国际服','intl'),('我朋友玩国际服，我想问日服','jp'),('不是日服，我问的是国际服','intl'),
                ('不是国际服，我问日服','jp'),
-               ('朋友在日服，我问国际服','intl'))
+               ('朋友在日服，我问国际服','intl'),('不是国际服，是日服。','jp'),('不是日服，是国际服。','intl'))
         for seq,(question,server) in enumerate(turns,1):
             if seq==2:
                 # The scope candidate and one retrieval tool fit this window.
@@ -10620,11 +10622,19 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requested_server(chat_query_question('我朋友玩的是国际服，我想问日服：留影算乐队评价吗？')),'jp')
 
     def test_requested_server_distinguishes_rejected_region_from_a_comparison(self):
-        from ournotes_bot.natural_query.native_tools import requested_server, personal_play_server
-        for text,expected in (('不是日服，我问的是国际服','intl'),('并非 intl，我指的是 JP','jp'),
-                              ('我指的是国际服','intl'),('日服与国际服的留影都算吗？','common')):
+        from ournotes_bot.natural_query.native_tools import requested_server, personal_play_server, knowledge_server_correction
+        for text,expected,correction in (
+                ('不是日服，我问的是国际服','intl','intl'), ('并非 intl，我指的是 JP','jp','jp'),
+                ('我指的是国际服','intl','intl'), ('不是日服，是国际服。','intl','intl'),
+                ('并非台服，而是日服。','jp','jp'), ('我想比较日服和国际服','common',None),
+                ('日服与国际服的留影都算吗？','common',None),
+                ('不是日服，是国际服。那我想问蓝色齿轮要什么材料？','intl',None),
+                ('不是日服，是国际服。但我想比较日服和国际服。','common',None),
+                ('不是日服，是国际服。但我还想比较这两个服。','common',None),
+                ('不是日服，是国际服。不用比较这两个服。','intl',None)):
             with self.subTest(text=text):
                 self.assertEqual(requested_server(text),expected)
+                self.assertEqual(knowledge_server_correction(text),correction)
         self.assertEqual(personal_play_server('我玩的是国际服。'),'intl')
         for text in ('我朋友玩国际服','我平时玩国际服','我玩国际服，换个话题。'):
             with self.subTest(text=text):

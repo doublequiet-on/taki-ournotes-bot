@@ -139,10 +139,23 @@ _JP_SERVER = r'(?:日服|\bjp\b)'
 _INTL_SERVER = r'(?:国际服|國際服|台服|臺服|\bintl\b)'
 _OTHER_SERVER = r'(?:港服|韩服|美服|欧服|\b(?:tw|hk|kr|en)\b)'
 _SERVER_TERM = rf'(?:{_JP_SERVER}|{_INTL_SERVER}|{_OTHER_SERVER})'
-# Only a denied region followed by an affirmative personal query loses its scope.
-_QUERY_TARGET = re.compile(
-    rf'(?:(?:不是|并非)\s*{_SERVER_TERM}\s*[，,。；;：:]\s*)?'
-    rf'(?P<affirmed>(?:(?:我|本人)?(?:(?:问|指|说)的是|(?:想|要)问)|(?:我|本人)问)\s*(?P<region>{_SERVER_TERM}))', re.I)
+_ASK_TARGET = r'(?:(?:我|本人)?(?:(?:问|指|说)的是|(?:想|要)问)|(?:我|本人)问)'
+_QUERY_TARGET = re.compile(rf'{_ASK_TARGET}\s*(?P<region>{_SERVER_TERM})', re.I)
+# A bare copula can affirm a region only as the second half of a correction.
+_DENIED_PAIR = re.compile(
+    rf'(?<!是)(?:不是|并非)\s*{_SERVER_TERM}\s*[，,。；;：:]?\s*'
+    rf'(?:而?是|{_ASK_TARGET})\s*(?P<region>{_SERVER_TERM})', re.I)
+_BOTH = r'(?:这|那)?两(?:个)?(?:服务器|区服|服(?!务))'
+_COMPARE_PAIR = re.compile(
+    rf'(?P<negated>不(?:想|要|用|必)?)?(?:比较|对比)\s*{_BOTH}|{_BOTH}(?:有(?:什么)?区别|一样吗)')
+
+
+def _affirmed_scope(pair):
+    # An explicit comparison in the next clause can refer back to the named pair.
+    tail = pair.string[pair.end():].lstrip(' \t\r\n，,。；;：:')
+    clause = re.split(r'[,，。;；!?！？\n]', tail, maxsplit=1)[0]
+    comparison = _COMPARE_PAIR.search(clause)
+    return pair[0] if comparison and not comparison['negated'] else pair['region']
 
 
 def _supported_server(text):
@@ -152,7 +165,7 @@ def _supported_server(text):
 
 
 def requested_server(question):
-    question=_QUERY_TARGET.sub(r'\g<affirmed>',question)
+    question = _DENIED_PAIR.sub(_affirmed_scope, question)
     require(not re.search(_OTHER_SERVER,question,re.I),'knowledge_server_unsupported')
     # An explicitly forbidden substitute is not a requested second region.
     region_question=re.sub(r'(?:不能|不要|不可|别)用(?:日服|国际服|國際服|台服|臺服)(?:资料|公告)?(?:代替|替代)', '', question)
@@ -185,15 +198,12 @@ def knowledge_server_correction(question):
                     r'[\s，,。；;：:！!]*(?:其实)?', question)
     clause = question[lead.end():] if lead else question.strip()
     declaration = _PLAY_SERVER.match(clause)
-    if lead and declaration and declaration['speaker'] in ('我', '本人'):
-        region = declaration['region']
-    else:
+    if not (lead and declaration and declaration['speaker'] in ('我', '本人')):
         if declaration:
             clause = clause[declaration.end():].lstrip(' \t\r\n，,。；;！!')
-        declaration = _QUERY_TARGET.match(clause)
+        declaration = _DENIED_PAIR.match(clause) or _QUERY_TARGET.match(clause)
         if not declaration:
             return None
-        region = declaration['region']
     tail = clause[declaration.end():].strip(' \t\r\n，,。；;：:！!？?')
     # Inherit a topic only when the entire follow-up can be read without a new subject.
     tail = re.sub(r'^(?:那(?:么)?|所以)?(?:我|本人)(?:还|也)?(?:想|要)问[\s，,：:]*', '', tail)
@@ -201,7 +211,7 @@ def knowledge_server_correction(question):
             r'(?:那(?:么)?|所以)?(?:我|这样|这种情况|刚才那(?:个|条))?(?:也|还|仍然|同样)?'
             r'(?:算(?:不算|数)?|适用|一样|相同|可以|行|怎么算|怎么办)(?:吗|呢|么)?', tail):
         return None
-    return _supported_server(region)
+    return _supported_server(declaration['region'])
 
 
 def chat_background_only(question, scoped):
