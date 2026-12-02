@@ -4671,6 +4671,57 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(agent.entity_valid(work))
         self.assertFalse(self.backend.lookup(plan['request_id'],'e1')['send_allowed'])
 
+    async def check_song_field_probes(self, *, replace_notes):
+        from copy import deepcopy
+        from ournotes_bot.sources.haneoka.catalog import CatalogRepository
+
+        snapshot = json.loads((Path(__file__).parent / 'fixtures/haneoka_catalog.json').read_bytes())['snapshot']
+        checked_at = snapshot['fetched_at']
+        self.repo.data_source = 'haneoka'
+        del self.repo.current_query_view  # Use the real request-local verification path.
+        source = CatalogRepository(self.repo.cache_file, clock=lambda: checked_at)
+        self.repo._catalog_repository = source
+        source.saved = deepcopy(snapshot)
+        source.probe_identities = Mock(return_value=snapshot['identities'])
+        source._collect = Mock(side_effect=lambda: deepcopy(snapshot))
+        self.repo.load(refresh=True)
+
+        def read(field):
+            return self.result(calls=(self.call('read_entity_fields', entity_refs=['song:100014'],
+                                                fields=[field], difficulty='EXPERT'),))
+
+        fields = []
+        async def respond(profile, body, **kwargs):
+            nonlocal checked_at
+            outputs = [json.loads(row['content']) for row in body['messages'] if row['role'] == 'tool']
+            if not outputs:
+                return read('level')
+            fields.append(outputs[-1]['data']['items'][0]['fields'])
+            if len(fields) == 1:
+                if replace_notes:
+                    chart = next(c for c in snapshot['documents']['jp']['songs']['100014']['difficulty']
+                                 if c['difficultyName'] == 'expert')
+                    chart['noteCount'] = 999
+                    source.load(refresh=True)
+                else:
+                    checked_at += 1
+                return read('notes')
+            return self.result('砂寸奏的 EXPERT 有 725 个 Note。')
+
+        self.client.request.side_effect = respond
+        plan, _ = await self.prepare_native('/聊 砂寸奏的 EXPERT 等级和 Note 数是多少？')
+        return plan['parts'][0], fields
+
+    async def test_song_field_probes_one_second_apart(self):
+        part, fields = await self.check_song_field_probes(replace_notes=False)
+        self.assertEqual(part['business_status'], 'success')
+        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}, {'notes': {'EXPERT': 725}}])
+
+    async def test_song_field_probes_reject_same_release_replacement(self):
+        part, fields = await self.check_song_field_probes(replace_notes=True)
+        self.assertEqual(part['business_status'], 'query_source_changed')
+        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}])
+
     async def test_research_does_not_mix_current_view_versions_between_tools(self):
         from copy import copy
         self.catalog()
