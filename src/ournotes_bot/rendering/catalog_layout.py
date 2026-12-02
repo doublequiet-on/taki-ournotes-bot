@@ -403,10 +403,9 @@ def _render_memory_list(cards, query, locale, load,notice=''):
 def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice=''):
     cards=ordered(cards)
     if not cards:return (),cards,()
-    support=isinstance(cards[0],SupportCard)
-    if support:
+    if isinstance(cards[0],SupportCard):
         return _render_memory_list(cards, query, locale, load,notice)
-    # Approved member-list growth V3 and SNAP-list V4, rendered at 2x scale.
+    # Approved member-list growth V3, rendered at 2x scale.
     # The left person gutter and each attribute's own row are intentional.
     default_pitch,artw,arth=256,192,192
     left=264
@@ -423,8 +422,8 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='')
     authored_live = locale == 'zh' and any(
         'liveSkill' in card.catalog.get('member_list_skill_copy', {}) for card in cards
     )
-    duration=next(iter(durations)) if len(durations)==1 and not support and not authored_live else None
-    target=next(iter(targets)) if len(targets)==1 and not support else None
+    duration=next(iter(durations)) if len(durations)==1 and not authored_live else None
+    target=next(iter(targets)) if len(targets)==1 else None
 
     def measured_summaries(card, textw):
         for label, color, text in summaries(card, locale, shared_duration=duration, shared_target=target):
@@ -436,20 +435,9 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='')
     requested_bands={normalize(name) for name in bands}
     selected_bands={ident for card in cards for ident,name in zip(card.catalog.get('band_ids',()),card.catalog.get('bands',())) if normalize(name) in requested_bands}
     groups=defaultdict(list)
-    group_people={}
     for card in cards:
         related=card.catalog.get('people',[])
-        if support:
-            if related:
-                related=tuple(sorted(related,key=lambda p:(p.get('band') or 999,p.get('order') if p.get('order') is not None else 999,p['id'])))
-                key=(0,tuple((p.get('band') or 999,p.get('order') if p.get('order') is not None else 999,p['id']) for p in related))
-            else:
-                names=sorted(set(card.characters or (card.character,)),key=lambda n:normalize(character_identity(n)))
-                related=tuple({'name':{locale:name}} for name in names)
-                key=(1,tuple(normalize(character_identity(name)) for name in names))
-            groups[key].append(card)
-            group_people[key]=related
-        elif related:
+        if related:
             for p in related:
                 if (not selected or p['id'] in selected) and (selected or not selected_bands or p.get('band') in selected_bands):
                     key=(p.get('band') or 999,p.get('order') if p.get('order') is not None else 999,p['id'])
@@ -458,8 +446,8 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='')
             groups[person_key(card)].append(card)
     rows=[];records=[]
     for key,group in sorted(groups.items()):
-        related=group_people[key] if support else (people.get(key[2],{'name':{locale:group[0].character}}),)
-        headings,heading_height=group_headings(related,locale,group[0].character)
+        related=(people.get(key[2],{'name':{locale:group[0].character}}),)
+        headings,_=group_headings(related,locale,group[0].character)
         attributes=defaultdict(list)
         for card in sorted(group,key=lambda c:(c.card_type,RARITIES.get(c.rarity,9),c.id)):
             attributes[card.card_type].append(card)
@@ -484,14 +472,13 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='')
                 heights=[max((len(t[i][2]) if i<len(t) else 0 for t in texts),default=1)*skill_step+skill_gap
                          for i in range(slots)]
                 offsets=tuple(sum(heights[:i]) for i in range(slots))
-                content_height=(224 if support else 254)+sum(heights)+36
-                if support:content_height=max(content_height,heading_height+16)
+                content_height=254+sum(heights)+36
                 rows.append(CardRow(items,headings,first,offsets,texts,content_height+(36 if first else 0),pitch))
                 first=False
     unique_count=len(cards)
     cards=tuple(records)
-    width=max(1168 if support else 568,left+max(len(r.cards)*r.pitch for r in rows)+(44 if support else 48))
-    title=ui_label('留影卡列表',locale) if support else ui_label('角色卡列表',locale)
+    width=max(568,left+max(len(r.cards)*r.pitch for r in rows)+48)
+    title=ui_label('角色卡列表',locale)
     title_lines=lines(title,width-112,80,True)
     title_extra=(len(title_lines)-1)*96
     query_label=f'{query or ui_label("全部",locale)} · {unique_count} '+ui_label('张',locale)
@@ -546,8 +533,8 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='')
                             c.text(cx,y+top+(152 if side==96 else 120)+n*(44 if side==96 else 38),line,size,bold=True,align='center')
                 for col,((index,card),text) in enumerate(zip(row.cards,row.texts)):
                     x=left+col*row.pitch;card_face(c,card,x,y+8,artw,arth,cached)
-                    c.text(x,y+(202 if support else 230),f'ID {card.id}',30 if support else 32,MUTED)
-                    base=y+(224 if support else 254)
+                    c.text(x,y+230,f'ID {card.id}',32,MUTED)
+                    base=y+254
                     for i,(label,color,wrapped) in enumerate(text):
                         cy=base+row.offsets[i]+12
                         c.text(x,cy,ui_label(label,locale),skill_font,color,True)

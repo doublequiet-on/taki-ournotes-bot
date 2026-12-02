@@ -34,7 +34,7 @@
 
 ## 内部、兼容与已移除
 
-_image_reply是兼容预览helper，线上使用_prepare_reply；render_catalog与_canvas/_draw_score等是内部函数，不另算模板。歌曲分数表已移除，活动排名表保留。Haneoka配队器不属于Taki输出。
+当前画廊的命令预览和正式查询共用 `application.replies.prepare_reply`。render_catalog与_canvas/_draw_score等是内部函数，不另算模板。歌曲分数表已移除，活动排名表保留。Haneoka配队器不属于Taki输出。
 
 当前分页16条。续查30条上限针对可见选择；总结果30/31均分页，不能声称测试到31个可见选择。导出这些集合所有页，manifest记录真实context.visible。
 

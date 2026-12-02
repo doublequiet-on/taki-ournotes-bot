@@ -152,7 +152,6 @@ from ...application.replies import (
     prepare_commands,
     image_from_result as _image_from_result,
     easter_egg_reply as _easter_egg_reply,
-    image_reply as _image_reply,
     prepare_reply as _prepare_reply,
     prepare_followup as _prepare_followup,
     visual_asset as _visual_asset,

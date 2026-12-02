@@ -558,26 +558,6 @@ def _captured_query(repository, *, enabled=True):
         yield capture() if enabled else repository
 
 
-def image_reply(content: str, repository: SongRepository, ai_parser: LocalQueryParser | None = None) -> bytes | None:
-    """Compatibility helper for local previews; live replies use prepare_reply."""
-    infographic = infographic_reply(content)
-    if infographic is not None:
-        return infographic.image
-    with _captured_query(repository, enabled=not is_ai_request(content)) as view:
-        return _image_reply(content, view, ai_parser)
-
-
-def _image_reply(content, repository, ai_parser):
-    easter_egg = easter_egg_reply(content)
-    if easter_egg is not None:
-        return easter_egg.image
-    if ai_parser and is_ai_request(content):
-        _, result = ai_parser.answer_with_plan(content, repository)
-    else:
-        result = resolve_command(content, repository)
-    return image_from_result(result, repository, locale_for(content))
-
-
 def prepare_reply(content: str, repository: SongRepository,
                    ai_parser: LocalQueryParser, *, log_content: bool = True, outcome=None,
                    catalog_before=None) -> PreparedReply | None:
