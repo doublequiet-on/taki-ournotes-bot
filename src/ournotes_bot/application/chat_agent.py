@@ -23,7 +23,7 @@ from ..domain.story import StoryError
 from ..domain.chat_images import ImageError, MAX_TOTAL_BYTES
 from ..sources.activity_infographic_store import ActivityInfographicStore
 from ..sources.chat_images import ImageLoader,ImageCache,SentQueryImages
-from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only, knowledge_server_correction
+from ..natural_query.native_tools import TOOLS, Tool, enum, obj, string, validate_call, execute, scope_for, scope_mentions, requested_server, chat_query_question, chat_background_only, knowledge_server_correction, personal_play_server
 from ..natural_query.query_validation import EntityEvidence
 from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
@@ -1452,6 +1452,11 @@ class ChatAgent:
                 scoped_question=_REGION_NAME[work.knowledge_correction]+' '+scoped_question
                 scope_note=(f'玩家将上一条资料问题的区服更正为{_REGION_NAME[work.knowledge_correction]}。'
                             '用 knowledge_search 按新服重查原问题，日期和版本按本轮确认的范围处理。')
+            elif (play_server:=personal_play_server(user_question)) and play_server!=saved_scope[1].server:
+                # This may just be small talk. Only a model-selected follow-up can bind it to the prior lookup.
+                work.knowledge_scope_at_start=saved_scope
+                scope_note=('玩家提到自己的游玩区服。若承接刚才的资料问题，用 knowledge_search 按玩家的区服重查原题；'
+                            '单纯分享游玩情况则正常接话。')
         if scope_note:prompt+='\n'+scope_note
         if work.proactive is None or getattr(work,'continuation',False):prompt+=RESEARCH_SEMANTICS
         staged=work.proactive is not None and work.model_snapshot.profile.wire_profile=='openai-responses-v1'
@@ -2613,6 +2618,9 @@ class ChatAgent:
                 source_question = (meta_question or question) if evidence_route in _JUST_EVIDENCE else question
                 scope_question=chat_query_question(source_question)
                 background_only=chat_background_only(source_question,scope_question)
+                if (background_only and not work.knowledge_correction and work.proactive is None
+                        and work.knowledge_scope_at_start is not None):
+                    work.knowledge_correction=requested_server(source_question)
                 if work.knowledge_correction:
                     scope_question=_REGION_NAME[work.knowledge_correction]+' '+scope_question
                     background_only=False

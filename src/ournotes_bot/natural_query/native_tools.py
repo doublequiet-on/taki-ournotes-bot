@@ -135,25 +135,47 @@ def validate_call(call,registry=None):
     return tool,args
 
 
+_JP_SERVER = r'(?:日服|\bjp\b)'
+_INTL_SERVER = r'(?:国际服|國際服|台服|臺服|\bintl\b)'
+_OTHER_SERVER = r'(?:港服|韩服|美服|欧服|\b(?:tw|hk|kr|en)\b)'
+_SERVER_TERM = rf'(?:{_JP_SERVER}|{_INTL_SERVER}|{_OTHER_SERVER})'
+# Only a denied region followed by an affirmative personal query loses its scope.
+_QUERY_TARGET = re.compile(
+    rf'(?:(?:不是|并非)\s*{_SERVER_TERM}\s*[，,。；;：:]\s*)?'
+    rf'(?P<affirmed>(?:我|本人)?(?:(?:问|指|说)的是|(?:想|要)问)\s*(?P<region>{_SERVER_TERM}))', re.I)
+
+
+def _supported_server(text):
+    jp=bool(re.search(_JP_SERVER,text,re.I))
+    intl=bool(re.search(_INTL_SERVER,text,re.I))
+    return 'common' if jp and intl else 'intl' if intl else 'jp' if jp else None
+
+
 def requested_server(question):
-    require(not re.search(r'港服|韩服|美服|欧服|\b(?:tw|hk|kr|en)\b',question,re.I),'knowledge_server_unsupported')
+    question=_QUERY_TARGET.sub(r'\g<affirmed>',question)
+    require(not re.search(_OTHER_SERVER,question,re.I),'knowledge_server_unsupported')
     # An explicitly forbidden substitute is not a requested second region.
     region_question=re.sub(r'(?:不能|不要|不可|别)用(?:日服|国际服|國際服|台服|臺服)(?:资料|公告)?(?:代替|替代)', '', question)
-    jp=bool(re.search(r'日服|\bjp\b',region_question,re.I))
-    intl=bool(re.search(r'国际服|國際服|台服|臺服|\bintl\b',region_question,re.I))
-    return 'common' if jp and intl else 'intl' if intl else 'jp' if jp else None
+    return _supported_server(region_question)
 
 
 _PLAY_SERVER = re.compile(
     r'(?P<speaker>(?:我(?:的)?|他(?:的)?|她(?:的)?)?(?:朋友|同学|室友)|我|本人|他|她)'
-    r'(?:平时|主要|一直|现在)?(?:玩的是|在玩|玩|在|是)\s*'
-    r'(?P<region>日服|国际服|國際服|台服|臺服|港服|韩服|美服|欧服|\b(?:jp|intl|tw|hk|kr|en)\b)'
+    r'(?P<when>平时|主要|一直|现在)?(?:玩的是|在玩|玩|在|是)\s*'
+    rf'(?P<region>{_SERVER_TERM})'
     r'(?:的?玩家)?(?=\s*(?:[，,。；;！!？?、]|\n|$))', re.I)
 
 
 def chat_query_question(question):
     """Separate the player's or a friend's background from the requested server."""
     return _PLAY_SERVER.sub('', question).strip()
+
+
+def personal_play_server(question):
+    statement = _PLAY_SERVER.fullmatch(question.strip(' \t\r\n，,。！!'))
+    if statement and statement['speaker'] in ('我', '本人') and statement['when'] in (None,'现在'):
+        return _supported_server(statement['region'])
+    return None
 
 
 def knowledge_server_correction(question):
@@ -166,29 +188,27 @@ def knowledge_server_correction(question):
     if lead and declaration and declaration['speaker'] in ('我', '本人'):
         region = declaration['region']
     else:
-        declaration = re.match(r'(?:我|本人)?(?:问|指|说)的是\s*(日服|国际服|國際服|台服|臺服|\bjp\b|\bintl\b)', clause, re.I)
+        if declaration:
+            clause = clause[declaration.end():].lstrip(' \t\r\n，,。；;！!')
+        declaration = _QUERY_TARGET.match(clause)
         if not declaration:
             return None
-        region = declaration[1]
+        region = declaration['region']
     tail = clause[declaration.end():].strip(' \t\r\n，,。；;：:！!？?')
     # A named request for another server or a fresh question takes precedence
     # over the correction. An elliptical continuation may keep the old topic.
     if tail and (not re.match(r'(?:那(?:么)?[我也还没能会是要这怎有不]|这样|这种|所以|也|还|同样|刚才)', tail)
                  or re.search(r'另外|另问|换(?:一个|个)?(?:话题|问题)|再问一[个句]|顺便问', tail)):
         return None
-    if re.search(r'日服|国际服|國際服|台服|臺服|港服|韩服|美服|欧服|\b(?:jp|intl|tw|hk|kr|en)\b', tail, re.I):
+    if re.search(_SERVER_TERM, tail, re.I):
         return None
-    if re.fullmatch(r'日服|jp', region, re.I):
-        return 'jp'
-    if re.fullmatch(r'国际服|國際服|台服|臺服|intl', region, re.I):
-        return 'intl'
-    return None
+    return _supported_server(region)
 
 
 def chat_background_only(question, scoped):
     """A personal background must not override any remaining server condition."""
     return (scoped != question and not re.search(
-        r'日服|国际服|國際服|台服|臺服|港服|韩服|美服|欧服|\b(?:jp|intl|tw|hk|kr|en)\b',scoped,re.I))
+        _SERVER_TERM,scoped,re.I))
 
 
 def scope_mentions(question):
