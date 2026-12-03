@@ -811,8 +811,8 @@ class ChatAgent:
                                                status='addressed_context',messages=len(rows))
         return combined
 
-    def initial_context(self,work,messages,tools):
-        """Trim complete old exchanges before the function transcript starts."""
+    def initial_context(self,work,messages,tools,*,compact_tools=None):
+        """Fit mandatory content first. Update optional tool schemas in place before trimming history."""
         protected={work.request.message_id}
         protected.update(row.message_id for row in work.chat_additions)
         if work.proactive is not None:
@@ -835,8 +835,15 @@ class ChatAgent:
         mandatory=[message for message in messages if required(message)]
         minimum=self.runtime.input_bound(work,mandatory,tools)
         maximum=work.model_snapshot.profile.max_input_tokens
+        if minimum>maximum and compact_tools is not None:
+            work.chat_context_cuts.add('input_limit')
+            for candidate in (compact_tools, []):
+                tools[:] = candidate
+                minimum=self.runtime.input_bound(work,mandatory,tools)
+                if minimum<=maximum:break
         if minimum>maximum:
-            self.proactive.trace(work,'error',status='model_input_too_large',
+            backend=self.runtime.backend
+            backend.diagnostics.chat_event(work.request.request_id,'error',backend.clock(),status='model_input_too_large',
                 input_required=min(minimum,10**6),input_limit=maximum,
                 system_bytes=min(sum(len(m['content'].encode()) for m in mandatory if m['role']=='system'),10**6),
                 tool_bytes=min(len(json.dumps(tools,ensure_ascii=False,separators=(',',':')).encode()),10**6),
@@ -1752,7 +1759,14 @@ class ChatAgent:
                 obj({'query':string(160)},('query',)),'web')
         initial_tools = [] if force_final or local_answer or local_activity or story_fact or just_evidence or draw_guarantee else (
             [registry[lookup].wire()] if lookup else [tool.wire() for tool in registry.values()])
-        messages=self.initial_context(work,messages,initial_tools)
+        if (self.named_group_turn(work) and quote_images and initial_tools
+                and not (lookup or route or work.chat_task.goal or chat_needs_evidence(user_question))):
+            compact_tools=[tool.wire() for tool in registry.values() if tool.kind!='research']
+            messages=self.initial_context(work,messages,initial_tools,compact_tools=compact_tools)
+            names=[tool['function']['name'] for tool in initial_tools]
+            registry={name:registry[name] for name in names}
+        else:
+            messages=self.initial_context(work,messages,initial_tools)
         if observed_quote and not local_activity:
             messages=self.with_addressed_context(work,messages,initial_tools,quoted_source=observed_quote)
         elif (work.addressed_background and explicit_text and not (route or mechanic or has_quote

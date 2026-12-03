@@ -6093,6 +6093,7 @@ class ChatImageIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             plan,attempts=await self.prepare_native('taki你如何评价')
         self.assertEqual(len(attempts),1)
         self.assertEqual(plan['parts'][0]['business_status'],'success')
+        self.assertIn('research_task', {tool['name'] for tool in bodies[0]['tools']})
         images=[item for item in bodies[0]['input'] if isinstance(item.get('content'),list)
                 and any(part['type']=='input_image' for part in item['content'])]
         self.assertEqual(len(images),1)
@@ -6114,6 +6115,64 @@ class ChatImageIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(agent.store.recent(Request_scope()),[])
         self.assertIsNone(agent.store.db.execute('SELECT 1 FROM runs').fetchone())
         self.assertIsNone(agent.store.db.execute('SELECT 1 FROM chat_projection_history').fetchone())
+
+    async def test_named_quoted_image_budget_keeps_pixels_and_omits_optional_tools(self):
+        import base64
+        from ournotes_bot.application.chat_capabilities import VisionCapability
+        self.backend.model_runtime.capabilities.vision.return_value = VisionCapability(4096, 'high', 'fixture')
+        quoted, self.attachments = self.attachments, []
+        bodies = self.capture_native_bodies()
+        self.client.request.return_value = self.result('我看到了。')
+        raw = {**self.request('native1', 1), 'quote_hint': 'image', 'quoted_attachments': quoted}
+        self.snapshot = replace(self.snapshot, profile=replace(self.snapshot.profile, max_input_tokens=28000))
+        with patch.object(self, 'request', return_value=raw):
+            plan, attempts = await self.prepare_native('taki你觉得画面好看吗')
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        self.assertEqual(len(attempts), 1)
+        tool_names = {tool['name'] for tool in bodies[0].get('tools', [])}
+        self.assertNotIn('research_task', tool_names)
+        self.assertNotIn('read_entity_fields', tool_names)
+        pixels = [part for item in bodies[0]['input'] if isinstance(item.get('content'), list)
+                  for part in item['content'] if part['type'] == 'input_image']
+        self.assertEqual(len(pixels), 1)
+        self.assertEqual(pixels[0]['image_url'], 'data:image/png;base64,' + base64.b64encode(self.image.data).decode())
+        self.assertIn('你觉得画面好看吗', str(bodies[0]['input']))
+        self.assertIn('input_limit', self.backend.works[plan['delivery_id']].chat_context_cuts)
+
+    async def test_named_quoted_image_over_minimum_records_requested_budget(self):
+        from ournotes_bot.application.chat_capabilities import VisionCapability
+        self.backend.model_runtime.capabilities.vision.return_value = VisionCapability(4096, 'high', 'fixture')
+        quoted, self.attachments = self.attachments, []
+        self.snapshot = replace(self.snapshot, profile=replace(self.snapshot.profile, max_input_tokens=12000))
+        raw = {**self.request('native1', 1), 'quote_hint': 'image', 'quoted_attachments': quoted}
+        with patch.object(self, 'request', return_value=raw):
+            plan, attempts = await self.prepare_native('taki你觉得画面好看吗')
+        self.assertEqual(plan['parts'][0]['business_status'], 'model_input_too_large')
+        self.assertFalse(attempts)
+        self.client.request.assert_not_awaited()
+        events = self.backend.diagnostics.read(raw['request_id'])['chat_events']
+        [detail] = [event['data'] for event in events if event['kind'] == 'error'
+                    and event['data'].get('status') == 'model_input_too_large']
+        self.assertEqual(detail['input_limit'], 12000)
+        self.assertGreater(detail['input_required'], detail['input_limit'])
+        self.assertEqual(detail['input_images'], 1)
+        self.assertGreater(detail['system_bytes'], 0)
+
+    async def test_named_quoted_fact_question_retains_evidence_tools_at_limit(self):
+        from ournotes_bot.application.chat_capabilities import VisionCapability
+        self.backend.model_runtime.capabilities.vision.return_value = VisionCapability(4096, 'high', 'fixture')
+        quoted, self.attachments = self.attachments, []
+        self.snapshot = replace(self.snapshot, profile=replace(self.snapshot.profile, max_input_tokens=28000))
+        raw = {**self.request('native1', 1), 'quote_hint': 'image', 'quoted_attachments': quoted}
+        with patch.object(self, 'request', return_value=raw):
+            plan, attempts = await self.prepare_native('taki这幅画的作者是谁')
+        self.assertEqual(plan['parts'][0]['business_status'], 'model_input_too_large')
+        self.assertFalse(attempts)
+        self.client.request.assert_not_awaited()
+        events = self.backend.diagnostics.read(raw['request_id'])['chat_events']
+        [detail] = [event['data'] for event in events if event['kind'] == 'error'
+                    and event['data'].get('status') == 'model_input_too_large']
+        self.assertGreater(detail['tool_bytes'], 2)
 
     async def test_translation_of_the_same_direct_and_quoted_image_keeps_the_same_pixels(self):
         original=self.attachments
