@@ -406,18 +406,56 @@ class LinuxBackend:
             raise Deferred("invalid_main_sha")
         return sha
 
+    @staticmethod
+    def _main_checks_run(run: dict, commit: str) -> bool:
+        return (isinstance(run, dict) and run.get("head_sha") == commit and run.get("head_branch") == "main"
+                and run.get("event") == "push" and run.get("name") == "Checks"
+                and run.get("path") == ".github/workflows/checks.yml")
+
+    def _sole_ci_run(self, commit: str, candidate: dict) -> dict:
+        # GitHub creates a separate check suite for each workflow run.
+        suites = self._json(API + f"/commits/{commit}/check-suites?per_page=2")
+        rows = suites.get("check_suites")
+        if type(suites.get("total_count")) is not int or suites["total_count"] != 1 or not isinstance(rows, list) or len(rows) != 1:
+            raise Deferred("ci_missing")
+        suite = rows[0]
+        if (not isinstance(suite, dict) or suite.get("id") != candidate["check_suite_id"]
+                or suite.get("head_sha") != commit or suite.get("head_branch") != "main"
+                or (suite.get("repository") or {}).get("full_name") != REPO
+                or (suite.get("app") or {}).get("slug") != "github-actions"):
+            raise Deferred("ci_missing")
+        current = self._json(API + f"/actions/runs/{candidate['id']}")
+        if (not self._main_checks_run(current, commit)
+                or (current.get("repository") or {}).get("full_name") != REPO
+                or (current.get("head_repository") or {}).get("full_name") != REPO
+                or any(current.get(k) != candidate[k] for k in ("id", "check_suite_id", "workflow_id", "run_number"))
+                or type(current.get("run_attempt")) is not int or current["run_attempt"] <= 0
+                or (current.get("status"), current.get("conclusion")) != (suite.get("status"), suite.get("conclusion"))):
+            raise Deferred("ci_missing")
+        return current
+
     def check_ci(self, commit: str) -> None:
         self._published_ci_run = None
         if not SHA_RE.fullmatch(commit):
             raise Rejected("invalid_commit")
         result = self._json(API + "/actions/workflows/checks.yml/runs?branch=main&event=push&head_sha=" + commit + "&per_page=100")
-        runs = [run for run in result.get("workflow_runs", []) if
-                run.get("head_sha") == commit and run.get("head_branch") == "main"
-                and run.get("event") == "push" and run.get("name") == "Checks"
-                and run.get("path") == ".github/workflows/checks.yml"]
-        if not runs:
+        runs = [run for run in result.get("workflow_runs", []) if self._main_checks_run(run, commit)]
+        candidate = None
+        if runs:
+            run = max(runs, key=lambda value: (value.get("run_number", 0), value.get("run_attempt", 0)))
+        elif type(result.get("total_count")) is int and result["total_count"] == 0 and result.get("workflow_runs") == []:
+            recent = self._json(API + "/actions/workflows/checks.yml/runs?per_page=10")
+            matches = [r for r in recent.get("workflow_runs", []) if self._main_checks_run(r, commit)]
+            if len(matches) != 1:
+                raise Deferred("ci_missing")
+            candidate = matches[0]
+            if ((candidate.get("repository") or {}).get("full_name") != REPO
+                    or any(type(candidate.get(k)) is not int or candidate[k] <= 0
+                           for k in ("id", "check_suite_id", "workflow_id", "run_number"))):
+                raise Deferred("ci_missing")
+            run = self._sole_ci_run(commit, candidate)
+        else:
             raise Deferred("ci_missing")
-        run = max(runs, key=lambda value: (value.get("run_number", 0), value.get("run_attempt", 0)))
         if run.get("status") != "completed":
             raise Deferred("ci_pending")
         if run.get("conclusion") != "success":
@@ -441,6 +479,11 @@ class LinuxBackend:
 
         if not all(succeeded(name) for name in required_jobs):
             raise Rejected("ci_required_job_failed")
+        if candidate is not None:
+            current = self._sole_ci_run(commit, candidate)
+            if (current["run_attempt"] != attempt or current.get("status") != "completed"
+                    or current.get("conclusion") != "success"):
+                raise Deferred("ci_pending")
         if succeeded("publish-linux-bundle"):
             self._published_ci_run = (commit, run_id)
 

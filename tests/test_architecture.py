@@ -150,7 +150,6 @@ class ArchitectureTests(unittest.TestCase):
     def test_updaters_reject_failed_workflow_before_named_jobs(self):
         # Architecture adds matrix jobs outside Linux's historical fixed list.
         # Both existing controllers must reject the failed overall workflow.
-        from types import SimpleNamespace
         from unittest.mock import Mock
         from deploy.linux_backend import LinuxBackend, Rejected
         from scripts.update_bot import ci_passed
@@ -160,7 +159,9 @@ class ArchitectureTests(unittest.TestCase):
                "name": "Checks", "path": ".github/workflows/checks.yml", "run_number": 1,
                "run_attempt": 1, "status": "completed", "conclusion": "failure"}
         get = Mock(return_value={"workflow_runs": [run]})
+        backend = LinuxBackend.__new__(LinuxBackend)
+        backend._json = get
         with self.assertRaisesRegex(Rejected, "ci_failed"):
-            LinuxBackend.check_ci(SimpleNamespace(_json=get), sha)
+            backend.check_ci(sha)
         self.assertEqual(get.call_count, 1, "must reject before looking at the old job list")
         self.assertFalse(ci_passed(sha, get=get))

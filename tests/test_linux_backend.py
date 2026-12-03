@@ -341,6 +341,63 @@ class LinuxBackendTests(unittest.TestCase):
             with self.assertRaisesRegex(Rejected, "ci_required_job_failed"):
                 self.backend.check_ci(B)
 
+    def sole_run_evidence(self):
+        runs, jobs = self.ci_rows()
+        repo = {"full_name": "doublequiet-on/taki-ournotes-bot"}
+        run = dict(runs["workflow_runs"][0], repository=repo, head_repository=repo,
+                   workflow_id=91, check_suite_id=71)
+        suite = {"id": 71, "head_sha": B, "head_branch": "main", "app": {"slug": "github-actions"},
+                 "repository": repo, "status": "completed", "conclusion": "success"}
+        return {"total_count": 0, "workflow_runs": []}, {"workflow_runs": [run]}, {
+            "total_count": 1, "check_suites": [suite]}, run, jobs
+
+    def test_missing_index_uses_only_latest_attempt_from_sole_commit_suite(self):
+        empty, recent, suites, run, jobs = self.sole_run_evidence()
+        current = dict(run, run_attempt=3)
+        publish = dict(jobs["jobs"][0], name="publish-linux-bundle")
+        jobs = {"total_count": len(jobs["jobs"]) + 1, "jobs": jobs["jobs"] + [publish]}
+        with patch.object(self.backend, "_json", side_effect=[empty, recent, suites, current, jobs, suites, current]) as api:
+            self.backend.check_ci(B)
+        self.assertIn("/attempts/3/jobs", api.call_args_list[4].args[0])
+        self.assertEqual(self.backend._published_ci_run, (B, run["id"]))
+
+    def test_missing_index_requires_unambiguous_run_and_stable_attempt(self):
+        empty, recent, suites, run, jobs = self.sole_run_evidence()
+        another_suite = dict(suites, total_count=2, check_suites=suites["check_suites"] * 2)
+        wrong_suite = dict(suites, check_suites=[dict(suites["check_suites"][0], id=72)])
+        wrong_repo = {"full_name": "other/taki-ournotes-bot"}
+        for responses in ([empty, {"workflow_runs": []}], [empty, {"workflow_runs": [run, run]}],
+                          [empty, recent, another_suite], [empty, recent, wrong_suite],
+                          [empty, recent, suites, dict(run, event="pull_request")],
+                          [empty, recent, suites, dict(run, head_sha=A)],
+                          [empty, recent, suites, dict(run, head_branch="side")],
+                          [empty, recent, suites, dict(run, repository=wrong_repo)],
+                          [empty, recent, suites, dict(run, head_repository=wrong_repo)],
+                          [empty, recent, suites, dict(run, workflow_id=92)],
+                          [empty, recent, suites, dict(run, path=".github/workflows/other.yml")],
+                          [empty, recent, suites, run, jobs, another_suite],
+                          [empty, recent, suites, run, jobs, suites, dict(run, run_attempt=3)]):
+            with self.subTest(last=responses[-1]), patch.object(self.backend, "_json", side_effect=responses):
+                with self.assertRaises(Deferred):
+                    self.backend.check_ci(B)
+                self.assertIsNone(self.backend._published_ci_run)
+
+    def test_sole_run_preserves_pending_failure_and_job_gates(self):
+        empty, recent, suites, run, jobs = self.sole_run_evidence()
+        for status, conclusion, error in [("in_progress", None, Deferred), ("completed", "failure", Rejected)]:
+            with self.subTest(status=status):
+                current = dict(run, run_attempt=3, status=status, conclusion=conclusion)
+                suite = dict(suites["check_suites"][0], status=status, conclusion=conclusion)
+                with patch.object(self.backend, "_json", side_effect=[empty, recent, dict(suites, check_suites=[suite]), current]):
+                    with self.assertRaises(error):
+                        self.backend.check_ci(B)
+        for invalid in (dict(jobs, jobs=jobs["jobs"][1:]),
+                        dict(jobs, jobs=[dict(job, head_sha=A) for job in jobs["jobs"]])):
+            with patch.object(self.backend, "_json", side_effect=[empty, recent, suites, run, invalid]):
+                with self.assertRaises(Rejected):
+                    self.backend.check_ci(B)
+                self.assertIsNone(self.backend._published_ci_run)
+
     def test_pending_latest_ci_does_not_fall_back_to_old_green(self):
         runs, _ = self.ci_rows()
         newer = dict(runs["workflow_runs"][0], run_attempt=3, status="in_progress")
