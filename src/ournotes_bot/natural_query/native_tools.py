@@ -75,7 +75,10 @@ for capability in CAPABILITIES.values():
     TOOLS[name]=Tool(name,capability.description+'；条件须保留原句，缺省 page=1。',
                      obj({k:PARAMETERS[k] for k in capability.allowed_parameters}),capability.id)
 TOOLS.update({
-    'site_search':Tool('site_search','在已准入站点查目录候选：Haneoka 固定主资料仅日服；公告支持日服或国际服英文镜像；台服/臺服是intl别称，不代表公告语言是繁中。query只能取原句关键词，无关键词填空；page每次也占一步。公告正文用 notice_view=body（默认），非空关键词唯一命中时直接读正文。只需列表、标题或发布时间时用 index。其他候选可按返回的handle读详情及关联。不能读任意URL、跨服、历史版本、剧情或玩家帖子；明确已有直接查询优先原工具。',
+    'site_search':Tool('site_search',
+        '查 Haneoka 目录与公告。固定目录仅日服，公告支持日服和国际服英文。query取原问关键词，无词填空串。'
+        '公告唯一命中时默认读正文；只查索引用 notice_view=index。可按本轮 handle 读其他详情及关联。'
+        '不读任意URL、历史版本、剧情或玩家帖子，明确已有直接查询优先原工具。',
         obj({'resource':enum(('songs','cards','support_cards','characters','events','gachas','notices')),
              'server':enum(('jp','intl')),'query':string(80),'page':{'type':'integer','minimum':1,'maximum':10},
              'notice_view':enum(('body','index'))},

@@ -20,7 +20,10 @@ def get(path, deadline, fetch):
     if remaining<=0: raise ChartDataError('Haneoka lookup deadline')
     raw,headers=fetch(ORIGIN+path,1_000_000,min(8,remaining))
     need(len(raw)<=1_000_000)
-    return decode_json(raw),headers
+    try:
+        return decode_json(raw), headers
+    except (ValueError, RecursionError) as exc:
+        raise ChartDataError('Invalid Haneoka notice JSON') from exc
 
 
 def verify_catalog(metadata, deadline, fetch=public_get):

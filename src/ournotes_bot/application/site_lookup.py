@@ -64,15 +64,26 @@ class SiteLookup:
         self.operations+=1
         if name == 'site_search':
             result = self.search(args, deadline)
-            if (args['resource'] == 'notices' and args.get('notice_view', 'body') == 'body'
-                    and normalize(args['query']) and result['total_in_snapshot'] == 1 and result['items']):
-                result = self.read_matching_notice(result, deadline)
         else:
             require(name=='site_read' and args['handle'] in self.handles,'query_entity_mismatch')
             result=self.detail(args['handle'],deadline)
         require(time.monotonic()<deadline,'execution_timeout')
-        text=json.dumps(result,ensure_ascii=False,separators=(',',':'))
-        require(sum(map(len,self.evidence))+len(self.evidence)+len(text)<=6000,'model_input_too_large')
+        remaining = 6000 - sum(map(len, self.evidence)) - len(self.evidence)
+        text = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
+        require(len(text) <= remaining, 'model_input_too_large')
+        if (name == 'site_search' and args['resource'] == 'notices' and args.get('notice_view', 'body') == 'body'
+                and normalize(args['query']) and result['total_in_snapshot'] == 1 and result['items']):
+            # Keep the validated index even if the optional second read uses up
+            # the lookup time. The caller still enforces the whole turn deadline.
+            detail = self.read_matching_notice(result['items'][0]['handle'], deadline, remaining)
+            if detail is not None:
+                result, text = detail
+            else:
+                fallback = dict(result, notice_detail_status=self.notice_read_status,
+                                note='已定位公告。正文尚未核实，候选不能证明活动时间、奖励或条件。')
+                fallback_text = json.dumps(fallback, ensure_ascii=False, separators=(',', ':'))
+                if len(fallback_text) <= remaining:
+                    result, text = fallback, fallback_text
         self.evidence.append(text)
         stamp=('版本 '+result['release'] if 'release' in result else '公告采集 '+result['observed_at'])
         note='Haneoka / '+('日服' if result['server']=='jp' else '国际服英文')+' / '+stamp
@@ -137,9 +148,9 @@ class SiteLookup:
                     match_mode='id_exact' if query.isdecimal() else 'substring' if query else 'listing',
                     note='匹配只覆盖本次关键词，不代表相似搜索。候选标题不是正文。多个候选须按用户条件选择或澄清；公告保留源顺序，含置顶，第一条未必发布时间最新。')
 
-    def read_matching_notice(self, candidates, deadline):
+    def read_matching_notice(self, handle, deadline, remaining):
         try:
-            result = self.detail(candidates['items'][0]['handle'], deadline)
+            result = self.detail(handle, deadline)
             require(time.monotonic() < deadline, 'execution_timeout')
         except ChartDataError:
             self.notice_read_status = 'tool_timeout' if time.monotonic() >= deadline else 'source_unavailable'
@@ -148,10 +159,12 @@ class SiteLookup:
                 raise
             self.notice_read_status = 'tool_timeout' if str(exc) == 'execution_timeout' else 'source_unavailable'
         else:
-            self.notice_read_status = 'ok'
-            return result
-        return dict(candidates, notice_detail_status=self.notice_read_status,
-                    note='已定位公告，正文读取未成功。现有证据只有公告索引，正文里的时间、奖励和条件仍需核对。')
+            text = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
+            if len(text) <= remaining:
+                self.notice_read_status = 'ok'
+                return result, text
+            self.notice_read_status = 'model_input_too_large'
+        return None
 
     def detail(self,handle,deadline):
         resource,row=self.handles[handle]

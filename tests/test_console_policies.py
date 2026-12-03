@@ -1759,6 +1759,50 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(notices.read.call_args_list, [unittest.mock.call('jp', deadline), unittest.mock.call('jp', deadline, 71)])
         self.assertIn('https://haneoka.org/jp/ja/announcements/)', site.attribution())
 
+    def test_auto_notice_read_preserves_index_on_bad_json_timeout_or_evidence_limit(self):
+        from datetime import datetime, timezone
+        from urllib.parse import urlsplit
+        from ournotes_bot.application.site_lookup import SiteLookup
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.sources.haneoka.notices import Notices
+
+        now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+        observed = now.isoformat()
+        row = dict(id=87, title='Abracadabra 限时任务', startAt=100, endAt=200, updatedAt=150)
+        common = dict(server='jp', available=True, fetchedAt=observed, actualSourceLocale='ja')
+        for mode, expected in (('invalid_json', 'source_unavailable'), ('timeout', 'tool_timeout'),
+                               ('large_body', 'model_input_too_large')):
+            with self.subTest(mode=mode):
+                tick = 100.0
+                calls = []
+
+                def fetch(url, limit, timeout):
+                    nonlocal tick
+                    path = urlsplit(url).path
+                    calls.append(path)
+                    if path == '/api/v1/announcements':
+                        body = json.dumps(dict(common, announcements=[row])).encode()
+                    elif mode == 'timeout':
+                        tick += timeout
+                        raise ChartDataError('fixture detail exceeded its deadline')
+                    elif mode == 'invalid_json':
+                        body = b'{"unclosed":'
+                    else:
+                        body = json.dumps(dict(common, **row, html='<p>' + '材料' * 750 + '</p>')).encode()
+                    return body, {'x-haneoka-announcement-fetched-at': observed}
+
+                site = SiteLookup(self.repo, 'Abracadabra', notices=Notices(fetch=fetch, clock=now.timestamp))
+                if mode == 'large_body':
+                    site.evidence.append('x' * 5200)
+                with patch('ournotes_bot.application.site_lookup.time.monotonic', side_effect=lambda: tick):
+                    data = json.loads(site.execute('site_search',
+                        dict(resource='notices', server='jp', query='Abracadabra'), 101.0))
+                self.assertEqual(calls, ['/api/v1/announcements', '/api/v1/announcements/87'])
+                self.assertEqual((data['kind'], data['notice_detail_status']), ('candidates', expected))
+                self.assertEqual(data['items'][0]['title'], row['title'])
+                self.assertEqual(site.notice_read_status, expected)
+                self.assertIn('https://haneoka.org/jp/ja/announcements/)', site.attribution())
+
     def test_notice_auto_read_requires_unique_target_and_body_view(self):
         import time
         from ournotes_bot.application.site_lookup import SiteLookup
@@ -1780,6 +1824,25 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['total_in_snapshot'], count)
                 notices.read.assert_called_once_with('jp', deadline)
                 self.assertIsNone(site.notice_read_status)
+
+    def test_quoted_notice_deadline_uses_the_requested_section_and_server(self):
+        from ournotes_bot.application.notice_deadline import quoted_notice_deadline, quoted_notice_end
+
+        target = quoted_notice_deadline('什么时候截止？', '國際服《臨時公演》的限時任務記得做')
+        self.assertEqual((target.server, target.query, target.mission), ('intl', '臨時公演', True))
+        self.assertIsNone(quoted_notice_deadline('你觉得呢？', '日服《临时公演》的限时任务记得做'))
+        self.assertIsNone(quoted_notice_deadline('截止时间呢', '学校昨天布置了作业'))
+        target = quoted_notice_deadline('截止时间呢', '《甲》和《乙》的限时任务记得做')
+        self.assertEqual(target.query, '')
+        self.assertEqual(quoted_notice_deadline('截止时间呢', '《1001》的限时任务').query, '')
+        target = quoted_notice_deadline('截止时间呢', '《1001》的限时任务 https://haneoka.org/jp/ja/announcements/87/')
+        self.assertEqual(target.query, '87')
+        fields = dict(title='臨時公演', text_truncated=False,
+                      text='Limited-Time Missions\nMission Period\n2026/12/01 10:00 ～ 2026/12/02 11:00 UTC+8')
+        self.assertEqual(quoted_notice_end(fields, 'intl', mission=True).isoformat(), '2026-12-02T11:00:00+08:00')
+        self.assertIsNone(quoted_notice_end(dict(fields, text=fields['text'].replace(' UTC+8', '')), 'intl', mission=True))
+        login_only = '期間限定ミッション\n詳細はゲーム内をご確認ください\nログインボーナス\n【開催期間】\n2026/12/01 10:00 ～ 2026/12/02 11:00'
+        self.assertIsNone(quoted_notice_end(dict(fields, text=login_only), 'jp', mission=True))
 
     def test_site_evidence_budget_includes_join_separators(self):
         import time
@@ -2842,7 +2905,6 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
     async def test_named_quoted_notice_deadline_reads_body_before_reply(self):
         from datetime import datetime, timezone
         from urllib.parse import parse_qs, urlsplit
-        from ournotes_bot.domain.model_calls import ToolCall
         from ournotes_bot.sources.haneoka.notices import Notices
 
         observed = datetime.fromtimestamp(self.now - 60, timezone.utc).isoformat()
@@ -2860,19 +2922,21 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 payload = dict(common, announcements=[row])
             else:
                 self.assertEqual(parts.path, '/api/v1/announcements/87')
-                html = ('<h2>楽曲配信</h2><p>2027/09/23(木) 00:00</p>'
-                        '<h2>期間限定ミッション</h2><p>2026/10/31(土) 15:00 ～ 2026/12/04(金) 14:59</p>')
+                html = ('<h2>✦ 楽曲配信</h2><p>2027/09/23(木) 00:00</p>'
+                        '<h2>✦ 特別楽曲追加記念 期間限定ミッション</h2><p>【開催期間】</p>'
+                        '<p>2026/10/31(土) 15:00 ～ 2026/12/04(金) 14:59</p>'
+                        '<h2>✦ 別のキャンペーン</h2><p>開催期間</p><p>2026/11/01(日) 15:00 ～ 2026/12/10(木) 14:59</p>')
                 payload = dict(common, **row, html=html)
+                if invalid_detail:
+                    return b'{"incomplete":', {'x-haneoka-announcement-fetched-at': observed}
             return json.dumps(payload, ensure_ascii=False).encode(), {'x-haneoka-announcement-fetched-at': observed}
 
-        reminder = '《Abracadabra》的限时任务别漏了，记得把送的留影卡拿满！'
+        invalid_detail = False
+        reminder = '提醒一下：特别追加联动曲《Abracadabra》的限时活动别漏了，记得把任务做完，送的留影卡拿满！'
         question = 'taki 截止时间呢'
-        args = dict(resource='notices', server='jp', query='Abracadabra')
-        bodies = self.capture_native_bodies()
         self.client.request.side_effect = [
             self.result(reminder),
-            self.result(calls=(ToolCall('notice-search', 'site_search', json.dumps(args)),)),
-            self.result('日服《Abracadabra》留影卡限时任务在 12 月 4 日北京时间 13:59 截止。'),
+            self.result('《Abracadabra》限时任务在 12 月 31 日截止。'),
         ]
         notices = Notices(fetch=fetch, clock=lambda: self.now)
         with patch('ournotes_bot.application.site_lookup.Notices', return_value=notices):
@@ -2883,24 +2947,33 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             quoted = {**self.request('quote-notice', 2), 'quoted_text': initial['parts'][0]['text']}
             with patch.object(self, 'request', return_value=quoted):
                 plan, attempts = await self.prepare_native(question, seq=2)
+            self.assertEqual(attempts, [])
+            self.assertEqual(paths, ['/api/v1/announcements', '/api/v1/announcements/87'])
+            reply = plan['parts'][0]['text']
+            self.assertIn('北京时间 2026 年 12 月 4 日 13:59', reply)
+            self.assertIn('https://haneoka.org/jp/ja/announcements/87/', reply)
+            events = self.backend.diagnostics.read(plan['request_id'])['chat_events']
+            self.assertIn(dict(action='site_read', status='ok', automatic=True),
+                          [event['data'] for event in events if event['kind'] == 'research'])
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
 
-        self.assertEqual(len(attempts), 2)
-        quoted_input = [json.loads(row['content']) for row in bodies[-2]['messages'] if row['role'] == 'user']
-        self.assertTrue(any(reminder in row.get('text', '') and '截止时间呢' in row.get('text', '')
-                            for row in quoted_input))
-        self.assertEqual(paths, ['/api/v1/announcements', '/api/v1/announcements/87'])
-        result = json.loads(next(row['content'] for row in bodies[-1]['messages'] if row['role'] == 'tool'))
-        self.assertEqual(result['data']['kind'], 'detail')
-        self.assertIn('期間限定ミッション\n2026/10/31(土) 15:00 ～ 2026/12/04(金) 14:59',
-                      result['data']['fields']['text'])
-        reply = plan['parts'][0]['text']
-        self.assertIn('12 月 4 日北京时间 13:59', reply)
-        self.assertIn('https://haneoka.org/jp/ja/announcements/87/', reply)
-        events = self.backend.diagnostics.read(plan['request_id'])['chat_events']
-        self.assertIn(dict(action='site_read', status='ok', automatic=True),
-                      [event['data'] for event in events if event['kind'] == 'research'])
-        self.event(plan, 'intent')
-        self.event(plan, 'ack')
+            invalid_detail = True
+            paths.clear()
+            quoted = self.request('quote-notice-reference', 3)
+            quoted.update(trigger='quoted_reply', reference=dict(
+                message_id='accepted-'+initial['request_id'][:8], adapter_profile_version='fixture'))
+            with patch.object(self, 'request', return_value=quoted):
+                failure, attempts = await self.prepare_native('taki 这任务哪天结束？', seq=3)
+            self.assertEqual(attempts, [])
+            self.assertEqual(paths, ['/api/v1/announcements', '/api/v1/announcements/87'])
+            reply = failure['parts'][0]['text']
+            self.assertIn('正文这次没读到', reply)
+            self.assertIn('https://haneoka.org/jp/ja/announcements/)', reply)
+            self.assertNotIn('12 月 31 日', reply)
+            self.event(failure, 'intent')
+            self.event(failure, 'ack')
+        self.client.request.assert_awaited_once()
 
     async def test_chat_meta_grounds_independent_ranking_before_reading_resources(self):
         from ournotes_bot.domain.meta_query import MetaError,MetaSnapshot,MetaSong,MetaSource
