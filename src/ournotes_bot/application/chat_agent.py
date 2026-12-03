@@ -485,7 +485,9 @@ def chat_tools():
     for name in ('site_search','site_read'):
         tools[name]=replace(tools[name],description=(
             '查询已准入的 Haneoka 目录与公告，可改写、翻译检索词。保留用户明确的区服、日期、版本。'
-            '候选不证明正文，使用本轮返回的 handle 连续读取；不支持任意 URL、剧情或联网搜索。'
+            '问公告里写的时间、规则、奖励等细节时，从当前问句或引用里提取具体对象作为关键词，使用 notice_view=body（默认）。'
+            '非空关键词唯一命中时直接返回公告正文；只查公告列表、标题或发布时间时用 index。其他候选可按本轮 handle 续读。'
+            '不支持任意 URL、剧情或联网搜索。'
             if name=='site_search' else '读取本轮返回的 handle，可继续阅读已知关联。'))
     tool=tools['knowledge_search']
     tools[tool.name]=replace(tool,schema=obj({**tool.schema['properties'],'query':string(120)},tool.schema['required']),
@@ -2641,7 +2643,12 @@ class ChatAgent:
                     server=requested_server(scoped)
                     # Each site's result retains its own server provenance during a comparison.
                     scope_for(scoped,dict(server='common' if server=='common' else args['server'],date=None,version=None))
-                evidence=await finish_thread(lambda:site.execute(call.name,args,deadline))
+                try:
+                    evidence=await finish_thread(lambda:site.execute(call.name,args,deadline))
+                finally:
+                    if call.name == 'site_search' and site.notice_read_status is not None:
+                        runtime.backend.diagnostics.chat_event(work.request.request_id, 'research', runtime.backend.clock(),
+                            action='site_read', status=site.notice_read_status, automatic=True)
                 if site.expires_at is not None:
                     work.content_deadline=min(work.content_deadline,time.monotonic()+site.expires_at-time.time())
                 output={'status':'ok','data':json.loads(evidence)}
