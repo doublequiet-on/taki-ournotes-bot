@@ -1139,8 +1139,13 @@ class OperationTests(unittest.IsolatedAsyncioTestCase):
 
 class HTTPV2ContractTests(unittest.IsolatedAsyncioTestCase):
     """Shared examples are produced by Python and consumed by the installed TS gateway."""
+
     @staticmethod
     async def produce():
+        from ournotes_bot.application.backend_protocol import WINDOW
+        from ournotes_bot.config import QQ_PASSIVE_REPLY_LIMIT
+        from ournotes_bot.rendering.image_output import MAX_IMAGE_BYTES
+
         stamp = 1792382400.0
         request = dict(protocol=PROTOCOL,
             request_id=digest(['fixture','app','qq','group','group1','fixture-user','message']),
@@ -1165,6 +1170,8 @@ class HTTPV2ContractTests(unittest.IsolatedAsyncioTestCase):
             result={'python_to_ts':{},'ts_to_python':{'request':request,'events':{}},
                 'identity_cases':{'accepted':['😀'*256,'\ufeffreceipt\ufeff'],
                                   'rejected':['😀'*257,'\x85receipt','receipt\x85']}}
+            result['delivery_limits'] = {'maxSends': QQ_PASSIVE_REPLY_LIMIT, 'replyWindowMs': int(WINDOW * 1000),
+                                         'maxImageBytes': MAX_IMAGE_BYTES}
             output=result['python_to_ts']
             try:
                 app=create_app(backend,'x'*32)

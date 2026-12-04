@@ -63,7 +63,7 @@
 
 `service_request_id(task, instance_id, app_id, group_id, source_key)` 为 `summary` 或 `proactive` 生成独立请求身份。摘要可使用源集合哈希作为 `source_key`，主动参与可使用触发批次身份；同一业务的模型连续调用共享该 job request_id，不能混进普通用户请求。
 
-`ServiceBudget(usage, instance_id, app_id).check(policy, task, profile, request_id, reserve_cost_micro, reply_times=())` 同步读取注入的 UsageLedger，返回 `ServicePermit`。`.user_key` 严格使用 `usage.key('service', instance, app, group, subject, task)`，`.group_key` 使用现有 `usage.key('group', group)`；宿主必须把这些 key 和独立请求 ID 交给原有 `reserve/start/settle`。原群每日额度和频率仍适用。宿主在自己的服务接纳锁内紧邻实际用量预留执行检查，不能拿旧的检查结果跨异步等待后直接放行。
+`ServiceBudget(usage, instance_id, app_id).check(policy, task, profile, request_id, reserve_cost_micro, reply_times=())` 同步读取注入的 UsageLedger，返回 `ServicePermit`。宿主必须把许可中的记账键 和独立请求 ID 交给原有 `reserve/start/settle`。原群每日额度和频率仍适用。宿主在自己的服务接纳锁内紧邻实际用量预留执行检查，不能拿旧的检查结果跨异步等待后直接放行。
 
 费用单位是精确 micro currency，使用 `Fraction`，不把 weighted tokens 当钱，不转换 USD/CNY。`maximum_cost_micro(profile)` 返回完整模型输入/输出上限的预留费用；调用方也可提供经过已有估算器证明的本次上界。小时窗口按账本 `created` 计算，摘要限制独立 job 数，主动参与限制模型 attempt 数；同群同任务的历史不会因更换服务主体而消失。预算助手只读账本，不迁移表、不拥有 SQLite 连接、不在线程中使用宿主连接。`ServicePermit.budget_details` 及费用拒绝异常的同名属性携带整数微币种诊断，不参与准入计算。
 
@@ -73,11 +73,11 @@
 
 ## 摘要候选与校验
 
-`summary_candidate(messages, summarized_source_sets=())` 接收普通 `ChatMessage` 字典，字段为 `message_id/speaker_id/text/timestamp_ms/role`，可含 `reply_to/display_name`。调用方只能提供已经持久记录、Taki 参与过的消息；不接受未经参与的整群观察流或模型 wire `role/content` JSON。助手只取最近 48 条，至少 24 条且含已送达的 assistant 发言，总正文最多 24 KiB。系统/工具角色、重复消息 ID、越界字段和已摘要的同一源集合均拒绝。
+摘要只接收 Taki 已参与并已持久记录的交流。输入格式与拒绝用例见[摘要输入测试](../tests/test_chat_retention_limits.py)。
 
 返回 `SummaryCandidate.source_key/source_ids/original_messages`。`summary_messages(candidate)` 返回 system + user 两条提示，要求只压缩提供的来源，保留发言者、分歧、已答与未决事项，不建立跨群画像。宿主用原 profile 作低优先级单次调用并传空工具列表。
 
-模型输出须是唯一 JSON 对象：`source_key`、按原顺序复制的 `message_ids`、不超过 2000 字的 `summary`。`validate_summary(text, candidate)` 返回摘要字符串或 `None`，拒绝来源不符、重复键、额外字段、超长正文和图片签名 URL。结构校验不能证明摘要每句话的语义正确；原文和源关联由宿主保留，失败不删除或覆盖原文，也不追加第二次润色调用。
+结构校验不能证明摘要每句话的语义正确；原文和源关联由宿主保留，失败不删除或覆盖原文，也不追加第二次润色调用。
 
 测试在现有 `tests/test_console_policies.py` 的独立 `ChatServiceJobsTests` 中。默认关闭、批准/profile/币种、同群预算、重启未知费用、小时次数、成功回执冷却及摘要来源均可离线验证，无真实模型或 QQ 调用。
 

@@ -11,6 +11,23 @@ def display_width(value: str) -> int:
 
 
 class MenuLimitsTests(unittest.TestCase):
+    def test_backend_cli_dispatches_before_opening_local_query_resources(self):
+        from ournotes_bot.main import main
+
+        args = ["ournotes", "backend", "--instance-id", "demo", "--app-id", "demo-app", "--state-dir", "offline"]
+        settings = SimpleNamespace()
+        with patch("sys.argv", args), patch("ournotes_bot.main.Settings.from_env", return_value=settings), \
+             patch("ournotes_bot.application.backend_bootstrap.run_backend") as backend, \
+             patch("ournotes_bot.main.run_local") as local, patch("ournotes_bot.application.data_owner.DataOwner") as owner:
+            main()
+        backend.assert_called_once()
+        actual_args, actual_settings = backend.call_args.args
+        self.assertEqual((actual_args.instance_id, actual_args.app_id, actual_args.state_dir),
+                         ("demo", "demo-app", "offline"))
+        self.assertIs(actual_settings, settings)
+        local.assert_not_called()
+        owner.assert_not_called()
+
     def test_menu_setup_does_not_load_game_data_or_ai(self):
         from ournotes_bot.main import main
         with patch('sys.argv', ['ournotes', 'setup-menu']), \

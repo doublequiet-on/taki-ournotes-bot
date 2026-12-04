@@ -32,9 +32,9 @@
 
 ## 输出接纳（04/05/08/06 消费）
 
-- 每个原始 msg_id 最多 5 个发送槽；processing hint 与多命令溢出提示各占一个。planner 的 QQ_PASSIVE_REPLY_LIMIT、后端总片数检查、TS wire.outputLimits 与 sender 均为 5；msg_seq 单调且最多 5，继续须使用新的用户消息。
-- 本地回复窗口两端均 298 秒。官方 2026-11-03 核查：群聊被动 300 秒/5 次，C2C 被动 3600 秒/5 次；Taki 使用更短的共同窗口，不扩大 C2C 生命周期。[官方发送文档](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md)
-- 本地编码/HTTP 二进制/sender 接纳均最多 3,000,000 字节；只允许 PNG/JPEG。此为产品预算，不宣称平台最大值。编码器使用最多 8192 边长、12,000,000 像素；网关现有 material shape 校验另有绝对保护，编码产物在其范围内。
+- 每个原始 msg_id 最多 5 个发送槽；processing hint 与多命令溢出提示各占一个。msg_seq 单调且最多 5，继续须使用新的用户消息。
+- Python 和网关共用的发送次数、窗口与图片字节上限见[双端契约样例](../koishi/scripts/fixtures/http-v2.json)。官方 2026-11-03 核查：群聊被动 300 秒/5 次，C2C 被动 3600 秒/5 次；Taki 使用更短的共同窗口，不扩大 C2C 生命周期。[官方发送文档](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md)
+- 图片只允许 PNG/JPEG。此为产品预算，不宣称平台最大值。编码器使用最多 8192 边长、12,000,000 像素；网关现有 material shape 校验另有绝对保护，编码产物在其范围内。
 - 文本 sender 上限 1800 Unicode 码点；群 planner 正文 1500，为真实 mention 及图片 Markdown 留空间，C2C 正文 1800；完整 Markdown 在 intent 前再核查。长 fallback 只发短通知并保存完整文本游标，通知同样占槽。
 - 图片 GET 会在 intent 前拒绝超限/非 PNG/JPEG（image_admission）。网关仅对图片获取的 image_admission/response_size/image_mime/backend_transport，以及编码/上传/完整图片 caption 接纳失败申请 upload_failed。后端只允许 pending 且无 attempt 的 primary 切换 `:f`；intent 后任何失败/unknown 均不回退。
 - C2C 保留既有 `sendFilePrivate(file_data, srv_send_msg=false)` 路径。官方富媒体页仍将 file_data 标为暂未支持，故其线上可用性不由本次离线验证证明；群聊使用既有官方 material API + Markdown。[官方富媒体说明](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/rich-media.md)

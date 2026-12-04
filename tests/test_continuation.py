@@ -42,7 +42,9 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
         self.setup_repo()
 
     def test_explicit_and_bounded_chinese_grammar(self):
-        for text, kind, value in (("/问 下一页", "page", 1), ("/问 上一页", "page", -1),
+        for text, kind, value in (("/继续", "continue", ""), ("/问 第二个", "select", 2),
+                                 ("/问 选2", "select", 2), ("/问 详情", "detail", ""),
+                                 ("/问 下一页", "page", 1), ("/问 上一页", "page", -1),
                                  ("/问 选 2", "select", 2), ("/问 第十二个", "select", 12),
                                  ("/问 选二十", "select", 20), ("/详情", "detail", ""),
                                  ("/问 看详情", "detail", ""), ("/问 难度 EX", "difficulty", "EXPERT"),

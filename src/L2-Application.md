@@ -48,8 +48,7 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 ## State / Side Effects
 
 
-配置加载读取 dotenv 并通过 `setdefault` 补入进程环境，不能描述为完全无写状态。
-除 setup-menu 外，模式都会构造仓库/AI 门面并调用 `load`，可能网络与缓存写入；setup-menu 提前分流但有远端管理副作用。
+菜单发布会更新 QQ 端的命令配置。[启动分流](ournotes_bot/main.py)
 bot 模式在 `qq.run_bot` 内重新组装实际使用的 AI/限流/通知组件，Current 并非单一集中组合根。
 backend 在公共仓库初始化前独立分流，只组装一次业务实例；异步初始化后 ready。M2 尚未接管周期刷新/采样/通知，不能作为生产切换完成的依据。
 

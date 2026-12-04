@@ -6,12 +6,21 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ournotes_bot.config import Settings, runtime_data_dir
+from ournotes_bot.config import Settings, load_dotenv, runtime_data_dir
 from ournotes_bot.query import entity_lexicon
 from ournotes_bot.visuals import _font
 
 
 class InstallPathTests(unittest.TestCase):
+    def test_dotenv_adds_missing_values_and_preserves_even_empty_environment_overrides(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            path = Path(directory) / "example.env"
+            path.write_text("EXISTING=file\nEMPTY=file\nNEW='a=b'\n", encoding="utf-8")
+            os.environ.update(EXISTING="process", EMPTY="")
+            load_dotenv(path)
+            self.assertEqual({key: os.environ[key] for key in ("EXISTING", "EMPTY", "NEW")},
+                             {"EXISTING": "process", "EMPTY": "", "NEW": "a=b"})
+
     def test_source_aliases_still_use_repository_file(self):
         expected = Path(__file__).resolve().parents[1] / "query_aliases.json"
         self.assertEqual(entity_lexicon._default_alias_file(), expected)

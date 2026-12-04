@@ -726,6 +726,70 @@ class StoryPublicationTests(unittest.TestCase):
         self.assertEqual(status['source_revision'],read['source_revision'])
         self.assertTrue(self.service.valid(read['source_revision'],read['revocation_revision']))
 
+    def test_story_read_keeps_large_target_and_omits_neighbors_that_do_not_fit(self):
+        from ournotes_bot.sources.story_files import canonical, source_content_hash
+
+        bundle = self.bundle()
+        middle = bundle["scenes"][1]
+        middle["utterances"][0]["text_ja"] = "歌" * 3600
+        source = bundle["sources"][0]
+        for key in ("work", "medium", "version"):
+            source[key] = "歌" * 900
+        source["coverage_note"] = "界" * 1800
+        source["content_sha256"] = source_content_hash(bundle["scenes"])
+        self.publish(bundle)
+        handle = next(item["handle"] for item in self.service.search("灯", {"character": "灯"})["items"]
+                      if item["scene_id"] == middle["scene_id"])
+        read = self.service.read(handle, before=2, after=2)
+        self.assertEqual([s["scene_id"] for s in read["scenes"]], [middle["scene_id"]])
+        target = read["scenes"][0]
+        self.assertGreater(len(canonical(target).encode()), 24 * 1024)
+        self.assertEqual(target["utterances"], middle["utterances"])
+        self.assertEqual(target["coverage_note"], source["coverage_note"])
+        self.assertEqual(target["source_content_sha256"], source["content_sha256"])
+        self.assertTrue(read["truncated_before"] and read["truncated_after"])
+        self.assertTrue(read["previous_handle"] and read["next_handle"])
+
+    def test_story_neighbors_fit_at_24000_projection_bytes_and_stop_one_byte_over(self):
+        from ournotes_bot.sources.story_files import canonical, source_content_hash
+
+        bundle = self.bundle()
+        first, second = bundle["scenes"][:2]
+        for scene in (first, second):
+            scene["utterances"][0]["text_ja"] = "歌" * 3500
+
+        def publish_and_read():
+            bundle["sources"][0]["content_sha256"] = source_content_hash(bundle["scenes"])
+            self.publish(bundle)
+            handle = next(item["handle"] for item in self.service.search("立希", {"character": "立希"})["items"]
+                          if item["scene_id"] == first["scene_id"])
+            return self.service.read(handle, before=0, after=1)
+
+        initial = publish_and_read()["scenes"]
+        self.assertEqual(len(initial), 2)
+        padding = 24000 - sum(len(canonical(scene).encode()) for scene in initial)
+        self.assertGreater(padding, 0)
+        second["utterances"][0]["translation"] += "x" * padding
+        exact = publish_and_read()["scenes"]
+        self.assertEqual([s["scene_id"] for s in exact], [first["scene_id"], second["scene_id"]])
+        self.assertEqual(sum(len(canonical(scene).encode()) for scene in exact), 24000)
+        second["utterances"][0]["translation"] += "x"
+        over = publish_and_read()
+        self.assertEqual([s["scene_id"] for s in over["scenes"]], [first["scene_id"]])
+        self.assertTrue(over["truncated_after"])
+
+    def test_story_neighbor_counts_are_integers_from_zero_to_two(self):
+        from ournotes_bot.domain.story import StoryError
+
+        self.publish()
+        handle = self.service.search("立希", {"character": "立希"})["items"][0]["handle"]
+        for key in ("before", "after"):
+            for invalid in (-1, 3, True):
+                with self.subTest(key=key, value=invalid), self.assertRaisesRegex(StoryError, "story_range"):
+                    self.service.read(handle, **{key: invalid})
+        read = self.service.read(handle, before=0, after=0)
+        self.assertEqual([s["scene_id"] for s in read["scenes"]], [read["target_scene_id"]])
+
     def test_story_facts_exclude_expression_guides_but_keep_reference_scenes(self):
         from ournotes_bot.sources.story_files import source_content_hash
 

@@ -1,6 +1,8 @@
 """Effective alias snapshots survive invalid edits and invalidate by content."""
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +31,8 @@ class AliasLoadingTests(unittest.TestCase):
         for bad in ('{', '[]', '{"unknown": {}}', '{"card": []}',
                     '{"card":{"a":"1","a":"2"}}',
                     '{"card":{"A":"1","a":"2"}}',
-                    '{"card":{"x":"-1"}}', '{"card":{"x":null}}'):
+                    '{"card":{"x":"-1"}}', '{"card":{"x":null}}',
+                    '{"card":{"x":""}}', '{"song":{"x":[]}}'):
             with self.subTest(bad=bad):
                 self.path.write_text(bad, encoding="utf-8")
                 self.assertEqual(lexicon._aliases(), good)
@@ -52,6 +55,26 @@ class AliasLoadingTests(unittest.TestCase):
             self.assertEqual(lexicon.alias_status(), "unavailable")
             self.assertNotEqual(lexicon.alias_version(), before)
         self.assertEqual(lexicon._aliases(), {"card": {"a": "2"}})
+
+    def test_equal_files_at_different_paths_have_distinct_cache_versions(self):
+        self.write({"card": {"旧名": "1"}})
+        version = lexicon.alias_version()
+        copied = self.path.with_name("copy.json")
+        copied.write_bytes(self.path.read_bytes())
+        with patch.dict(os.environ, {"OURNOTES_ALIAS_FILE": str(copied)}):
+            self.assertEqual(lexicon._aliases(), {"card": {"旧名": "1"}})
+            self.assertNotEqual(lexicon.alias_version(), version)
+
+    def test_restart_with_corrupt_file_does_not_recover_another_process_snapshot(self):
+        good = {"card": {"已加载": "1"}}
+        self.write(good)
+        self.assertEqual(lexicon._aliases(), good)
+        self.path.write_bytes(b"{")
+        self.assertEqual(lexicon._aliases(), good)
+        check = ("import json; from ournotes_bot.query import entity_lexicon as lex; "
+                 "print(json.dumps([lex.alias_status(), lex._aliases()]))")
+        child = subprocess.run([sys.executable, "-B", "-c", check], check=True, capture_output=True)
+        self.assertEqual(json.loads(child.stdout), ["unavailable", {}])
 
     def test_deleted_unreadable_and_same_content_recovery(self):
         good = {"song": {"a": ["100001", 100002]}}

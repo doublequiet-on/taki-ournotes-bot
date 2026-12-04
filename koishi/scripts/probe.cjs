@@ -140,6 +140,16 @@ async function setup(kind = 'group', options = {}, extra = {}) {
   return { ...env, decoded, delivery, events, records, trace, failAck(value) { failAck = value }, deactivate() { active = false } }
 }
 async function main() {
+  await run('Sender and intent decoder honor shared passive reply limits', async () => {
+    const limits = httpV2.delivery_limits
+    for (const [key, value] of Object.entries(limits)) {
+      assert.equal(candidateLimits[key], value, key)
+    }
+    const intent = msg_seq => wire.decodeIntent({ permission: 'granted', msg_seq })
+    assert.equal(intent(limits.maxSends).msg_seq, limits.maxSends)
+    assert.throws(() => intent(limits.maxSends + 1))
+    assert.throws(() => intent(0))
+  })
   await run('Observation metadata: unapproved ingress is bounded, private and never schedules candidates',async()=>{
     let observations=0,candidates=0
     const f=receiverFixture({
