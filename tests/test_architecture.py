@@ -48,6 +48,14 @@ class ArchitectureTests(unittest.TestCase):
                 self.write("query.new", code)
                 self.assertIn("core-no-qq", {v.rule for v in self.check()[0]})
 
+    def test_direct_queries_cannot_acquire_a_model_client(self):
+        for module in ("commands", "structured_query", "query.new"):
+            for target in ("ai_client", "application.model_runtime", "sources.model_provider"):
+                with self.subTest(module=module, target=target):
+                    self.write(module, f"import ournotes_bot.{target}")
+                    self.assertIn(gate.Violation("deterministic-no-model", "ournotes_bot." + module,
+                                                 "ournotes_bot." + target), self.check()[0])
+
     def test_source_query_and_bootstrap_new_edges_fail(self):
         for module, code, rule in (
             ("sources.new", "from ..query import new", "source-direction"),
@@ -121,7 +129,8 @@ class ArchitectureTests(unittest.TestCase):
 
     def test_invalid_policy_is_rejected(self):
         self.policy["debts"] = {"old": {"reason": "existing", "owner": "Query", "remove_when": "migration"}}
-        for rule, source, target in (("query-direction", "query.*", "commands"),
+        for rule, source, target in (("deterministic-no-model", "query.old", "ai_client"),
+                                     ("query-direction", "query.*", "commands"),
                                      ("core-no-qq", "query.old", "platforms.qq"),
                                      ("pure-contract", "domain.records", "data")):
             self.policy["exceptions"] = [[rule, source, target, "", "old"]]

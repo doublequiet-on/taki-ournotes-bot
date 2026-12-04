@@ -36,12 +36,12 @@ def render_parts(heights: tuple[int, ...], width: int, fixed_height: int,
         return ()
     if width <= 0 or width > MAX_IMAGE_EDGE or fixed_height < 0 or any(h <= 0 for h in heights):
         raise ValueError("invalid measured layout")
-    limit = min(MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS // width)
-    if max_height is not None:
-        # A single complete content block may exceed the preferred page height.
-        limit = min(limit, max(max_height, fixed_height + max(heights)))
+    hard_limit = min(MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS // width)
     parts, start = [], 0
     while start < len(heights):
+        limit = hard_limit
+        if max_height is not None:
+            limit = min(hard_limit, max(max_height, fixed_height + heights[start]))
         stop, height = start, fixed_height
         while stop < len(heights) and height + heights[stop] <= limit:
             height += heights[stop]

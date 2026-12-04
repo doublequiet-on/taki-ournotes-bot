@@ -51,8 +51,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Check architecture boundaries and negative cases
+      - name: Check documentation links, architecture boundaries and negative cases
         run: |
+          python -B scripts/check_doc_links.py
+          python -B -m unittest discover -s tests -p 'test_doc_links.py' -v
           python -B scripts/check_architecture.py
           python -B -m unittest discover -s tests -p 'test_architecture.py' -v
 
