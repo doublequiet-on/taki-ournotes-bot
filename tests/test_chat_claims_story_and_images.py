@@ -46,6 +46,47 @@ class StoryCandidateTests(unittest.TestCase):
         self.assertEqual(revised, expected_hash(self.bundle))
         self.assertEqual(self.bundle["sources"][0]["content_sha256"], scene_hash)
 
+    def test_release_identity_binds_all_file_fields_and_revision(self):
+        from ournotes_bot.application import story_service
+        from types import SimpleNamespace
+
+        revision = self.publish()["source_revision"]
+        self.service.current()
+        release = self.service.release_path(revision)
+        info = release.lstat()
+        fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        self.assertEqual(self.service._current_cache[0], (revision, tuple(getattr(info, k) for k in fields)))
+        lstat = Path.lstat
+        for field in fields:
+            with self.subTest(field=field):
+                self.service.current()
+                altered = {k: getattr(info, k) + (k == field) for k in fields}
+                def observed(path):
+                    return SimpleNamespace(st_mode=info.st_mode, **altered) if path == release else lstat(path)
+                with patch.object(Path, "lstat", observed), patch.object(
+                    story_service, "parse_bundle", wraps=story_service.parse_bundle
+                ) as parse:
+                    self.assertEqual(self.service.current().revision, revision)
+                    parse.assert_called_once()
+
+    def test_story_reader_checks_size_regular_files_and_revision_before_loading(self):
+        from ournotes_bot.sources import story_files
+
+        revision = self.publish()["source_revision"]
+        release = self.service.release_path(revision)
+        with patch.object(story_files, "MAX_BUNDLE_BYTES", release.stat().st_size - 1):
+            with self.assertRaisesRegex(StoryError, "story_file"):
+                story_files.read_json(release)
+        with self.assertRaisesRegex(StoryError, "story_file"):
+            story_files.read_json(release.parent)
+        with patch.object(Path, "is_symlink", return_value=True):
+            with self.assertRaisesRegex(StoryError, "story_file"):
+                story_files.read_json(release)
+        pointer = self.service.root / "current.json"
+        pointer.write_text(json.dumps({"schema": "taki-story-pointer/1", "revision": "../fixture"}), encoding="utf-8")
+        with self.assertRaisesRegex(StoryError, "story_revision"):
+            self.service.current()
+
     def test_warm_cache_rechecks_pointer_and_withdrawal_journal_each_time(self):
         from ournotes_bot.application import story_service
 

@@ -660,6 +660,35 @@ async function main() {
       assert.equal(permits,6);assert.equal(f.calls.length,0);assert.equal(aborts,1)
     }finally{await f.close()}
   })
+  await run('G1 unresolved observation review expires at exactly 2500 ms',async()=>{
+    const f=receiverFixture({
+      async chatObservation(){return{protocol:wire.protocol,observed:true,delay_ms:1500}},
+    })
+    const timers=require('node:test').mock.timers
+    try{
+      await f.receiver.receive(await f.ordinary('waiting'))
+      const task=[...f.receiver.observations.values()][0]
+      clearTimeout(task.timer)
+      task.timer=undefined
+      task.reviewedSeq=task.seq
+      await f.ordinary('unreviewed-arrival')
+      assert.equal(f.receiver.observationAlive(task),true)
+      assert.equal(f.receiver.observationCurrent(task),false)
+      timers.enable({apis:['setTimeout']})
+      let finished=false
+      const review=f.receiver.waitForObservationReview(task).then(()=>{finished=true})
+      timers.tick(2499)
+      await Promise.resolve()
+      assert.equal(finished,false)
+      timers.tick(1)
+      await review
+      assert.equal(finished,true)
+      assert.equal(f.calls.length,0)
+    }finally{
+      timers.reset()
+      await f.close()
+    }
+  })
   for(const scenario of ['interjection','shift','expired','revoked','revoked-before-permission-returns']) {
     await run(`G1 model permission waits for same-group classification (${scenario})`,async()=>{
       const preserve=scenario!=='shift'

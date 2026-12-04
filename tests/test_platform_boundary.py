@@ -627,9 +627,15 @@ class KnowledgeAuthorityTests(unittest.TestCase):
         jp=self.retrieve().lease
         self.assertEqual(self.retrieve(server='common').code,'missing')
         self.assertFalse(self.service.valid(replace(jp,scope=KnowledgeScope(server='common'))))
-        self.write_fixture(2,server=('jp','intl'));self.service.refresh()
+        self.write_fixture(2,server=('intl','jp'));self.service.refresh()
         common=self.retrieve(server='common')
         self.assertEqual(common.code,'ok');self.assertTrue(self.service.valid(common.lease))
+        from dataclasses import fields
+        chunk, = common.lease.chunks
+        self.assertEqual(chunk.servers, ('intl','jp'))
+        old = type(chunk)(**{field.name:getattr(chunk,field.name) for field in fields(chunk) if field.name!='servers'})
+        self.assertEqual(old.servers, ())
+        self.assertFalse(self.service.valid(replace(common.lease, chunks=(old,))))
         self.write_fixture(3);self.service.refresh()
         self.assertFalse(self.service.valid(common.lease))
 

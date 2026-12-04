@@ -37,6 +37,21 @@ async function groupConversationViewProbe(state,costsModule){
   })
 }
 
+function personaRequestDetails(chatEventsView){
+  const data={reason:'approved',persona_version:'a'.repeat(64)}
+  const event={request_id:'fixture-persona-request',kind:'persona',data,observed_at:1}
+  const view=chatEventsView([event])
+  assert.equal(view.children[0].children,'交流处理记录')
+  const events=view.children.find(node=>node && node.type==='ol')
+  const record=events.children[0]
+  assert.equal(record.children[0].children[0].children,'人格选择')
+  const details=record.children.find(node=>node.type==='details')
+  assert.equal(details.children[0].children,'技术记录')
+  assert.deepEqual(JSON.parse(details.children[1].children),{
+    request_id:event.request_id,kind:'persona',...data,
+  })
+}
+
 async function main(){
   const vue=fs.readFileSync(path.join(path.dirname(require.resolve('@koishijs/plugin-console/package.json')),'dist/vue.js'),'utf8')
   globalThis.consoleStateFixture={...await import('data:text/javascript;base64,'+Buffer.from(vue).toString('base64'))}
@@ -299,6 +314,8 @@ async function main(){
 
   const premise=[{kind:'evidence',data:{action:'story_premise',status:'provided'}}]
   assert.ok(JSON.stringify(chatEventsView(premise)).includes('按给定关系推导 · 前提来自群友'))
+
+  personaRequestDetails(chatEventsView)
 
   const provider=[{kind:'provider_chat',data:{stage:'decision',model:'fixture-model',
     persona_reason:'revision_mismatch',context:{observed:3,images:1}}}]

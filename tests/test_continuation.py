@@ -1027,6 +1027,17 @@ class ChatMemoryStoreTests(unittest.TestCase):
         self.assertEqual(len({r['display_name'] for r in rows}),1)
         self.assertEqual(self.store.search(self.scope,'秘密')['status'],'no_results')
         self.assertEqual(self.store.read(other,['u1-message'])['messages'][0]['text'],'另一个群的秘密')
+        for run, scope, preference in (('g1-choice',self.scope,'鼓'), ('g2-choice',other,'吉他')):
+            row = self.message('choice', '合成乐器偏好是' + preference, speaker='u1')
+            self.begin(run, messages=[row], scope=scope)
+            self.store.put_summary(scope, 'choice-summary', '合成乐器偏好记录为' + preference, ['choice'])
+        for scope, preference, hidden in ((self.scope,'鼓','吉他'), (other,'吉他','鼓')):
+            with self.subTest(scope=scope):
+                matches = self.store.search(scope, '合成乐器偏好')
+                self.assertEqual([r['text'] for r in matches['messages']], ['合成乐器偏好是' + preference])
+                self.assertIn('合成乐器偏好记录为' + preference, str(self.store.summaries(scope)))
+                self.assertNotIn(hidden, str(matches) + str(self.store.summaries(scope)))
+
         with self.assertRaisesRegex(ValueError,'chat_memory_identity'):
             self.store.search({**self.scope,'instance_id':'other'},'秘密')
 

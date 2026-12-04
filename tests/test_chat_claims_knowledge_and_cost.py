@@ -1,6 +1,7 @@
 """Checks for the knowledge table reader and persisted group/model cost projections."""
 
 import json
+import os
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from tempfile import TemporaryDirectory
 
 from test_console_policies import native_profile
 from ournotes_bot.application.usage_ledger import UsageLedger, day
-from ournotes_bot.domain.model_calls import Usage
+from ournotes_bot.domain.model_calls import ModelError, Usage
 from ournotes_bot.query.knowledge_retrieval import labelled_tables
 
 
@@ -27,6 +28,19 @@ class KnowledgeTableTests(unittest.TestCase):
 
 
 class KnowledgeApplicabilityTests(unittest.TestCase):
+    def test_approved_document_server_order_is_preserved_on_each_retrieved_chunk(self):
+        from test_platform_boundary import KnowledgeAuthorityTests
+
+        fixture = KnowledgeAuthorityTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        servers = ("intl", "jp")
+        fixture.write_fixture(2, server=servers)
+        fixture.service.refresh()
+        lease = fixture.retrieve(server="common").lease
+        self.assertTrue(lease.chunks)
+        self.assertEqual([part.servers for part in lease.chunks], [servers] * len(lease.chunks))
+
     def test_legacy_evidence_keeps_unknown_servers_and_ranks_split_names(self):
         from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1
         from ournotes_bot.query.knowledge_retrieval import IndexRow, evidence_json, rank
@@ -79,6 +93,11 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
             with self.subTest(label=label), self.assertRaisesRegex(ValueError, "private_search_query"):
                 public_search_query("公开公告 493", private_texts=material, public_question="493")
             self.assertEqual(public_search_query("公开公告", private_texts=material), "公开公告")
+        material = ("碰头地点定在后门的小仓库，傍晚集合。",)
+        with self.assertRaisesRegex(ValueError, "private_search_query"):
+            public_search_query("音乐节消息 后门的小仓库，傍晚集合 碰头地点定在后门的小仓库", private_texts=material,
+                                public_question="查音乐节公开日程")
+        self.assertEqual(public_search_query("音乐节公开日程", private_texts=material), "音乐节公开日程")
         opaque = "identifier-for-fixture-567890"
         for public_question in ("", "请查 " + opaque):
             with self.subTest(question=public_question), self.assertRaisesRegex(ValueError, "private_search_query"):
@@ -185,6 +204,83 @@ class ProactiveOpportunityTests(unittest.TestCase):
 
     def candidate(self):
         return self.controller.candidate(self.scope, reserve_cost_micro=100)
+
+    def test_lightweight_gap_ends_at_five_minutes_and_old_rows_do_not_return(self):
+        from ournotes_bot.application.proactive_chat import ProactiveController
+        from ournotes_bot.domain.chat import ChatMessage
+
+        for at, expected in ((299.999, 42), (300.000, None)):
+            with self.subTest(at=at):
+                self.now = -1
+                controller = ProactiveController(clock=lambda: self.now)
+                controller.configure(self.scope, self.policy)
+                controller.observe(self.scope, ChatMessage("old", "u", "老话题", 0))
+                self.now = 0
+                controller.mark_context_gap(self.scope, 42)
+                self.now = 296
+                controller.observe(self.scope, ChatMessage("new", "u", "新话题", 296000))
+                self.now = at
+                candidate = controller.candidate(self.scope, reserve_cost_micro=1, lightweight=True)
+                self.assertEqual(candidate.context_gap_ms, expected)
+                self.assertEqual([message.message_id for message in candidate.messages], ["new"])
+
+    def test_service_identity_change_and_global_source_eviction_revoke_prepared_send(self):
+        from ournotes_bot.application.proactive_chat import ProactiveController
+        from ournotes_bot.domain.chat import ChatMessage
+
+        for cause in ("identity", "eviction"):
+            with self.subTest(cause=cause):
+                now = 0
+                controller = ProactiveController(clock=lambda: now, group_bytes=500, max_bytes=500)
+                controller.configure(self.scope, self.policy)
+                controller.observe(self.scope, ChatMessage("original", "a", "原" * 100, 0))
+                now += 1.5
+                draft = controller.candidate(self.scope, reserve_cost_micro=10)
+                self.assertTrue(controller.decide(draft, "reply", actual_cost_micro=1))
+                self.assertTrue(controller.can_send(draft))
+                if cause == "identity":
+                    controller.configure(self.scope, replace(self.policy, service_subject_id="new-subject"))
+                else:
+                    other = (*self.scope[:-1], "other")
+                    controller.configure(other, self.policy)
+                    controller.observe(other, ChatMessage("new", "b", "另" * 100, 1500))
+                    self.assertEqual(controller.status(self.scope)["buffered_messages"], 0)
+                self.assertFalse(controller.valid(draft))
+                self.assertFalse(controller.can_send(draft))
+
+    def test_controller_handles_observation_through_receipt_without_external_io(self):
+        from ournotes_bot.domain.chat import ChatMessage
+
+        with patch("socket.socket") as sockets, patch("sqlite3.connect") as database, patch("builtins.open") as files:
+            self.observe("local-only")
+            self.now += 1.5
+            draft = self.candidate()
+            self.assertTrue(self.controller.decide(draft, "reply", actual_cost_micro=1))
+            self.assertTrue(self.controller.can_send(draft))
+            self.assertTrue(self.controller.delivered(draft))
+            other = (*self.scope[:-1], "other-group")
+            self.controller.configure(other, self.policy)
+            self.controller.observe(other, ChatMessage("new", "author", "别群的对话", 1500))
+            self.now += 1.5
+            candidate = self.controller.candidate(other, reserve_cost_micro=10)
+            self.assertEqual([m.message_id for m in candidate.messages], ["new"])
+            sockets.assert_not_called()
+            database.assert_not_called()
+            files.assert_not_called()
+
+    def test_success_receipt_and_started_send_do_not_authorize_replacement(self):
+        self.observe("first")
+        self.now += 1.5
+        first = self.candidate()
+        self.assertTrue(self.controller.decide(first, "reply", actual_cost_micro=5))
+        self.controller.mark_send_started(first)
+        self.observe("second")
+        self.now += 1.5
+        self.assertIsNone(self.candidate())
+        self.assertFalse(self.controller.can_send(first))
+        self.assertTrue(self.controller.delivered(first))
+        self.assertFalse(self.controller.can_send(first))
+        self.assertFalse(self.controller.delivered(first))
 
     def test_nearby_echo_checks_six_messages_and_requires_a_visible_subject(self):
         from types import SimpleNamespace
@@ -378,6 +474,81 @@ class PersistedUsageTests(unittest.TestCase):
 
 
 class ExemptCostTests(unittest.TestCase):
+    def test_exemption_config_keeps_attempts_attributed_and_rate_and_unknown_cost_limits_active(self):
+        from ournotes_bot.config import Settings
+
+        with patch.dict(os.environ, {"OURNOTES_AI_QUOTA_EXEMPT_SUBJECTS": "fixture-1, fixture-2,  "}):
+            subjects = Settings.from_env().ai_quota_exempt_subjects
+        self.assertEqual(subjects, ("fixture-1", "fixture-2"))
+        with patch.dict(os.environ, {"OURNOTES_AI_QUOTA_EXEMPT_SUBJECTS": ""}):
+            self.assertEqual(Settings.from_env().ai_quota_exempt_subjects, ())
+        profile = replace(native_profile(), provider="openai", wire_profile="openai-responses-v1",
+                          user_daily_limit=1, group_daily_limit=1, user_rate_requests=1)
+        stamp = 1800000000
+        with TemporaryDirectory() as folder, closing(UsageLedger(
+            Path(folder) / "usage.sqlite3", "fixture", clock=lambda: stamp,
+            primary_daily_usd="0", exempt_subjects=subjects,
+        )) as ledger:
+            user = ledger.key("user", subjects[0])
+            group = ledger.key("group", "g")
+            with self.assertRaisesRegex(ModelError, "primary_budget_exceeded"):
+                ledger.reserve("regular", "regular", ledger.key("user", "regular"), group, profile, 100)
+            ledger.reserve("web", "a", user, group, profile, 100, action_budget=(("web_search", 1, 10),))
+            ledger.start("a", profile)
+            ledger.settle("a", Usage(80, 0, 10, None, 90, "known"))
+            row = ledger.get("a")
+            self.assertEqual((row["user_key"], row["group_key"]), (user, group))
+            self.assertGreater(Fraction(row["cost"]), 0)
+            self.assertEqual(json.loads(row["usage"])["input_total"], 80)
+            self.assertEqual(ledger.primary_spent(day(stamp)), 0)
+            with self.assertRaisesRegex(ModelError, "model_rate_limited"):
+                ledger.reserve("second", "second", user, group, profile, 100)
+            stamp += profile.rate_window_seconds + 1
+            with ledger.db:
+                ledger.db.execute("DELETE FROM attempt_actions WHERE attempt='a'")
+            self.assertEqual(ledger.get("a")["billing_incomplete"], 1)
+            with self.assertRaisesRegex(ModelError, "usage_unavailable"):
+                ledger.reserve("third", "third", user, group, profile, 100)
+            with self.assertRaisesRegex(ModelError, "unknown_attempt"):
+                ledger.get("third")
+
+    def test_primary_cost_survives_groups_profile_versions_and_restart_while_deepseek_stays_separate(self):
+        now = 1800000000
+        primary = replace(native_profile(), provider="openai", wire_profile="openai-responses-v1")
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "usd.sqlite3"
+            with closing(UsageLedger(path, "fixture", clock=lambda: now)) as ledger:
+                for attempt, group, profile in (("known", "a", primary),
+                                                ("unknown", "b", replace(primary, config_version="v2")),
+                                                ("paid-deepseek", "a", native_profile())):
+                    ledger.reserve(attempt, attempt, attempt, group, profile, 100)
+                    ledger.start(attempt, profile)
+                    ledger.settle(attempt, Usage() if attempt == "unknown" else Usage(80, 0, 10, None, 90, "known"))
+                ledger.reserve("flight", "flight", "flight", "c", primary, 100)
+                ledger.start("flight", primary)
+                known = Fraction(ledger.get("known")["cost"])
+                unknown = Fraction(ledger.get("unknown")["reserved"])
+                flight = Fraction(ledger.get("flight")["reserved"])
+                self.assertGreater(min(known, unknown, flight, Fraction(ledger.get("paid-deepseek")["cost"])), 0)
+                expected = known + (unknown + flight) * primary.price.reference_rate / 1_000_000
+                self.assertEqual(ledger.primary_spent(day(now)), expected)
+            with closing(UsageLedger(path, "fixture", clock=lambda: now)) as reopened:
+                self.assertEqual(reopened.primary_spent(day(now)), expected)
+                self.assertEqual(Fraction(reopened.costs()["primary_spent_and_reserved_micro"]), expected)
+            cny = replace(native_profile(), price=replace(primary.price, currency="CNY"))
+            with closing(UsageLedger(Path(folder) / "cny.sqlite3", "fixture", clock=lambda: now,
+                                     primary_daily_usd="0")) as ledger:
+                ledger.reserve("proactive", "cny", "service-subject", "a", cny, 100)
+                ledger.start("cny", cny)
+                ledger.settle("cny", Usage(80, 0, 10, None, 90, "known"))
+                item, = ledger.costs()["items"]
+                self.assertEqual((item["provider"], item["currency"]), ("deepseek", "CNY"))
+                self.assertGreater(Fraction(item["cost"]), 0)
+                self.assertEqual(ledger.primary_spent(day(now)), 0)
+                self.assertGreater(ledger.spent(day(now), "a", group=True), 0)
+                with self.assertRaisesRegex(ModelError, "primary_budget_currency"):
+                    ledger.reserve("wrong", "wrong", "u", "b", replace(primary, price=cny.price), 100)
+
     def test_reopening_with_and_without_exemption_reprojects_old_costs(self):
         profile = replace(native_profile(), provider="openai", wire_profile="openai-responses-v1")
         stamp = 1800000000

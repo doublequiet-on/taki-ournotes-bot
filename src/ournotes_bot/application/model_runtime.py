@@ -656,6 +656,8 @@ class ModelRuntime:
         # 4096 tokens for bounded wire framing is a conservative input ceiling.
         if not light:
             bound=self.input_bound(work,messages,tools,body=body)
+            if bound > profile.max_input_tokens and getattr(work, 'proactive_generation', False):
+                self.agent.record_input_overflow(work, messages, tools, bound)
             require(bound<=profile.max_input_tokens,'model_input_too_large')
         attempt=reservation or uuid.uuid4().hex
         billing_request_id=billing_request_id or work.service_request_id or work.request.request_id

@@ -21,7 +21,7 @@
 | 短答/数量 | 相应命令显示资料；短答入口是 `/问` | `parse_field_question` | 无 `field` 模型参数 | `query/field_query.py`、`test_field_queries.py` |
 | 续查 | `/继续`、选择和详情语法 | 平台持有已发送上下文；脱离上下文时代理拒绝 | 不开放自由修改条件 | `query/continuation.py`、`test_continuation.py` |
 
-状态不是跨层同名枚举：信息查询 `InfoAnswer` 可以返回 `no_results`，`QueryAgent` 在信息转交边界映射为 `empty`；代理使用 `OutcomeCode`。合法空集、未知实体、歧义、缺资料和无效参数须分别记录。卡牌解析错误当前统一进入 `invalid_arguments`，不能宣称每个入口都已细分未知实体。
+排查空结果时，请区分查询确实没有匹配、对象有歧义和资料缺失。卡牌解析错误目前统一显示为参数无效。
 
 ## 歌曲与谱面字段
 
@@ -68,7 +68,7 @@
 
 ## 活动、卡池与人物
 
-三者通过 `capture_catalog()` 使用同一份资料和关联卡，信息图/文字来自同一 `InfoAnswer.views`。缺某资源的可用标记为 `data_unavailable`；合法无记录为 `no_results`，对外由命令适配。时间显示与数据时间区分，静态日服资料按 UTC+9 显示，测试固定 `now`。
+静态日服资料显示日本时间；具体资源是否可用由同一份资料快照决定。
 
 | 业务字段 | 值、默认、组合和边界 | 展示 / 筛选 / 排序 |
 |---|---|---|

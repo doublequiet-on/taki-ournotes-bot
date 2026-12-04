@@ -40,7 +40,7 @@ QQ 图片回复使用已确认的 Haneoka 风格：浅底、Noto Sans SC／Robot
 
 卡牌列表与详情接收同次 `CardAnswer.cache_state/cache_notice`；歌曲筛选列表接收 `SongAnswer.warning`。竞技场续图重复已投影到 Info 行与 footer 的来源、时间及新鲜度。竞技场直接消费 InfoRow.position/point_state，显示响应位置与数值状态说明，不从标题反推。公开查询投影后的 PublicSnapshot 时间和来源身份进入每张续图；body 未重复观测字段也不会丢失快照时间。
 
-固定 CardType／激奏图标使用专用禁重定向 opener，读取最多 6,000,001 字节并拒绝超过 6,000,000 字节的响应；异常 Content-Length 或非200响应前置拒绝，失败不进入旧下载回退。该区段来自05固定提交226ecce11299be42c349cc815f35de12cf463eac；只组合安全下载及对应离线来源测试，不包含05管理或02投递代码。兼容随包字体优先与191 Application注入的区域素材校验下载器，固定图标不会绕到注入下载器。
+固定 CardType 和激奏图标的离线来源验收取自 05 的 `226ecce11299be42c349cc815f35de12cf463eac`。
 
 ## 模块与素材
 
@@ -74,7 +74,6 @@ QQ 图片回复使用已确认的 Haneoka 风格：浅底、Noto Sans SC／Robot
 
 三曲趋势增大画布，完整谱面改为疏间距原版 note；超过像素预算时分图，不能以旧版小画布的图数约束新字号。结果不是端到端 QQ 延迟，也不是清空系统缓存后的冷启动指标。实际平台压缩及发送效果仍须授权后的 QQ 验收。
 
-
 ### 定稿阅读顺序与参考指标
 
 歌曲列表每张先从上到下读左列，再读右列，查询编号保持原顺序。拆图按连续结果区间重新排两列，完整保留条目。页脚分别提示按 ID 查询歌曲资料和谱面，文字回退沿用相同指引。
@@ -103,7 +102,7 @@ QQ 图片回复使用已确认的 Haneoka 风格：浅底、Noto Sans SC／Robot
 
 ## 离线编码试验（默认关闭）
 
-`encode_image()` 默认策略仍为原 JPEG 序列，返回 `bytes`；`encode_image_result()` 另提供格式、MIME、尺寸与逐次参数／字节数／失败原因。显式 `strategy="png-first"` 只接受 `preserve_size=True`：同一原画布先编码一次无量化 PNG，超过既有字节预算后按原 JPEG 质量序列尝试；不缩放、不从 JPEG 解码重编码。编码失败保留原异常与 `encoding_attempts`，接管的画布仍释放。普通图和谱面继续分别使用自己的几何／质量预算。
+图片格式、MIME、尺寸及各次编码的实际字节数可从编码结果读取。格式与边界见[图片回归测试](../tests/test_query_claims_visuals.py)。
 
 画廊可用 `--encoding-strategy png-first` 显式启用并记录实际格式和扩展名；机器人配置没有启用入口。真实 QQ 格式兼容、目标运行环境资源依据尚未验证，不能标为可上线。
 

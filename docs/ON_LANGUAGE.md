@@ -34,8 +34,6 @@
 
 ## 模型参数与执行
 
-`query_capabilities` 同时声明字段、默认值、枚举和提示；`catalog_arguments` 将提案与原文的确定性条件比较，最后仍交给 `SongFilter` / `CardRequest` 执行。模型不能提交 `song_query`、`card_query` 或命令字符串。
-
 | 能力 | 扩展字段 |
 |---|---|
 | `song.search` | `colors: int[]`（1～5）；`mission_mode`；`missions: enum[]`；`level_operator` 增加 `eq`；`integer_level: bool`；`difficulty` 增加 `ALL` |
