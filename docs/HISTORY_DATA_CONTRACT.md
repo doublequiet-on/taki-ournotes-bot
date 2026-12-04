@@ -21,7 +21,7 @@
 | 冻结查询图文 | `backend.prepare` 的 `work.prepared`、分页 remaining、`image()`，`PreparedReply` / `ReadOnlyContext` | 查询图文目前是进程内冻结对象，不虚构持久图片表；已发送QQ内容是平台副本，Taki本地删除不能撤回。未来删除执行须停接纳/排空或失效这些对象 |
 | 投递/费用/unknown事实 | `delivery_ledger` SQLite requests/parts/projections；usage账本及独立聊天恢复 | 事实账本不含查询图像blob；unknown、ACK事实、防重复及防复活记录不归历史清理。不能为腾空间删除 |
 | 名片/头像/游戏素材 | 渲染注入 loader → `visuals._asset` 的 `asset-cache` / `haneoka-asset-cache`；`game_assets`及榜图素材缓存 | URL哈希图片是实际磁盘副本；名片缩略图可能含个人信息，不能把整个asset目录一概认作无身份素材；字体/音符/卡面等公共素材另列 |
-| 更新器备份 | `deploy/linux_backend.backup`保存代码/venv，排除共享data；停服务后的 `_snapshot_stopped_data` 另建 `*-data.tar` | data快照排除 `data/haneoka-asset-cache`，保留其余data；回退代码不恢复data。业务备份/异地副本由宿主运维负责，`ops_snapshot`只读覆盖/回执，不是备份writer；未核实际宿主部署 |
+| 更新器备份 | 代码及 venv 备份不含共享 data，停服时另存 `*-data.tar` | data快照排除 `data/haneoka-asset-cache`，保留其余data；回退代码不恢复data。业务备份/异地副本由宿主运维负责，`ops_snapshot`只读覆盖/回执，不是备份writer；未核实际宿主部署 |
 | Haneoka R2/D1/采集状态 | 外部服务 | 不属于Taki删除或恢复范围，不在此执行清理 |
 
 ## 分区与旧数据
@@ -133,7 +133,7 @@ v2通过且含隔离对象时reason=`deletion_state_verified_with_quarantine`，
 
 文件UTF JSON的顶层恰为 `{"authority": <上述完整七字段对象>, "journal": <按顺序的真实删除记录列表>}`；最大16MiB，拒绝重复JSON键、非有限数字及journal摘要不符。列表内容由人工核实的真实账本提供，07不创造记录字段或默认空账本；空列表仅在外部批准明确证明无删除记录时成立。authority中的replicas是人工逐项核对的完整登记，不是从候选复制；generation均须达到deletion_generation才能由check_recovery通过。
 
-`read_approved_sha256()`由受信宿主每次读取**独立于该文件和备份树**的当前人工批准，返回批准文件精确字节SHA256；缺失、撤销或不能证明当前性返回None。不能用常量、启动时缓存、文件自身的hash或随备份恢复的批准记录作为生产回调。读取器前后各调用一次，摘要须相同并匹配读取字节；不匹配/非法返回None，check_recovery映射manual/current_deletion_authority_invalid；IO/Timeout由check_recovery映射manual/current_deletion_authority_unavailable。每次调用重新读取，不保存最后成功值；它不写文件或批准记录。
+`read_approved_sha256()`由受信宿主每次读取**独立于该文件和备份树**的当前人工批准，返回批准文件精确字节SHA256；缺失、撤销或不能证明当前性返回None。不能用常量、启动时缓存、文件自身的hash或随备份恢复的批准记录作为生产回调。读取器前后各调用一次，摘要须相同并匹配读取字节；不匹配/非法返回None，check_recovery映射manual/current_deletion_authority_invalid；IO/Timeout由check_recovery映射manual/current_deletion_authority_unavailable。读取器为只读接口。若本次批准失效，不能沿用上次批准。
 
 人工换代顺序：先撤销当前批准并停用恢复准入；核对当前journal、政策与所有副本，更新记录后重新批准其精确摘要。政策/字段范围改变递增policy_generation，删除集合变化递增deletion_generation，批准版本/副本集合或测量结果变化必须换唯一evidence_version。任何无法证明代际连续性的旧快照不获批准。生产回调的独立防回滚锚点与撤销保全由宿主落实；07不生成它。双读只检测读取期间批准变化，不代替10的持续撤销观察/停写证明，也不消除批准撤销再恢复的ABA问题；禁止复用已撤销版本。
 

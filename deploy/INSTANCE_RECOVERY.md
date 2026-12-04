@@ -29,7 +29,7 @@ python -B deploy/instance_preflight.py --inventory deploy/instance-plan.example.
 python3 -B deploy/instance_preflight.py --inventory /review/instance-plan.json --local-paths
 ```
 
-退出码：1 拒绝，2 待人工/缺门禁；没有 0/激活成功状态。不创建目标目录，不读环境文件内容，不执行 systemctl、安装命令或候选 Python。输出 `operations=[]`。`plan_instances(document, observations=None)` 是纯函数；`inspect_local_paths` 只读 Linux realpath/stat，输入文件解析拒绝重复 JSON key 和非有限数。
+退出码：1 拒绝，2 待人工/缺门禁；没有 0/激活成功状态。不创建目标目录，不读环境文件内容，不执行 systemctl、安装命令或候选 Python。输出 `operations=[]`。`plan_instances(document, observations=None)` 是纯函数；在 Linux 上加 `--local-paths` 可检查实际路径；输入 JSON 不接受重复键或非有限数。
 
 清单 version=1，必须显式给出 `host` 和非空 `instances`。每实例严格字段：
 

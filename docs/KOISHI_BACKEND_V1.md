@@ -30,7 +30,7 @@ ournotes-bot backend --instance-id taki-test --app-id APP_ID --state-dir /absolu
 
 常规请求 JSON 限额为 32 KiB，群交流设置 POST 单独放宽至 128 KiB；正文 UTF-8 最大 16 KiB；不接受任意本地文件路径或远端图片 URL。请求的协议或能力版本不匹配时返回 409。错误是 `{"error":"分类","protocol":...}`，不回显 token、正文、原始 QQ 身份或异常细节。访问日志关闭；业务准备日志在后端模式隐藏查询正文，使用 request_id 关联后端错误。
 
-历史 Console V1a 使用1.0，V1b配对1.1；当前配对协议为2.2与 `qq-query-chat-v6`，仍要求 `group_policies_v1`，不允许混装。新请求必须携带 `policy={natural_query,epoch,global_revision,group_revision}`，模式 off/local/model，revision 为非负安全整数。该不可变快照参与请求摘要；重试复用原快照，身份相同但快照不同返回409，不重新执行。通知领取使用严格的 scope：all+exclude_group_ids、selected+非空group_ids、none；none不生成报告或领取。ACK和撤权继续记事实。共同源码摘要清单为 `application/backend_sources.py`，管理、遥测、分页与隐私契约见 [Console V1](koishi/CONSOLE_V1.md)。
+历史 Console V1a 使用1.0，V1b配对1.1；当前配对协议为2.2与 `qq-query-chat-v6`，仍要求 `group_policies_v1`，不允许混装。新请求必须携带 `policy={natural_query,epoch,global_revision,group_revision}`，模式 off/local/model，revision 为非负安全整数。重试须复用原策略快照，改动快照会返回 409。通知领取使用严格的 scope：all+exclude_group_ids、selected+非空group_ids、none；none不生成报告或领取。ACK和撤权继续记事实。共同源码摘要清单为 `application/backend_sources.py`，管理、遥测、分页与隐私契约见 [Console V1](koishi/CONSOLE_V1.md)。
 
 | 端点 | 结果 |
 |---|---|
@@ -89,7 +89,7 @@ request_id 等于紧凑 JSON 数组 `[instance_id,app_id,"qq",kind,conversation_
 
 同一 request_id 首先检查稳定内容摘要：相同内容复用原状态；正文、身份、原消息时间或 capability 变化返回 request_conflict。gateway_epoch 和 ingress_seq 不进内容摘要。不同代次读取旧请求不授予发送权；已经过期的重复请求仍可读事实。未见过的过期事件明确拒绝，不重新查询。
 
-新事件只允许 `0 <= now - timestamp < 298s`。298 秒是 M1 候选窗口，仍待真实群/C2C 测试。每个已登记代次内，同一 instance/AppID/platform/kind/conversation/user 的 ingress_seq 必须超过已接纳高水位。B 先登记后，之前未登记且序号更低的 A 返回 stale_admission，不能执行查询、扣额或清除 B 的上下文。网关必须按接收顺序串行完成轻量登记，再并行取准备结果；高水位仅防止迟到旧请求复活，不能替网关补回未登记的 A。
+新事件只允许 `0 <= now - timestamp < 298s`。298 秒是 M1 候选窗口，仍待真实群/C2C 测试。每个已登记代次内，同一 instance/AppID/platform/kind/conversation/user 的 ingress_seq 必须超过已接纳高水位。迟到且未登记的低序号请求返回 `stale_admission`。网关须按接收顺序完成登记，然后可并行取结果。
 
 首次登记成功后，完整查询立即 begin 一次；重复请求不 begin。续查在接收时绑定原话题及其 lineage，准备和等待交付期间持有该话题的锁；交付结束或租约到期后释放。同一用户的独立完整查询分别保存上下文。话题失效后，迟到 ACK 只补记交付事实。
 
@@ -111,7 +111,7 @@ ready.execution_profile 显式区分 `personal-v1` 与开发 `query-local-v1`，
 | aborted | 终结当前批并撤销未发送片段及旧上下文提交权；在途 intent 仍待真实回执或重启时 uncertain。 |
 | batch_finished | 只接受所有片段已经 success 的批；末片段 ACK 本身也会完成批次，重复终结安全。 |
 
-上传失败后，短备用文字来自同一捕获结果；长文字返回“完整文字已保留；/继续”提示。只有提示 success 才保存 `fallback_cursor`，包含完整文字分块与原余页；提示 uncertain 不提交 fallback_pending。媒体发出后超时不得转文字。网关不能自行截断、重新查询或从图片 URL 推导文件路径。
+上传失败后，短备用文字来自同一捕获结果；长文字返回“完整文字已保留；/继续”提示。提示收到 success 回执后，用户才能通过 /继续 取回完整文字和原余页。媒体发出后超时不得转文字。网关不能自行截断、重新查询或从图片 URL 推导文件路径。
 
 同一原消息跨多条命令和所有片段，M3 必须复用一个 QQDelivery。顺序是 intent 已落盘 → 一次 QQ 发送 → ACK 获确认 → 下一片段。后端永不调用 QQ 发送。完整查询在当前批终结时提交最后确认的有效候选；续查逐确认片段推进，保持原语义。多段文本在具备完整选择上下文的末段前不暴露整份可选列表。
 
@@ -123,7 +123,7 @@ QueryGate 沿用配置的并发/排队（默认 2+4），全后端最多持有 6
 
 账本不保存正文、图片或 QueryContext。重启将 preparing/prepared 标过期，未确认 sending 标 uncertain，旧代次全部退役；重复原事件不重查/重发。旧 success ACK 可补记，但内存游标不重建。业务缓存/额度/历史文件格式未改变，代码回退不能把删除交付账本当作恢复方法。
 
-持久接纳成功后立即登记 Work，后续初始化失败记为 failed。终态落库失败时先停止该请求的发送许可，保留 Work 和固定目标终态；新接纳及 ready 为 503，原因 `delivery_storage_unavailable`，查询仍展示实际账本状态且不允许发送。reaper 在其他过期维护前按 1、2、4 秒最多重试三次幂等终态写，不重执行业务或再次扣额。全部写成且维护恢复后才恢复接纳；耗尽后保留故障，修复存储并重启，由上述既有恢复规则收口。reaper 的 SQLite 错误会记录并在下一轮维护复查；未知异常停止任务并保持不可接纳。账本 schema 与协议版本不变。
+已接纳的请求若初始化失败，查询状态为 `failed`。交付终态写入失败时，该请求不能继续发送；新请求和 `/v1/ready` 返回 503 `delivery_storage_unavailable`。终态写入会在 1、2、4 秒后重试。维护恢复后重新接纳请求；若重试耗尽，修复存储并重启。重试和恢复均不重新执行业务或扣额。
 
 `ready.features` 中的 `abort_reason_v1` 表示 aborted 事件可附带可选的 reason 字段，值限定为 observation_replaced、candidate_expired、policy_changed、scope_denied、gateway_stopped、gateway_error、delivery_incomplete。新网关仅在后端声明此能力时发送该字段；旧网关省略仍可接收。reason 只写入既有诊断元数据，不改变终态、ACK、发送许可、数据库格式或协议版本。轮询中返回 finished 且无片段的主动 skip／defer 视为已完成，不再追加 aborted 事件。
 

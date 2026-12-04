@@ -30,7 +30,7 @@ HTTP 双端样例位于 `scripts/fixtures/http-v2.json`，随组合包的 script
 
 ## 模块与调用约束
 
-接纳容量按唯一原消息计量，默认 `maxPending=8`，从等待接纳到交付结束只占一份名额；重复原事件复用原任务，冲突继续拒绝。满载发生在识别前，保持静默并计入 `capacity_rejected_unclassified`。`activity()` 提供互斥的接纳／已受理占用、总占用、上限与当前进程累计原因计数，经现有 overview 读取。三个后端账本预算、缓存与隔离基准见 [查询性能与容量](../docs/PERFORMANCE_FOUNDATION.md)。
+默认 `maxPending=8`，按原消息计数，包含等待接纳和交付中的消息。满载发生在识别前，保持静默并计入 `capacity_rejected_unclassified`。在 overview 查看接纳中和已受理的消息数、上限及本进程的拒绝计数。三个后端账本预算、缓存与隔离基准见 [查询性能与容量](../docs/PERFORMANCE_FOUNDATION.md)。
 
 | 文件 | 职责 |
 |---|---|
@@ -54,7 +54,7 @@ HTTP 双端样例位于 `scripts/fixtures/http-v2.json`，随组合包的 script
 
 业务识别调用 Python 共享入口；GROUP_MESSAGE_CREATE 要求自身 @，GROUP_AT_MESSAGE_CREATE/C2C 为定向入口。直接使用原始正文，不把 Koishi 转义元素当业务文本。
 
-同一原消息的多命令/多片段必须复用一个 QQDelivery，成功 ACK 后才能推进。上传失败由后端明确选择同次捕获的文字分支；intent 的 existing 不授权重发。未知回执停止后续片段。卸载后在途回执只记事实，后续发送被禁止。
+网关按[后端交付事件](../docs/KOISHI_BACKEND_V1.md#计划片段和交付事件)逐片发送。同一消息回执不明时停止后续发送；卸载后的在途回执只补记平台结果。
 
 指令群回复使用 `msg_type=2`：文字正文前加入入站作者的 `<qqbot-at-user id="…" />`；图片先经官方素材 `prepare → 无凭据 COS PUT → complete`，再把显式宽高的 `qqbot-media://` 图片和真实提及放在同一条 Markdown。图片请求启用 `force_verify_image_resource`，避免转存失败时仅发出占位文字。它们共用原消息 `msg_id`、递增 `msg_seq`、intent 和 ACK，不另发「查询结果：」。私聊保留原生图片路径。单轮五条，真实慢提示占一条，其余由 `/继续` 读取已捕获结果。
 
