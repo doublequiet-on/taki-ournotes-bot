@@ -49,12 +49,11 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 
 
 菜单发布会更新 QQ 端的命令配置。[启动分流](ournotes_bot/main.py)
-bot 模式在 `qq.run_bot` 内重新组装实际使用的 AI/限流/通知组件，Current 并非单一集中组合根。
-backend 在公共仓库初始化前独立分流，只组装一次业务实例；异步初始化后 ready。M2 尚未接管周期刷新/采样/通知，不能作为生产切换完成的依据。
+旧 Python 机器人在 [qq.py](ournotes_bot/platforms/qq/qq.py) 组装，Koishi 后端从 [backend_bootstrap.py](ournotes_bot/application/backend_bootstrap.py) 启动。
 
 ## Failure / Degradation Boundaries
 
-资料初始化失败终止相应启动；缺 QQ 凭据阻止相关模式；配置缺 AI 不等于本地查询不可用。客户端只检查传输/JSON，业务 schema/实体验证在 Query，发布摘要验证见 [更新通知机制](../docs/更新通知机制.md#触发条件与处理流程)。
+[各入口的启动失败和退出码](../tests/test_menu.py)。配置缺 AI 不等于本地查询不可用。客户端只检查传输/JSON，业务 schema/实体验证在 Query，发布摘要验证见 [更新通知机制](../docs/更新通知机制.md#触发条件与处理流程)。
 
 ## 当前实现与边界
 

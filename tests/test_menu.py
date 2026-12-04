@@ -28,6 +28,33 @@ class MenuLimitsTests(unittest.TestCase):
         local.assert_not_called()
         owner.assert_not_called()
 
+    def test_startup_reports_data_and_credential_errors_before_qq_connection(self):
+        from contextlib import ExitStack, redirect_stderr
+        import io
+        from ournotes_bot.main import main, DataError
+
+        settings = Mock(app_id="", app_secret="")
+        for args, code, data_failure in ((["bot"], 1, True), (["query", "/帮助"], 1, True),
+                                        (["bot"], 2, False), (["setup-menu"], 2, False)):
+            with self.subTest(args=args, code=code), ExitStack() as stack:
+                stack.enter_context(patch("sys.argv", ["ournotes", *args]))
+                stack.enter_context(patch("ournotes_bot.main.Settings.from_env", return_value=settings))
+                stack.enter_context(patch("ournotes_bot.application.data_owner.DataOwner"))
+                stack.enter_context(patch("ournotes_bot.sources.cutoff_history.configure_sources"))
+                stack.enter_context(patch("ournotes_bot.main.AIQueryParser"))
+                repo = stack.enter_context(patch("ournotes_bot.main.SongRepository")).return_value
+                connect = stack.enter_context(patch("ournotes_bot.platforms.qq.qq.run_bot"))
+                menu = stack.enter_context(patch("ournotes_bot.platforms.qq.menu.setup_menu"))
+                if data_failure:
+                    repo.load.side_effect = DataError("offline fixture")
+                errors = stack.enter_context(redirect_stderr(io.StringIO()))
+                with self.assertRaises(SystemExit) as error:
+                    main()
+                self.assertEqual(error.exception.code, code)
+                self.assertIn("数据初始化失败" if data_failure else "QQ_APP_SECRET", errors.getvalue())
+                connect.assert_not_called()
+                menu.assert_not_called()
+
     def test_menu_setup_does_not_load_game_data_or_ai(self):
         from ournotes_bot.main import main
         with patch('sys.argv', ['ournotes', 'setup-menu']), \

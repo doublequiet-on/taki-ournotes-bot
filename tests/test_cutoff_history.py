@@ -142,6 +142,42 @@ class HistoryTests(unittest.TestCase):
             self.assertIsNotNone(current.score(1))
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_tracker_foreground_and_sampler_have_distinct_history_effects(self):
+        fixture = PublicFixture()
+        source = EventCutoffRepository(Path(self.tmp.name) / "tracker", transport=fixture,
+                                      clock=lambda: fixture.now, monotonic=lambda: fixture.now)
+        source.history = self.store
+        source.scheduled_history_only = True
+        evt = source.event("jp", source.deadline())
+        self.assertIsNotNone(source.board(evt, evt.songs[0], source.deadline()).score(1))
+        self.assertEqual(self.store.status()["points"], 0)
+        sampled, metadata = source.read_board_observed(evt, evt.songs[0], source.deadline())
+        self.assertIsNotNone(sampled.score(1))
+        self.assertEqual(metadata["history_result"], "valid")
+        self.assertEqual(self.store.status()["points"], 1)
+        self.assertEqual(HistorySampler(source).interval, 300)
+
+    def test_concurrent_observation_metadata_is_local_to_each_reader(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        source = EventCutoffRepository(Path(self.tmp.name) / "cache")
+        stored_fields = set(BoardSnapshot.__dataclass_fields__)
+        requests = Barrier(2)
+
+        def event_read(server, deadline):
+            source._note_retrieval("current:" + server, server)
+            requests.wait(timeout=10)
+            return event(server)
+
+        with patch.object(source, "event", side_effect=event_read), ThreadPoolExecutor(max_workers=2) as pool:
+            futures = {region: pool.submit(source.read_event_observed, region, 100) for region in ("jp", "tw")}
+            for region, future in futures.items():
+                evt, record = future.result(timeout=10)
+                self.assertEqual(evt.server, region)
+                self.assertEqual(record, {"retrieval": region})
+        self.assertTrue(stored_fields.isdisjoint({"history_result", "retrieval"}))
+
     def test_source_records_query_snapshots_and_keeps_newer_current(self):
         fixture = PublicFixture()
         source = EventCutoffRepository(Path(self.tmp.name) / "current", transport=fixture,

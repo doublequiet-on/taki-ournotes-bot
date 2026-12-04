@@ -407,8 +407,39 @@ class BundleTests(unittest.TestCase):
             target, expected = b.get_bundle(self.root / "cache", COMMIT, api, downloader=downloader)
         self.assertEqual(b.digest(target), expected)
         progress = json.loads(target.with_suffix(".download.json").read_text())
+        self.assertEqual(set(progress), {"version", "commit", "at", "stage", "route", "received_bytes", "expected_bytes"})
+        self.assertEqual(progress["commit"], COMMIT)
         self.assertEqual(progress["stage"], "verified")
         self.assertEqual(progress["received_bytes"], path.stat().st_size)
+
+    def test_expired_official_cdn_url_is_refreshed_without_persisting_its_signature(self):
+        contents = b"abcdef"
+        original = "https://github.com/example/releases/download/test/bundle.zip"
+        first = "https://release-assets.githubusercontent.com/a?sig=synthetic-first"
+        renewed = "https://release-assets.githubusercontent.com/b?sig=synthetic-renewed"
+        calls, progress = [], []
+        target = self.root / "fixture.zip"
+
+        def opener(request, **kwargs):
+            address = request.full_url
+            calls.append((address, request.get_header("Range")))
+            if address == first:
+                raise urllib.error.HTTPError(address, 403, "expired", {}, None)
+            start = int(request.get_header("Range").split("=")[1].split("-")[0])
+            response = range_response(contents, start, start + 1)
+            response.geturl = lambda: first if start == 0 else renewed
+            return response
+
+        with patch.object(b, "CHUNK", 2):
+            b.download(original, target, hashlib.sha256(contents).hexdigest(), size=len(contents),
+                       opener=opener, progress=progress.append, sleep=lambda _: None)
+        self.assertEqual(calls, [(original, "bytes=0-1"), (first, "bytes=2-3"),
+                                 (original, "bytes=2-3"), (renewed, "bytes=4-5")])
+        self.assertEqual(target.read_bytes(), contents)
+        self.assertEqual(list(self.root.iterdir()), [target])
+        self.assertTrue(progress)
+        self.assertTrue(all(set(row) == {"stage", "route", "received_bytes", "expected_bytes"} for row in progress))
+        self.assertNotIn("synthetic-", json.dumps(progress))
 
     def test_primary_interruption_resumes_same_bytes_through_official_fallback(self):
         contents = b"abcdefghijklmno"

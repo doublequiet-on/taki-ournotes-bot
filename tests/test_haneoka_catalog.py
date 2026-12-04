@@ -28,6 +28,51 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_metrics_reuses_only_valid_published_resources_and_fetches_missing_at_same_release(self):
+        from ournotes_bot.sources.haneoka.song_metrics import SongMetricsRepository
+        from ournotes_bot.domain.meta_query import MetaError
+
+        self.repo.load(refresh=True)
+        ident = self.saved["identities"]["jp"]
+        before = copy.deepcopy(self.repo.saved)
+        disk = self.path.read_bytes()
+        calls = []
+        invalid_songs = False
+        song_ids = before["documents"]["jp"]["songs"]
+
+        def fetch(url, limit, timeout):
+            parts = urlsplit(url)
+            resource = parts.path.rsplit("/", 1)[1]
+            calls.append((resource, parse_qs(parts.query)))
+            value = {"release": ident, "song-meta": {key: {} for key in song_ids}}[resource]
+            return source.encoded(value), {"x-haneoka-release-id": ident["releaseId"],
+                                           "x-haneoka-source-id": ident["sourceId"]}
+
+        def capture(server, identity):
+            self.assertEqual(server, "jp")
+            self.assertEqual(identity, ident)
+            with patch.object(self.repo, "lock", Mock()):
+                publication = self.repo.metrics_documents(server, identity)
+            self.assertIsNotNone(publication)
+            resources = {name: {"count": len(rows)} for name, rows in publication.items()
+                         if name in ("songs", "bands")}
+            resources["song-meta"] = {"count": len(song_ids)}
+            return {**publication, "catalog": {**publication["catalog"], "resources": resources},
+                    "songs": {"1": {}} if invalid_songs else publication["songs"]}
+
+        metrics = SongMetricsRepository(fetch=fetch, documents=capture)
+        self.assertEqual(len(metrics.current("jp").songs), len(song_ids))
+        self.assertEqual(calls, [("release", {"projection": ["identity"]}),
+                                 ("song-meta", {"release": [ident["releaseId"]]})])
+        invalid_songs = True
+        calls.clear()
+        with self.assertRaises(MetaError) as bad:
+            SongMetricsRepository(fetch=fetch, documents=capture).current("jp")
+        self.assertEqual(bad.exception.status, "source_incomplete")
+        self.assertEqual([name for name, _ in calls], ["release"])
+        self.assertEqual(self.repo.saved, before)
+        self.assertEqual(self.path.read_bytes(), disk)
+
     def test_backend_can_start_from_validated_public_cache_without_authorization(self):
         self.repo.load(refresh=True)
         self.now += self.repo.ttl + 1
