@@ -4329,9 +4329,17 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_partial_delivery_never_remembers_unsent_or_uncertain_text(self):
         from ournotes_bot.application.backend_protocol import PROTOCOL
-        self.client.request.return_value=self.result('甲'*1400+'乙'*1400+'丙'*1000)
-        plan,attempts=await self.prepare_native('/聊 详细解释，可以分段')
-        self.assertGreater(len(plan['parts']),2)
+        from ournotes_bot.application.replies import PreparedReply
+        self.client.request.return_value = self.result('三页资料已备好')
+        prepare = self.backend.prepare_command
+
+        async def prepare_pages(work, command):
+            reply = await prepare(work, command)
+            return replace(reply, pages=tuple(PreparedReply(text) for text in ('第一页', '第二页', '第三页')))
+
+        with patch.object(self.backend, 'prepare_command', side_effect=prepare_pages):
+            plan, _ = await self.prepare_native('/聊 查看这三页资料')
+        self.assertEqual(len(plan['parts']), 3)
         first={**plan,'parts':[plan['parts'][0]]}
         self.event(first,'intent');self.event(first,'ack')
         second={**plan,'parts':[plan['parts'][1]]}
@@ -4906,7 +4914,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError,'inactive_delivery'):
             self.event(plan,'intent')
 
-    async def test_detached_quote_tool_task_and_multipart_ack_stay_in_current_turn(self):
+    async def test_detached_quote_tool_task_and_compacted_ack_stay_in_current_turn(self):
         from ournotes_bot.domain.model_calls import ToolCall
         self.backend.reference_profiles=frozenset({'fixture'})
         agent=self.backend.model_runtime.agent
@@ -4917,18 +4925,17 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         args=dict(action='set',goal='根据失效引用整理任务',entity_refs=[],
                   requirements=[dict(label='待查资料',entity_refs=[],fields=[],knowledge=True,difficulty='')])
         self.client.request.side_effect=[self.result(calls=(ToolCall('task','research_task',json.dumps(args)),)),
-                                         self.result('还缺资料。'),self.result('派生正文'*430)]
+                                         self.result('还缺资料。'),self.result('派生正文'*475), self.result('仅根据当轮引文整理')]
         with patch.object(self,'request',return_value=raw):
             plan,attempts=await self.prepare_native('taki你怎么看')
-        self.assertEqual(len(attempts),3)
-        self.assertGreater(len(plan['parts']),1)
+        self.assertEqual(len(attempts), 4)
+        self.assertEqual(len(plan['parts']), 1)
+        self.assertIn('仅根据当轮引文整理', plan['parts'][0]['text'])
         work=self.backend.works[plan['delivery_id']]
         self.assertEqual(work.chat_task.goal,args['goal'])
         self.assertEqual(agent.tasks.status(work.request.scope)['active_tasks'],0)
-        for part in plan['parts']:
-            one={**plan,'parts':[part]}
-            self.event(one,'intent')
-            receipt=self.event(one,'ack')
+        self.event(plan,'intent')
+        receipt=self.event(plan,'ack')
         self.assertEqual(receipt['status'],'finished')
         self.assertTrue(all(part['status']=='success' for part in receipt['parts']))
         self.assertEqual(agent.tasks.status(work.request.scope)['active_tasks'],0)
@@ -9024,6 +9031,29 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertIn('对方明确要复述的时候',bodies[0]['messages'][0]['content'])
         self.assertEqual(plan['parts'][0]['text'],'重复这句话')
 
+    async def check_proactive_rewrite(self, second_draft, expected_parts):
+        value = self.observation('群友在交流排练时的切分音')
+        self.tick += 1.6
+        draft = json.dumps(dict(participation='reply', text='长' * 1801), ensure_ascii=False)
+        self.client.request.side_effect = [self.result(draft), self.result(second_draft)]
+        plan, attempts, (candidate, *_) = await self.candidate(value)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual([part['text'] for part in plan['parts']], expected_parts)
+        ticket = self.agent.proactive.controller.groups[candidate.scope].tickets[candidate.candidate_id]
+        rows = [self.agent.runtime.usage.get(attempt) for attempt in attempts]
+        self.assertEqual(ticket.cost_micro, self.agent.proactive.row_cost(rows)['actual_cost_micro'])
+        self.assertEqual(ticket.decision, 'reply' if expected_parts else 'skip')
+        if expected_parts:
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
+        self.assertEqual(self.backend.lookup(plan['request_id'], 'e1')['status'], 'finished')
+
+    async def test_proactive_rewrite_is_billed_and_delivered_once(self):
+        await self.check_proactive_rewrite('听到了，下一次排练一起试试', ['听到了，下一次排练一起试试'])
+
+    async def test_proactive_rewrite_that_is_still_too_long_is_billed_and_skipped(self):
+        await self.check_proactive_rewrite('长' * 1801, [])
+
     async def test_staged_generation_can_withdraw_participation(self):
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',wire_profile='openai-responses-v1'))
         self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),self.result('<TAKI_SKIP>')]
@@ -12897,6 +12927,84 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         payload['output'][0]['status']='completed';payload['output'][1]['status']='completed'
         result=decode_attempt(json.dumps(payload),self.snapshot.profile,max_tool_calls=1)
         self.assertEqual(result.native_calls,2);self.assertEqual(result.provider_actions[0].count,2)
+
+    async def test_oversized_statistics_are_rewritten_once_with_the_same_source(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        bodies = self.capture_native_bodies()
+        native = self.web_result(url='https://example.org/list?id=1&utm_source=official')
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture'))
+        body = '甲 12 项，乙 8 项。[统计来源](https://example.org/list?id=1)' + '待整理的统计说明' * 225
+        compact = '甲 12 项，乙 8 项'
+        footer = '\n\n来源：\n[Public source](https://example.org/list?id=1&utm_source=official)'
+        self.assertGreater(len(body), 1800)
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('search', 'web_search', '{"query":"Love Live 手游"}'),)),
+            native, self.result(body), self.result(compact),
+        ]
+        plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况')
+        self.assertEqual([part['text'] for part in plan['parts']], [compact + footer])
+        self.assertEqual(len(attempts), 4)
+        self.assertFalse(bodies[-1].get('tools'))
+        self.assertTrue(any(body in msg.get('content', '') for msg in bodies[-1]['input']))
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        agent = self.backend.model_runtime.agent
+        delivered = [row.text for rows in agent.context.scopes.values() for row in rows if row.role == 'assistant']
+        self.assertEqual(delivered, [compact + footer])
+
+    async def test_denied_rewrite_does_not_send_or_remember_the_first_draft(self):
+        draft = '未送达草稿' * 401
+        self.client.request.return_value = self.result(draft)
+        plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况', allow=lambda n: n == 1)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(self.client.request.await_count, 1)
+        self.assertEqual(len(plan['parts']), 1)
+        text = plan['parts'][0]['text']
+        self.assertTrue(text)
+        self.assertNotIn('未送达草稿', text)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        agent = self.backend.model_runtime.agent
+        replies = [row.text for rows in agent.context.scopes.values() for row in rows if row.role == 'assistant']
+        self.assertNotIn(draft, replies)
+
+    async def test_chat_compaction_stops_if_second_answer_is_still_too_long(self):
+        original = '第一份草稿' * 401
+        second = '第二份草稿' * 401
+        self.client.request.side_effect = [self.result(original), self.result(second)]
+        plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况')
+        self.assertEqual(len(plan['parts']), 1)
+        text = plan['parts'][0]['text']
+        self.assertLessEqual(len(text), 1800)
+        self.assertNotIn('草稿', text)
+        self.assertTrue(text)
+        self.assertEqual(len(attempts), 2)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    async def test_group_chat_keeps_statistics_and_sources_in_one_message_when_they_fit(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        source = '[Public source](https://example.org/news)'
+        footer = '\n\n来源：\n' + source
+        native = self.web_result()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture'))
+        for seq, size in enumerate((1501, 1800), 1):
+            with self.subTest(size=size):
+                text = '统计结果\n' + '例' * (size - len(footer) - len('统计结果\n'))
+                self.client.request.side_effect = [
+                    self.result(calls=(ToolCall('search', 'web_search', '{"query":"Love Live 手游"}'),)),
+                    native, self.result(text),
+                ]
+                plan, _ = await self.prepare_native('/聊 请统计以下lovelive手游的情况', seq=seq)
+                self.assertFalse(plan['reply_mention'])
+                self.assertEqual([len(part['text']) for part in plan['parts']], [size])
+                self.assertEqual(plan['parts'][0]['text'], text + footer)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
 
     async def test_native_search_consumes_fifth_model_slot_and_keeps_sixth_for_closing(self):
         from ournotes_bot.application.chat_capabilities import WebCapability

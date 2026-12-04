@@ -32,6 +32,7 @@ from ..visuals import (render_card, render_card_list, render_chart, render_song_
 
 
 logger = logging.getLogger("ournotes_bot.replies")
+CHAT_TOO_LONG = '这次没能把完整回答精简到一条消息里'
 
 
 _MENTION_TAG = re.compile(r"<@!?[\w-]+>")

@@ -416,8 +416,9 @@ class InfoCommandPipelineTests(unittest.TestCase):
 
         row = {'delivery': 'fixture', 'id': 'request', 'status': 'ready', 'expires': 123}
         part = dict(id='0', position=0, mode='primary', status='pending', attempt=None, message=None)
-        work = SimpleNamespace(prepared=(reply,), request=SimpleNamespace(body='/查角色 tmr'),
-                               chat=False, hint=False, active=False)
+        from ournotes_bot.application.backend import Work
+        work = Work(request=SimpleNamespace(body='/查角色 tmr', kind='group'), delivery='fixture',
+                    key=None, operation=None, lineage=None, lease=None, prepared=(reply,), active=False)
         backend = SimpleNamespace(live=lambda *_: True, works={'fixture': work},
                                   ledger=SimpleNamespace(parts=lambda *_: [part]))
         plan = Backend.snapshot(backend, row, 'epoch')

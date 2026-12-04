@@ -148,6 +148,14 @@ class _ObservationReceipt:
     addressed_prefix: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class _ChatDecision:
+    mode: str
+    text: str | None
+    delay_seconds: int
+    metadata: dict
+
+
 class ProactiveChat:
     @staticmethod
     def parse_staged_decision(text):
@@ -1013,7 +1021,7 @@ class ProactiveChat:
                   if row['state'] in ('reserved','started') else Fraction(row['reference_cost_micro']) for row in active),Fraction())
         require(cost+amount<=budget['opportunity_cost_micro'],'quota_exceeded')
 
-    def decision(self,work,text,*,check_recent=False):
+    def parse_decision(self,work,text,*,check_recent=False):
         require(self.valid(work),'proactive_stale')
         # Accept a whole JSON code block; never extract an object from prose.
         if isinstance(text,str):
@@ -1042,10 +1050,17 @@ class ProactiveChat:
                     mode = 'skip'
                     metadata['reason'] = 'recent_echo'
         if mode=='defer':require(type(value['delay_seconds']) is int and 2<=value['delay_seconds']<=5,'model_protocol_error')
-        self.controller.decide(work.proactive,mode,**self.cost(work),defer_seconds=value['delay_seconds'] if mode=='defer' else 2)
-        self.trace(work,'decision',decision=mode,model_attempts=work.model_attempts,**metadata)
-        work.participation=mode
-        return value['text'].strip() if mode=='reply' else None
+        return _ChatDecision(mode, value['text'].strip() if mode=='reply' else None,
+                             value['delay_seconds'] if mode=='defer' else 2, metadata)
+
+    def commit_decision(self,work,decision):
+        self.controller.decide(work.proactive,decision.mode,**self.cost(work),defer_seconds=decision.delay_seconds)
+        self.trace(work,'decision',decision=decision.mode,model_attempts=work.model_attempts,**decision.metadata)
+        work.participation=decision.mode
+        return decision.text
+
+    def decision(self,work,text,*,check_recent=False):
+        return self.commit_decision(work,self.parse_decision(work,text,check_recent=check_recent))
 
     def delivered(self,work):
         self.controller.delivered(work.proactive)
