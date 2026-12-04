@@ -4779,33 +4779,48 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 self.event(plan, 'intent')
                 self.event(plan, 'ack')
 
-    async def test_only_read_snap_detail_grants_its_field_reference(self):
-        from test_query import CHARACTERS, SUPPORTS, build_support_cards
+    async def test_only_read_site_details_grant_song_card_and_snap_field_references(self):
+        from ournotes_bot.data import Chart, Skill
+        from test_query import CHARACTERS, CARDS, SONGS, META, SUPPORTS, build_data, build_support_cards
 
         self.catalog()
-        template = build_support_cards(CHARACTERS, SUPPORTS)[0]
-        self.repo.support_cards = [replace(template, id=73, title='隐藏留影夹具', performance=1700, catalog={'detail_loaded':True})]
-        ref = 'support_card:73'
-        def fields():
-            return self.call('read_entity_fields', entity_refs=[ref], fields=['attributes'], difficulty='')
-        self.client.request.side_effect = [
-            self.result(calls=(self.call('site_search', resource='support_cards', server='jp', query=''),)),
-            self.result(calls=(fields(),)),
-            self.result(calls=(self.call('site_read', handle='item1'),)),
-            self.result(calls=(fields(),)), self.result('查到首项的属性。')]
+        _, cards = build_data(CHARACTERS, CARDS, SONGS, META)
+        support = build_support_cards(CHARACTERS, SUPPORTS)[0]
+        self.repo.cards = [replace(cards[0], id=73, title='隐藏成员夹具', performance=1700,
+                                   skills=(Skill('fixture', '夹具技能', '仅供测试'),), catalog={'detail_loaded':True})]
+        self.repo.support_cards = [replace(support, id=73, title='隐藏留影夹具', performance=1700, catalog={'detail_loaded':True})]
+        self.repo.songs = [replace(self.repo.songs[0], id=73, title='隐藏歌曲夹具', charts=(Chart('EXPERT',27,27,768,''),))]
         bodies = self.capture_native_bodies()
-        plan, _ = await self.prepare_native('/聊 去站内查第一张留影卡，再看它的属性')
-        outputs = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role']=='tool']
-        search, unread, detail, read = outputs
-        self.assertEqual(search['data']['items'][0]['handle'], 'item1')
-        self.assertNotIn('entity_ref', search['data']['items'][0])
-        self.assertEqual(unread['status'], 'query_entity_mismatch')
-        self.assertEqual(detail['data']['entity_ref'], ref)
-        self.assertEqual(read['status'], 'ok')
-        self.assertEqual(read['data']['items'][0]['fields']['attributes']['performance'], 17)
-        work = self.backend.works[plan['delivery_id']]
-        self.assertIn(('support_card', 73, 'item1'),
-                      [(e.kind, e.entity_id, e.source_ref) for e in work.entity_evidence])
+        cases = (
+            ('songs', 'song', '第一首歌的 EXPERT 物量', 'notes', 'EXPERT', 'EXPERT', 768),
+            ('cards', 'card', '第一张成员卡的属性', 'attributes', '', 'performance', 1700),
+            ('support_cards', 'support_card', '第一张留影卡的属性', 'attributes', '', 'performance', 17),
+        )
+        for seq, (resource, kind, question, field, difficulty, key, expected) in enumerate(cases, 1):
+            with self.subTest(resource=resource):
+                self.current_user = 'read-' + kind
+                ref = kind + ':73'
+                args = dict(entity_refs=[ref], fields=[field], difficulty=difficulty)
+                self.client.request.side_effect = [
+                    self.result(calls=(self.call('site_search', resource=resource, server='jp', query=''),)),
+                    self.result(calls=(self.call('read_entity_fields', **args),)),
+                    self.result(calls=(self.call('site_read', handle='item1'),)),
+                    self.result(calls=(self.call('read_entity_fields', **args),)), self.result('查到了。')]
+                with patch('ournotes_bot.sources.yatta.card_detail', side_effect=AssertionError('fixture only')), \
+                     patch('ournotes_bot.sources.yatta.support_card_detail', side_effect=AssertionError('fixture only')):
+                    plan, _ = await self.prepare_native('/聊 去站内查' + question, seq=seq)
+                outputs = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role']=='tool']
+                search, unread, detail, read = outputs
+                self.assertEqual(search['data']['items'][0]['handle'], 'item1')
+                self.assertNotIn('entity_ref', search['data']['items'][0])
+                self.assertEqual(unread['status'], 'query_entity_mismatch')
+                self.assertEqual(detail['data']['entity_ref'], ref)
+                self.assertEqual(read['status'], 'ok')
+                self.assertEqual(read['data']['items'][0]['fields'][field][key], expected)
+                work = self.backend.works[plan['delivery_id']]
+                self.assertIn((kind, 73, 'item1'), [(e.kind, e.entity_id, e.source_ref) for e in work.entity_evidence])
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
 
     async def test_research_ref_must_be_issued_even_when_the_record_exists(self):
         self.catalog()
