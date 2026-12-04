@@ -212,7 +212,7 @@ SQLite固定 `mode=ro&immutable=1`、`query_only=ON`、`trusted_schema=OFF`，�
 
 上述确认参数只能来自受信人工操作流程，不可直接映射Console/RPC传入布尔值。05会话/09 checker来源/07外部权威约束不变；08负责业务组合根和Console身份接线，10负责受信执行边界。真实权威/停写证明缺失时，人工选择流程也不能补成checked。剩余实施需要具体宿主和独立实例参数、用户/unit/cgroup隔离、完整Python与Node运行环境、当前范围与删除证据、兼容批准，以及锁内恢复后重验和短期启动许可；本轮未接这些实际执行动作。
 
-人工复核并发约束补充：每次begin/confirm绑定进程内失效代际；短临界区只保护代际与ticket，check_current在锁外。invalidate或第二次begin发生在回调期间时，旧操作不得发布ticket/reviewed；confirm原子消费防止并发重复确认。此同步仅属该会话，不替代FileLock、跨进程权威或激活前重验。
+并发审阅中撤销、重开和重复确认的结果见[人工恢复会话测试](../tests/test_ops_recovery_review.py)。宿主仍须持有 FileLock、核对跨进程权威，并在激活前重验。
 
 ## 离线运行环境与锁内隔离执行接线（2026-11-04）
 

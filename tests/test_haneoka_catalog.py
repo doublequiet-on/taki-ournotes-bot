@@ -158,6 +158,9 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("/api/v1/servers/intl/support-cards", calls)
         self.assertEqual([card.id for card in resolve_command("/查卡 51", bot).catalog.cards], [51])
         self.assertEqual([card.id for card in resolve_command("/查留影卡 51", bot).catalog.cards], [51])
+        art = resolve_command("/查卡面 51", bot).catalog
+        self.assertEqual(art.request.mode, "art")
+        self.assertEqual([card.id for card in art.cards], [51])
         self.assertEqual(self.path.read_bytes(), public_bytes)
         self.assertNotIn("51", bot.capture_source_snapshot()["documents"]["jp"]["cards"])
         self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))

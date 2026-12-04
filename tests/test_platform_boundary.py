@@ -453,8 +453,77 @@ class KnowledgeAuthorityTests(unittest.TestCase):
         document.write_text(content, encoding='utf-8')
         self.assertEqual(self.service.refresh()['approved_documents'], 0)
 
-    def test_confirmed_import_build_failure_does_not_publish_or_undo_floor(self):
+    @staticmethod
+    def confirmed_fixture_delivery(staging):
         from dataclasses import asdict
+        from ournotes_bot.sources.knowledge_files import scan_directory
+        candidate = scan_directory(staging)
+        doc, = candidate.documents
+        approval, = candidate.manifest.approved
+        return dict(schema='taki-knowledge-delivery/1', delivery_id='isolated', prepared_by='fixture',
+                        missing_materials=[], items=[dict(
+                            id=doc.id, file=doc.file, content_sha256=doc.content_sha256, game=doc.game,
+                            servers=list(doc.servers), applicability=asdict(doc.applicability),
+                            source_locators=[source.locator for source in doc.sources],
+                            limitations=list(doc.limitations), confirmation_ref=approval.confirmation_ref,
+                            status='confirmed')])
+
+    def test_interrupted_import_reobserves_disk_and_never_restores_revoked_old_lease(self):
+        import sqlite3
+        from unittest.mock import patch
+        from ournotes_bot.application import knowledge_service
+
+        staging = self.root / "import-files"
+        self.write_fixture(text="旧正文")
+        self.service.refresh()
+        original = self.retrieve().lease
+        self.write_fixture(2, root=staging, text="新正文")
+        delivery = self.confirmed_fixture_delivery(staging)
+        write = knowledge_service.atomic_text
+
+        def fail_at_manifest(path, content):
+            if path.name == "approvals.json":
+                raise OSError("power loss")
+            write(path, content)
+
+        with patch.object(knowledge_service, "atomic_text", side_effect=fail_at_manifest), self.assertRaises(OSError):
+            self.service.import_confirmed(staging, delivery)
+        self.assertFalse(self.service.valid(original))
+        self.assertIn("新正文", (self.service.root / "ci-fixture.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.retrieve().code, "empty")
+        self.service.db.execute("CREATE TRIGGER block_index BEFORE INSERT ON index_state "
+                                "BEGIN SELECT RAISE(ABORT,'disk full'); END;")
+        with self.assertRaises(sqlite3.Error):
+            self.service.import_confirmed(staging, delivery)
+        self.assertFalse(self.service.valid(original))
+        self.service.db.execute("DROP TRIGGER block_index")
+        self.assertEqual(self.service.import_confirmed(staging, delivery)["approved_documents"], 1)
+        self.assertFalse(self.service.valid(original))
+
+    def test_confirmed_import_refuses_edits_to_staging_or_live_content_during_encoding(self):
+        from unittest.mock import patch
+        from ournotes_bot.domain.knowledge import KnowledgeError
+
+        for target, reason in (("staging", "knowledge_staging_changed"), ("live", "knowledge_live_content_changed")):
+            with self.subTest(target=target):
+                self.write_fixture(1, text="旧测试资料")
+                self.service.refresh()
+                staging = self.root / ("import-" + target)
+                self.write_fixture(2, root=staging, text="新测试资料" + target)
+                delivery = self.confirmed_fixture_delivery(staging)
+                changed = (staging if target == "staging" else self.service.root) / "ci-fixture.md"
+                original = changed.read_bytes()
+                encode = self.encoder.encode
+
+                def edit_during_build(texts):
+                    changed.write_bytes(original + b"editor change")
+                    return encode(texts)
+
+                with patch.object(self.encoder, "encode", side_effect=edit_during_build), self.assertRaisesRegex(KnowledgeError, reason):
+                    self.service.import_confirmed(staging, delivery)
+                self.assertEqual(changed.read_bytes(), original + b"editor change")
+
+    def test_confirmed_import_build_failure_does_not_publish_or_undo_floor(self):
         from ournotes_bot.application.knowledge_service import KnowledgeService
         from ournotes_bot.domain.knowledge import KnowledgeError
         from ournotes_bot.sources.knowledge_embeddings import LocalBgeEncoder
@@ -465,16 +534,7 @@ class KnowledgeAuthorityTests(unittest.TestCase):
         captured = self.retrieve().lease
         staging = self.root/'staging'
         self.write_fixture(2, root=staging, text='新版测试资料。')
-        candidate = scan_directory(staging)
-        doc, = candidate.documents
-        approval, = candidate.manifest.approved
-        delivery = dict(schema='taki-knowledge-delivery/1', delivery_id='isolated', prepared_by='fixture',
-                        missing_materials=[], items=[dict(
-                            id=doc.id, file=doc.file, content_sha256=doc.content_sha256, game=doc.game,
-                            servers=list(doc.servers), applicability=asdict(doc.applicability),
-                            source_locators=[source.locator for source in doc.sources],
-                            limitations=list(doc.limitations), confirmation_ref=approval.confirmation_ref,
-                            status='confirmed')])
+        delivery = self.confirmed_fixture_delivery(staging)
         baseline = scan_directory(self.service.root).fingerprint
         self.service.encoder = LocalBgeEncoder(None)
         with self.assertRaisesRegex(KnowledgeError, 'semantic_model_not_configured'):
@@ -572,6 +632,100 @@ class KnowledgeAuthorityTests(unittest.TestCase):
         self.assertEqual(common.code,'ok');self.assertTrue(self.service.valid(common.lease))
         self.write_fixture(3);self.service.refresh()
         self.assertFalse(self.service.valid(common.lease))
+
+    def test_passage_split_uses_nearby_boundaries_and_counts_the_heading(self):
+        from ournotes_bot.query.knowledge_retrieval import split_document
+        from ournotes_bot.sources.knowledge_files import scan_directory
+        for separator in ("。", "\n", "\n\n"):
+            with self.subTest(separator=separator):
+                title = "## 测试节"
+                self.write_fixture(text=title + "\n" + "甲" * 220 + separator + "乙" * 360)
+                scanned = scan_directory(self.service.root)
+                parts = list(split_document(scanned.documents[0], scanned.manifest.approved[0]))
+                self.assertEqual(parts[0].text, title + "\n" + "甲" * 220 + separator)
+                self.assertTrue(all(c.text.startswith(title + "\n") and len(c.text) <= 360 for c in parts))
+                self.assertEqual("".join(c.text[len(title)+1:] for c in parts).rstrip(), "甲" * 220 + separator + "乙" * 360)
+
+    def test_completion_adds_only_same_section_passages_inside_filtered_rows(self):
+        from ournotes_bot.query.knowledge_retrieval import complete_sections
+        self.write_fixture(text="## 长节\n" + "甲" * 1900 + "\n## 第二节\n另一主题")
+        self.service.refresh()
+        rows = self.service.index
+        same = [r for r in rows if r.chunk.text.startswith("## 长节")]
+        self.assertGreater(len(same), 4)
+        for i, choices in ((0, [0, 1, 2]), (2, [2, 1, 3]), (len(same)-1, [len(same)-1,len(same)-2])):
+            result = tuple(complete_sections((same[i].chunk,), rows))
+            self.assertEqual([same[j].chunk for j in choices], list(result))
+        restricted = [r for r in rows if r is not same[1]]
+        result = tuple(complete_sections((same[2].chunk,), restricted))
+        self.assertNotIn(same[1].chunk, result)
+        self.assertTrue(all(p.text.startswith("## 长节") for p in result))
+
+    def test_table_document_and_transformed_passages_keep_distinct_hashes(self):
+        from dataclasses import replace
+        import hashlib
+        from ournotes_bot.sources.knowledge_files import scan_directory
+        self.write_fixture(text="## 测试表\n| 技能 | 说明 |\n|---|---|\n| COMBO | 对照值 |")
+        self.service.refresh()
+        lease = self.retrieve().lease
+        doc = scan_directory(self.service.root).documents[0]
+        chunk, = lease.chunks
+        self.assertEqual(chunk.content_sha256, doc.content_sha256)
+        self.assertIn("技能：COMBO；说明：对照值", chunk.text)
+        self.assertEqual(chunk.chunk_sha256, hashlib.sha256(chunk.text.encode()).hexdigest())
+        self.assertTrue(self.service.valid(lease))
+        for altered in (replace(chunk, content_sha256=chunk.chunk_sha256),
+                        replace(chunk, text=chunk.text + "另一个值"), replace(chunk, chunk_sha256=doc.content_sha256)):
+            self.assertFalse(self.service.valid(replace(lease, chunks=(altered,))))
+
+    def test_vector_cache_uses_text_and_encoder_identity_and_drops_obsolete_keys(self):
+        from dataclasses import replace
+        from ournotes_bot.query.knowledge_retrieval import add_vectors
+        self.write_fixture(text="## 第一节\n测试规则甲。\n## 第二节\n测试规则乙。")
+        self.service.refresh()
+        rows = self.service.index
+        _, initial, count = add_vectors(rows, self.encoder, {})
+        self.assertEqual(count, 2)
+        changed = (rows[0], replace(rows[1], chunk=replace(rows[1].chunk, text="不同正文")))
+        _, updated, count = add_vectors(changed, self.encoder, initial)
+        self.assertEqual(count, 1)
+        self.assertEqual(len(initial.keys() & updated.keys()), 1)
+        self.encoder.identity = "other-offline-encoder"
+        _, replaced, count = add_vectors(changed, self.encoder, updated)
+        self.assertEqual(count, 2)
+        self.assertTrue(updated.keys().isdisjoint(replaced))
+
+    def test_ranking_combines_lexical_and_semantic_results_with_stable_ties(self):
+        from dataclasses import replace
+        from ournotes_bot.query.knowledge_retrieval import rank, tokens
+        self.write_fixture()
+        self.service.refresh()
+        template, = self.service.index
+        def row(identifier, text, vector, terms=()):
+            return replace(template, chunk=replace(template.chunk, chunk_id=identifier, text=text),
+                           search_text=text, terms=terms, vector=vector)
+        corpus = (row('d', '孤立', (0., 1.)), row('b', '测试', (0., 1.)),
+                  row('a', '测试', (0., 1.)), row('c', '测试参加', (1., 0.), ('测试',)))
+        self.assertEqual(set(tokens('测试参加SSR50')), {'测试','试参','参加','ssr','50'})
+        self.assertEqual([item.chunk_id for item in rank('测试', corpus, (1., 0.))], ['c','a','b'])
+        self.assertEqual([item.chunk_id for item in rank('独有', corpus, (1., 0.))], ['c'])
+        self.assertEqual(rank('独有', corpus, None), ())
+
+    def test_latin_gameplay_terms_rank_by_body_and_generic_tags_stay_lexical(self):
+        from dataclasses import replace
+        from ournotes_bot.query.knowledge_retrieval import rank
+        self.write_fixture(text="## 机制\n工程测试机制。\n## 其它\n工程测试背景。")
+        self.service.refresh()
+        first, second = self.service.index
+        for token in ("LUCK", "COMBO", "Lv", "jp", "intl", "id", "42"):
+            with self.subTest(token=token):
+                # Same lexical and semantic inputs isolate the body-entity tie breaker.
+                rows = (replace(first, search_text=token, terms=(), vector=None,
+                                chunk=replace(first.chunk, chunk_id="a", text="别的工程内容")),
+                        replace(second, search_text=token, terms=(), vector=None,
+                                chunk=replace(second.chunk, chunk_id="b", text=token+" 工程内容")))
+                ranked = rank(token, rows, None)
+                self.assertEqual([c.chunk_id for c in ranked], ["b", "a"] if token in ("LUCK", "COMBO") else ["a", "b"])
 
     def test_sections_preserve_heading_budget_and_deduplicate_only_metadata(self):
         import json

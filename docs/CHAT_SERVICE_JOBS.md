@@ -40,11 +40,9 @@
 
 示例保持关闭，不是启用或付费授权。启用某项须有批准记录，`approved: true`、该项 `enabled: true` 和正的次数/费用上限。`profile.config_version`、`fingerprint` 和 `currency` 必须与当前受信 `ConfigSnapshot` 相符；不修改原模型配置 schema，不把服务主体伪装成普通群友。
 
-`ChatServices(state_dir, instance_id, app_id).policy(snapshot, group_id)` 返回不可变 `ServicePolicy` 或 `None`，`.code` 提供有限诊断。策略有 `.summary`、`.proactive` 和各自上限、批准引用、服务主体及 profile 绑定。
-
 ## 独立主动参与模型
 
-控制台「模型与额度 → 管理配置 → 主动参与模型」可独立保存 provider、模型 ID、密钥、推理强度、输入／输出预算、频率及价格。配置文件默认位于 state-dir 的 `model-proactive-v1.json`，使用现有 `taki-model-config/2` 或 `/3` 合同；可由 `OURNOTES_AI_PROACTIVE_PROFILE_FILE` 指定路径、`OURNOTES_PROACTIVE_AI_API_KEY` 提供后端密钥。未填写独立密钥时不继承主模型或备用模型的密钥。付费能力测试也是独立入口，只有显式确认才执行，记录到同一账本，不会自动批准群服务。
+控制台「模型与额度 → 管理配置 → 主动参与模型」可独立保存 provider、模型 ID、密钥、推理强度、输入／输出预算、频率及价格。配置文件默认位于 state-dir 的 `model-proactive-v1.json`，可由 `OURNOTES_AI_PROACTIVE_PROFILE_FILE` 指定路径。旧式 `/1` 配置通过 `OURNOTES_PROACTIVE_AI_API_KEY` 读密钥，`/2` 和 `/3` 使用配置文件中的密钥。未填写独立密钥时不继承主模型或备用模型的密钥。付费能力测试也是独立入口，只有显式确认才执行，记录到同一账本，不会自动批准群服务。
 
 旧安装完全没有独立主动配置及批准文件时保留共用主模型的行为。管理员配置独立角色后，主动判断及本轮只读工具循环、最终回复均使用该 profile；被点名聊天、`/问`、预算备用路由及摘要保持原配置。独立文件出现即选择独立角色，当前进程随后即使文件丢失也不会自动回到主模型；重启时独立能力／服务文件的存在也会维持独立路由。需要显式固定该选择的安装应设置 `OURNOTES_AI_PROACTIVE_PROFILE_FILE`。主动任务额度不足或提供方失败时停止，不自动调用主模型或备用模型。
 
@@ -65,9 +63,7 @@
 
 `ServiceBudget(usage, instance_id, app_id).check(policy, task, profile, request_id, reserve_cost_micro, reply_times=())` 同步读取注入的 UsageLedger，返回 `ServicePermit`。宿主必须把许可中的记账键 和独立请求 ID 交给原有 `reserve/start/settle`。原群每日额度和频率仍适用。宿主在自己的服务接纳锁内紧邻实际用量预留执行检查，不能拿旧的检查结果跨异步等待后直接放行。
 
-费用单位是精确 micro currency，使用 `Fraction`，不把 weighted tokens 当钱，不转换 USD/CNY。`maximum_cost_micro(profile)` 返回完整模型输入/输出上限的预留费用；调用方也可提供经过已有估算器证明的本次上界。小时窗口按账本 `created` 计算，摘要限制独立 job 数，主动参与限制模型 attempt 数；同群同任务的历史不会因更换服务主体而消失。预算助手只读账本，不迁移表、不拥有 SQLite 连接、不在线程中使用宿主连接。`ServicePermit.budget_details` 及费用拒绝异常的同名属性携带整数微币种诊断，不参与准入计算。
-
-已知费用按真实 `cost` 计算，未开始的有效预留按 `reserved` 换算。已开始、部分用量和未知费用至少保留完整模型上界，即使 UsageLedger 重启调和后清空了 weighted reservation，也不会变成零成本。旧版本的不完整记录使用受支持模型输入/输出的保守上界；配置了非零日费用上限的主动服务按 created 的滚动一小时统计已结束调用（边界为 created > now - 3600）；已结束的未知费用满一小时后退出小时统计，仍跨日占用日预算直到补齐真实用量。仍处于 reserved／started 的调用继续占用小时及日预算。摘要及未配置日费用上限的旧主动策略维持未知费用跨小时占用。币种不一致、账本不可读或记录超过读取上限时拒绝新的服务任务。
+服务费按当前配置的币种记账。旧账或费用仍未知的调用会占用额度，值班操作见[运行手册](CHAT_AGENT_RUNBOOK.md)。
 
 主动回复次数与冷却使用宿主从持久化成功交付回执得到的 `reply_times`（Unix 秒），不能使用“已经生成”的时间代替。宿主应提供至少 `max(3600, cooldown_seconds)` 回溯范围的已送达事实，并在实际发送前重新检查回复预算和当前许可。助手不声称模型完成等于群中送达，也不从调用数推断回复数。
 

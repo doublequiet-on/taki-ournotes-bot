@@ -168,7 +168,7 @@ Agent 的普通点名文字已有最终回复额度预留，并直接进入无�
 
 新一轮不足以同时覆盖主模型首轮及最大终轮预留时，选择 DeepSeek。已开始轮次固定模型，先为终轮预留费用，再开展工具读取；后续预算不足时使用已有终轮收束。午夜按实际开始日期重新检查。HTTP 超时、权限拒绝、未知用量或协议错误不会自动重试或切模型。
 
-DeepSeek 使用独立受保护配置 `OURNOTES_AI_FALLBACK_PROFILE_FILE`，未指定时读取后端 state-dir 的 `model-fallback-v1.json`。格式复用 `taki-model-config/1`、`/2` 或 `/3`；namespace 与主配置一致，provider 必须是 `deepseek`，采用已支持的 `deepseek-chat-v1`。填写已核定的模型、能力证据和登记价格，币种与 reference_unit 须和主配置一致（主模型美元预算要求 USD），config_version 使用独立值。密钥可保留在配置的 `secret`，或由 `OURNOTES_FALLBACK_AI_API_KEY` 提供；不要复制主模型密钥。该文件由运维私密保存，不随源码／发行包发布。备用配置里的用户／群额度继续约束 DeepSeek，当前平台身份与准入来自原主配置；备用文件不能扩充群或用户授权。
+DeepSeek 使用独立受保护配置 `OURNOTES_AI_FALLBACK_PROFILE_FILE`，未指定时读取后端 state-dir 的 `model-fallback-v1.json`。格式复用 `taki-model-config/1`、`/2` 或 `/3`；namespace 与主配置一致，provider 必须是 `deepseek`，采用已支持的 `deepseek-chat-v1`。填写已核定的模型、能力证据和登记价格，币种与 reference_unit 须和主配置一致（主模型美元预算要求 USD），config_version 使用独立值。旧版 /1 从 `OURNOTES_FALLBACK_AI_API_KEY` 读备用密钥，/2、/3 读取文件的 `secret`。该文件由运维私密保存，不随源码／发行包发布。备用配置里的用户／群额度继续约束 DeepSeek，当前平台身份与准入来自原主配置；备用文件不能扩充群或用户授权。
 
 主／备用配置发生变化会撤销相应在途结果的交付。备用模型的联网、图像、群摘要和主动服务仍要求匹配该模型的原能力／服务批准；缺少批准时不沿用 Terra 的证据。DeepSeek 未配置或配置无效时明确提示并停止主模型调用。其费用不计入 $2.5 主模型预算，仍独立付费并受既有额度约束；本策略不是总 API 账户的硬账单上限，实际费用取决于提供方计数与登记价格，异常用量仍如实记账。
 

@@ -2,15 +2,7 @@
 
 任务03基于 P165 `e1a86a6db1f327a6dd0cc53fd860c4ababf50923`；main 基础 `8d9e7301392ad548fe9554c4f4b09a0d53f615fa`。本包只生产数据与直接查询状态，04消费；07拥有历史 schema。
 
-## 区段登记
-
-- `sources/moenotes_events.py`：`EventSnapshot`、`BoardSnapshot`、`_snapshot`、缓存来源隔离；素材下载及 URL 校验不改。
-- `data.py`：`capture_catalog` 的查询时新鲜度；图片、素材和发布锁职责不改。
-- `domain/public_queries.py`：公开快照质量与排名字段；`query/contracts/info.py` 展示结构不改，沿用 footer/rows 同步文字。
-- `query/card_catalog.py`：`CardAnswer.cache_state/cache_notice` 与构造结果；`query/song_query.py`：命中/未命中 warning。04从这些已有输出接线图片，不另定义新鲜度。
-- `sources/haneoka/{event_cutoffs,public_queries,transport,catalog,info_catalog,activity_details}.py` 及直接查询按实际差异修改。
-- `query/L2-2.md`：本包核对191地图与02已提交地图，组合时仍需验证02代码。
-- 不修改 rendering、visuals、replies、命令、菜单、model_runtime、历史 schema 或 Haneoka。
+本次组合的职责边界覆盖来源快照、目录捕获与直接查询状态。渲染和历史消费的字段见下文，模块入口见[查询地图](../src/ournotes_bot/query/L2-2.md)。
 
 ## 生产者证据与排名口径
 
@@ -58,8 +50,8 @@ InfoAnswer/InfoView不新增平行状态结构；公开查询把来源与新鲜�
 
 - 活动榜沿用现有120秒陈旧、600秒拒绝当前值阈值；归档最后观测不冒充实时。来源stale为True始终保留。official时刻类型为official_observed_via_haneoka；moenotes桥接为bridge_fetched_via_haneoka，原始观测未知，不能因桥接刚获取便标fresh。旧无provider记录沿用tracker_observed_via_haneoka。
 - 竞技场榜单1200秒、人数1800秒与核对版本生产者一致；内存缓存寿命仍60秒/人数1800秒，两者是不同概念。每次消费重算年龄，源stale不会被本地命中清掉。缺参考时间标unknown。
-- 静态主目录使用配置cache_ttl_hours（默认6小时）；查询捕获时重算。明确在线identity检查成功可作为该固定release仍为当前的证据，记录identity_checked_at（秒），不重写来源fetched_at。未命中也保留状态。
-- 只有明确JSON error.kind=not_found表示确认不存在。202为pending，429为rate_limited；404/503需读错误正文，pending不得被解释成不存在；不明/损坏错误正文为data_unavailable。有界错误正文上限64KiB，现有public_get仍在非200时拒绝；请求路径权限不变。错误不刷新成功快照时间。
+- 静态主目录使用配置 cache_ttl_hours（应用默认 0.5 小时）；查询捕获时重算。明确在线identity检查成功可作为该固定release仍为当前的证据，记录identity_checked_at（秒），不重写来源fetched_at。未命中也保留状态。
+- 只有明确JSON error.kind=not_found表示确认不存在。202为pending，429为rate_limited；404/503需读错误正文，pending不得被解释成不存在；不明/损坏错误正文为data_unavailable。有界错误正文上限64KiB，现有public_get仍在非200时拒绝；请求路径权限不变。来源错误保留上次成功快照与采集时间。HTTP 200 的竞技场资料也须通过版本身份、窗口或人数结构校验才能进入缓存，下一次同参数查询可以读取来源修正后的响应。
 - cutoff缓存使用quality-v2后缀与含活动provider的身份摘要；payload独立保留榜单provider（允许官方tracker下的MoeNotes榜单回退）。刷新替换整份快照，不拼行；不同provider不比较源时间、不把它判成同源迟到。故障回退显示原快照自己的provider。
 - PublicQueries按完整路径（游戏区/请求身份或资源区/release）有界缓存整份不可变JSON，刷新不跨区、跨release补字段。
 
@@ -71,7 +63,7 @@ InfoAnswer/InfoView不新增平行状态结构；公开查询把来源与新鲜�
 
 ## 可复现夹具
 
-排名位置、空值与并列见[榜线回归](../tests/test_haneoka_cutoffs.py)。竞技场位置与新鲜度见[公开查询回归](../tests/test_info_queries.py)。
+排名位置、空值与并列见[榜线回归](../tests/test_haneoka_cutoffs.py)。竞技场位置与新鲜度见[公开查询回归](../tests/test_info_queries.py)。[查询边界测试](../tests/test_query_claims_catalog.py)覆盖两种缓存寿命、业务校验失败后恢复、旧榜单回退与主目录来源显示。
 
 02的投递合同绑定`d9240dffecee0f0a0066d5f70c8357fc9a398632`。本分支未叠加02；query/L2-2保留191公开查询地图，并登记组合核对点，不把02尚未合入的行为写成本分支已实现。
 

@@ -18,7 +18,7 @@ ournotes-bot backend --instance-id taki-test --app-id APP_ID --state-dir /absolu
 
 后端在资料初始化成功后启动主资料半小时刷新、300 秒属性刷新和按配置启用的 HistorySampler；`background_tasks` 表示这些 RuntimeTasks 任务均存活，过期维护任务另见 `maintenance`。关闭时先关闭接纳并等待查询/后台线程退出，再关闭账本和业务目录锁；调用者反复取消也必须排空真实线程，随后才传播取消。`notices_enabled` 单独反映通知配置。新 `OURNOTES_RUNTIME_DATA_DIR` 控制素材/谱面缓存根目录；详细单写者、数据路径和旧版本限制见 M4 runbook。
 
-账本为 `state-dir/deliveries-v1.sqlite3`，旁边的文件锁由 OS 持有，进程退出自动释放；锁文件存在本身不表示正在运行。第二个使用同一账本的后端拒绝启动。schema=1，namespace 为 instance_id/AppID；不同命名空间不得复用同一个账本。它只保护交付账本，不能替代 M4 的所有共享业务文件单写者校验。
+账本为 `state-dir/deliveries-v1.sqlite3`，旁边的文件锁由 OS 持有，进程退出自动释放；锁文件存在本身不表示正在运行。第二个使用同一账本的后端拒绝启动。M2 的账本为 schema 1，当前账本为 schema 2，namespace 为 instance_id/AppID；不同命名空间不得复用同一个账本。它只保护交付账本，不能替代 M4 的所有共享业务文件单写者校验。
 
 ## HTTP 公共约定
 
@@ -28,7 +28,7 @@ ournotes-bot backend --instance-id taki-test --app-id APP_ID --state-dir /absolu
 - `X-Taki-Instance: <instance_id>`
 - 查询状态/图片额外用 `X-Taki-Epoch: <gateway_epoch>` 表明读取者；不匹配时可读最小交付事实，但不得获取发送内容/图片。
 
-请求 JSON 最大 32 KiB；正文 UTF-8 最大 16 KiB；不接受任意本地文件路径或远端图片 URL。当前运输协议严格采用 `{"major":2,"minor":0}`，不兼容版本返回 409。错误是 `{"error":"分类","protocol":...}`，不回显 token、正文、原始 QQ 身份或异常细节。访问日志关闭；业务准备日志在后端模式隐藏查询正文，使用 request_id 关联后端错误。
+常规请求 JSON 限额为 32 KiB，群交流设置 POST 单独放宽至 128 KiB；正文 UTF-8 最大 16 KiB；不接受任意本地文件路径或远端图片 URL。请求的协议或能力版本不匹配时返回 409。错误是 `{"error":"分类","protocol":...}`，不回显 token、正文、原始 QQ 身份或异常细节。访问日志关闭；业务准备日志在后端模式隐藏查询正文，使用 request_id 关联后端错误。
 
 历史 Console V1a 使用1.0，V1b配对1.1；当前配对协议为2.2与 `qq-query-chat-v6`，仍要求 `group_policies_v1`，不允许混装。新请求必须携带 `policy={natural_query,epoch,global_revision,group_revision}`，模式 off/local/model，revision 为非负安全整数。该不可变快照参与请求摘要；重试复用原快照，身份相同但快照不同返回409，不重新执行。通知领取使用严格的 scope：all+exclude_group_ids、selected+非空group_ids、none；none不生成报告或领取。ACK和撤权继续记事实。共同源码摘要清单为 `application/backend_sources.py`，管理、遥测、分页与隐私契约见 [Console V1](koishi/CONSOLE_V1.md)。
 
@@ -46,7 +46,7 @@ ournotes-bot backend --instance-id taki-test --app-id APP_ID --state-dir /absolu
 
 JSON 和图片响应使用 no-store。未 ready、新任务/账本容量不足为 503；身份/认证不匹配为 403/401；冲突、过期和非法状态转换为 409。
 
-## 当前 HTTP 2.0 解码边界
+## 网关解码边界
 
 网关 `src/wire.ts` 将未经验证的 JSON `unknown` 解码为内部类型；图片读取单独返回 `Uint8Array`。普通响应的额外元数据字段允许并忽略；协议对象、许可 scope／策略版本保持精确键校验。未知请求／片段状态、mode、kind 和许可判别值停止本次消费。Classify、登记／退役、intent 与模型决策回执不带 protocol，不套用 Plan 的信封。
 
@@ -60,7 +60,7 @@ JSON 和图片响应使用 no-store。未 ready、新任务/账本容量不足�
 
 ## 请求与入站顺序
 
-请求字段必须完整且没有额外字段：
+旧版 2.0/v5 请求示例保留在本阶段记录中。现行配对的完整请求见[网关与后端共用夹具](../koishi/scripts/fixtures/http-v2.json)的 `ts_to_python.request`。版本拒绝与旧 ACK 的兼容范围见[配对协议用例](../tests/test_ops_backend_contract.py)。
 
 ```json
 {
@@ -91,7 +91,7 @@ request_id 等于紧凑 JSON 数组 `[instance_id,app_id,"qq",kind,conversation_
 
 新事件只允许 `0 <= now - timestamp < 298s`。298 秒是 M1 候选窗口，仍待真实群/C2C 测试。每个已登记代次内，同一 instance/AppID/platform/kind/conversation/user 的 ingress_seq 必须超过已接纳高水位。B 先登记后，之前未登记且序号更低的 A 返回 stale_admission，不能执行查询、扣额或清除 B 的上下文。网关必须按接收顺序串行完成轻量登记，再并行取准备结果；高水位仅防止迟到旧请求复活，不能替网关补回未登记的 A。
 
-首次登记成功后，完整查询立即 begin 一次；重复请求不 begin。续查在接收时捕获 lineage，并持有用户锁直到准备、等待交付、回执或租约结束。新完整查询可以覆盖旧 generation；迟到 ACK 只记事实，旧票据不能覆盖新上下文。
+首次登记成功后，完整查询立即 begin 一次；重复请求不 begin。续查在接收时绑定原话题及其 lineage，准备和等待交付期间持有该话题的锁；交付结束或租约到期后释放。同一用户的独立完整查询分别保存上下文。话题失效后，迟到 ACK 只补记交付事实。
 
 ## 计划、片段和交付事件
 

@@ -95,19 +95,24 @@ async function main(){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'taki-console-rpc-')),ctx=new Context(),transport=new TakiTransport(ctx)
   journalProbe(dir)
   await trustedProbe(dir)
+  const modelRequests=[]
   let reads=0,offset=0;const clock=Date.now;Date.now=()=>clock()+offset
   const targets=['pending','sending','uncertain','sent','claimed','permission_unknown'].map((stage,i)=>({group_id:'g'+String(i).padStart(2,'0'),stage,ledger_status:stage,claim:{status:stage}}))
   const noticeFixture={sections:{notices:{data:{targets}},notice_target:{data:{targets}}}}
   const noticeBefore=JSON.stringify(noticeFixture)
-  transport.receiver={client:{epoch:'fixture-epoch',request:async url=>{reads++;return url.includes('/notices')||url.includes('/ops/notice-targets/')?noticeFixture:{sections:{}}}},health:()=>({}),activity:()=>({observation_diagnostics:[{at:1,correlation:'fixture-correlation',event_type:'GROUP_MESSAGE_CREATE',trigger:'observation',stage:'backend_response',observed:false}]})};ctx.set('takiTransport',transport)
+  transport.receiver={client:{epoch:'fixture-epoch',request:async (url,payload)=>{reads++;if(url.startsWith('/v1/admin/model/'))modelRequests.push({url,payload});return url.includes('/notices')||url.includes('/ops/notice-targets/')?noticeFixture:{sections:{}}}},health:()=>({}),activity:()=>({observation_diagnostics:[{at:1,correlation:'fixture-correlation',event_type:'GROUP_MESSAGE_CREATE',trigger:'observation',stage:'backend_response',observed:false}]})};ctx.set('takiTransport',transport)
   const manager=install(ctx,{port:15143,password:'fixture-console-password-000000',directory:dir},{commit:'b'.repeat(40)})
   const clients=[]
   const methods=['overview','requests/list','requests/detail','sources','notices/list','query-metrics','groups/list','groups/update','settings/update',
     'ops/jobs/list','ops/jobs/detail','ops/jobs/start','ops/export','ops/audit','ops/host','ops/notice-target',
     'ops/controls','ops/controls/start','ops/controls/restore','chat/group/settings','chat/group/settings/save',
-    'library/status','library/preview','library/compare','library/publish','library/withdraw','chat/status','chat/group/status','chat/group/memory','chat/memory/update','model/proactive/limits/settings','model/proactive/limits/save','model/proactive/settings','model/proactive/save','model/proactive/probe','model/fallback/settings','model/fallback/save','model/web-search/save','model/proactive/web-search/save','model/settings','model/save','model/probe','model/group','ops/trusted','ops/trusted/prepare','ops/trusted/start']
+    'library/status','library/preview','library/compare','library/publish','library/withdraw','chat/status','chat/group/status','chat/group/memory','chat/memory/update','model/proactive/limits/settings','model/proactive/limits/save','model/proactive/settings','model/proactive/save','model/proactive/probe','model/fallback/settings','model/fallback/save','model/web-search/save','model/proactive/web-search/save','model/settings','model/save','model/budget/save','model/probe','model/group','ops/trusted','ops/trusted/prepare','ops/trusted/start']
   try{
     await ctx.start();await manager.ready();const a=await connect();clients.push(a.ws)
+    const secured = Object.entries(ctx.console.listeners)
+      .filter(([name]) => name.startsWith('taki/') && !['taki/login','taki/logout'].includes(name))
+    assert.deepEqual(secured.map(([name]) => name).sort(), [...methods,'status','settings'].map(name => 'taki/'+name).sort())
+    for (const [name, listener] of secured) assert.equal(listener.authority, 5, name)
     for(const m of methods)assert.equal((await a.call('taki/'+m)).error,'unauthorized')
     assert.equal(reads,0)
     const attacker=await connect();clients.push(attacker.ws)
@@ -118,6 +123,18 @@ async function main(){
       assert.equal((await a.call('taki/login','fixture-console-password-000000')).value,true,'another connection must not consume the administrator login budget')
       assert.equal((await a.call('taki/login','fixture-console-password-000000')).error,'请稍后再登录')
     } finally {Date.now=()=>clock()+offset}
+    const budget={operation_id:'a'.repeat(32),guard:{backend_epoch:'fixture',revision:'environment'},daily_usd:'1.000001'}
+    const proactive={operation_id:'b'.repeat(32),guard:{backend_epoch:'fixture',fingerprint:'c'.repeat(64)}}
+    for(const [method,route,payload] of [
+      ['model/budget/save','/v1/admin/model/budget',budget],
+      ['model/proactive/settings','/v1/admin/model/proactive',undefined],
+      ['model/proactive/save','/v1/admin/model/proactive',proactive],
+      ['model/proactive/probe','/v1/admin/model/proactive/probe',proactive],
+    ]) {
+      const response=await a.call('taki/'+method,...(payload ? [payload] : []))
+      assert.ok(response.value,method)
+      assert.deepEqual(modelRequests.at(-1),{url:route,payload},method)
+    }
     const diagnosticView=(await a.call('taki/overview')).value.activity.observation_diagnostics
     assert.equal(diagnosticView[0].stage,'backend_response')
     assert.equal(diagnosticView[0].observed,false)
