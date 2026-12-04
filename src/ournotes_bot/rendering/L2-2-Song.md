@@ -2,24 +2,6 @@
 
 `song_metrics_layout.py` 消费纯 `domain/meta_query.py::MetaResult`，使用既有主题与图片预算计算完整行分页，返回固定全局范围。业务查询和来源版本检查在绘图前完成；`song-meta/1` 页面交给包 1 快照复用。见 [包 2A](../../../docs/QUERY_CHAT_PACKAGE2A.md)。
 
-## Purpose
-
-把歌曲及谱面结果投影为图片，复用歌曲身份、颜色和激奏展示；同时维护活动歌曲榜线视图。
-
-## Position inside parent L2
-
-属于 [Rendering](../../L2-Rendering.md) 的歌曲业务视图；使用 Core 的视觉基础，消费 Query/Data 结果。
-
-## Inputs
-
-已选歌曲及分页文本、Song/Chart 和可选 score 字典。歌曲详情同时接收准备层从同次 ChartData 捕获的 notice，保留来源／旧缓存或未获取提示；图文使用同一提示，不在绘图时重查。`song_layout.render_list` 另接收准备层捕获的 SongAnswer.warning。榜线使用同次 BoardSnapshot 的位置／显示名次、数值状态、provider、时间和新鲜度，完整文字与图片共享捕获结果；历史未接通时保留提示。
-
-## Outputs
-
-歌曲列表、谱面和活动榜线的编码图片字节；不输出查询计划，不获取完整谱面，不发消息。
-
-[total_rankings.py](total_rankings.py) 消费已捕获的独立综合榜与历史视图，生成关键排名趋势、附近／区间分数表及逐页文字。正式回复经 `application/replies.py` → `ranking_layout.py::render` 分流，旧离线入口 `event_cutoff_visuals.py::render_cutoff` 同样支持；总览先综合榜后单曲页，共用原输出预算和 QQ 回退链路。不查询来源、不拼接单曲、不套用单曲三千万阈值；`tracker` 来源可接收 Moenotes 公开快照，默认 Haneoka 来源暂未接入。内部合同与时间规则见 [榜线说明](../../../docs/EVENT_CUTOFFS.md#综合榜内部合同与独立存储)。
-
 ## Core Flow
 
 用歌曲身份区域保留标题/颜色/激奏信息 → 按列表、谱面时间线或榜线视图布局 → Core 统一编码。
@@ -35,21 +17,6 @@ Current 直接引用 song_traits 的显示常量；这属于领域表现依赖�
 
 与 [Card](L2-2-Card.md) 共用 Core，但不共享卡牌模式分派或技能详情语义。歌曲激奏图标属于本子域业务表现，下载机制归 Core。
 不把缺失谱面或分析数据用模型补成可视化内容。
-
-## Files belonging to this subdomain
-
-[event_cutoff_visuals.py](event_cutoff_visuals.py)：活动榜线趋势／排名表视图，复用 Core 主题和编码器；排名表共享排名列和全部选定歌曲，最多25行一页，按高度与文字回退预算可减少行数，返回 `CutoffPage(image, text)` 供平台预算分配；只加载来源白名单素材，同 URL 合并请求并遵守限流退避，不重新取榜。[test_event_cutoffs.py](../../../tests/test_event_cutoffs.py) 与 [preview_event_cutoffs.py](../../../scripts/preview_event_cutoffs.py) 验证视图、单曲有效区间、缺图、长名、完整整数及多曲分页；`preview_cutoff_trends.py` 可生成固定合成的三曲趋势、附近表和完整100名分页。
-
-[visuals.py](../visuals.py) 中 `render_song_list/render_chart`、歌曲身份/激奏辅助及谱面绘制。
-对应 [visuals.py 的唯一文件头 L3](../visuals.py)；本能力的主体实现保留在该文件。
-
-## Relevant Tests
-
-榜线当前值、数字ID与用户名使用同一份 `BoardSnapshot`；趋势当前值及排名表均显示两者，缺失字段独立标注，长数字或名字按单格换行，历史不携带玩家身份。`CutoffPage.text` 保存同一批排名／分数／ID／用户名，图片失败后无需取榜；回归见 [test_cutoff_player_ids.py](../../../tests/test_cutoff_player_ids.py)。
-
-[test_visuals.py](../../../tests/test_visuals.py)：歌曲身份、长标题及原生标记缺图回退；
-[test_chart_data.py](../../../tests/test_chart_data.py)：时间线、跨栏长键及难度身份；
-[test_song_traits.py](../../../tests/test_song_traits.py)：图文 traits 同源及预算。
 
 ## 当前实现与边界
 

@@ -4,7 +4,7 @@
 
 ## 入口、结果与证据
 
-直接命令由 `commands.resolve_command` 捕获 `CommandResult`，`handle_command` 及绘图消费同份选择。`/问` 经 `AIQueryParser` → `QueryAgent.run`，依次处理本地榜线、字段短答、缓存、明确命令和本地语法；剩余问题才可能交给模型路由、参数校验与 `structured_query.resolve_query`。`QuerySpec` 是执行条件，`QueryResult` 保留完整集合及专项结果。分页不是筛选，统计数量不得使用当前页长度。
+各入口的查询条件和完整结果由 [QuerySpec 与 QueryResult](../src/ournotes_bot/structured_query.py) 定义。分页只改变可见记录。[查询规格回归](../tests/test_query_spec.py)
 
 下表“本地”指有固定语法支持，不承诺任意同义句。“命令转交”指 `/问 查卡 …` 等被 `_DIRECT_COMMAND` 接受的明确命令；不等于自然语言已开放。模型列只描述 `query_capabilities.CAPABILITIES`、`query_validation` 实际暴露的参数，不能把 `card_query` / `song_query` 本地通道当成模型自由字符串入口。
 
@@ -114,20 +114,7 @@
 
 ## 固定样例、缺口和后续顺序
 
-新增 `tests/test_query_spec.py` 使用确定性的合成快照 `query-spec-v1` 和临时空人工词库；复用现有资料构造器/夹具。它比较规范化字段、完整 ID 集、结果状态，并验证本地零模型请求/零额度。模型固定动作验证参数契约和执行语义，不是提供方准确率测量。
-
-| 语义 | 固定验收与已有证据 |
-|---|---|
-| 等级与激奏 | 新样例区分 25/25.0、未指定难度范围、纯/混合/包含全部/精确序列；`test_song_traits.py` 验证缺资料覆盖 |
-| 卡牌集合 | 新样例验证蓝色＋SSR或SR、BD、SNAP EX、列表与 ID 详情；`test_card_catalog.py` 验证得意全包含、SNAP 多人、未知索引 |
-| 短答与结果状态 | 新样例验证 Note 未知/零、歧义/未知/空；`test_field_queries.py` 验证全集数量和技能 |
-| 模型范围 | 原样例保留旧单值参数约束；新 `test_on_language.py` 覆盖多选 BD/EX/颜色等扩展字段、漏条件及类型错误；`test_natural_query_eval.py`、`test_query_refactor.py` 验证预算、原文核验及不得放宽 |
-| 榜线数字 | 新样例比较直接/本地解析的 hk、id1、歌曲ID、20-40；历史读取见 `test_cutoff_archive.py` |
-| 信息与续查 | `test_info_queries.py` 固定时间窗/跨服范围/关联去重；`test_continuation.py` 固定会话隔离、TTL和发送确认 |
-
-初始盘点不修正执行语义；以下记录后续修复与剩余工作，不将“丢条件后有结果”计为通过。
-
-后续修复已覆盖 `/问 蓝色 SSR或SR 成员卡`：稀有度多选作为完整条件传入，颜色与稀有度同时保留；或（可带空格）、斜杠、顿号、竖线和逗号均有固定样例，完整 ID 集与 `/查卡 颜色=蓝 稀有度=SSR/SR` 一致，零模型请求、零额度消耗。
+可执行样例使用合成快照，逐项比较查询条件、完整结果、缺失字段与模型调用次数。[查询规格测试](../tests/test_query_spec.py) · [口语条件测试](../tests/test_on_language.py)
 
 1. 本地统计、缓存重执行状态和后台刷新日志已在独立 PR 修正；旧 `local_success` 不能直接评价解析准确率。
 2. SNAP 别名入口、坏词库保护、加载校验和内容版本已有回归；完整目标反查别名仍未实现。

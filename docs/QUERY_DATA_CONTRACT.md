@@ -71,14 +71,7 @@ InfoAnswer/InfoView不新增平行状态结构；公开查询把来源与新鲜�
 
 ## 可复现夹具
 
-既有测试文件中的新增案例随本包交付：
-
-- `test_haneoka_cutoffs.HaneokaCutoffTests.test_c3_ties_positions_and_unknown_raw_ranks`：rank=[1,1,3]、score=[100,100,0]，T2=100，raw全部None。
-- `test_c4_empty_missing_invalid_and_zero`：`[null,{}, {rank:3,score:null},{rank:4,score:false},{rank:5,score:0}]`得到`[None,None,None,None,0]`及独立状态；字符串/list/浮点空行拒绝；全None不success。
-- `test_provider_history_gate_and_total_capability`：official明确来源、totalRankingEnabled=false，新观测不写旧历史。
-- `test_info_queries.PublicQueryContractTests.test_arena_position_window_tie_and_freshness`：请求位置100–101，显示99/101，point=0/null；到1200秒后仍可命中但新鲜度变stale；cn/intl拒绝。
-- `test_records_error_body_overrides_ambiguous_http_status`、`test_haneoka_facilities.HaneokaFacilityTests.test_records_error_body_is_bounded_and_legacy_get_still_rejects`：404/503 pending、确认not_found、无效正文、429、64KiB上限。
-- `test_song_traits.SongTraitsTests.test_old_catalog_miss_keeps_stale_state_at_query_time`：启动后年龄跨阈值、查询未命中仍stale。
+排名位置、空值与并列见[榜线回归](../tests/test_haneoka_cutoffs.py)。竞技场位置与新鲜度见[公开查询回归](../tests/test_info_queries.py)。
 
 02的投递合同绑定`d9240dffecee0f0a0066d5f70c8357fc9a398632`。本分支未叠加02；query/L2-2保留191公开查询地图，并登记组合核对点，不把02尚未合入的行为写成本分支已实现。
 
