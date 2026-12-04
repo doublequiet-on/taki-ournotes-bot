@@ -482,6 +482,37 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.event(plan,'ack')['duplicate'])
             self.assertFalse(self.backend.conversations.anchors)
 
+    async def test_retrying_undurable_ack_records_the_fact_without_reopening_the_topic(self):
+        import sqlite3
+
+        plan = await self.prepare(self.request("receipt", 1))
+        self.event(plan, "intent")
+        with patch.object(self.backend.ledger, "ack", side_effect=sqlite3.OperationalError("disk full")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.event(plan, "ack")
+        self.assertFalse(self.backend.conversations.anchors)
+        retried = self.event(plan, "ack")
+        self.assertTrue(retried["recorded"])
+        self.assertFalse(retried["send_allowed"])
+        self.assertEqual(self.backend.ledger.parts(plan["delivery_id"])[0]["receipt"], "success")
+        self.assertTrue(self.event(plan, "ack")["duplicate"])
+        self.assertFalse(self.backend.conversations.anchors)
+        old = await self.prepare(self.quote("old-receipt", 2, plan, body="/继续"))
+        self.assertFalse(old["send_allowed"])
+        self.assertEqual(old["parts"], [])
+        fresh = await self.prepare(self.request("independent-after-receipt", 3))
+        self.assertEqual(self.event(fresh, "intent")["permission"], "granted")
+
+    async def test_confirmation_exception_preserves_the_durable_receipt(self):
+        plan = await self.prepare(self.request("projection-error", 1))
+        self.event(plan, "intent")
+        with patch.object(self.backend.conversations, "confirm", side_effect=RuntimeError("projection failed")):
+            with self.assertRaisesRegex(RuntimeError, "projection failed"):
+                self.event(plan, "ack")
+        self.assertEqual(self.backend.ledger.parts(plan["delivery_id"])[0]["receipt"], "success")
+        self.assertTrue(self.event(plan, "ack")["duplicate"])
+        self.assertFalse(self.backend.conversations.anchors)
+
     async def test_private_image_does_not_add_group_introduction(self):
         from ournotes_bot.application.backend_protocol import digest
         self.backend.gate.prepare.return_value=PreparedReply('private',image=b'fixture')

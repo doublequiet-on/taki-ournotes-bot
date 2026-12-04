@@ -341,6 +341,87 @@ class UpdateNoticeTests(unittest.IsolatedAsyncioTestCase):
         await self.notifier.deliver(self.api)
         self.http.request.assert_not_called()
 
+    async def test_missing_model_reuses_only_completed_same_revision(self):
+        self.notifier.ai_client = None
+        self.notifier.observe("group")
+        store = self.notifier.store
+        store.reserve_report(A)
+        store.finish_report(A, "ready", "上一版公告")
+        await self.notifier.deliver(self.api)
+        self.assertIsNone(store.report(B))
+        self.http.request.assert_not_called()
+
+        store.reserve_report(B)
+        await self.notifier.deliver(self.api)
+        self.http.request.assert_not_called()
+        store.finish_report(B, "ready", "本版公告")
+        await self.notifier.deliver(self.api)
+        self.assertEqual([c.kwargs["json"]["content"] for c in self.posts()], ["本版公告"])
+        self.client.request.assert_not_called()
+
+    async def test_deployment_change_while_waiting_stops_old_notice(self):
+        self.notifier.observe("group")
+        self.notifier.store.reserve_report(B)
+        self.notifier.store.finish_report(B, "ready", "本版公告")
+        journal = self.root / "data/updater/transaction.json"
+        for stage in ("report", "permission", "last_pace"):
+            with self.subTest(stage=stage):
+                self.http.request.reset_mock()
+                worker = self.worker()
+
+                async def report(*args):
+                    if stage == "report":
+                        journal.write_text("{}")
+                    return "本版公告"
+
+                async def request(route, **kwargs):
+                    if stage == "permission":
+                        journal.write_text("{}")
+                    return await self.respond(route, **kwargs)
+
+                async def pace():
+                    if stage == "last_pace" and self.http.request.await_count:
+                        journal.write_text("{}")
+
+                self.http.request.side_effect = request
+                with patch.object(worker, "_report", side_effect=report), patch.object(worker, "_pace", side_effect=pace):
+                    await worker.deliver(self.api)
+                self.assertTrue(journal.is_file())
+                self.assertEqual(self.posts(), [])
+                self.assertEqual([g[0] for g in worker.store.pending(B)], ["group"])
+                journal.unlink()
+
+    async def test_delivery_records_attempt_before_network_and_checks_receipt_type(self):
+        receipts = {"none": None, "empty": "", "number": 1, "ok": "receipt", "error": None}
+        for gid in receipts:
+            self.notifier.observe(gid)
+        store = self.notifier.store
+
+        def record(gid):
+            from contextlib import closing
+            with closing(store.connect()) as db:
+                return db.execute("SELECT status,receipt FROM notices WHERE app=? AND gid=? AND revision=?",
+                                  (store.app_id, gid, B)).fetchone()
+
+        async def respond(route, **kwargs):
+            if route.method == "GET":
+                return {"allow_proactive_msg": True}
+            gid = route.url.split("/")[-2]
+            self.assertEqual(record(gid), ("sending", ""))
+            if gid == "error":
+                raise OSError("offline")
+            return {"id": receipts[gid]}
+
+        self.http.request.side_effect = respond
+        with self.assertLogs("ournotes_bot.update_notice", level="WARNING"):
+            await self.notifier.deliver(self.api)
+        self.assertEqual(record("ok"), ("sent", "receipt"))
+        self.assertEqual(record("error"), ("failed", ""))
+        for gid in ("none", "empty", "number"):
+            self.assertEqual(record(gid), ("uncertain", ""))
+        await self.worker().deliver(self.api)
+        self.assertEqual(len(self.posts()), len(receipts))
+
     async def test_repeated_generated_text_does_not_broadcast(self):
         self.notifier.observe("group")
         await self.notifier.deliver(self.api)
