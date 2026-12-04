@@ -1,0 +1,141 @@
+{
+  "id": 16,
+  "title": "内心温柔的天才",
+  "jpTitle": "心優しき天才",
+  "character": "汐见萤",
+  "band": "millsage",
+  "bandId": 4,
+  "bandColor": "#AA22EE",
+  "category": "常驻",
+  "maxLevel": 70,
+  "stats": [
+    {
+      "label": "表演",
+      "initial": 3410,
+      "max": 8348,
+      "color": "#FF8899"
+    },
+    {
+      "label": "技巧",
+      "initial": 3383,
+      "max": 8281,
+      "color": "#77BBDD"
+    },
+    {
+      "label": "形象",
+      "initial": 3329,
+      "max": 8148,
+      "color": "#FFDD88"
+    }
+  ],
+  "skills": [
+    {
+      "role": "队长",
+      "name": "millsage全部能力值UP",
+      "icon": "icon_skill_parameter.png",
+      "clauses": [
+        {
+          "condition": "millsage 成员的全部能力值提升",
+          "values": [
+            "4%",
+            "7%",
+            "10%",
+            "14%",
+            "24%"
+          ]
+        }
+      ],
+      "kind": "leader",
+      "skillId": 13
+    },
+    {
+      "role": "演出",
+      "name": "得分UP",
+      "icon": "icon_skill_scoreup.png",
+      "clauses": [
+        {
+          "condition": "【简单】5 秒内得分提升",
+          "values": [
+            "10%",
+            "20%",
+            "30%",
+            "40%",
+            "70%"
+          ]
+        }
+      ],
+      "kind": "live",
+      "skillId": 1
+    },
+    {
+      "role": "激奏",
+      "name": "JUST获得量UP",
+      "icon": "icon_skill_just_count.png",
+      "clauses": [
+        {
+          "condition": "JUST 激奏开始后，JUST 获得量 +1",
+          "values": [
+            "2 秒",
+            "3 秒",
+            "4 秒",
+            "5 秒",
+            "全程"
+          ],
+          "label": "持续时间"
+        }
+      ],
+      "kind": "gekisou",
+      "skillId": 1
+    }
+  ],
+  "release": "r-446fa5ab7a4d6ee030a2",
+  "portrait": "portrait-16.png",
+  "frame": "frame-R.png",
+  "rarityIcon": "RarityIconCenter_R.png",
+  "attributeIcon": "attr-Blue.png",
+  "attributeName": "绀碧",
+  "rarityLabel": "R",
+  "relations": {
+    "events": [],
+    "gachas": []
+  },
+  "characterId": 16,
+  "jpDebutDate": "2026-09-24",
+  "acquisition": "交织的乐章招募",
+  "logo": "wordmark-4.png",
+  "emblem": "band-4-emblem.png",
+  "cultivation": {
+    "trainingStage": 5,
+    "trainingBonus": 2476,
+    "awakeningStage": 5,
+    "awakeningBonus": 2476,
+    "total": 29729,
+    "maxLevel": 70,
+    "stats": [
+      {
+        "key": "performance",
+        "initial": 3410,
+        "base": 8348,
+        "trainingBonus": 834,
+        "awakeningBonus": 834,
+        "full": 10016
+      },
+      {
+        "key": "technique",
+        "initial": 3383,
+        "base": 8281,
+        "trainingBonus": 828,
+        "awakeningBonus": 828,
+        "full": 9937
+      },
+      {
+        "key": "visual",
+        "initial": 3329,
+        "base": 8148,
+        "trainingBonus": 814,
+        "awakeningBonus": 814,
+        "full": 9776
+      }
+    ]
+  }
+}

@@ -1,0 +1,80 @@
+.live-wall {
+  --slip-hem: 12px;
+  --dining-set-width: 200px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: max-content;
+  margin: auto;
+  padding: 16px;
+  background: #fafaf6;
+}
+.live-wall canvas[data-material] { position:absolute; inset:0; width:100%; height:100%; z-index:-1; }
+.live-wall main[data-band-id="5"],
+.live-wall main[data-band-id="5"] > section { background:transparent; border:0; box-shadow:none; }
+.live-wall .plate-illustration, .live-wall .corner-print, .live-wall .return-print { display:none; }
+.live-wall main[data-band-id="5"] .art-page { padding:6px 9px 14px; }
+.live-wall .lyric-page { anchor-name: --rehearsal-fold; }
+.live-wall .art-page { anchor-name: --ledger-fold; }
+.live-wall::after {
+  content:"";
+  position:absolute;
+  position-anchor: --rehearsal-fold;
+  right:calc(anchor(right) + 4px);
+  bottom:3px;
+  width:202px;
+  height:78px;
+  z-index:-1;
+  pointer-events:none;
+  background:url("./rehearsal-stationery.svg") center / contain no-repeat;
+}
+.live-wall.pencil-trim::after {
+  position-anchor: --ledger-fold;
+  right:calc(anchor(right) + 10px);
+  width:86px;
+  height:28px;
+  bottom:1px;
+  background-image:url("./rehearsal-stationery.svg#pencil");
+}
+.live-wall > .family-table.chair-perspective::after { --scene-width: var(--dining-set-width); }
+/* The furniture ink occupies the lower half of the illustration. */
+.live-wall main[data-band-id="5"] .relation-page { padding:8px 9px calc(var(--dining-set-width) / 2); }
+.live-wall .lyric-page header { background:transparent; }
+/* A cream paper mount separates the printed game frame from the wall paint. */
+.live-wall main[data-band-id="5"] .portrait-frame {
+  box-shadow:none;
+}
+.live-wall .art-page figure::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:-2px -2px -3px;
+  background:
+    linear-gradient(#db7945 0 0) top left / 17px 1.5px,
+    linear-gradient(#db7945 0 0) bottom right / 27px 2px,
+    #fff5e2;
+  background-repeat:no-repeat;
+  box-shadow:0 1px 1px #61442938, 1px 3px 4px #52331e2b;
+}
+.live-wall .lyric-page h1 { color:#322f30; }
+.live-wall .stats td:last-child { color:#008957; }
+@font-face { font-family: IkkaDisplay; src:url("/media/fonts/SheHuiTi.otf"); font-weight:400; }
+@font-face { font-family: IkkaSection; src:url("/media/fonts/KuaikanWorld-1.4.ttf"); font-weight:400; }
+.live-wall main[data-band-id="5"] .lyric-page h1 { font-family:IkkaDisplay,sans-serif; font-weight:400; }
+.live-wall main[data-band-id="5"] :is(.section,.relations dt) { font-family:IkkaSection,sans-serif; font-weight:400; }
+.live-wall main[data-band-id="5"] .skills .sequence .level:last-child { color:#a44c1d; }
+.live-wall[data-grouped-stats] .stat-ledger .stats tfoot { margin-inline:0; }
+.wall-study.live-wall[data-edition][data-floor] main[data-band-id="5"] .relation-page {
+  & .bonus-table.rank-columns:not(.decimal-ranks) { table-layout: fixed; }
+  & .rank-columns col:first-child { width: 35px; }
+  & .rank-columns col:last-child { width: 44px; }
+  & .rank-columns tr > :is(th,td) { width: auto; padding-inline: 0; text-align: center; }
+  & .rank-columns tr > th:first-child { padding-inline: 0 3px; text-align: left; }
+  & .rank-columns tr > :nth-child(n+3) { border-left: 1px solid #c9c3b470; }
+  & .single-pool dd { display: block; }
+  & .single-pool .pool-photo, & .single-pool .relation-banner { width: 100%; }
+  & .single-pool .relation-caption { margin-top: 5px; }
+  & .single-pool .relation-name { display: block; text-wrap: balance; }
+  & .single-pool :is(.birthday-greeting,.birthday-years) { white-space: nowrap; }
+  & .single-pool .relation-id { display: block; text-align: right; margin-top: 3px; }
+}

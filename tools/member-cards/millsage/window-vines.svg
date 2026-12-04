@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 208">
+  <title>绕过彩窗侧棂的哑黑藤蔓</title>
+  <style>.layer {display:none} .layer:target {display:inline}</style>
+  <defs>
+    <path id="leaf" d="M0 0Q1-4 5-6.5Q7-7.5 8-10Q8-2 3-.5Q1.3.3 0 0Z" fill="#403d43"/>
+    <path id="left" d="M4 42
+      C4 53 15 58 16 52C17 47 8 49 5 56
+      C1 66 4 81 6 90C8 105 18 110 17 124
+      C16 138 5 141 4 151C3 160 10 158 11 164"/>
+    <path id="right" d="M265 45
+      C267 62 277 72 277 86C277 96 275 100 271 101
+      C265 103 267 96 272 97C278 98 277 111 275 123
+      C273 140 274 154 271 162C268 171 261 176 263 186"/>
+    <!-- At a return crossing let the actual narrow mullion show through. -->
+    <mask id="behind-lip" maskUnits="userSpaceOnUse" x="0" y="0" width="280" height="208">
+      <rect width="280" height="208" fill="white"/>
+      <path d="M8 47v7m0 98v7M272 95v4m0 94v6" stroke="black" stroke-width="1.8"/>
+    </mask>
+    <!-- Continuous stems, with softer ink at the turns towards the glass. -->
+    <linearGradient id="stem" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="207">
+      <stop stop-color="#706873"/><stop offset=".22" stop-color="#514b54"/>
+      <stop offset=".32" stop-color="#39363d"/><stop offset=".46" stop-color="#706873"/>
+      <stop offset=".59" stop-color="#403c43"/><stop offset=".77" stop-color="#69616c"/>
+      <stop offset=".88" stop-color="#403b43"/><stop offset="1" stop-color="#6d646f"/>
+    </linearGradient>
+    <filter id="lift" x="-30%" y="-8%" width="160%" height="120%">
+      <feDropShadow dx=".6" dy="1" stdDeviation=".55" flood-color="#39343d" flood-opacity=".38"/>
+    </filter>
+  </defs>
+  <g id="left-vine" class="layer" mask="url(#behind-lip)" filter="url(#lift)">
+    <use href="#left" fill="none" stroke="url(#stem)" stroke-width="2.15" stroke-linecap="butt"/>
+    <g fill="url(#stem)">
+      <path d="M4 1C4.2 10 8.3 14 7.7 22C7.3 30 5.1 36 5.08 42.3H2.92C2.9 35 6.1 27.7 6.4 21.9C7 14.5 3.7 8.2 4 1Z"/>
+      <path d="M9.9 164.1C11.4 174.3 6 181.3 4.9 190.2C4.4 194.5 5.1 198.7 5 202C5.8 195.2 5.5 191.7 7.1 186.7C9.7 178.8 13 172 12 163.6Z"/>
+    </g>
+    <use href="#leaf" transform="translate(6.8 20) rotate(-12) scale(.68)"/>
+    <use href="#leaf" transform="translate(4.7 148) rotate(75) scale(.58)"/>
+    <use href="#leaf" transform="translate(15.8 53) rotate(-48) scale(.68)"/>
+    <use href="#leaf" transform="translate(3.3 67) rotate(104) scale(.64)"/>
+    <use href="#leaf" transform="translate(11.7 105) rotate(-33) scale(.86)"/>
+    <use href="#leaf" transform="translate(15.2 131) rotate(89) scale(.7)"/>
+    <path d="M8 99Q12 95 13 88Q14 95 9 102Z" fill="#49444a"/>
+    <use href="#leaf" transform="translate(10.9 164) rotate(-24) scale(.76)"/>
+  </g>
+  <g id="right-vine" class="layer" mask="url(#behind-lip)" filter="url(#lift)">
+    <use href="#right" fill="none" stroke="url(#stem)" stroke-width="2.05" stroke-linecap="butt"/>
+    <g fill="url(#stem)">
+      <path d="M275 3C275.6 14 269.4 19.5 266.1 28C263.7 33.7 263 39.4 264 45.3L266 45.1C265.1 38.6 266 33 268.4 27.1C271.4 20 276.1 12.7 275 3Z"/>
+      <path d="M262 186C264.2 197.4 273.2 196.6 274 201C274.6 203.5 274.2 205.5 274.4 207C275.2 203.8 275.6 201.2 274 199.1C271.3 195.8 265.5 194.3 264 185.6Z"/>
+    </g>
+    <use href="#leaf" transform="translate(265.6 32) rotate(-78) scale(.8)"/>
+    <use href="#leaf" transform="translate(274.7 99) rotate(-55) scale(.55)"/>
+    <use href="#leaf" transform="translate(272 66) rotate(-78)"/>
+    <use href="#leaf" transform="translate(276.8 84) rotate(-115) scale(.57)"/>
+    <use href="#leaf" transform="translate(275.5 120) rotate(-67) scale(.91)"/>
+    <use href="#leaf" transform="translate(273.5 144) rotate(134) scale(.73)"/>
+    <path d="M267 169Q262 164 262 156Q260 164 266 172Z" fill="#49444a"/>
+    <use href="#leaf" transform="translate(269 195) rotate(-106) scale(.69)"/>
+  </g>
+</svg>

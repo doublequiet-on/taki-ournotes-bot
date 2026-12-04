@@ -1,0 +1,9 @@
+/* Bookkeeping ink: a neutral debit column, jade closing balances, an orange final total. */
+.wall-study[data-edition][data-floor][data-ledger] main[data-band-id="5"] .art-page {
+  --ledger-line: #8d82724d;
+  & .stats thead th, & .growth-total span, & .bonus-entry caption { color: #554e47; }
+  & .stats .reading th, & .stats .reading td, & .stats tfoot :is(th,td),
+  & .bonus-breakdown .bonus-entry :is(th,td), & .entry-heading .entry-total b { color: #36322e; }
+  & .stats .reading td:last-child, & .stats thead th:last-child, & .stats tfoot .total { color: #006643; }
+  & .stats thead th, & .stats tfoot :is(th,td) { box-shadow: inset 0 .8px #877b6980, inset 0 -.8px #877b6960; }
+}

@@ -1,0 +1,185 @@
+/* Keep all three rulers aligned beneath the value columns. */
+main[data-band-id="5"] .growth-strip {
+  display: grid;
+  grid-template-columns: 6.1ch minmax(0,1fr);
+  align-items: center;
+  column-gap: 5px;
+  text-align: left;
+  font: 650 16px/1.1 var(--reading, "Roboto Variable", sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+main[data-band-id="5"] .growth-strip .stat-gain {
+  color: color-mix(in srgb, #16372c 80%, var(--stat));
+  font: 750 16px/1 "Roboto Variable", "Noto Sans SC Variable", sans-serif;
+  white-space: nowrap;
+  letter-spacing: -.025em;
+}
+main[data-band-id="5"] .growth-strip .axis-levels { grid-column: 2; }
+main[data-band-id="5"] .stats .growth-strip .spray-range {
+  display: block;
+  grid-column: 2;
+  width: 100%;
+  height: 22px;
+  color: var(--stat);
+  overflow: visible;
+}
+/* The live edition prints one SVG from the label edge to the scaled endpoint. */
+main[data-band-id="5"] .growth-strip.row-sweep {
+  grid-template-columns: minmax(0,1fr);
+  column-gap: 0;
+}
+main[data-band-id="5"] .stats .row-sweep :is(.spray-range, .axis-levels) {
+  grid-column: 1;
+}
+main[data-band-id="5"] .row-sweep .axis-levels {
+  transform: translateY(-3px);
+}
+main[data-band-id="5"] .stats:has(.row-sweep) .reading > :is(th,td) {
+  position: relative;
+  z-index: 1;
+}
+main[data-band-id="5"] .growth-strip .takeoff {
+  fill: none;
+  stroke: #234139;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+main[data-band-id="5"] .growth-strip .landing {
+  fill: #234139;
+  stroke: #fffaf0;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.wall-study[data-stat-spray][data-scale][data-stats] .art-page .stats .reading {
+  height: 25px;
+}
+.wall-study[data-stat-spray][data-scale][data-stats] .art-page .stats .rail td {
+  padding-bottom: 1px;
+}
+
+.wall-study[data-stat-spray][data-scale][data-stats] .art-page .stats .reading :is(th,td) {
+  padding-bottom: 0;
+}
+.wall-study[data-stat-spray] .growth-strip .axis-levels {
+  height: 14px;
+  line-height: 14px;
+}
+
+main[data-band-id="5"] .growth-strip {
+  --cultivation-ink: color-mix(in srgb, var(--stat) 46%, #233b30);
+}
+.growth-strip :is(.training-segment, .awakening-segment) {
+  fill: none;
+  stroke: var(--cultivation-ink);
+  stroke-width: 2.4;
+}
+.growth-strip .awakening-segment { stroke-dasharray: 2.1 1.6; }
+.growth-strip .full-mark { fill: var(--cultivation-ink); }
+main[data-band-id="5"] .stats .growth-strip:has(.growth-notes) .spray-range {
+  height: 18px;
+}
+.growth-notes {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin-top: -2px;
+  padding-bottom: 2px;
+  color: #344b41;
+  font: 570 13px/16px var(--reading, "Roboto Variable", "Noto Sans SC Variable", sans-serif);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.growth-notes b { font-weight: 720; }
+.growth-notes span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  margin-right: 3px;
+  vertical-align: .27em;
+  border-top: 2px solid var(--cultivation-ink);
+}
+.growth-notes .awakening-note::before { border-top-style: dotted; }
+
+main[data-band-id="5"] .stats .free-sweep:has(.growth-notes) .spray-range {
+  height: 26px;
+  color: oklch(from var(--stat) calc(l - .04) calc(c * 1.2) h);
+}
+.free-sweep .boost-ink { color: var(--cultivation-ink); }
+.free-sweep .growth-notes {
+  margin-top: 0;
+  padding-bottom: 5px;
+}
+.free-sweep .growth-notes span::before {
+  width: 13px;
+  height: 6px;
+  vertical-align: .12em;
+  border: 0;
+}
+.free-sweep .training-note::before {
+  background: var(--cultivation-ink);
+  clip-path: polygon(0 68%, 30% 39%, 65% 21%, 57% 38%, 100% 13%, 82% 54%, 36% 79%, 44% 62%, 8% 90%);
+}
+.free-sweep .awakening-note::before {
+  background: radial-gradient(ellipse 2.5px 1.4px at 21% 72%, var(--cultivation-ink) 90%, transparent),
+              radial-gradient(ellipse 1.8px 1.15px at 57% 46%, var(--cultivation-ink) 90%, transparent),
+              radial-gradient(circle 1px at 85% 23%, var(--cultivation-ink) 90%, transparent);
+}
+.wall-study[data-stat-text][data-scale]:has(.free-sweep) .art-page .stats caption {
+  margin-bottom: -22px;
+}
+.wall-study[data-stat-text][data-scale]:has(.free-sweep) .stats thead { visibility: visible; }
+.wall-study[data-stat-text][data-scale]:has(.free-sweep) .art-page .stats thead th {
+  height: 22px;
+  padding: 0;
+  text-align: right;
+  font: 650 13px/22px var(--reading);
+}
+.wall-study[data-stat-text][data-scale]:has(.free-sweep) .art-page .stats thead th::before {
+  content: none;
+}
+
+.free-sweep .growth-notes.compact-bonuses,
+main[data-band-id="5"] .art-page .growth-bonuses.compact-bonuses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  font: 510 14px/18px var(--reading, "Roboto Variable", "Noto Sans SC Variable", sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: #40564d;
+}
+.free-sweep .compact-bonuses b,
+main[data-band-id="5"] .growth-bonuses.compact-bonuses b { font-weight: 650; }
+.free-sweep .growth-notes.compact-bonuses span::before { content: none; }
+main[data-band-id="5"] .art-page .growth-bonuses.compact-bonuses > span {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.wall-study[data-grouped-stats] .free-sweep .growth-notes {
+  margin-block: -2px 2px;
+}
+/* Give the longer subtotal label its own columns on the same sheet of paper. */
+.wall-study[data-grouped-stats] .stats tfoot {
+  display: table-caption;
+  caption-side: bottom;
+  margin-inline: -14px 0;
+}
+.wall-study[data-grouped-stats] .stats tfoot tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  gap: 4px;
+  align-items: center;
+  /* Retain the half-pixel included by the original collapsed table border. */
+  padding-block-start: .5px;
+}
+.wall-study[data-grouped-stats][data-stats] .art-page .stats tfoot :is(td,th) {
+  border: 0;
+  padding: 0;
+  line-height: 29px;
+}
+.wall-study[data-grouped-stats] .stats tfoot th {
+  letter-spacing: -.04em;
+  white-space: normal;
+}

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 814 811" preserveAspectRatio="none">
+  <title>从折页右上方洒入的七束柔光</title>
+  <defs>
+    <linearGradient id="daylight" x2="0" y2="1">
+      <stop stop-color="#fffdf5"/><stop offset=".42" stop-color="#fff"/>
+      <stop offset=".78" stop-color="#fffefa" stop-opacity=".91"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".39"/>
+    </linearGradient>
+    <linearGradient id="glint" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".52" stop-color="#fffefa"/>
+      <stop offset=".77" stop-color="#fffdf5" stop-opacity=".87"/>
+      <stop offset="1" stop-color="#fffefa" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-15%" width="160%" height="130%"><feGaussianBlur stdDeviation="10"/></filter>
+    <filter id="diffuse" x="-30%" y="-15%" width="160%" height="130%"><feGaussianBlur stdDeviation="21"/></filter>
+    <filter id="fine" x="-30%" y="-15%" width="160%" height="130%"><feGaussianBlur stdDeviation="4.5"/></filter>
+  </defs>
+  <g fill="url(#daylight)" filter="url(#soft)">
+    <path d="M762-163 804 996H703Z" opacity=".70"/>
+    <path d="M772-179 482 1070H300Z"/>
+    <path d="M759-166 188 994H54Z" opacity=".87"/>
+    <path d="M774-178-212 1060H-497Z"/>
+    <path d="M753-163-970 810h-252Z" opacity=".82"/>
+  </g>
+  <!-- A wider opening diffuses into the flowers; the slender one fades sooner. -->
+  <path d="M766-171 62 857H-140Z" fill="url(#daylight)" filter="url(#diffuse)"/>
+  <path d="M771-169 614 755H563Z" fill="url(#glint)" filter="url(#fine)"/>
+</svg>

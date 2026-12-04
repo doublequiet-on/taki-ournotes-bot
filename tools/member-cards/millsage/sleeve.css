@@ -1,0 +1,749 @@
+@font-face {
+  font-family: "Millsage Serif";
+  src: url("/media/fonts/NotoSerifSC.ttf") format("truetype");
+  font-weight: 200 900;
+  font-display: block;
+}
+
+main[data-band-id="4"] {
+  --paper: #fdfbf8;
+  --text: #322f35;
+  --secondary: #615c63;
+  --heading: #39333e;
+  --display: #29252e;
+  --value: #443e46;
+  --accent: #a39882;
+  --rule: #d9d5d1;
+  --fold: linear-gradient(90deg, #8582982b, #aaa6c01c 3px, #ffffffb8 7px, transparent 13px);
+  background: url("lily-field.svg") center bottom / 100% auto no-repeat,
+              linear-gradient(90deg, transparent, #c1b69f91 15%, #eae6dd 48%, #c1b69f91 85%, transparent)
+                center 8px / calc(100% - 36px) 1px no-repeat,
+              linear-gradient(118deg, transparent 8%, #efd4f035 19%, #e0d7f854 26%,
+                #ceeaf644 35%, transparent 48%),
+              url("window-light.svg") center / 100% 100% no-repeat,
+              linear-gradient(118deg, #fdfbf8 4%, #faf2f9 19%, #efe8fa 29%,
+                #ecf6fa 40%, #fcfdfe 54%, #fefdfb 66%, #f5e9f8 80%, #eef6fb 90%, #fdfbfc);
+  width: 556px;
+  border: 1px solid #d6d2cd;
+  grid-template-columns: 232px minmax(0, 1fr);
+  font-size: 17px;
+}
+
+main[data-band-id="4"]:has(> .relation-page) {
+  width: 814px;
+  grid-template-columns: 240px minmax(0, 1fr) 244px;
+}
+
+main[data-band-id="4"] .art-page {
+  padding: 21px 16px 0 18px;
+}
+
+main[data-band-id="4"] .art-page figure {
+  margin: 0;
+  padding: 4px;
+}
+
+main[data-band-id="4"] .art-page figure::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  background: linear-gradient(112deg, #fff, #ede4f2 28%, #eaf2fa 49%, #fff 77%);
+  box-shadow: 0 1px 2px #5c546044, 1px 3px 8px #6f65712a;
+}
+
+main[data-band-id="4"] .portrait-frame {
+  filter: drop-shadow(0 1px 1px #261c3a70);
+}
+
+/* Align with the vine on the paper mount, four pixels outside the game frame. */
+main[data-band-id="4"] .portrait-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: inset(2.2%); /* End inside the painted rim, before its transparent outer bleed. */
+  background: url("frame-vines.svg#under-rim") right -17px top -16px / 114px 194px no-repeat;
+}
+
+main[data-band-id="4"] .portrait-frame::after { z-index: 2; }
+main[data-band-id="4"] .portrait-frame .corner { z-index: 3; }
+
+main[data-band-id="4"] .numbers {
+  --etch: #443f48;
+  --faint-etch: #5f5c64;
+  --cut-light: 0 .65px 0 #ffffffe8;
+  position: relative;
+  isolation: isolate;
+  margin: 17px -6px 0;
+  padding: 9px 10px 8px 12px;
+  border-radius: 5px;
+  box-shadow: 1px 3px 4px -3px #55627075;
+}
+
+main[data-band-id="4"] .numbers::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0;
+  border: 10px solid transparent;
+  border-image: url("stat-frame.svg") 10 / 10px stretch;
+  background:
+    url("fractured-glass.svg") center / 100% 100% no-repeat,
+    linear-gradient(122deg, transparent 23%, #ffffff59 23.6%, #ffffff14 29%, transparent 29.6%,
+      transparent 67%, #ffffff38 67.5%, transparent 71%),
+    linear-gradient(127deg, #a0bdc034, #fffdf838 30%, #fffdf322 69%, #9ab5b93d);
+  background-origin: border-box;
+  clip-path: polygon(5px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 5px),
+    calc(100% - 5px) 100%, 4px 100%, 0 calc(100% - 4px), 0 5px);
+}
+
+main[data-band-id="4"] .specimen-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 0 6px;
+  color: var(--etch);
+}
+main[data-band-id="4"] .specimen-heading h2 {
+  margin: 0;
+  font: 570 16px/1.4 "Millsage Serif", serif;
+}
+main[data-band-id="4"] .specimen-key {
+  display: grid;
+  font: 560 10px/1.1 "Roboto Variable",sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #655f69;
+  white-space: nowrap;
+}
+main[data-band-id="4"] .specimen-key > :first-child {
+  font: 660 14px/1.1 "Millsage Serif",serif;
+  letter-spacing: -.012em;
+}
+main[data-band-id="4"] .lily-readings {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+main[data-band-id="4"] .lily-readings text {
+  fill: var(--etch);
+  text-shadow: var(--cut-light);
+}
+main[data-band-id="4"] .petal-reading {
+  text-anchor: middle;
+}
+main[data-band-id="4"] :is(.petal-name, .base-reading, .cultivation) {
+  font: 610 15.5px "Millsage Serif", serif;
+}
+main[data-band-id="4"] .lily-readings :is(.initial-reading, .initial-total) {
+  fill: #555158;
+  font: 440 15px "Roboto Variable", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main[data-band-id="4"] .lily-readings :is(.max-reading, .total) {
+  font: 660 21px "Millsage Serif", serif;
+  letter-spacing: -.012em;
+}
+main[data-band-id="4"] [data-petal="performance"] {--petal-ink: url(#performance-ink);}
+main[data-band-id="4"] [data-petal="visual"] {--petal-ink: url(#visual-ink);}
+main[data-band-id="4"] [data-petal="technique"] {--petal-ink: url(#technique-ink);}
+main[data-band-id="4"] [data-petal="training"] {--petal-ink: url(#training-ink);}
+main[data-band-id="4"] [data-petal="awakening"] {--petal-ink: url(#awakening-ink);}
+main[data-band-id="4"] [data-petal="full-bloom"] {--petal-ink: url(#full-bloom-ink);}
+main[data-band-id="4"] .lily-readings [data-petal] text {
+  fill: var(--petal-ink);
+  mix-blend-mode: multiply;
+  text-shadow: none;
+}
+main[data-band-id="4"] .lily-readings .petal-reading .petal-name {
+  fill: hsl(from var(--stat) h 32% 33% / .96);
+}
+main[data-band-id="4"] .lily-readings [data-petal="visual"] .petal-name {
+  fill: hsl(from var(--stat) calc(h - 8) 48% 32% / .96);
+}
+main[data-band-id="4"] .lily-readings .total-arrow {
+  fill: #7a8376;
+  font-size: 13px;
+}
+main[data-band-id="4"] .base-reading {font-size: 13.5px;}
+main[data-band-id="4"] .gain-value {font: 530 15.5px "Roboto Variable", sans-serif;}
+main[data-band-id="4"] .cultivation {font-size: 14px;}
+main[data-band-id="4"] .lily-readings .full-value {
+  fill: #36333b;
+  font: 650 24px "Millsage Serif", serif;
+  letter-spacing: -.02em;
+}
+
+/* Keep the foreground clear of the final stat even on a short two-fold card. */
+main[data-band-id="4"] .plate-illustration {
+  height: 81px;
+  margin: auto -16px 0 -18px;
+  mix-blend-mode: normal;
+  background: none;
+}
+
+main[data-band-id="4"] .lyric-page {
+  padding: 24px 20px 137px;
+  background: var(--fold);
+}
+
+/* The high flowers live at the outside edge of the sheet, on the skill fold for two-fold cards. */
+main[data-band-id="4"] .lyric-page:last-child {
+  padding-bottom: 125px;
+}
+
+main[data-band-id="4"] .ensemble-heading {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+main[data-band-id="4"] .ensemble {
+  justify-self: end;
+  width: min(100%, 166px);
+  height: auto;
+  display: block;
+}
+
+main[data-band-id="4"] .member-line {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+main[data-band-id="4"] .member-line .band {
+  max-width: 92px;
+  max-height: 26px;
+}
+
+main[data-band-id="4"] .member-line strong {
+  font: 560 19px/1.35 "Millsage Serif", serif;
+}
+
+main[data-band-id="4"] .traits {
+  flex-wrap: wrap;
+  column-gap: 9px;
+  row-gap: 3px;
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.32;
+  font-variant-numeric: tabular-nums;
+}
+
+main[data-band-id="4"] .traits > span + span::before { content: none; }
+main[data-band-id="4"] .traits .debut { flex-basis: 100%; }
+
+main[data-band-id="4"] .lyric-page h1 {
+  margin: 10px 0 3px;
+  font: 600 clamp(30px, var(--title-fit, 13cqi), 39px)/1.18 "Millsage Serif","Noto Sans SC Variable",serif;
+  letter-spacing: -.012em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+main[data-band-id="4"] .birthday-greeting, main[data-band-id="4"] .birthday-years { white-space: nowrap; }
+
+main[data-band-id="4"] .jp {
+  font: 420 14px/1.4 "Noto Sans JP Variable","Roboto Variable",sans-serif;
+  overflow-wrap: anywhere;
+}
+
+main[data-band-id="4"] .church-window {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  anchor-name: --millsage-lancet;
+  margin: 0 -10px;
+}
+/* Project light from the actual sill, including when a long skill moves it down. */
+main[data-band-id="4"] .lyric-page::after {
+  content: "";
+  position: absolute;
+  top: calc(anchor(--millsage-lancet bottom, calc(100% - 135px)) - 52px);
+  z-index: -1;
+  inset-inline: 10px;
+  bottom: 0;
+  background: url("sill-light.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* One sheet of grisaille behind both the tracery and the skills. The
+   crown supplies the silhouette in the top 98/280 of the window width. */
+main[data-band-id="4"] .church-window::before {
+  --head-height: 35cqw;
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* Place the pools of light on the axes of the three lancets (44, 140 and
+     236 in the 280-unit drawing). The same layers cover crown and text. */
+  background:
+    linear-gradient(113deg, transparent 21%, #fffffd55 26%, transparent 32% 67%, #ffffff65 73%, transparent 78%),
+    radial-gradient(ellipse 28% 66% at 16% 18%, #cec1df9e, #e1d8eb63 55%, transparent),
+    radial-gradient(ellipse 23% 75% at 49% 16%, #f3d8a69c, #f5e7ce5c 62%, transparent),
+    radial-gradient(ellipse 31% 71% at 84% 30%, #c9c6e596, #d5e5ec87 54%, transparent),
+    linear-gradient(168deg, #faf7fc70, #f7f9fa94 58%, #f1ebf3a8);
+  mask:
+    url("lancet-head.svg#silhouette") center top / 100% auto no-repeat,
+    linear-gradient(#000 0 0) center bottom / 100% calc(100% - var(--head-height) + .5px) no-repeat;
+}
+main[data-band-id="4"] .window-crown {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+main[data-band-id="4"] .window-glass {
+  padding: 0 15px 5px;
+  border-bottom: 2px solid #fffdf8;
+  box-shadow: 0 1px 0 #cdc6d078;
+  position: relative;
+  isolation: isolate;
+  --left-wrap: center top / 100% auto no-repeat;
+  --right-wrap: center bottom / 100% auto no-repeat;
+  background: url("grisaille.svg") center top / 100% auto repeat-y;
+}
+main[data-band-id="4"] .window-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("level-panes.svg") center / 100% 100% no-repeat;
+  mask-image: var(--lead-mask, linear-gradient(#0004, #0004));
+}
+main[data-band-id="4"] .lyric-page > .section {
+  justify-content: space-between;
+  align-items: baseline;
+  min-height: 24px;
+  padding: 0;
+  margin: 13px 0 2px;
+  font: 570 18px/1.25 "Millsage Serif", serif;
+  letter-spacing: .025em;
+}
+
+main[data-band-id="4"] .levels-label {
+  color: var(--secondary);
+  font: 470 12.5px/1.25 "Roboto Variable", sans-serif;
+  letter-spacing: normal;
+}
+
+main[data-band-id="4"] .skills {
+  gap: 0;
+  padding: 0;
+}
+
+main[data-band-id="4"] .skills article {
+  display: block;
+}
+main[data-band-id="4"] .skills article + article {
+  margin-top: 7px;
+  padding-top: 8px;
+  position: relative;
+}
+main[data-band-id="4"] .skills article + article::before {
+  content: "";
+  position: absolute;
+  inset: 0 -6px auto;
+  height: 1px;
+  background: #a99caa75;
+  box-shadow: 0 1px #fffdf5;
+}
+main[data-band-id="4"] .skillhead {
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  padding: 0 5px 4px;
+  text-align: left;
+}
+main[data-band-id="4"] .role-label {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 27px;
+}
+main[data-band-id="4"] .role-label::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 50%;
+  width: 32px;
+  height: 27px;
+  transform: translateX(-50%);
+  background: url("skill-quatrefoil.svg") center / contain no-repeat;
+}
+main[data-band-id="4"] .skill-icon {
+  width: 19px;
+  height: 19px;
+  margin: .5px 0;
+}
+main[data-band-id="4"] .kind {
+  display: inline;
+  margin: 0 .42em 0 0;
+  line-height: 1.15;
+  font-size: 12.5px;
+  letter-spacing: .025em;
+  color: var(--secondary);
+  font-weight: 480;
+}
+main[data-band-id="4"] .skillhead h3 {
+  font: 590 17px/1.38 "Millsage Serif",serif;
+  display: inline;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+main[data-band-id="4"] article[data-skill-role="队长"] .skillhead h3 {
+  font-size: 16px;
+}
+main[data-band-id="4"] .clauses { display: grid; gap: 5px; }
+main[data-band-id="4"] .effect {
+  padding: 2px 5px 0;
+}
+main[data-band-id="4"] .condition {
+  padding: 0;
+  margin: 0;
+  color: #49454c;
+  font-size: 15.5px;
+  line-height: 1.46;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+main[data-band-id="4"] .duration-label {
+  padding-left: 0;
+  text-align: left;
+  font-size: 14px;
+}
+main[data-band-id="4"] .sequence {
+  column-gap: 8px;
+  margin-top: 4px;
+  padding: 0 2px 1px;
+  text-align: center;
+  font: 500 15.5px/1.4 "Roboto Variable","Noto Sans SC Variable",sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+main[data-band-id="4"] .sequence > .level {
+  padding: 1px 0;
+  white-space: nowrap;
+}
+
+main[data-band-id="4"] .level:last-child {
+  color: var(--heading);
+  font-weight: 680;
+}
+
+main[data-band-id="4"] .relation-page {
+  padding: 22px 14px 164px 15px;
+  background: var(--fold);
+}
+main[data-band-id="4"] .return-print { display: none; }
+main[data-band-id="4"] .relations {
+  gap: 21px;
+  color: #433c44;
+}
+
+main[data-band-id="4"] .relations dt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+  color: #4d424b;
+  font: 570 18px/1.4 "Millsage Serif",serif;
+  letter-spacing: .025em;
+}
+main[data-band-id="4"] .relations dt::after {
+  content: "";
+  flex: 0 1 33px;
+  height: 1px;
+  background: linear-gradient(90deg,#bda991,transparent);
+}
+main[data-band-id="4"] .relations dd {
+  gap: 5px;
+  padding: 0;
+}
+main[data-band-id="4"] .relations dd + dd { margin-top: 16px; }
+
+main[data-band-id="4"] .piano-print {
+  position: relative;
+  display: block;
+}
+/* The printed programme sits behind the retaining pins. The ledge meets the keybed. */
+main[data-band-id="4"] .events dd {
+  gap: 0;
+  margin-inline: -3px;
+}
+main[data-band-id="4"] .event-desk {
+  position: relative;
+  padding: 12px 8px 9px;
+  border-image: url("piano-desk.svg") 20 12 13 fill / 14px 8px 9px stretch;
+}
+main[data-band-id="4"] .program-sheet {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 4px 6px;
+  background: linear-gradient(121deg,#fffefb 38%,#faf5f8 81%,#f5f6f3);
+  box-shadow: 0 .8px 1.8px #7d728366, inset 0 0 0 .55px #dfd5d6;
+}
+main[data-band-id="4"] .program-sheet > :not(.piano-print) { margin-inline: 3px; }
+main[data-band-id="4"] .program-sheet .relation-caption { margin-top: 1px; }
+main[data-band-id="4"] .event-desk::before,
+main[data-band-id="4"] .event-desk::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  width: 3px;
+  height: 10px;
+  bottom: 5px;
+  border: .6px solid #b3a594;
+  border-radius: 3px;
+  background: linear-gradient(90deg,#f1e6d3,#fff8e9 36%,#dcc8ad 78%,#b5a293);
+}
+main[data-band-id="4"] .event-desk::before { left: 9px; transform: rotate(-12deg); }
+main[data-band-id="4"] .event-desk::after { right: 9px; transform: rotate(12deg); }
+main[data-band-id="4"] .gachas {
+  position: relative;
+  padding-bottom: 8px;
+}
+main[data-band-id="4"] .gachas dd {
+  position: relative;
+  margin-inline: 5px;
+  padding: 5px 6px 9px;
+  border: 1px solid #ded6dd;
+  border-radius: 2px;
+  background:
+    linear-gradient(132deg,transparent 80%,#f4e5bd 85%,#fff9de 87%,#d7c594 90%,transparent 91%) right bottom / 36px 10px no-repeat,
+    linear-gradient(128deg,#fffdfa 38%,#f7f2fa 72%,#f1f7f8);
+  box-shadow: 1px 2px 3px #67566f26;
+}
+main[data-band-id="4"] .gachas::after {
+  content: "";
+  position: absolute;
+  inset: auto -5px 0 0;
+  height: 8px;
+  border-radius: 1px 1px 85% 3px;
+  border-bottom: .8px solid #b1a7b8;
+  background: linear-gradient(#fffdfa 18%,#e9e3ed 42%,#fcfaf4 68%,#d9d0d9);
+}
+main[data-band-id="4"] :is(.gachas, .events) dd .relation-banner,
+main[data-band-id="4"] .gachas dd:has(.relation-banner) .relation-caption {
+  width: 100%;
+  max-width: none;
+}
+main[data-band-id="4"] .relation-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 3px;
+}
+main[data-band-id="4"] .relation-name { font: 570 17px/1.42 "Millsage Serif",serif; }
+main[data-band-id="4"] .relation-id {
+  flex: none;
+  margin: 0;
+  color: #73656f;
+  font: 490 12.5px/1.3 "Roboto Variable",sans-serif;
+}
+main[data-band-id="4"] .event-role { font-size: 15px; }
+main[data-band-id="4"] .print-note {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--secondary);
+}
+main[data-band-id="4"] .print-note .relation-id { margin: 0 0 0 auto; }
+
+main[data-band-id="4"] .event-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+  font-size: 15px;
+}
+
+main[data-band-id="4"] .target-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+main[data-band-id="4"] .target-group img {
+  height: 21px;
+  width: auto;
+}
+
+main[data-band-id="4"] .bonus-table {
+  --ivory-face: linear-gradient(90deg,#f5f5f5,#fff 24%,#fdfdfd 78%,#f2f2f2);
+  --key-seam: linear-gradient(90deg,#938b80 0 .55px,#c9c1b5 .95px,#fcf9f3 1.6px,transparent 2.2px);
+  display: grid;
+  grid-template-columns: 2.35em repeat(5,minmax(max-content,1fr));
+  gap: 0;
+  width: calc(100% - 24px);
+  margin: -1px auto 0;
+  font: 500 12.5px/1.36 "Roboto Variable","Noto Sans SC Variable",sans-serif;
+  color: #514a55;
+  background: linear-gradient(110deg,#f4f1f6,#fffdf9 64%,#f1edf3);
+  border-radius: 0 0 3px 3px;
+  box-shadow: 0 1.5px 1.5px #9184954a;
+}
+main[data-band-id="4"] .bonus-table caption {
+  grid-column: 1/-1;
+  margin: 0;
+  padding: 5px 8px 6px;
+  color: #564b55;
+  text-align: center;
+  font: 550 13px/1.5 "Millsage Serif","Noto Sans SC Variable",serif;
+  background: linear-gradient(#e9e3ea,#f9f6f4 32%,#fffcf5 80%,#e4dce3);
+}
+main[data-band-id="4"] .bonus-table :is(thead,tbody) { display: contents; }
+main[data-band-id="4"] .bonus-table tr {
+  display: grid;
+  grid-column: 1/-1;
+  grid-template-columns: subgrid;
+  align-items: stretch;
+}
+main[data-band-id="4"] .bonus-table tr > :is(th,td) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 1px 0;
+  text-align: center;
+  white-space: nowrap;
+  background: var(--key-seam), var(--ivory-face);
+}
+main[data-band-id="4"] .bonus-table tr > th:first-child {
+  padding: 1px 2px;
+  white-space: normal;
+  text-wrap: balance;
+  color: #655767;
+  font: 510 11.75px/1.3 "Noto Sans SC Variable",sans-serif;
+  background: linear-gradient(100deg,#e5dfe9,#f2edf0 77%,#dcd4de);
+}
+main[data-band-id="4"] .bonus-table thead tr { border-top: 2px solid #998994; }
+main[data-band-id="4"] .bonus-table thead th:not(:first-child) {
+  padding: 32px 0 2px;
+  background:
+    linear-gradient(to bottom,#4e424b 0 .8px,#795763 .8px 2px,#55515b66 2px,transparent 7px),
+    var(--key-seam), linear-gradient(#c9c9cb80,transparent 48%), var(--ivory-face);
+  color: #635969;
+  font-weight: 500;
+}
+main[data-band-id="4"] .bonus-table thead th { --key-offset: -60%; }
+main[data-band-id="4"] .bonus-table thead th:nth-child(3) { --key-offset: -40%; }
+main[data-band-id="4"] .bonus-table thead th:is(:nth-child(2),:nth-child(3),:nth-child(5))::before,
+main[data-band-id="4"] .bonus-table thead th:is(:nth-child(2),:nth-child(3),:nth-child(5))::after {
+  content: "";
+  position: absolute;
+  width: 51%;
+  height: 38px;
+  left: 100%;
+  top: -1px;
+  transform: translateX(var(--key-offset));
+  pointer-events: none;
+}
+main[data-band-id="4"] .bonus-table thead th:is(:nth-child(2),:nth-child(3),:nth-child(5))::before {
+  z-index: 1;
+  transform-origin: center top;
+  transform: translateX(var(--key-offset)) skewX(6deg) scaleY(1.07);
+  background: linear-gradient(to bottom,#48424a08,#48424a45 62%,#48424a38);
+  border-radius: 0 0 2px 2px;
+  filter: blur(1px);
+}
+main[data-band-id="4"] .bonus-table thead th:is(:nth-child(2),:nth-child(3),:nth-child(5))::after {
+  z-index: 2;
+  background: url("ebony-key.svg") top / 100% 100% no-repeat;
+  filter: drop-shadow(.4px .9px .55px #26212859);
+}
+main[data-band-id="4"] .bonus-table tbody tr:first-child td { font-weight: 650; }
+main[data-band-id="4"] .key-value { padding-inline: .5px; }
+main[data-band-id="4"] .key-value small {
+  font-size: .8em;
+  font-weight: 480;
+  color: #716875;
+}
+main[data-band-id="4"] .bonus-table tbody tr:last-child > * {
+  border-bottom: 2px solid #c9c0ca;
+  border-radius: 0 0 2px 2px;
+}
+main[data-band-id="4"] .bonus-table tbody tr:last-child td {
+  border-bottom-color: #cec5b8;
+  background: var(--key-seam),
+    linear-gradient(to top,#aba398 0 .65px,#ddd7ce .9px,#ebe6de 3px,#fffdf9 3.8px,transparent 5px),
+    var(--ivory-face);
+}
+main[data-band-id="4"] .bonus-table tr > :last-child { box-shadow: inset -1px 0 #ded7df; }
+
+main[data-band-id="4"] .skills article { position: relative; }
+
+main[data-band-id="4"] :is(.art-page figure, .numbers)::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--vine) center / 100% 100% no-repeat;
+}
+
+main[data-band-id="4"] .art-page figure::before {
+  --vine: url("frame-vines.svg#mount");
+  width: 114px;
+  height: 194px;
+  top: -12px;
+  right: -13px;
+}
+
+main[data-band-id="4"] .numbers::before {
+  --vine: url("frame-vines.svg#stat-vine");
+  width: 128px;
+  height: 45px;
+  top: -5px;
+  left: -5px;
+}
+
+/* Follow the window jambs at different heights; keep the five level gutters clear. */
+main[data-band-id="4"] .window-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    url("window-vines.svg#left-vine") var(--left-wrap),
+    url("window-vines.svg#right-vine") var(--right-wrap);
+}
+main[data-band-id="4"] .events dd { position: relative; }
+main[data-band-id="4"] .events dd::before,
+main[data-band-id="4"] :is(.events, .gachas) dd::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: var(--program-vine) center / contain no-repeat;
+}
+main[data-band-id="4"] .events dd::before,
+main[data-band-id="4"] .events dd::after {
+  --program-vine: url("program-vines.svg#desk");
+  top: 0;
+  right: -3px;
+  width: 108px;
+  height: 90px;
+}
+main[data-band-id="4"] .events dd::before { --program-vine: url("program-vines.svg#desk-back"); }
+main[data-band-id="4"] .gachas dd::after {
+  --program-vine: url("program-vines.svg#ticket");
+  bottom: -1px;
+  left: -7px;
+  width: 86px;
+  height: 72px;
+}
+
+main[data-band-id="4"] .lily-readings [data-petal] :is(.initial-reading, .gain-value),
+main[data-band-id="4"] .lily-readings .initial-total {
+  fill: #463f47;
+  font-weight: 560;
+}

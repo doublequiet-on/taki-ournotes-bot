@@ -1,0 +1,12 @@
+/* Let the five awakening columns share space according to their widest value. */
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .relation-page {
+  & .bonus-table { table-layout: auto; }
+  & .bonus-table tbody td {
+    font-family: "Roboto Variable", "Noto Sans SC Variable", sans-serif;
+    font-size: 16.5px;
+    line-height: 20.25px;
+  }
+  & .bonus-table .bonus-unit { font-size: .87em; line-height: 1; font-weight: 590; }
+  & .bonus-table tbody tr:first-child :is(th,td) { padding-block: 1px 5px; }
+  & .bonus-table tbody tr.included :is(th,td) { padding-block: 5px 1px; }
+}
