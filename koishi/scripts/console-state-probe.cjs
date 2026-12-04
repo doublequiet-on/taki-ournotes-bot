@@ -1,5 +1,57 @@
 // Exercise the shipped state module with real Vue refs and delayed RPC receipts.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+async function groupConversationViewProbe(state,costsModule){
+  const source=fs.readFileSync(require.resolve('../console/chat.js'),'utf8')
+    .replace(/^import .*?;\r?\n/gm,'')
+  const fixture="const {h}=globalThis.consoleStateFixture;const button=(label)=>h('button',label);"
+  const imports=`import {chatEventsView,money,proactiveBudgetObservation} from '${costsModule}';`
+  const url='data:text/javascript;base64,'+Buffer.from(imports+fixture+source).toString('base64')
+  const {conversationSettings}=await import(url)
+  const recent_events=Array.from({length:50},(_,i)=>({
+    request_id:'synthetic-'+i,kind:'decision',observed_at:i+1,
+    data:{decision:'skip',reason:'excluded_user',continuation:true,research_fallback:true,
+      total:7,completed:3,task_missing:4,elapsed_ms:100+i},
+  }))
+  state.chatSettings.value={group_id:'fixture',tasks:{
+    active_tasks:2,waiting_tasks:3,partial_tasks:4,completed_tasks:5,window_seconds:900,
+  },recent_events}
+  function nodes(node){
+    if(!node||typeof node!=='object')return []
+    return [node,...(Array.isArray(node.children)?node.children.flatMap(nodes):[])]
+  }
+  const rendered=nodes(conversationSettings(state))
+  const tasks=rendered.find(node=>node.props?.class==='conversation-tasks')
+  assert.ok(tasks)
+  const taskNodes=nodes(tasks)
+  assert.ok(taskNodes.some(node=>node.children==='进行中 2 · 待补充 3 · 部分完成 4 · 已完成 5'))
+  assert.ok(taskNodes.some(node=>typeof node.children==='string'&&node.children.includes('15 分钟')))
+  assert.equal(taskNodes.filter(node=>['input','button','select'].includes(node.type)).length,0)
+  const events=rendered.find(node=>node.props?.class==='conversation-events')
+  assert.ok(events)
+  const items=nodes(events).filter(node=>node.type==='li')
+  assert.equal(items.length,50)
+  items.forEach((item,i)=>{
+    const detail=nodes(item).find(node=>node.type==='p').children
+    for(const text of ['跳过','命中不主动搭话名单','免 @ 续聊','知识库后继续补查 Haneoka',
+      '字段进度 3 / 7','待补字段 4',`耗时 ${100+i} ms`])assert.ok(detail.includes(text),text)
+  })
+}
+
+function personaRequestDetails(chatEventsView){
+  const data={reason:'approved',persona_version:'a'.repeat(64)}
+  const event={request_id:'fixture-persona-request',kind:'persona',data,observed_at:1}
+  const view=chatEventsView([event])
+  assert.equal(view.children[0].children,'交流处理记录')
+  const events=view.children.find(node=>node && node.type==='ol')
+  const record=events.children[0]
+  assert.equal(record.children[0].children[0].children,'人格选择')
+  const details=record.children.find(node=>node.type==='details')
+  assert.equal(details.children[0].children,'技术记录')
+  assert.deepEqual(JSON.parse(details.children[1].children),{
+    request_id:event.request_id,kind:'persona',...data,
+  })
+}
+
 async function main(){
   const vue=fs.readFileSync(path.join(path.dirname(require.resolve('@koishijs/plugin-console/package.json')),'dist/vue.js'),'utf8')
   globalThis.consoleStateFixture={...await import('data:text/javascript;base64,'+Buffer.from(vue).toString('base64'))}
@@ -204,6 +256,7 @@ async function main(){
     .replace(/^import .*?;\r?\n/gm,'')+'\nconst {h}=globalThis.consoleStateFixture;const stamp=String;'
   const costsModule='data:text/javascript;base64,'+Buffer.from(costsSource).toString('base64')
   const {requestConclusion,chatEventsView,chatOutcomeLabel}=await import(costsModule)
+  await groupConversationViewProbe(sessionState(),costsModule)
   const chatEvents=[
     {kind:'transport',data:{attempt_id:'lookup',stage:'complete',name:'none'}},
     {kind:'transport',data:{attempt_id:'final',stage:'wait_headers',name:'disconnected',elapsed_ms:16925,wait_headers_ms:14703}},
@@ -261,6 +314,8 @@ async function main(){
 
   const premise=[{kind:'evidence',data:{action:'story_premise',status:'provided'}}]
   assert.ok(JSON.stringify(chatEventsView(premise)).includes('按给定关系推导 · 前提来自群友'))
+
+  personaRequestDetails(chatEventsView)
 
   const provider=[{kind:'provider_chat',data:{stage:'decision',model:'fixture-model',
     persona_reason:'revision_mismatch',context:{observed:3,images:1}}}]

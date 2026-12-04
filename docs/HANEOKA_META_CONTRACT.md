@@ -46,14 +46,14 @@
 | 可用性 | `positions/skip/unplayable` 的确切语义、未知与不可游玩的区别、每谱面缺项状态；不得以 0 填补缺权重、阈值或时长 |
 | 独立参照与许可 | 绑定同一输入摘要／模型身份的独立输出：基础系数、五位置均值权重、120 顺序计数、排行与并列次序、前沿。注明上游血缘、再分发和使用许可；未知算法不能借旧 SHA 白名单通过 |
 
-当前输入投影见 [moenotes_music_data.py](../src/ournotes_bot/sources/moenotes_music_data.py)，数学消费见 [meta_model.py](../src/ournotes_bot/query/meta_model.py)，条件和双榜请求见 [meta_parameters.py](../src/ournotes_bot/query/meta_parameters.py)。当前行为的唯一运行说明仍为 [META_OPEN](META_OPEN.md)。
+该版输入投影见 [moenotes_music_data.py](https://github.com/doublequiet-on/taki-ournotes-bot/blob/6e791b8b354bca7924e4cf58b976d128088f9694/src/ournotes_bot/sources/moenotes_music_data.py)，数学消费见 [meta_model.py](https://github.com/doublequiet-on/taki-ournotes-bot/blob/6e791b8b354bca7924e4cf58b976d128088f9694/src/ournotes_bot/query/meta_model.py)，条件和双榜请求见 [meta_parameters.py](https://github.com/doublequiet-on/taki-ournotes-bot/blob/6e791b8b354bca7924e4cf58b976d128088f9694/src/ournotes_bot/query/meta_parameters.py)。当前行为的唯一运行说明仍为 [META_OPEN](META_OPEN.md)。
 
 ## 合同满足后的实施和验收
 
 1. 先取得正式合同与一份完整固定版本统计快照，逐项映射上述输入，确认 TW 比较池及四难度身份。只有原生数据或参考分数时不越过此门槛。
 2. 使用明确的新配置值，例如候选 `haneoka-stats`，接入现行 `MetaRequest` 路径；**该值目前未实现，不能配置使用**。既有 `haneoka` 继续表示旧预计算分支，不能将它改名或重新解释为本批已完成。仅修改配置模板，生产切换另行授权。
 3. 增加独立完整快照缓存，固定版本并校验响应身份／内容摘要后发布；不跨版本拼字段、不自动访问旧联网源。事实快照与完整兼容模型快照分开处理：缺算法仍可显示经验证的事实排行，计算排行明确不可用；恢复时重解析完整同语义请求。
-4. 复用现有有限求值器和 [独立对拍入口](../scripts/verify_meta_reference.py)，为新来源增加真实身份校验，不能伪装当前 Moenotes provenance 来复用白名单。覆盖自由／激奏、四难度、三段任务、0／缺失值、BGM 缺失回退、SS 阈值、取整、120 顺序与并列排序。参考结果必须在独立上游环境生成，不能调用 Taki 自己生成预期值。数字容差沿用现有对拍门槛；候选集合、顺序与计数精确一致。
+4. 复用现有有限求值器和 [独立对拍入口](https://github.com/doublequiet-on/taki-ournotes-bot/blob/6e791b8b354bca7924e4cf58b976d128088f9694/scripts/verify_meta_reference.py)，为新来源增加真实身份校验，不能伪装当前 Moenotes provenance 来复用白名单。覆盖自由／激奏、四难度、三段任务、0／缺失值、BGM 缺失回退、SS 阈值、取整、120 顺序与并列排序。参考结果必须在独立上游环境生成，不能调用 Taki 自己生成预期值。数字容差沿用现有对拍门槛；候选集合、顺序与计数精确一致。
 5. 验证效率／活动／速度／等级／Notes／最长／最短／跳过得分及单局兼容；自由／激奏双榜、单场景、颜色／任务、混合难度、分页／续查全部保留。版本或来源变化使旧续查失效；缓存损坏、限额、过期、写盘失败和未知指纹明确回退或不可用。
 6. 同语义输入生成图文，对照旧布局与像素预算，再核实真实图片。完整离线回归、发行包与隔离安装、网络出口检查通过后才进入另行授权的生产／QQ 验收。
 

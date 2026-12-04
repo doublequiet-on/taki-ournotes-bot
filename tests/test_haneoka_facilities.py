@@ -145,6 +145,15 @@ class HaneokaFacilityTests(unittest.TestCase):
         self.assertEqual(transport.response_failure(status, body, headers), ('pending', 3))
         with patch('aiohttp.ClientSession', return_value=response), self.assertRaises(ChartDataError):
             transport.public_get(transport.ORIGIN + '/test', 100000, 2)
+        for status, message, expected in ((404, b'{"error":{"kind":"pending"}}', "pending"),
+                                          (404, b'{"error":{"kind":"not_found"}}', "not_found"),
+                                          (404, b"unknown", "data_unavailable")):
+            response.status = status
+            response.chunks = (message.ljust(65536, b" "),)
+            with self.subTest(status=status, expected=expected), patch("aiohttp.ClientSession", return_value=response):
+                status, body, headers = transport.public_response(transport.ORIGIN + "/test", 100000, 2, error_body=True)
+                self.assertEqual(len(body), 65536)
+                self.assertEqual(transport.response_failure(status, body, headers)[0], expected)
         response.chunks = (b'x' * 65537,)
         with patch('aiohttp.ClientSession', return_value=response), self.assertRaisesRegex(ChartDataError, 'too large'):
             transport.public_response(transport.ORIGIN + '/test', 100000, 2, error_body=True)

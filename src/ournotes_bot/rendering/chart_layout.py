@@ -249,11 +249,12 @@ def render(song,charts,score,preview,locale='zh',*,load,notice='',mirror=False,s
             for value in missions:
                 mission_label(c,48,y,value,28,36);y+=52
         else:c.text(48,y,ui_label('未获取',locale),38,MUTED);y+=52
-        note=ui_label('参考指标未随覆盖时间重算' if skill_durations else 'Haneoka 理论参考 · 效率含 30 秒间隔',locale)
-        if 'canonical-full-combo-mismatch' in reference.get('warnings',[]):note+=ui_label(' · 源数据音符数不一致',locale)
-        y+=24
-        for line in lines(note,452,24):
-            c.text(48,y,line,24,MUTED);y+=36
+        if reference:
+            note=ui_label('参考指标未随覆盖时间重算' if skill_durations else 'Haneoka 理论参考 · 效率含 30 秒间隔',locale)
+            if 'canonical-full-combo-mismatch' in reference.get('warnings',[]):note+=ui_label(' · 源数据音符数不一致',locale)
+            y+=24
+            for line in lines(note,452,24):
+                c.text(48,y,line,24,MUTED);y+=36
         c.draw.line((544,48,544,height-64),fill='#ded8e2',width=2)
         c.text(TRACK_LEFT-12,46,ui_label('镜像谱面' if mirror else '完整谱面',locale),36,bold=True)
         c.text(width-88,46,ui_label('下 → 上 · 左 → 右',locale),28,MUTED,align='right')

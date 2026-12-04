@@ -35,7 +35,9 @@
 
 ## 接口契约
 
-Console RPC：`taki/overview`、`taki/requests/list`、`taki/requests/detail`、`taki/sources`、`taki/notices/list`、`taki/query-metrics`、`taki/groups/list`、`taki/groups/update`、`taki/settings/update`。所有读取和写入要求独立管理员会话及 authority 5；浏览器不获得后端 token。原 `taki/settings` 只返回 `upgrade_required`。
+V1 初版的九个 Console RPC 如下。现行方法和会话测试见[本机 WebSocket 探针](../../koishi/scripts/console-rpc-probe.cjs)。
+
+`taki/overview`、`taki/requests/list`、`taki/requests/detail`、`taki/sources`、`taki/notices/list`、`taki/query-metrics`、`taki/groups/list`、`taki/groups/update`、`taki/settings/update`。所有读取和写入要求独立管理员会话及 authority 5；浏览器不获得后端 token。原 `taki/settings` 只返回 `upgrade_required`。
 
 Python 对应 `/v1/admin/{overview,requests,requests/{id},sources,notices,groups,query-metrics}`，遥测 POST `/v1/admin/telemetry`。继续要求 Bearer 与实例标识；遥测另验证活跃网关 epoch、后端 epoch、请求/交付/片段/attempt 关联，不允许更新发送状态。
 
@@ -91,7 +93,7 @@ queries/notifications支持inherit、allow、pause；allow仍受全局范围与�
 
 接口为 `GET/POST /v1/admin/chat/groups/{gid}/settings`，Console RPC 为 `taki/chat/group/settings` 与 `taki/chat/group/settings/save`。读取返回 `group_id,guard,settings,recent_users,tasks,recent_events`；写入提交 `operation_id,guard,settings`，其中 guard 为后端 epoch 与该群 revision。前端保存后再次读取确认，保留保存期间的新编辑；冲突展示服务器当前值并保留草稿。交流草稿和未确认操作标识加入同标签页恢复存储，主动退出清除。有未保存交流设置时，先保存或放弃再切换群。为容纳最多 200 人及中文备注，Console WebSocket frame 上限为 128 KiB；后端只对该设置 POST 使用同样的输入上限；设置 GET/POST 响应单独允许 1 MiB，覆盖 Unicode 转义后的 200 人名单、120 个近期用户及 50 条诊断事件。
 
-“连续资料任务”显示进行中、待补充、部分完成、资料已齐的任务数及 15 分钟窗口，不提供任务开关。“近期交流记录”展示最近 50 条群级接话／跳过原因、名单命中、续聊状态、资料任务进度、Haneoka 补查及耗时；请求详情的“交流处理记录”展示相应单次处理事件。资料已齐与平台发送状态分别显示。事件来自现有诊断库 `recent_events`／`chat_events`，只记录受限元数据，不展示正文、工具原始参数或密钥；未受理的名单跳过也可在群记录中查看。
+“连续资料任务”显示进行中、待补充、部分完成、已完成的任务数及 15 分钟窗口，不提供任务开关。“近期交流记录”展示最近 50 条群级接话／跳过原因、名单命中、续聊状态、资料任务进度、Haneoka 补查及耗时；请求详情的“交流处理记录”展示相应单次处理事件。资料已齐与平台发送状态分别显示。事件来自现有诊断库 `recent_events`／`chat_events`，只记录受限元数据，不展示正文、工具原始参数或密钥；未受理的名单跳过也可在群记录中查看。
 
 `GET /v1/admin/chat/status` 与 `/v1/admin/chat/groups/{gid}/status` 投影主模型、备用模型和独立主动参与模型各自的版本、联网／图片／主动发言批准元数据及群服务每小时上限；不触发探测或修改批准。模型配置、能力批准与当前群策略分别显示，登记证据不等于实际功能验收。群详情通过现有记忆接口读取数量与 30 天保留规则，不返回正文。Console 的删除请求绑定群、当前网关 epoch 和 `expected_revision`；冲突或超时只刷新核对，不自动重放。删除沿用宿主的摘要、图片来源、上下文及在途回答失效流程，保留费用账本。
 

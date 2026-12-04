@@ -97,6 +97,51 @@ class ProductIdentityTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     read_json(path)
 
+    def test_all_authorities_reject_missing_null_and_extra_fields(self):
+        inputs = [self.c, self.e, self.o]
+        malformed = {"status": "reject", "reason": "malformed_contract", "contract_version": 1, "evidence": ""}
+        for position, document in enumerate(inputs):
+            cases = [(field, {k: v for k, v in document.items() if k != field}) for field in document]
+            cases += [(field, {**document, field: None}) for field in document]
+            cases.append(("extra", {**document, "extra": "unused"}))
+            for field, replacement in cases:
+                with self.subTest(position=position, field=field, supplied=field in replacement):
+                    modified = inputs.copy()
+                    modified[position] = replacement
+                    self.assertEqual(check_identity(*modified), malformed)
+
+    def test_evidence_matches_canonical_input_and_survives_binding_failure(self):
+        self.c["instance"] = self.e["instance"] = "测试实例"
+        snapshot = {"contract_version": 1, "candidate": self.c, "expected": self.e, "observed": self.o}
+        wire = json.dumps(snapshot, ensure_ascii=True, separators=(",", ":"), sort_keys=True).encode("ascii")
+        fingerprint = hashlib.sha256(wire).hexdigest()
+        self.assertEqual(check_identity(self.c, self.e, self.o),
+                         {"status": "allow", "reason": "identity_verified", "contract_version": 1,
+                          "evidence": fingerprint})
+        binding = {"contract_version": 1, "manifest_sha256": self.e["manifest_sha256"]}
+        for item, reason in (({**binding, "manifest_sha256": "e" * 64}, "scope_binding_mismatch"),
+                             ({**binding, "contract_version": True}, "scope_binding_malformed"),
+                             ({**binding, "status": "allow"}, "scope_binding_malformed")):
+            with self.subTest(reason=reason, item=item):
+                self.assertEqual(check_scope_binding(item, self.c, self.e, self.o),
+                                 {"outcome": "deny", "reason": reason, "evidence": fingerprint})
+
+    def test_protocol_limits_and_personal_custom_capabilities(self):
+        for minor, reason in ((1, "protocol_incompatible"), (2, "identity_verified"),
+                              (3, "identity_verified"), (4, "protocol_incompatible")):
+            self.c["protocol"]["minor"] = minor
+            self.assertEqual(check_identity(self.c, self.e, self.o)["reason"], reason)
+        self.c["protocol"]["minor"] = 2
+        for capability in ("chat.free", "chat.proactive"):
+            self.c["capabilities"] = self.e["capability_ceiling"] = [capability]
+            for product, channel, reason in (("haneoka-custom", "custom", "capability_exceeded"),
+                                             ("taki-personal", "personal", "identity_verified"),
+                                             ("taki-personal", "custom", "identity_mismatch")):
+                with self.subTest(product=product, channel=channel, capability=capability):
+                    self.c.update(product=product, channel=channel)
+                    self.e.update(product=product, channel=channel)
+                    self.assertEqual(check_identity(self.c, self.e, self.o)["reason"], reason)
+
     def test_scope_binding_uses_current_external_preflight_not_saved_verdict(self):
         binding = {'contract_version': 1, 'manifest_sha256': self.e['manifest_sha256']}
         result = check_scope_binding(binding, self.c, self.e, self.o)

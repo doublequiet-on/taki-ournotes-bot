@@ -116,6 +116,7 @@ def answer_field(spec, repository):
         count = len({c.id for c in selected.cards})
         return result(f"符合条件的{'SNAP' if spec.intent == 'support_card' else '成员卡'}共 {count} 张。",
                       "success" if count else "empty")
+    catalog_source = "Haneoka 日服" if repository.data_source == "haneoka" else "Project Yume"
     if spec.field == "skills":
         support = spec.intent == "support_card"
         cards = repository.support_cards if support else repository.cards
@@ -134,7 +135,7 @@ def answer_field(spec, repository):
         for skill in skills:
             lines += [f"{localized_text(skill, 'name')}（Lv.5）",
                       localized_text(skill, "description") or "效果暂无资料。"]
-        lines.append("来源：Project Yume 公开技能详情；等级为资料口径，不是玩家培养状态。")
+        lines.append(f"来源：{catalog_source} 技能详情；等级为资料口径，不是玩家培养状态。")
         if card.catalog.get("detail_stale"):
             lines.append("使用上次有效详情缓存。")
         return result("\n".join(lines))
@@ -150,7 +151,7 @@ def answer_field(spec, repository):
             return result(prefix + "：该难度暂无资料。", "data_unavailable")
         lines = [f"{c.difficulty}：{note_text(c.notes) if spec.field == 'notes' else f'Lv.{c.display_level:g}'}" for c in charts]
         unavailable = spec.field == "notes" and all(c.notes is None for c in charts)
-        return result(prefix + "\n" + "\n".join(lines) + "\n来源：Project Yume 公开谱面资料。",
+        return result(prefix + "\n" + "\n".join(lines) + f"\n来源：{catalog_source} 谱面资料。",
                       "data_unavailable" if unavailable else "success", songs=(song,), chart=(song, charts))
     if spec.field == "difficulties":
         return result(prefix + "\n已收录难度：" + (" / ".join(c.difficulty for c in song.charts) or "暂无资料"),

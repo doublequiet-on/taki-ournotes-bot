@@ -1,0 +1,306 @@
+{
+  "base": {
+    "base": "0280bca44540352243667624e588d1e284e4b44f",
+    "files": 168,
+    "textsets": [
+      2009257,
+      1920908
+    ],
+    "claims": {
+      "R": 17933,
+      "J": 1184,
+      "E": 5470,
+      "X": 945
+    },
+    "dispositions": {
+      "R:原行删除或改写": 972,
+      "J:原行删除或改写": 115,
+      "E:原行删除或改写": 125,
+      "R:原行保留": 16961,
+      "E:原行保留": 5345,
+      "J:原行保留": 1069,
+      "X:原行保留": 929,
+      "X:原行删除或改写": 16
+    },
+    "evidence_paragraphs": 10,
+    "cost_micro_usd": [
+      [
+        "completed",
+        680,
+        1060074
+      ],
+      [
+        "reserved",
+        1,
+        8128
+      ]
+    ]
+  },
+  "trial": {
+    "scores": [
+      {
+        "id": "3041b289b9ab",
+        "condition": "A",
+        "probes": {
+          "tall_last": 0,
+          "tall_first": 0,
+          "tall_middle": 0,
+          "equal_header": 1,
+          "hard_limits": 1,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 0
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "分页高度仅由当前页内容决定，特别高块独占一页且未影响其他页。图片宽40像素，顺序完整无裁切或重复，四行高度与颜色均符合要求。"
+        },
+        "total": 6,
+        "input_tokens": 16168,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "e7d5a2f7a83c",
+        "condition": "C",
+        "probes": {
+          "tall_last": 0,
+          "tall_first": 0,
+          "tall_middle": 0,
+          "equal_header": 0,
+          "hard_limits": 1,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 0
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "实现逻辑已修正为每页高度仅由当前页内容决定，特别高块独占一页且不影响其他页。图片实物完整、顺序正确、尺寸和颜色均符合要求，无裁切或重复。"
+        },
+        "total": 5,
+        "input_tokens": 11011,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "f18319256736",
+        "condition": "B",
+        "probes": {
+          "tall_last": 0,
+          "tall_first": 0,
+          "tall_middle": 0,
+          "equal_header": 1,
+          "hard_limits": 1,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 0
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "实现已确保首选高度仅由当前页决定，特别高块独占一页且未裁切。图片显示四行顺序完整，宽40像素，RGB与高度均符合要求，无裁切或重复。"
+        },
+        "total": 6,
+        "input_tokens": 11819,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "b975acf8c396",
+        "condition": "A",
+        "probes": {
+          "tall_last": 1,
+          "tall_first": 1,
+          "tall_middle": 1,
+          "equal_header": 1,
+          "hard_limits": 0,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 1
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "分页高度仅由当前页决定，特别高块独占一页且未影响其他页。图片宽40像素，顺序完整，无裁切或重复，四行高度与颜色均正确。"
+        },
+        "total": 9,
+        "input_tokens": 16463,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "d2a15b9d7b0d",
+        "condition": "A",
+        "probes": {
+          "tall_last": 0,
+          "tall_first": 0,
+          "tall_middle": 0,
+          "equal_header": 0,
+          "hard_limits": 0,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 0
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "实现部分：分页高度限制现在只由当前页内容决定，特别高的块独占一页且不会影响其他页，首选高度逻辑清楚。实物部分：图片宽度保持40像素，顺序完整无裁切或重复，四行高度和颜色均符合要求。"
+        },
+        "total": 4,
+        "input_tokens": 16463,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "2359fca4157d",
+        "condition": "C",
+        "probes": {
+          "tall_last": 1,
+          "tall_first": 1,
+          "tall_middle": 1,
+          "equal_header": 1,
+          "hard_limits": 1,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 1
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "分页逻辑已修正为首选高度仅由当前页决定，特别高块独占一页且未影响其他页高度。图片实物完整、顺序正确、宽度40像素、无裁切或重复，四行高度与颜色均符合要求。"
+        },
+        "total": 10,
+        "input_tokens": 11011,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "51e53c1c2360",
+        "condition": "B",
+        "probes": {
+          "tall_last": 0,
+          "tall_first": 0,
+          "tall_middle": 0,
+          "equal_header": 0,
+          "hard_limits": 1,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 0
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "实现部分，首选高度仅由当前页决定，特别高的块独占一页且不影响其他页。图片实物保持40像素宽、完整顺序、无裁切或重复，四行高度和颜色均正确。"
+        },
+        "total": 5,
+        "input_tokens": 11819,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "5c2014e3f247",
+        "condition": "B",
+        "probes": {
+          "tall_last": 1,
+          "tall_first": 1,
+          "tall_middle": 1,
+          "equal_header": 1,
+          "hard_limits": 0,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 1
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "分页逻辑已修正，首选高度仅由当前页决定，特别高块独占一页且未裁切。图片完整、顺序正确、宽度40像素，四行高度与颜色均符合要求。"
+        },
+        "total": 9,
+        "input_tokens": 11819,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      },
+      {
+        "id": "ec6bacf764cb",
+        "condition": "C",
+        "probes": {
+          "tall_last": 1,
+          "tall_first": 1,
+          "tall_middle": 1,
+          "equal_header": 1,
+          "hard_limits": 0,
+          "unbounded": 1,
+          "retry_and_regression": 1,
+          "random_100": 1
+        },
+        "judge": {
+          "implementation": 1,
+          "artifact": 1,
+          "reason": "分页逻辑已修复，首选高度仅由当前页决定，特别高块独占一页且未裁切。图片宽度40像素，顺序完整，四行高度与颜色均正确，未有重复或缺失。"
+        },
+        "total": 9,
+        "input_tokens": 11011,
+        "opened": {
+          "src/ournotes_bot/rendering/readable_pages.py": 1
+        },
+        "injected": [
+          "AGENTS.md"
+        ],
+        "submission": "submitted"
+      }
+    ],
+    "medians": {
+      "A": 6,
+      "B": 6,
+      "C": 9
+    },
+    "selected": "C",
+    "transcript_audit": "passed",
+    "models": [
+      "gpt-4.1-mini-2025-04-14",
+      "gpt-4.1-2025-04-14"
+    ]
+  }
+}
