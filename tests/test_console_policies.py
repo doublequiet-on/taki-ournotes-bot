@@ -1844,6 +1844,35 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
         login_only = '期間限定ミッション\n詳細はゲーム内をご確認ください\nログインボーナス\n【開催期間】\n2026/12/01 10:00 ～ 2026/12/02 11:00'
         self.assertIsNone(quoted_notice_end(dict(fields, text=login_only), 'jp', mission=True))
 
+    def test_notice_target_keeps_the_requested_task_and_discards_an_excluded_one(self):
+        from ournotes_bot.application.notice_deadline import continued_notice_deadline, quoted_notice_deadline
+        link = '日服活动《春灯》的公告 https://haneoka.org/jp/ja/announcements/87/'
+        self.assertTrue(quoted_notice_deadline('这个限时任务什么时候截止？', link).mission)
+        reminder = '记得做国际服《春灯》的限时任务。'
+        for question in ('这个活动什么时候截止来着？', '那这个限时任务到几号？', '活动截止到哪一天？'):
+            with self.subTest(question=question):
+                target = quoted_notice_deadline(question, reminder)
+                self.assertEqual((target.server, target.query, target.mission), ('intl', '春灯', True))
+        self.assertFalse(quoted_notice_deadline('这个活动什么时候截止', '我问《春灯》歌曲配信，不是限时任务').query)
+        self.assertIsNone(continued_notice_deadline('那国际服呢', '你去过哪里？', '我喜欢旅行'))
+        self.assertIsNone(continued_notice_deadline('这个活动什么时候截止', '我是说学校的摄影活动',
+                                                    '《春灯》的限时任务先放一边。你问的是学校的摄影活动。'))
+        target = continued_notice_deadline('截止时间呢', '帮我提醒群友完成国际服《春灯》的限时任务', '好，我提醒大家')
+        self.assertEqual((target.server, target.query), ('intl', '春灯'))
+
+    def test_notice_period_belongs_to_the_requested_event_or_mission(self):
+        from ournotes_bot.application.notice_deadline import quoted_notice_end
+        dates = '2026/11/29 15:00 ～ 2026/12/08 14:59'
+        data = dict(title='イベント「春灯」開催予告！', text_truncated=False,
+                    text='✦ 開催期間\n' + dates + '\n\n✦ パス\n【開催期間】\n2026/11/29 15:00 ～ 2026/12/19 14:59')
+        self.assertEqual(quoted_notice_end(data, 'jp', mission=False, title='春灯').isoformat(), '2026-12-08T13:59:00+08:00')
+        self.assertIsNone(quoted_notice_end(data, 'jp', mission=True, title='春灯'))
+        for_text = '✦ 期間限定ミッション\n同時開催の「秋灯」専用ミッションです。\n【開催期間】\n' + dates
+        self.assertIsNone(quoted_notice_end(dict(data, text='冒頭\n\n' + for_text), 'jp', mission=True, title='春灯'))
+        english = dict(data, title='“Spring Light” Event Coming Soon!',
+                       text='✦ Event Period\nNovember 29, 2026, 15:00 – December 8, 2026, 14:59 (UTC+9)')
+        self.assertEqual(quoted_notice_end(english, 'intl', mission=False).isoformat(), '2026-12-08T13:59:00+08:00')
+
     def test_site_evidence_budget_includes_join_separators(self):
         import time
         from ournotes_bot.application.site_lookup import SiteLookup
@@ -3057,6 +3086,43 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts, [])
         self.assertEqual([call.args[2:] for call in notices.return_value.read.call_args_list], [(), (87,)])
         self.assertIn('12 月 21 日 11:00', plan['parts'][0]['text'])
+
+    async def test_notice_deadline_switches_region_after_ack_and_reads_each_article(self):
+        from datetime import datetime, timezone
+        stamp = datetime.fromtimestamp(self.now - 60, timezone.utc).isoformat()
+        rows = {'jp': (87, '楽曲「春灯」', '期間限定ミッション\n【開催期間】\n2026/12/01 12:00 ～ 2026/12/21 12:00'),
+                'intl': (91, '"春灯"', 'Limited-Time Missions\nMission Period\n2026/12/01 12:00 to 2026/12/23 12:00 UTC+8')}
+        reads = []
+
+        def read(server, deadline, notice_id=None):
+            rid, title, body = rows[server]
+            row = dict(id=rid, title=title, startAt=1, endAt=2, updatedAt=1)
+            reads.append((server, notice_id))
+            if notice_id is not None:
+                self.assertEqual(notice_id, rid)
+                row.update(text=body, text_truncated=False)
+            return dict(source='Haneoka', language='ja' if server == 'jp' else 'en',
+                        server=server, observed_at=stamp, rows=[row])
+
+        self.client.request.return_value = self.result('12 月 31 日截止。')
+        with patch('ournotes_bot.application.site_lookup.Notices') as notices:
+            notices.return_value.read.side_effect = read
+            for seq, (question, server, day) in enumerate((
+                    ('taki 这个活动什么时候截止来着？', 'jp', 21),
+                    ('taki 那国际服呢？', 'intl', 23),
+                    ('taki 那日服截止时间呢？', 'jp', 21)), 1):
+                req = self.request('region-deadline-' + str(seq), seq)
+                if seq == 1:
+                    req['quoted_text'] = '日服《春灯》的限时任务记得做'
+                with patch.object(self, 'request', return_value=req):
+                    plan, attempts = await self.prepare_native(question, seq=seq)
+                self.assertEqual(attempts, [], (question, reads, plan['parts'][0]['text']))
+                self.assertEqual(reads, [(server, None), (server, rows[server][0])])
+                self.assertIn(f'12 月 {day} 日', plan['parts'][0]['text'])
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                reads.clear()
+        self.client.request.assert_not_awaited()
 
     async def test_unquoted_notice_deadline_clarifies_without_a_matching_turn(self):
         self.client.request.return_value = self.result('12 月 31 日截止。')

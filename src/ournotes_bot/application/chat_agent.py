@@ -33,7 +33,7 @@ from ..sources.errors import ChartDataError
 from ..data import DataError
 from .runtime_tasks import finish_thread
 from .site_lookup import SiteLookup
-from .notice_deadline import implicit_notice_question, quoted_notice_deadline, quoted_notice_end
+from .notice_deadline import continued_notice_deadline, deadline_followup, quoted_notice_deadline, quoted_notice_end
 from .chat_context import ChatContext
 from .chat_tasks import ResearchTask, TaskContexts, FIELDS, RESOURCES, entity_ref, explicit_entities, read_entity_fields, task_transition
 from .chat_store import ChatStore
@@ -1382,7 +1382,7 @@ class ChatAgent:
         elif work.proactive.followup is not None:
             work.knowledge_scope_at_start=self.knowledge_scopes.get((self.context.scope(work.request),work.request.user_id))
         history=self.context.messages(context_request) if work.proactive is None else self.proactive.history(work)
-        if (work.proactive is None and (has_quote or implicit_notice_question(user_question))
+        if (work.proactive is None and (has_quote or deadline_followup(user_question))
                 and not quote_prefix and request.quote_hint != 'image'
                 and not (request.attachments or quote_images or work.chat_additions or work.chat_addition_images)):
             reference_id = context_request.reference['message_id'] if context_request.reference else None
@@ -1391,11 +1391,14 @@ class ChatAgent:
             source_ids = {request.message_id, reference_id}
             target = quoted_notice_deadline(user_question, quoted or '')
             if not has_quote and len(rows) >= 3:
-                previous, answer, current = (row for _, row in rows[-3:])
-                if (current['message_id'] == request.message_id and previous['role'] == 'user'
+                answer, current = (row for _, row in rows[-2:])
+                # QQ timestamps can tie across turns. Link the latest ACK to the
+                # most recent user message even when two ACKs sort together.
+                previous = next((row for _, row in reversed(rows[:-1]) if row['role'] == 'user'), None)
+                if (current['message_id'] == request.message_id and previous is not None
                         and previous['speaker_id'] == request.user_id and answer['role'] == 'assistant'
                         and answer['reply_to'] == previous['message_id']):
-                    prior = quoted_notice_deadline(user_question, answer['text'])
+                    prior = continued_notice_deadline(user_question, previous['text'], answer['text'])
                     if prior and prior.query:
                         target = prior
                         source_ids.update((previous['message_id'], answer['message_id']))
@@ -2487,7 +2490,7 @@ class ChatAgent:
                     text = '读到了公告，但我没能从对应段落确认一个明确的截止时间'
                 else:
                     edition = '日服' if target.server == 'jp' else '国际服'
-                    title = target.title if target.title and not target.query.isdecimal() else result['fields']['title']
+                    title = target.title or result['fields']['title']
                     item = '限时任务' if target.mission else '活动'
                     stamp = f'{end.year} 年 {end.month} 月 {end.day} 日 {end:%H:%M:%S}' if end.second else (
                         f'{end.year} 年 {end.month} 月 {end.day} 日 {end:%H:%M}')
