@@ -11497,6 +11497,63 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         result=decode_attempt(json.dumps(payload),self.snapshot.profile,max_tool_calls=1)
         self.assertEqual(result.native_calls,2);self.assertEqual(result.provider_actions[0].count,2)
 
+    async def test_oversized_statistics_are_rewritten_once_with_the_same_source(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        native = self.web_result()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture'))
+        body = ('甲 12 项，乙 8 项。' + '待整理的统计说明' * 225)[:1799]
+        compact = '甲 12 项，乙 8 项'
+        footer = '\n\n来源：\n[Public source](https://example.org/news)'
+        self.assertLessEqual(len(body), 1800)
+        self.assertGreater(len(body + footer), 1800)
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('search', 'web_search', '{"query":"Love Live 手游"}'),)),
+            native, self.result(body), self.result(compact),
+        ]
+        plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况')
+        self.assertEqual([part['text'] for part in plan['parts']], [compact + footer])
+        self.assertEqual(len(attempts), 4)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    async def test_chat_compaction_stops_if_second_answer_is_still_too_long(self):
+        original = '第一份草稿' * 401
+        second = '第二份草稿' * 401
+        self.client.request.side_effect = [self.result(original), self.result(second)]
+        plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况')
+        self.assertEqual(len(plan['parts']), 1)
+        text = plan['parts'][0]['text']
+        self.assertLessEqual(len(text), 1800)
+        self.assertNotIn('草稿', text)
+        self.assertTrue(text)
+        self.assertEqual(len(attempts), 2)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    async def test_group_chat_keeps_statistics_and_sources_in_one_message_when_they_fit(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        source = '[Public source](https://example.org/news)'
+        footer = '\n\n来源：\n' + source
+        native = self.web_result()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture'))
+        for seq, size in enumerate((1501, 1800), 1):
+            with self.subTest(size=size):
+                text = '统计结果\n' + '例' * (size - len(footer) - len('统计结果\n'))
+                self.client.request.side_effect = [
+                    self.result(calls=(ToolCall('search', 'web_search', '{"query":"Love Live 手游"}'),)),
+                    native, self.result(text),
+                ]
+                plan, _ = await self.prepare_native('/聊 请统计以下lovelive手游的情况', seq=seq)
+                self.assertFalse(plan['reply_mention'])
+                self.assertEqual([len(part['text']) for part in plan['parts']], [size])
+                self.assertEqual(plan['parts'][0]['text'], text + footer)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+
     async def test_isolated_public_search_uses_same_profile_permits_fees_and_visible_sources(self):
         from ournotes_bot.application.chat_capabilities import WebCapability
         from ournotes_bot.domain.model_calls import ToolCall
