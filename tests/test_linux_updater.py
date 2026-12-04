@@ -133,6 +133,21 @@ class LinuxUpdaterTests(unittest.TestCase):
         self.assertIsNone(state['previous'])
         self.assertEqual(self.backend.shared_data['counter'], 9)
 
+    def test_normal_upgrade_after_migration_establishes_compatible_rollback(self):
+        self.initialize()
+        self.engine.migration_target = B
+        self.assertEqual(self.engine.run().status, "updated")
+        state = self.engine.load_state()
+        self.assertEqual(state["version"], 2)
+        self.assertIsNone(state["previous"])
+
+        engine = u.Engine(self.folder, self.backend)
+        self.backend.remote = C
+        self.assertEqual(engine.run().status, "updated")
+        self.assertEqual(engine.load_state()["previous"]["commit"], B)
+        self.assertEqual(engine.rollback().status, "rolled_back")
+        self.assertEqual(self.backend.current.commit, B)
+
     def test_forward_migration_failed_health_stops_without_old_activation(self):
         self.initialize()
         self.engine.migration_target = B
@@ -260,6 +275,8 @@ class LinuxUpdaterTests(unittest.TestCase):
             state = self.engine.load_state()
             self.assertIsNone(state["transaction"])
             self.assertNotIn(B, state["failed"])
+            self.assertEqual(state["version"], 1)
+            self.assertEqual(state["download_retries"][B]["attempts"], min(attempt, 3))
             self.assertEqual(state["download_retries"][B]["after"], now + (300, 900, 1800)[min(attempt, 3) - 1])
             self.engine = u.Engine(self.folder, self.backend)
             with patch.object(u.time, "time", return_value=now + 1):
@@ -330,6 +347,22 @@ class LinuxUpdaterTests(unittest.TestCase):
         self.assertIn(B, self.engine.load_state()["failed"])
         self.assertEqual(self.engine.run().status, "blocked")
         self.assertNotIn("stop", self.backend.calls)
+
+    def test_power_loss_at_each_offline_stage_blocks_only_the_candidate(self):
+        for stage in ("install:" + B, "tests:" + B, "compatibility", "backup"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as folder:
+                backend = FakeBackend()
+                engine = u.Engine(folder, backend)
+                backend.state_path = engine.state_file
+                backend.failures[stage] = PowerLoss()
+                with self.assertRaises(PowerLoss):
+                    engine.run()
+                recovered = u.Engine(folder, backend)
+                self.assertEqual(recovered.run().reason, "interrupted_preparation")
+                self.assertEqual(recovered.run().status, "blocked")
+                self.assertEqual(backend.current.commit, A)
+                self.assertTrue(backend.running)
+                self.assertNotIn("stop", backend.calls)
 
     def test_missing_bundle_and_metadata_network_failures_keep_retrying(self):
         for reason in ("bundle_not_published", "github_unavailable"):

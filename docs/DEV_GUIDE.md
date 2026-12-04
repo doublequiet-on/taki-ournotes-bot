@@ -22,13 +22,11 @@ Koishi 迁移候选入口：[M0/M1 基线与门禁](KOISHI_MIGRATION_M0_M1.md) �
 
 本指南导航到代码和已有专项说明，不替代实现核实，也不是 bot 运行时提示词。需要任务映射或验证命令时选相关一行，再按需补读调用方和测试；目标和上下文已明确时直接进入相关文件。源码位置已按 2026-09-30 目录整理校准，主体业务实现沿用 `5ea0f08`；不表示线上版本或上游数据已现场验证。
 
-需要架构背景时，从 [仓库 L1](../L1.md) 选择相关域：[Data](../src/L2-Data.md)、[Query](../src/L2-Query.md)、[Rendering](../src/L2-Rendering.md)、[QQ](../src/L2-QQ.md)、[Application](../src/L2-Application.md)，再按需进入 L2-2 和源码文件头 L3。测试命令和专项操作仍由本指南及对应说明维护。
 
 本地准备与启动进入 [Deploy](../deploy/L2.md)，仓库级执行工具及部署状态协议进入 [Scripts](../scripts/L2.md)。跨目录运维操作由 [自动更新说明](../自动更新说明.md)维护，运行时公告的触发、账本与许可边界进入 [更新通知机制](更新通知机制.md)。
 
 目录阅读入口：[Tests 验证导航](../tests/L2.md)、[Docs 文档导航](L2.md)。本指南继续维护具体任务与源码映射及验证命令。
 
-文档影响判断、停止条件与验收见 [GEB 使用与维护指南](GEB使用与维护指南.md)。
 
 ## 调用链
 
@@ -77,7 +75,7 @@ Linux 受管更新器在安装／离线验证结束、停止旧服务之前自�
 | AI 额度、统计、超时 | `ai_client.py::AIClient.request`；`natural_query/ai_quota.py::DailyQuota.reserve`；`natural_query/query_metrics.py::QueryMetrics`；`natural_query/query_debug.py::QueryDebugCounters` | `test_stage5_limits.py`、`test_query_refactor.py`、`test_query_debug.py`、`test_observability.py` | [README 自然语言与设置](../README.md#自然语言数据与运行设置) |
 | 数据接入、缓存、别名 | `sources/yatta.py::fetch_json`、`build_data`、`build_support_cards`；`data.py::SongRepository.load`、`refresh`、`_save_cache`、`_load_cache`；`query/entity_lexicon.py::resolve_exact_alias`；`query_aliases.json` | `test_query.py`、`test_support_data.py`、`test_status.py`、`test_ai_lexicon.py` | [第三方资料](../THIRD_PARTY.md)、[昵称规范](../昵称词表维护规范.md) |
 | QQ 触发、回复顺序、媒体、固定图片彩蛋 | `platforms/qq/qq.py::register_group_message_parser`、`QueryGate`、`ReplySequencer`、`_prepare_reply`、`_deliver_reply`；`platforms/qq/menu.py::setup_menu`、`PANEL_ITEMS`、`GROUP_PANEL_ITEMS` | `test_media.py`、`test_multi_command.py`、`test_reply_order.py`、`test_reply_pipeline.py`、`test_menu.py` | [QQ 接入与验收](../LOCAL_QQ_TEST.md)；单聊与群聊面板分别维护，群聊项按中文 `/帮助` 覆盖 |
-| 游戏业务与平台边界 | `commands.py::CommandResult`；`structured_query.py::QuerySpec`、`QueryResult`；`ai_query.py::AIQueryParser`；`visuals.py::render_song_list` | `test_platform_boundary.py`（独立进程禁止导入 QQ SDK/接入模块，使用临时数据验证查询与绘图） | [开发边界约定](../AGENTS.md#边界与生产安全)；`platforms/qq/qq.py::_prepare_reply` 不接收消息对象，但导入所在模块仍加载 QQ SDK；核心业务不依赖它，暂留原位，有实际复用需要时再局部提取 |
+| 游戏业务与平台边界 | `commands.py::CommandResult`；`structured_query.py::QuerySpec`、`QueryResult`；`ai_query.py::AIQueryParser`；`visuals.py::render_song_list` | `test_platform_boundary.py`（独立进程禁止导入 QQ SDK/接入模块，使用临时数据验证查询与绘图） | [开发边界约定](../AGENTS.md)；`platforms/qq/qq.py::_prepare_reply` 不接收消息对象，但导入所在模块仍加载 QQ SDK；核心业务不依赖它，暂留原位，有实际复用需要时再局部提取 |
 | 配置与安装路径 | `config.py::Settings.from_env`、`CONFIG_ROOT`、`runtime_data_dir`；`main.py::build_parser`；`.env.example`、`pyproject.toml` | `test_install_paths.py`、`test_stage5_limits.py` | [README 快速开始](../README.md#快速开始) |
 | Windows 更新、回退、群通知 | `scripts/update_bot.py::Updater`、`ci_passed`、`validation_env`；`scripts/install-update-task.ps1`、`deploy/start-bot.ps1`；`update_notice.py::NoticeStore`、`UpdateNotifier` | `test_updater.py`、`test_reply_pipeline.py` | 操作与排查：[自动更新说明](../自动更新说明.md)；工具与部署协议：[Scripts 地图](../scripts/L2.md)；启动分流：[Deploy 地图](../deploy/L2.md)；公告行为：[更新通知机制](更新通知机制.md)。`deploy/README.md` 说明本地入口，不能代替 Windows 更新流程 |
 
@@ -107,7 +105,7 @@ Linux 受管更新器在安装／离线验证结束、停止旧服务之前自�
 
 综合榜链路：`domain/total_rankings.py` → `sources/total_rankings.py` → `query/event_cutoff_query.py` → 正式 `application/replies.py`／`rendering/ranking_layout.py` → `rendering/total_rankings.py`；`tracker` 安装公开快照适配器，后台采样写入独立压缩历史。正式图片与单曲榜共用对应区服的收藏卡资料，显示头像、等级及综合力。目标验证为既有 `test_cutoff_query_v2.py::TotalRankingOfflineTests`，扩大到原榜线／历史／采样／回复测试；测试桩和合成图不能视为真实接口验收。合同见 [榜线说明](EVENT_CUTOFFS.md#综合榜内部合同与独立存储)。
 
-源码依赖修改先运行 `python -B scripts/check_architecture.py`；门禁负例执行 `python -B -m unittest discover -s tests -p test_architecture.py -v`。约束、存量债务和发布接线见 [架构门禁](ARCHITECTURE.md)，不向运行依赖增加开发工具。
+架构与文档检查命令见 [CI](../.github/workflows/checks.yml)；[架构检查](ARCHITECTURE.md)说明如何定位跨层依赖。
 
 在**目标仓库根目录的 Windows PowerShell** 执行。Python >=3.10，项目依赖见 `pyproject.toml`；已有环境优先复用。缺环境时按 README 创建 `.venv` 并 `pip install -e .`（会安装依赖，本轮未执行）。绘图测试需要可用 CJK 字体；CI 使用 Noto CJK。
 
@@ -141,11 +139,10 @@ python scripts/check_release_artifact.py dist
 
 纯 Markdown 变更检查链接、路径、符号及 `git diff --check`；新文件还要看 `git status --short`，因为普通 `git diff` 不显示未跟踪内容。不为文档跑生产服务、同步、更新器或 QQ 验收。功能变更先跑相关测试，共享接口、数据兼容或部署变更再扩大到完整测试与必要的真实链路。未执行项如实记录。
 
-## 文档维护
+## 离线画廊与渲染验证
 
 完整现状图片盘点使用 `python -B scripts/export_output_gallery.py --output artifacts/output-gallery`；公开素材缓存可选，参数、来源和基础计时范围见 [画廊说明](OUTPUT_GALLERY.md)。当前分页全部保留，图片点击查看编码原图；对应 `test_output_gallery.py`。
 
-根 [AGENTS.md](../AGENTS.md) 是短入口；本指南维护任务映射；[README](../README.md) 维护用户能力与路线图；[交接文档](../交接文档.md) 保留交接入口；本机 `项目日志.md`（未随仓库发布）仅供需要历史证据且文件存在时查阅。不每次追加开发流水账，不复制专项规格。入口、接口、来源、关键约束或验证方式变化时，才更新对应段落。旧方案中的基线描述与代码不符应明确区分，产品要求继续有效。
 
 - 以下 `card_visuals`、`member_list_visuals`、`member_detail_visuals`、`support_visuals` 为保留的旧渲染入口与测试。QQ 当前完整结果入口使用 `catalog_layout`、`card_detail_layout`、`song_layout`；视觉规则见 [图片输出说明](IMAGE_OUTPUT.md)。角色及留影卡详情图文统一满级基础值，列表保留旧缓存／缺资料状态。
 

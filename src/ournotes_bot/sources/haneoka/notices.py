@@ -20,7 +20,10 @@ def get(path, deadline, fetch):
     if remaining<=0: raise ChartDataError('Haneoka lookup deadline')
     raw,headers=fetch(ORIGIN+path,1_000_000,min(8,remaining))
     need(len(raw)<=1_000_000)
-    return decode_json(raw),headers
+    try:
+        return decode_json(raw), headers
+    except (ValueError, RecursionError) as exc:
+        raise ChartDataError('Invalid Haneoka notice JSON') from exc
 
 
 def verify_catalog(metadata, deadline, fetch=public_get):
@@ -34,16 +37,31 @@ def verify_catalog(metadata, deadline, fetch=public_get):
 class PlainNotice(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.hidden=[];self.parts=[];self.images=False
+        self.hidden=[];self.sections=[[]];self.images=False
     def handle_starttag(self,tag,attrs):
         if tag in ('script','style','head','iframe','object'):
             self.hidden.append(tag)
+        if self.hidden:
+            return
         if tag=='img': self.images=True
-        if tag in ('p','div','br','li','tr','h1','h2','h3'):self.parts.append('\n')
+        if tag in ('h1','h2','h3','h4','h5','h6') or 'news-title' in (dict(attrs).get('class') or '').split():
+            self.sections.append([])
+        elif tag in ('p','div','br','li','tr'):
+            self.sections[-1].append('\n')
     def handle_endtag(self,tag):
         if self.hidden and tag==self.hidden[-1]:self.hidden.pop()
+        elif not self.hidden and tag in ('h1','h2','h3','h4','h5','h6','div','p'):
+            self.sections[-1].append('\n')
     def handle_data(self,data):
-        if not self.hidden:self.parts.append(data)
+        if not self.hidden:self.sections[-1].append(data)
+
+    def text(self):
+        paragraphs = []
+        for section in self.sections:
+            lines = [line.strip() for line in ''.join(section).splitlines() if line.strip()]
+            if lines:
+                paragraphs.append('\n'.join(lines))
+        return '\n\n'.join(paragraphs)
 
 
 class Notices:
@@ -88,7 +106,7 @@ class Notices:
             if notice_id is not None:
                 need(rid==notice_id and isinstance(row.get('html'),str))
                 parser=PlainNotice();parser.feed(row['html']);parser.close()
-                text='\n'.join(line.strip() for line in ''.join(parser.parts).splitlines() if line.strip())
+                text=parser.text()
                 item.update(text=text[:2400],text_truncated=len(text)>2400,
                             images_not_read=parser.images or bool(row.get('bodyImage')))
             clean.append(item)

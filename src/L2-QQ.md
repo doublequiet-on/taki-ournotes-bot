@@ -4,10 +4,6 @@
 
 M2 起，回复准备、QueryGate、分页与 DeliveryCursor 的实现移到 [共享 replies](ournotes_bot/application/replies.py)；qq.py 保留原名称导出和实际上传/发送、续查协调、后台任务。下文旧 `_prepare_reply` 等名称在 QQ 中为兼容导出；实现继续阅读 [Application](L2-Application.md)。[候选本机后端](../docs/KOISHI_BACKEND_V1.md) 尚未接管生产。
 
-## Purpose
-
-把 QQ 事件接入已有查询能力，并按 QQ 的身份、时限、顺序、媒体和消息序号规则交付。SDK 与真实消息生命周期构成明确的系统边界。
-
 ## Responsibilities
 
 事件归一化、群触发/去重、有限并发准备、批内顺序和可配置的批间排序；对同一结果选图，上传与被动发送；运行数据刷新和通知任务的接线；显式菜单管理入口。
@@ -15,11 +11,6 @@ M2 起，回复准备、QueryGate、分页与 DeliveryCursor 的实现移到 [�
 ## Non-Responsibilities
 
 不实现资料 schema、查询业务或模型校验，不管理部署事务/通知账本。启动通知任务和转发群事件属于接线，通知机制归跨目录运维专题 [更新通知机制](../docs/更新通知机制.md)；公告模块自己使用 QQ SDK，不经过本模块的被动回复发送函数。
-
-## Inputs / Outputs
-
-输入为 QQ 事件、Settings、SongRepository；内部 `PreparedReply(text, image)` 输出文字及可选图片字节；外部输出为被动回复或显式菜单变更。群标识、消息 ID 和 `msg_seq` 不进入 Query 事实模型。
-`PreparedReply.pages` 保存完整结果；`_expand_replies` 按被动回复容量发送当前批次，`DeliveryCursor` 保存剩余编码结果供 `/继续`，不重新查询。上传失败退文字，长文字保留续发；媒体发送不确定时阻止自动重发。QueryGate／ReplySequencer 与平台上限保持不变。
 
 ## Core Contracts
 
@@ -37,10 +28,6 @@ M2 起，回复准备、QueryGate、分页与 DeliveryCursor 的实现移到 [�
 
 群聊交付由 `_deliver_reply` 保留原消息 `msg_id`，使用 QQ 被动回复的原生发送者 @；不在正文或图片附文中手工拼接 @ 标签。用户实图中原生 `@昵称` 已存在，而 `<qqbot-at-user>` 被原样显示，因此移除额外标签，不替换为另一种标签。无附文的媒体消息保留一个空格作为 `content`，符合发送接口要求。包括续发与失败回退，消息序号、回执和防重复语义保持。`test_qq_mentions.py` 通过真实 SDK 捕获请求验证原消息目标与序号，不代替客户端展示验收。独立翻页、选择和难度命令已移除；详情按 ID 查询，待发结果用 `/继续`。菜单定义同步，安装远端菜单仍为显式管理动作。
 
-## Internal Subsystems
-
-内部可按事件/调度、准备、交付、后台接线、菜单定向阅读，但暂不设 L2-2：它们共用一次 QQ 连接和一条回复生命周期，现有符号与测试可直接定位。文件长不是新增文档层的充分理由。
-
 ## Dependencies
 
 `main` 动态进入 `run_bot/setup_menu`；QQ 调 Query、Rendering、Data 的谱面/刷新入口，并组装 [运行时通知](../docs/更新通知机制.md#入口与依赖)。核心业务不反向导入 QQ。受测试隔离的核心范围排除了 `qq/menu/update_notice`，不能把该测试扩写成“所有非 qq.py 文件无 SDK”。
@@ -51,20 +38,7 @@ M2 起，回复准备、QueryGate、分页与 DeliveryCursor 的实现移到 [�
 
 ## Failure / Degradation Boundaries
 
-准备失败返回安全文本；绘图失败保留文字；上传失败或缺上传回执可发一次文字；媒体发送已经发起但结果不明时终止，不再退文字重发。群发现不授权主动通知。排序超时语义与严格顺序保证不同。
-
-## Navigation to L2-2 / L3
-
-直接进入 [qq.py 文件头 L3](ournotes_bot/platforms/qq/qq.py) 和 [menu.py 文件头 L3](ournotes_bot/platforms/qq/menu.py)，再查上述符号。本域当前源码仅这两个文件；`bot_info.py` 由 Query 管理，[update_notice.py 文件头 L3](ournotes_bot/update_notice.py) 属于跨目录运维通知主题，机制见 [更新通知机制](../docs/更新通知机制.md)。QQ 只负责群事件与后台任务接线，不把通知源码并入本域清单；运维任务入口见 [DEV_GUIDE 的 Windows 更新、回退、群通知导航](../docs/DEV_GUIDE.md#任务导航)。
-
-## Relevant Tests
-
-- [test_reply_pipeline.py](../tests/test_reply_pipeline.py)：同源选择、固定图片彩蛋隔离、回退、不盲重发、通知重连接线及主资料定点刷新（耗时、跨日、失败后继续）。
-- [test_multi_command.py](../tests/test_multi_command.py)、[test_reply_order.py](../tests/test_reply_order.py)、[test_stage5_limits.py](../tests/test_stage5_limits.py)：容量、顺序、超时与取消。
-- [test_media.py](../tests/test_media.py)、[test_menu.py](../tests/test_menu.py)、[test_observability.py](../tests/test_observability.py)：事件/菜单/日志隐私。
-- [test_platform_boundary.py](../tests/test_platform_boundary.py)：核心独立性。
-
-人工操作只参考 [LOCAL_QQ_TEST](../LOCAL_QQ_TEST.md)。
+群发现不授权主动通知。排序超时语义与严格顺序保证不同。[回复降级与发送回执](../tests/test_reply_pipeline.py)
 
 ## 当前实现与边界
 

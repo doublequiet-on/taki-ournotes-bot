@@ -24,6 +24,28 @@ class ReadablePagesTests(unittest.TestCase):
                                         lambda start, stop, height: Image.new('RGB', (200, height), 'white'))
         self.assertEqual([(p.start, p.stop) for p in result], [(0, 4), (4, 8), (8, 11)])
 
+    def test_tall_row_only_expands_its_own_page(self):
+        for heights, expected in (
+            ((35, 35, 35, 160), [(0, 2), (2, 3), (3, 4)]),
+            ((160, 35, 35, 35), [(0, 1), (1, 3), (3, 4)]),
+            ((40, 50, 91, 40, 50), [(0, 2), (2, 3), (3, 5)]),
+        ):
+            with self.subTest(heights=heights):
+                parts = pages.render_parts(heights, 40, 10, lambda a, b, h: Image.new('RGB', (40, h)),
+                                           max_height=100)
+                self.assertEqual([(p.start, p.stop) for p in parts], expected)
+                for part in parts:
+                    with Image.open(io.BytesIO(part.image)) as image:
+                        self.assertEqual(image.size, (40, 10 + sum(heights[part.start:part.stop])))
+
+    def test_tall_row_cannot_override_transport_limits(self):
+        for edge, pixels in ((100, 100_000), (8192, 4_000)):
+            with self.subTest(edge=edge), patch.object(pages, 'MAX_IMAGE_EDGE', edge), \
+                    patch.object(pages, 'MAX_IMAGE_PIXELS', pixels):
+                with self.assertRaises(pages.ImageBudgetError):
+                    pages.render_parts((91,), 40, 10, lambda *args: self.fail('oversize allocation'),
+                                       max_height=500)
+
     def test_byte_budget_reduces_rows_not_scale(self):
         def encoder(image, **kwargs):
             self.assertTrue(kwargs['preserve_size'])

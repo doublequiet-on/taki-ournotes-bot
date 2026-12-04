@@ -14,7 +14,7 @@
 | expected | contract_version=1；product/instance/app_id/channel与候选同类型；capability_ceiling为无重复字符串数组；manifest_sha256为经外部审核锁定的候选manifest原始字节摘要；minimum_release_seq非负整数；protocol为 `{major,min_minor,max_minor}`；schemas为当前实际存储名→非负版本号的非空映射 |
 | observed | manifest_sha256为候选文件实算摘要；components为实际组件摘要映射；controller为受信控制器正整数能力版本 |
 
-未知顶层字段拒绝，布尔值不是整数。所有字段必填、不可null。组件集合必须完全一致，不只校验交集；能力必须在外部上限内。定制版永远拒绝 `chat.free` 与 `chat.proactive`，08须提交完整能力名称和符号闭包；这个检查不证明物理裁剪。schema当前版本须同时落在读写闭区间，集合也必须一致，不能用缺省版本1绕过未知存储。protocol须major一致且minor在外部支持范围；最低控制器按受信版本比较，不读取候选提供的可执行校验器。
+定制版交付前，08 仍须核准完整能力名称及符号闭包。仅检查能力声明无法证明已从发行包裁掉对应代码。[产品身份、协议区间和两种产品的回归用例](../tests/test_offline_release_build.py)
 
 组件摘要由所用归档字节或规范文件清单生成：各文件以POSIX相对路径排序，每行 `path\0sha256\n`，UTF-8无BOM后SHA-256；不能复用未包含全部选中模块的旧backend digest。现有 `backend_sources.CODE_FILES/TRANSPORT_PROTOCOL` 仍是个人版运行协议来源；08固定共享闭包后才能提供定制inventory。不得按model/knowledge/query_agent文件名整删。源commit与component摘要分别记录；不同依赖SHA只作依赖登记；源码装配须收口到一个经审核的固定组合提交，外部组件另按明确版本与摘要登记，未登记混搭拒绝。
 

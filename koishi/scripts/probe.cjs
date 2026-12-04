@@ -140,6 +140,16 @@ async function setup(kind = 'group', options = {}, extra = {}) {
   return { ...env, decoded, delivery, events, records, trace, failAck(value) { failAck = value }, deactivate() { active = false } }
 }
 async function main() {
+  await run('Sender and intent decoder honor shared passive reply limits', async () => {
+    const limits = httpV2.delivery_limits
+    for (const [key, value] of Object.entries(limits)) {
+      assert.equal(candidateLimits[key], value, key)
+    }
+    const intent = msg_seq => wire.decodeIntent({ permission: 'granted', msg_seq })
+    assert.equal(intent(limits.maxSends).msg_seq, limits.maxSends)
+    assert.throws(() => intent(limits.maxSends + 1))
+    assert.throws(() => intent(0))
+  })
   await run('Observation metadata: unapproved ingress is bounded, private and never schedules candidates',async()=>{
     let observations=0,candidates=0
     const f=receiverFixture({
@@ -650,6 +660,35 @@ async function main() {
       assert.equal(permits,6);assert.equal(f.calls.length,0);assert.equal(aborts,1)
     }finally{await f.close()}
   })
+  await run('G1 unresolved observation review expires at exactly 2500 ms',async()=>{
+    const f=receiverFixture({
+      async chatObservation(){return{protocol:wire.protocol,observed:true,delay_ms:1500}},
+    })
+    const timers=require('node:test').mock.timers
+    try{
+      await f.receiver.receive(await f.ordinary('waiting'))
+      const task=[...f.receiver.observations.values()][0]
+      clearTimeout(task.timer)
+      task.timer=undefined
+      task.reviewedSeq=task.seq
+      await f.ordinary('unreviewed-arrival')
+      assert.equal(f.receiver.observationAlive(task),true)
+      assert.equal(f.receiver.observationCurrent(task),false)
+      timers.enable({apis:['setTimeout']})
+      let finished=false
+      const review=f.receiver.waitForObservationReview(task).then(()=>{finished=true})
+      timers.tick(2499)
+      await Promise.resolve()
+      assert.equal(finished,false)
+      timers.tick(1)
+      await review
+      assert.equal(finished,true)
+      assert.equal(f.calls.length,0)
+    }finally{
+      timers.reset()
+      await f.close()
+    }
+  })
   for(const scenario of ['interjection','shift','expired','revoked','revoked-before-permission-returns']) {
     await run(`G1 model permission waits for same-group classification (${scenario})`,async()=>{
       const preserve=scenario!=='shift'
@@ -1107,6 +1146,82 @@ async function main() {
     await until(()=>store.diagnostics().queued===1)
     const hot=await store.acquire(picture);hot.release();assert.equal(prepares,1)
     now=clock+1001;release.resolve();(await cold).release();await expired;assert.equal(prepares,1);await store.close()
+  }))
+  await run('Independent hot leases survive blocked cold PUT and complete', async () => {
+    const { MaterialStore } = require('../lib/materials')
+    for (const blocked of ['put', 'complete']) await materialFixture(async f => {
+      const clock = Date.now(), entered = deferred(), resume = deferred()
+      fs.writeFileSync(f.file, JSON.stringify({ schema: 2, appId: f.app, entries: [{
+        state: 'owned', key: f.key(picture), created: clock, used: clock,
+        imageId: 'hot', url: 'qqbot-media://image/v1/hot',
+      }] }))
+      const stages = []
+      async function pause(stage) {
+        stages.push(stage)
+        if (stage === blocked) { entered.resolve(); await resume.promise }
+      }
+      const store = new MaterialStore(f.directory, f.app, async (_method, url) => {
+        if (url.endsWith('/prepare')) {
+          await pause('prepare'); return { upload_id: 'cold', presigned_url: 'fixture' }
+        }
+        await pause('complete'); return { image_id: 'cold', url: 'qqbot-media://image/v1/cold' }
+      }, async (...args) => { await pause('put'); return f.put(...args) }, () => clock)
+      const cold = store.acquire(Buffer.concat([picture, Buffer.from('cold')]))
+      try {
+        await entered.promise
+        let granted = false
+        const hot = Promise.all([store.acquire(picture), store.acquire(picture)]).then(leases => {
+          granted = true; return leases
+        })
+        await until(() => granted)
+        const [one, two] = await hot
+        assert.notEqual(one, two)
+        assert.equal(one.url, 'qqbot-media://image/v1/hot')
+        assert.equal(two.url, one.url)
+        one.release()
+        assert.equal(store.active.get(f.key(picture)), 1)
+        two.release()
+        assert.equal(store.active.has(f.key(picture)), false)
+        assert.deepEqual(stages, blocked === 'put' ? ['prepare', 'put'] : ['prepare', 'put', 'complete'])
+      } finally {
+        resume.resolve()
+        const lease = await cold
+        lease.release()
+        await store.close()
+      }
+      assert.deepEqual(stages, ['prepare', 'put', 'complete'])
+    })
+  })
+  await run('Default material queue accepts eight three-megabyte inputs and releases the entire budget', () => materialFixture(async f => {
+    const { MaterialStore } = require('../lib/materials'), entered = deferred(), resume = deferred()
+    const api = async (_method, url) => {
+      if (url.endsWith('/prepare')) {
+        entered.resolve(); await resume.promise
+        return { upload_id: 'queued', presigned_url: 'fixture' }
+      }
+      return { image_id: 'queued', url: 'qqbot-media://image/v1/queued' }
+    }
+    for (const limits of [{ maxPending: 9, maxBytes: 24_000_000 }, { maxPending: 8, maxBytes: 24_000_001 }]) {
+      assert.throws(() => new MaterialStore(f.directory, f.app, api, f.put, Date.now, limits), /invalid material queue limits/)
+    }
+    const store = new MaterialStore(f.directory, f.app, api, f.put)
+    const bytes = Buffer.alloc(3_000_000)
+    Buffer.from(picture).copy(bytes)
+    const uploads = Array.from({ length: 8 }, () => store.acquire(bytes))
+    try {
+      await entered.promise
+      await until(() => store.diagnostics().queued === 7)
+      assert.equal(store.diagnostics().pending_bytes, 24_000_000)
+      assert.equal(store.diagnostics().pending, 8)
+      await assert.rejects(store.acquire(picture), /material queue capacity/)
+    } finally {
+      resume.resolve()
+      const leases = await Promise.all(uploads)
+      for (const lease of leases) lease.release()
+      await store.close()
+    }
+    assert.equal(store.diagnostics().pending_bytes, 0)
+    assert.equal(store.diagnostics().pending, 0)
   }))
   await run('Material compatibility reader preserves the loaded schema and all unknown ownership',()=>materialFixture(async f=>{
     const {MaterialStore}=require('../lib/materials'),clock=Date.now(),api=async()=>{throw Error('must not access platform')}
@@ -1604,6 +1719,107 @@ async function main() {
     const client = new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'i','e',async () => { throw Error('must not fetch') })
     await assert.rejects(client.request('/v1/../secret'))
     await assert.rejects(client.image({delivery_id:'d'}, {id:'0',image:'http://example.com/image'}))
+  })
+  await run('Receiver owns directed help while other commands pass to later middleware',async()=>{
+    const fixture=receiverFixture({async recognizes(body){return body==='/帮助'}})
+    const downstream=[]
+    async function directed(id,content){
+      const raw=event({id,content,timestamp:new Date().toISOString()})
+      fixture.receiver.capture(fixture.bot.session({type:'internal',_type:'qq/group-at-message-create',_data:raw.d}))
+      return fixture.ctx.reflect.trace(await adaptSession(fixture.bot,raw))
+    }
+    const dispose=fixture.ctx.middleware(async(session,next)=>{downstream.push(session.content);await next()})
+    try{
+      const help=await directed('direct-help','/帮助')
+      fixture.release('direct-help')
+      await fixture.ctx.parallel(help,'message',help)
+      await until(()=>fixture.finished.size===1)
+      assert.equal(fixture.submitted[0].input.body,'/帮助')
+      assert.deepEqual(downstream,[])
+      const external=await directed('other-plugin','/other-plugin')
+      await fixture.ctx.parallel(external,'message',external)
+      assert.ok(downstream.some(text=>text.includes('/other-plugin')))
+      assert.equal(fixture.submitted.length,1)
+    }finally{dispose();await fixture.close()}
+  })
+  await run('Raw receiver bounds count JSON bytes body bytes and retention independently',async()=>{
+    const fixture=receiverFixture(),clock=Date.now
+    let current=clock()
+    try{
+      Date.now=()=>current
+      function capture(data){
+        fixture.receiver.capture(fixture.bot.session({type:'internal',_type:'qq/group-at-message-create',_data:data}))
+        return fixture.receiver.raw.has(data.id)
+      }
+      const text='字'.repeat(5461)+'a'
+      assert.equal(Buffer.byteLength(text),16384)
+      assert.ok(capture(event({id:'at-body-limit',content:text}).d))
+      assert.equal(capture(event({id:'over-body-limit',content:text+'x'}).d),false)
+      for(const size of [32768,32769]){
+        const data=event({id:'wire-'+size,content:'x',padding:''}).d
+        data.padding='p'.repeat(size-Buffer.byteLength(JSON.stringify(data)))
+        assert.equal(capture(data),size===32768)
+      }
+      const start=current
+      for(let i=2;i<512;i++)assert.ok(capture(event({id:'small-'+i,content:'x'}).d))
+      assert.equal(fixture.receiver.raw.size,512)
+      assert.equal(capture(event({id:'over-count',content:'x'}).d),false)
+      current=start+297999
+      fixture.receiver.sweep()
+      assert.equal(fixture.receiver.raw.size,512)
+      current=start+298000
+      fixture.receiver.sweep()
+      assert.equal(fixture.receiver.raw.size,0)
+      assert.ok(capture(event({id:'new-message',content:'x'}).d))
+    }finally{Date.now=clock;await fixture.close()}
+  })
+  await run('Backend streams accept exactly the JSON and image byte limits',async()=>{
+    const resource='/v1/deliveries/d/parts/0/image'
+    for(const [kind,limit] of [['json',131072],['image',3000000]]){
+      for(const size of [limit-1,limit,limit+1]){
+        const bytes=kind==='json'?Buffer.from(' '.repeat(size-2)+'{}'):Buffer.alloc(size,0x52)
+        const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'i','e',async()=>{
+          const body=new ReadableStream({start(stream){
+            stream.enqueue(bytes.subarray(0,size-2));stream.enqueue(bytes.subarray(size-2));stream.close()
+          }})
+          return new Response(body,{headers:{'Content-Type':kind==='image'?'image/png':'application/json'}})
+        })
+        const response=kind==='image'?client.image({delivery_id:'d'},{id:'0',image:resource}):client.request('/v1/health')
+        if(size>limit)await assert.rejects(response,/response_size/)
+        else if(kind==='image')assert.deepEqual(await response,bytes)
+        else assert.deepEqual(await response,{})
+      }
+    }
+  })
+  await run('Backend deadline spans response reading and passive QQ uses its own timeout',async()=>{
+    const started=deferred(),originalTimeout=globalThis.setTimeout
+    let trigger,delay
+    const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'i','e',async(url,options)=>{
+      const body=new ReadableStream({start(stream){
+        options.signal.addEventListener('abort',()=>stream.error(new Error('synthetic deadline')),{once:true})
+        stream.enqueue(Buffer.from(' '))
+        started.resolve()
+      }})
+      return new Response(body)
+    })
+    try{
+      globalThis.setTimeout=(callback,ms)=>{trigger=callback;delay=ms;return undefined}
+      const reading=client.request('/v1/health')
+      await started.promise
+      assert.equal(delay,10000)
+      trigger()
+      await assert.rejects(reading)
+    }finally{globalThis.setTimeout=originalTimeout}
+    const fixture=receiverFixture(),durations=[]
+    const http=fixture.bot.http,extend=http.extend
+    http.extend=function(options){durations.push(options?.timeout);return extend.call(this,options)}
+    try{
+      const message=await fixture.session('timeout')
+      fixture.release('timeout')
+      await fixture.receiver.receive(message)
+      assert.equal(fixture.finished.size,1)
+      assert.ok(durations.includes(15000))
+    }finally{http.extend=extend;await fixture.close()}
   })
   await run('M3 real client bounds streamed payload and refuses incompatible readiness', async () => {
     const client = new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'i','e',async () => new Response('x'.repeat(1024)))

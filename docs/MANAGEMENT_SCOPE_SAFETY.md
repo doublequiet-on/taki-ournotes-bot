@@ -18,9 +18,7 @@ receiver 在后端识别前过滤管理范围；每次普通查询 intent 前重
 
 ## 给09：唯一身份权威
 
-唯一支持版本为09 PR #194 的 `3dda6d29955328777f7e526c21bfd2828dbbea8a`，唯一生产判定入口为其 `deploy/product_identity.py::check_scope_binding(binding, candidate, expected, observed)`。该函数每次先调用 `check_identity`，再检查binding；09负责身份解释以及 allow/reject/manual → allow/deny/manual 映射。05不再直接消费check_identity结果，不保留旧完整candidate绑定路径。
-
-binding固定为严格对象 `{contract_version:1, manifest_sha256:64位小写hex}`，仅引用发行manifest，不携带expected、observed或判定。旧完整candidate对象不自动迁移/批准，按新合同拒绝，须在认证管理恢复流程重新暂存绑定；范围批准仍独立。
+唯一支持版本为09 PR #194 的 `3dda6d29955328777f7e526c21bfd2828dbbea8a`，唯一生产判定入口为其 `deploy/product_identity.py::check_scope_binding(binding, candidate, expected, observed)`。回执格式与拒绝原因见[发行身份契约](PRODUCT_RELEASE.md)。遇到旧的完整 candidate 绑定，须在认证管理恢复流程中重新暂存绑定，再独立取得范围批准。
 
 ### 同步接口及可信来源（08/10）
 

@@ -33,6 +33,7 @@ from ..sources.errors import ChartDataError
 from ..data import DataError
 from .runtime_tasks import finish_thread
 from .site_lookup import SiteLookup
+from .notice_deadline import continued_notice_deadline, deadline_followup, quoted_notice_deadline, quoted_notice_end
 from .chat_context import ChatContext
 from .chat_tasks import ResearchTask, TaskContexts, FIELDS, RESOURCES, entity_ref, explicit_entities, read_entity_fields, task_transition
 from .chat_store import ChatStore
@@ -492,8 +493,7 @@ def chat_tools():
            if tool.kind not in ('social','conversation','clarification','gap','visible')}
     for name in ('site_search','site_read'):
         tools[name]=replace(tools[name],description=(
-            '查询已准入的 Haneoka 目录与公告，可改写、翻译检索词。保留用户明确的区服、日期、版本。'
-            '候选不证明正文，使用本轮返回的 handle 连续读取；不支持任意 URL、剧情或联网搜索。'
+            '查 Haneoka 目录或公告。可改写词，保留区服、日期、版本。公告默认查正文，只查索引用 index；按 handle 续读。'
             if name=='site_search' else '读取本轮返回的 handle，可继续阅读已知关联。'))
     tool=tools['knowledge_search']
     tools[tool.name]=replace(tool,schema=obj({**tool.schema['properties'],'query':string(120)},tool.schema['required']),
@@ -819,6 +819,15 @@ class ChatAgent:
                                                status='addressed_context',messages=len(rows))
         return combined
 
+    def record_input_overflow(self, work, messages, tools, bound):
+        backend = self.runtime.backend
+        backend.diagnostics.chat_event(work.request.request_id, 'error', backend.clock(),
+            status='model_input_too_large', input_required=min(bound, 10**6),
+            input_limit=work.model_snapshot.profile.max_input_tokens,
+            system_bytes=min(sum(len(m['content'].encode()) for m in messages if m['role']=='system'), 10**6),
+            tool_bytes=min(len(json.dumps(tools, ensure_ascii=False, separators=(',', ':')).encode()), 10**6),
+            input_images=sum(len(m.get('images', ())) for m in messages))
+
     def initial_context(self,work,messages,tools,*,compact_tools=None):
         """Fit mandatory content first. Update optional tool schemas in place before trimming history."""
         protected={work.request.message_id}
@@ -850,12 +859,7 @@ class ChatAgent:
                 minimum=self.runtime.input_bound(work,mandatory,tools)
                 if minimum<=maximum:break
         if minimum>maximum:
-            backend=self.runtime.backend
-            backend.diagnostics.chat_event(work.request.request_id,'error',backend.clock(),status='model_input_too_large',
-                input_required=min(minimum,10**6),input_limit=maximum,
-                system_bytes=min(sum(len(m['content'].encode()) for m in mandatory if m['role']=='system'),10**6),
-                tool_bytes=min(len(json.dumps(tools,ensure_ascii=False,separators=(',',':')).encode()),10**6),
-                input_images=sum(len(m.get('images',())) for m in mandatory))
+            self.record_input_overflow(work, mandatory, tools, minimum)
         require(minimum<=maximum,'model_input_too_large')
         # Reserve recent complete exchanges before trimming distant background.
         paired=set()
@@ -1431,6 +1435,32 @@ class ChatAgent:
         elif work.proactive.followup is not None:
             work.knowledge_scope_at_start=self.knowledge_scopes.get((self.context.scope(work.request),work.request.user_id))
         history=self.context.messages(context_request) if work.proactive is None else self.proactive.history(work)
+        if (work.proactive is None and (has_quote or deadline_followup(user_question))
+                and not quote_prefix and request.quote_hint != 'image'
+                and not (request.attachments or quote_images or work.chat_additions or work.chat_addition_images)):
+            reference_id = context_request.reference['message_id'] if context_request.reference else None
+            rows = [(item, json.loads(item['content'])) for item in history]
+            quoted = next((row['text'] for _, row in rows if row['message_id'] == reference_id), preview)
+            source_ids = {request.message_id, reference_id}
+            target = quoted_notice_deadline(user_question, quoted or '')
+            if not has_quote and len(rows) >= 3:
+                answer, current = (row for _, row in rows[-2:])
+                # QQ timestamps can tie across turns. Link the latest ACK to the
+                # most recent user message even when two ACKs sort together.
+                previous = next((row for _, row in reversed(rows[:-1]) if row['role'] == 'user'), None)
+                if (current['message_id'] == request.message_id and previous is not None
+                        and previous['speaker_id'] == request.user_id and answer['role'] == 'assistant'
+                        and answer['reply_to'] == previous['message_id']):
+                    prior = continued_notice_deadline(user_question, previous['text'], answer['text'])
+                    if prior and prior.query:
+                        target = prior
+                        source_ids.update((previous['message_id'], answer['message_id']))
+            if target and (not reference_id or not self.image_contains(context_request, reference_id)):
+                if retain_turn:
+                    selected = [(item, row) for item, row in rows if row['message_id'] in source_ids]
+                    self.audit(self.store.begin, work, [item for item, _ in selected])
+                    self.bind_memory(work, [row for _, row in selected])
+                return await self.answer_quoted_notice_deadline(work, target, tool_deadline, deadline, retain_turn)
         if work.detached_quote_image_count:
             history.append({'role':'user','content':json.dumps(asdict(ChatMessage(
                 request.message_id,request.user_id,question,request.timestamp_ms,display_name=request.sender_name)),ensure_ascii=False)})
@@ -2482,6 +2512,70 @@ class ChatAgent:
             result['context_handles'] = context_handles
         return result
 
+    async def read_site_evidence(self, work, site, name, args, deadline):
+        backend = self.runtime.backend
+        try:
+            text = await finish_thread(lambda: site.execute(name, args, deadline))
+        finally:
+            if name == 'site_search' and site.notice_read_status is not None:
+                backend.diagnostics.chat_event(work.request.request_id, 'research', backend.clock(),
+                    action='site_read', status=site.notice_read_status, automatic=True)
+        if site.expires_at is not None:
+            work.content_deadline = min(work.content_deadline, time.monotonic() + site.expires_at - time.time())
+        return json.loads(text)
+
+    async def answer_quoted_notice_deadline(self, work, target, tool_deadline, deadline, retain_turn):
+        runtime = self.runtime
+        status = 'invalid_argument'
+        if target.server is None:
+            text = '你想核对日服还是国际服的截止时间？'
+        elif not target.query:
+            text = '你指的是哪一个任务或活动？发我名字或公告链接，我查它的截止时间'
+        else:
+            site = SiteLookup(runtime.backend.repository, target.query)
+            args = dict(resource='notices', server=target.server, query=target.query)
+            try:
+                result = await self.read_site_evidence(work, site, 'site_search', args,
+                                                       min(tool_deadline, work.content_deadline))
+            except ChartDataError:
+                result = None
+            except ModelError as exc:
+                if str(exc) not in ('execution_timeout', 'source_unavailable', 'model_input_too_large'):
+                    raise
+                result = None
+            runtime.backend.diagnostics.chat_event(work.request.request_id, 'research', runtime.backend.clock(),
+                action='site_search', status='source_unavailable' if result is None else 'ok', automatic=True)
+            status = 'source_unavailable'
+            if result is None:
+                text = '日程公告暂时读不到，这个截止时间还没法确认'
+            elif result['kind'] == 'candidates':
+                count = result['total_in_snapshot']
+                if count > 1:
+                    text = '找到多条相关公告。你指的是哪一条？可以发公告标题或链接'
+                elif count == 1:
+                    text = '找到对应公告了，正文这次没读到，截止时间还没法确认'
+                else:
+                    text = '当前公告里没找到这个事项。你可以把公告链接发给我核对'
+            else:
+                end = quoted_notice_end(result['fields'], target.server, mission=target.mission, title=target.title)
+                if end is None:
+                    text = '读到了公告，但我没能从对应段落确认一个明确的截止时间'
+                else:
+                    edition = '日服' if target.server == 'jp' else '国际服'
+                    title = target.title or result['fields']['title']
+                    item = '限时任务' if target.mission else '活动'
+                    stamp = f'{end.year} 年 {end.month} 月 {end.day} 日 {end:%H:%M:%S}' if end.second else (
+                        f'{end.year} 年 {end.month} 月 {end.day} 日 {end:%H:%M}')
+                    text = f'{edition}《{title}》{item}在北京时间 {stamp} 截止'
+                    status = 'success'
+            if site.source_notes:
+                text += site.attribution()
+        runtime.check(work, deadline, ())
+        if retain_turn:
+            self.audit(self.store.generated, work.delivery, text)
+        return PreparedReply(text, parse_origin='policy', processing_route='local', business_status=status,
+                             evidence_deadline=work.content_deadline)
+
     async def load_activity_evidence(self, work, questions, queried_day=None):
         runtime = self.runtime
         repository = await runtime.current_repository()
@@ -2709,10 +2803,8 @@ class ChatAgent:
                     server=requested_server(scoped)
                     # Each site's result retains its own server provenance during a comparison.
                     scope_for(scoped,dict(server='common' if server=='common' else args['server'],date=None,version=None))
-                evidence=await finish_thread(lambda:site.execute(call.name,args,deadline))
-                if site.expires_at is not None:
-                    work.content_deadline=min(work.content_deadline,time.monotonic()+site.expires_at-time.time())
-                output={'status':'ok','data':json.loads(evidence)}
+                evidence = await self.read_site_evidence(work, site, call.name, args, deadline)
+                output={'status':'ok','data':evidence}
                 if call.name=='site_read' and output['data'].get('kind')=='detail':
                     resource,row=site.handles[args['handle']]
                     kind={'songs':'song','cards':'card','support_cards':'support_card'}.get(resource)

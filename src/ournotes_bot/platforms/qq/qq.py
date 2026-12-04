@@ -381,7 +381,7 @@ def run_bot(app_id: str, app_secret: str, repository: SongRepository, settings: 
     notice_ai = (AIClient(settings.ai_base_url, settings.ai_api_key, settings.ai_model, settings.ai_reasoning_effort, settings.ai_openai_proxy)
                  if settings.ai_api_key else None)
     if settings.update_notices and notice_ai is None:
-        logger.warning("更新通知缺少 AI_API_KEY；不会生成或发送群公告")
+        logger.warning("更新通知缺少 AI_API_KEY；只能复用已经生成的群公告")
     notifier = (UpdateNotifier(config.CONFIG_ROOT, settings.cache_file.with_name("update-notices.sqlite3"),
                                app_id, ai_client=notice_ai)
                 if settings.update_notices else None)
