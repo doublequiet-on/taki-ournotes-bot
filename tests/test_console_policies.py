@@ -3833,9 +3833,17 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_partial_delivery_never_remembers_unsent_or_uncertain_text(self):
         from ournotes_bot.application.backend_protocol import PROTOCOL
-        self.client.request.return_value=self.result('甲'*1400+'乙'*1400+'丙'*1000)
-        plan,attempts=await self.prepare_native('/聊 详细解释，可以分段')
-        self.assertGreater(len(plan['parts']),2)
+        from ournotes_bot.application.replies import PreparedReply
+        self.client.request.return_value = self.result('三页资料已备好')
+        prepare = self.backend.prepare_command
+
+        async def prepare_pages(work, command):
+            reply = await prepare(work, command)
+            return replace(reply, pages=tuple(PreparedReply(text) for text in ('第一页', '第二页', '第三页')))
+
+        with patch.object(self.backend, 'prepare_command', side_effect=prepare_pages):
+            plan, _ = await self.prepare_native('/聊 查看这三页资料')
+        self.assertEqual(len(plan['parts']), 3)
         first={**plan,'parts':[plan['parts'][0]]}
         self.event(first,'intent');self.event(first,'ack')
         second={**plan,'parts':[plan['parts'][1]]}
@@ -4366,7 +4374,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError,'inactive_delivery'):
             self.event(plan,'intent')
 
-    async def test_detached_quote_tool_task_and_multipart_ack_stay_in_current_turn(self):
+    async def test_detached_quote_tool_task_and_compacted_ack_stay_in_current_turn(self):
         from ournotes_bot.domain.model_calls import ToolCall
         self.backend.reference_profiles=frozenset({'fixture'})
         agent=self.backend.model_runtime.agent
@@ -4377,18 +4385,17 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         args=dict(action='set',goal='根据失效引用整理任务',entity_refs=[],
                   requirements=[dict(label='待查资料',entity_refs=[],fields=[],knowledge=True,difficulty='')])
         self.client.request.side_effect=[self.result(calls=(ToolCall('task','research_task',json.dumps(args)),)),
-                                         self.result('还缺资料。'),self.result('派生正文'*430)]
+                                         self.result('还缺资料。'),self.result('派生正文'*475), self.result('仅根据当轮引文整理')]
         with patch.object(self,'request',return_value=raw):
             plan,attempts=await self.prepare_native('taki你怎么看')
-        self.assertEqual(len(attempts),3)
-        self.assertGreater(len(plan['parts']),1)
+        self.assertEqual(len(attempts), 4)
+        self.assertEqual(len(plan['parts']), 1)
+        self.assertIn('仅根据当轮引文整理', plan['parts'][0]['text'])
         work=self.backend.works[plan['delivery_id']]
         self.assertEqual(work.chat_task.goal,args['goal'])
         self.assertEqual(agent.tasks.status(work.request.scope)['active_tasks'],0)
-        for part in plan['parts']:
-            one={**plan,'parts':[part]}
-            self.event(one,'intent')
-            receipt=self.event(one,'ack')
+        self.event(plan,'intent')
+        receipt=self.event(plan,'ack')
         self.assertEqual(receipt['status'],'finished')
         self.assertTrue(all(part['status']=='success' for part in receipt['parts']))
         self.assertEqual(agent.tasks.status(work.request.scope)['active_tasks'],0)
