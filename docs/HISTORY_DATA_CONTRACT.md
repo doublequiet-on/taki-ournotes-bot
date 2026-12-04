@@ -21,7 +21,7 @@
 | 冻结查询图文 | `backend.prepare` 的 `work.prepared`、分页 remaining、`image()`，`PreparedReply` / `ReadOnlyContext` | 查询图文目前是进程内冻结对象，不虚构持久图片表；已发送QQ内容是平台副本，Taki本地删除不能撤回。未来删除执行须停接纳/排空或失效这些对象 |
 | 投递/费用/unknown事实 | `delivery_ledger` SQLite requests/parts/projections；usage账本及独立聊天恢复 | 事实账本不含查询图像blob；unknown、ACK事实、防重复及防复活记录不归历史清理。不能为腾空间删除 |
 | 名片/头像/游戏素材 | 渲染注入 loader → `visuals._asset` 的 `asset-cache` / `haneoka-asset-cache`；`game_assets`及榜图素材缓存 | URL哈希图片是实际磁盘副本；名片缩略图可能含个人信息，不能把整个asset目录一概认作无身份素材；字体/音符/卡面等公共素材另列 |
-| 更新器备份 | `deploy/linux_backend.backup`保存代码/venv，排除共享data；停服务后的 `_snapshot_stopped_data` 另建 `*-data.tar` | data快照排除 `data/haneoka-asset-cache`，保留其余data；回退代码不恢复data。业务备份/异地副本由宿主运维负责，`ops_snapshot`只读覆盖/回执，不是备份writer；未核实际宿主部署 |
+| 更新器备份 | 代码及 venv 备份不含共享 data，停服时另存 `*-data.tar` | data快照排除 `data/haneoka-asset-cache`，保留其余data；回退代码不恢复data。业务备份/异地副本由宿主运维负责，`ops_snapshot`只读覆盖/回执，不是备份writer；未核实际宿主部署 |
 | Haneoka R2/D1/采集状态 | 外部服务 | 不属于Taki删除或恢复范围，不在此执行清理 |
 
 ## 分区与旧数据
@@ -95,6 +95,8 @@ sha256是权威批准的副本状态摘要，candidate摘要须由10独立测量
 
 ## C6 v2：完整登记中的隔离禁止恢复副本
 
+[当前权威的读入、版本兼容和隔离副本判定用例](../tests/test_history_recovery.py)
+
 对照10固定 `ea1ed3000b6300678c7ede53c43aeefea990e08d` 的 `deploy/INSTANCE_RECOVERY.md`：实体旧备份即使禁止恢复仍须保留在完整登记中。v1不能表达此状态，继续原有全部副本已应用删除规则；不在v1塞额外字段或静默缩小replicas。
 
 v2 authority仍为上述七字段，contract_version=2；candidate增加且必须有 `selection`，是非空、不重复的副本ID列表，明确本次将进入恢复的实物。候选与权威版本必须一致，否则reject/deletion_contract_version_mismatch。**完整replicas键集合仍须一致**，selection从来不取代完整登记。每份副本的字段如下：
@@ -104,7 +106,7 @@ v2 authority仍为上述七字段，contract_version=2；candidate增加且必�
 | restorable | generation、sha256、disposition | state；全部此类副本仍须verified且generation等于当前deletion_generation，未选中也不能豁免传播 |
 | quarantined | generation、sha256、disposition、isolation_sha256 | state必须为quarantined；其余字段与权威精确相同，generation保留真实已应用代际，可低于但不能高于当前删除代际 |
 
-隔离副本sha256是仍存在实物的测量摘要，不是假造的“删除后摘要”；isolation_sha256是人工批准的宿主隔离登记精确字节SHA256。登记由10维护稳定ID、实物位置/文件身份/hash、原期限起止、禁止恢复与隔离规则及修订证据；07只比对不写入。候选不得给隔离副本state=verified，不能漏掉它；选中权威标为quarantined的副本直接reject/quarantined_replica_selected。改名、复制、过期、人工仅修改标记均不能解除禁令；重建出的合格新副本必须另登记、独立测量并换批准版本，原实体在销毁核验前继续登记。旧备份的删除传播仍未完成，不把隔离说成已删除。
+隔离副本sha256是仍存在实物的测量摘要，不是假造的“删除后摘要”；isolation_sha256是人工批准的宿主隔离登记精确字节SHA256。登记由10维护稳定ID、实物位置/文件身份/hash、原期限起止、禁止恢复与隔离规则及修订证据；07只比对不写入。选中权威标为quarantined的副本直接reject/quarantined_replica_selected。改名、复制、过期、人工仅修改标记均不能解除禁令；重建出的合格新副本必须另登记、独立测量并换批准版本，原实体在销毁核验前继续登记。旧备份的删除传播仍未完成，不把隔离说成已删除。
 
 只有存在quarantined条目时，07额外调用受信 `current_isolation()` 无参回调。**验证者是10宿主观察器**，由08注入，不允许候选或Console提供静态声明。返回对象必须恰为：
 
@@ -119,7 +121,7 @@ v2 authority仍为上述七字段，contract_version=2；candidate增加且必�
 
 该证明不是删除豁免或永久许可。路径/身份/hash、隔离权限或规则、完整副本集合、selection、批准版本变化，管理员撤销、宿主观察失联或停写证明失效时必须立即失效。10负责持续复核并撤销现有恢复会话；独立批准/防回滚按已有合同，禁止复用撤销版本。07在隔离回调后再次读取current_authority，任何变化均manual；这不能代替宿主锁、持续观察或解决ABA。本轮没有实现或伪造10宿主观察器；未接入可信当前证明的实际环境继续manual。
 
-v2通过且含隔离对象时reason=`deletion_state_verified_with_quarantine`，只允许selection及其余原恢复门条件下的恢复，绝不授权隔离对象。无隔离对象时仍为deletion_state_verified。新增reject：deletion_contract_version_mismatch、quarantined_replica_selected、replica_disposition_mismatch、quarantined_replica_mismatch；新增manual：quarantine_generation_invalid、current_isolation_missing/unavailable/invalid/mismatch、isolation_coverage_incomplete、current_deletion_authority_changed。v1原判定不变。
+v2通过且含隔离对象时reason=`deletion_state_verified_with_quarantine`，只允许selection及其余原恢复门条件下的恢复，绝不授权隔离对象。新增reject：deletion_contract_version_mismatch、quarantined_replica_selected、replica_disposition_mismatch、quarantined_replica_mismatch；新增manual：quarantine_generation_invalid、current_isolation_missing/unavailable/invalid/mismatch、isolation_coverage_incomplete、current_deletion_authority_changed。v1原判定不变。
 
 08/10必须显式支持返回contract_version=2及新reason，并把selection与隔离登记证据纳入当前会话绑定，实际选择器独立拒绝隔离实物；不把allow解释为“全部replicas均可恢复”。固定旧消费者 `8bdde8392ab79180ebf32a11fc05ed0a5190fd1e` 对v2权威返回manual；仅改version数字也因额外字段拒绝。禁止通过删除字段把v2降级成v1。07的读取器复用同一人工批准文件格式校验v1/v2，无新存储框架。
 
@@ -131,7 +133,7 @@ v2通过且含隔离对象时reason=`deletion_state_verified_with_quarantine`，
 
 文件UTF JSON的顶层恰为 `{"authority": <上述完整七字段对象>, "journal": <按顺序的真实删除记录列表>}`；最大16MiB，拒绝重复JSON键、非有限数字及journal摘要不符。列表内容由人工核实的真实账本提供，07不创造记录字段或默认空账本；空列表仅在外部批准明确证明无删除记录时成立。authority中的replicas是人工逐项核对的完整登记，不是从候选复制；generation均须达到deletion_generation才能由check_recovery通过。
 
-`read_approved_sha256()`由受信宿主每次读取**独立于该文件和备份树**的当前人工批准，返回批准文件精确字节SHA256；缺失、撤销或不能证明当前性返回None。不能用常量、启动时缓存、文件自身的hash或随备份恢复的批准记录作为生产回调。读取器前后各调用一次，摘要须相同并匹配读取字节；不匹配/非法返回None，check_recovery映射manual/current_deletion_authority_invalid；IO/Timeout由check_recovery映射manual/current_deletion_authority_unavailable。每次调用重新读取，不保存最后成功值；它不写文件或批准记录。
+`read_approved_sha256()`由受信宿主每次读取**独立于该文件和备份树**的当前人工批准，返回批准文件精确字节SHA256；缺失、撤销或不能证明当前性返回None。不能用常量、启动时缓存、文件自身的hash或随备份恢复的批准记录作为生产回调。读取器前后各调用一次，摘要须相同并匹配读取字节；不匹配/非法返回None，check_recovery映射manual/current_deletion_authority_invalid；IO/Timeout由check_recovery映射manual/current_deletion_authority_unavailable。读取器为只读接口。若本次批准失效，不能沿用上次批准。
 
 人工换代顺序：先撤销当前批准并停用恢复准入；核对当前journal、政策与所有副本，更新记录后重新批准其精确摘要。政策/字段范围改变递增policy_generation，删除集合变化递增deletion_generation，批准版本/副本集合或测量结果变化必须换唯一evidence_version。任何无法证明代际连续性的旧快照不获批准。生产回调的独立防回滚锚点与撤销保全由宿主落实；07不生成它。双读只检测读取期间批准变化，不代替10的持续撤销观察/停写证明，也不消除批准撤销再恢复的ABA问题；禁止复用已撤销版本。
 

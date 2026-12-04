@@ -61,6 +61,19 @@ class QuerySpecificationTests(unittest.TestCase):
             model.assert_not_called()
             quota.assert_not_called()
 
+    def test_direct_card_multiselect_punctuation_and_unknown_value(self):
+        for command in ("/查卡", "/查留影卡"):
+            for assignment in ("=", ":", "："):
+                for separator in ("/", ",", "，", "、", "|", "或"):
+                    with self.subTest(command=command, assignment=assignment, separator=separator):
+                        args = f"颜色{assignment}蓝{separator}红 稀有度{assignment}SSR"
+                        result = resolve_command(f"{command} {args}", self.repo)
+                        self.assertIsNotNone(result.catalog, args)
+                        self.assertEqual(set(result.catalog.request.filters.type), {1, 2})
+                        self.assertEqual(result.catalog.request.filters.rarity, (4,))
+                        invalid = resolve_command(f"{command} 颜色{assignment}蓝{separator}虚构色", self.repo)
+                        self.assertEqual(invalid.status, "invalid_arguments")
+
     def test_standalone_alias_lookup_is_removed(self):
         from ournotes_bot.application.replies import recognizes_message
         from ournotes_bot.commands import HELP_TEXTS, handle_command

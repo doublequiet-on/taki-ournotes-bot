@@ -1,4 +1,5 @@
 {
+  "delivery_limits": {"maxSends": 5, "replyWindowMs": 298000, "maxImageBytes": 3000000},
   "python_to_ts": {
     "ready": {
       "ready": true,

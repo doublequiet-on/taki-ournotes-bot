@@ -439,6 +439,54 @@ class CutoffTests(unittest.TestCase):
         self.assertEqual(len(boards), 3)
         self.assertEqual(len(self.http.calls), before)
 
+    def test_tracker_artwork_checks_language_and_anonymous_transport_limits(self):
+        from ournotes_bot.sources import moenotes_events as public
+
+        class Response:
+            status = 200
+            headers = {"content-type": "image/webp"}
+            size = 8_000_000
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            @property
+            def content(self):
+                return self
+
+            async def iter_chunked(self, limit):
+                remaining = self.size
+                while remaining:
+                    size = min(remaining, limit)
+                    yield b"x" * size
+                    remaining -= size
+
+        response = Response()
+        response.get = Mock(return_value=response)
+        url = public.asset_url("jp", "jacket", "fixture")
+        with patch("aiohttp.ClientSession", return_value=response) as session:
+            for invalid in (url.replace("/jp/", "/en/"), url.replace("/Image/Jacket/", "/Other/"),
+                            url.replace("/fixture.webp", "/different.webp")):
+                with self.subTest(invalid=invalid), self.assertRaises(public.SourceError):
+                    public.download_event_artwork(invalid)
+            session.assert_not_called()
+            self.assertEqual(len(public.download_event_artwork(url)), 8_000_000)
+            self.assertEqual(session.call_args.kwargs["timeout"].total, 12)
+            self.assertEqual(session.call_args.kwargs["trust_env"], False)
+            response.get.assert_called_once_with(url, allow_redirects=False)
+            response.size += 1
+            with self.assertRaises(public.SourceError) as oversized:
+                public.download_event_artwork(url)
+            self.assertEqual(oversized.exception.code, "too_large")
+            response.size = 1
+            response.headers = {"content-type": "text/html"}
+            with self.assertRaises(public.SourceError) as mime:
+                public.download_event_artwork(url)
+            self.assertEqual(mime.exception.code, "invalid_image")
+
     def test_artwork_is_bounded_scoped_and_has_safe_placeholder(self):
         event = self.ask().event
         image = Image.new("RGB", (20, 20), "blue")

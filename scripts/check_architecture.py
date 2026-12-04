@@ -167,6 +167,10 @@ def violations(edges: set[Edge]) -> set[Violation]:
         if source == "sources" and (target not in {"sources", "common-source", "pure", "external", "support"}
                                     or target == "support" and edge.target != PACKAGE + ".config"):
             fail("source-direction")
+        if source in {"query", "query-entry"} and edge.target in {
+            PACKAGE + ".ai_client", PACKAGE + ".sources.model_provider", PACKAGE + ".application.model_runtime",
+        }:
+            fail("deterministic-no-model")
         if source in {"query", "query-entry"} and (target in {"rendering", "rendering-entry", "natural_query", "sources"}
                                                    or source == "query" and target == "query-entry"
                                                    or target == "common-source"
@@ -199,7 +203,7 @@ def load_exceptions(path: Path) -> set[Violation]:
     if not isinstance(payload["debts"], dict) or not isinstance(payload["exceptions"], list):
         raise ValueError("invalid debt or exception collection")
     result = set()
-    hard = {"core-no-qq", "pure-contract", "source-foundation", "no-bootstrap-backedge"}
+    hard = {"deterministic-no-model", "core-no-qq", "pure-contract", "source-foundation", "no-bootstrap-backedge"}
     for debt in payload["debts"].values():
         if not isinstance(debt, dict) or set(debt) != {"reason", "owner", "remove_when"} or any(not isinstance(v, str) or not v.strip() for v in debt.values()):
             raise ValueError("each debt requires reason, owner and removal condition")

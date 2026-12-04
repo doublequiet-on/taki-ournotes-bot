@@ -25,6 +25,6 @@
 
 ## 验证
 
-- `tests/test_card_list_reference_layout.py`：同色分行、八列换行、稀有度紧排、多人置顶、合并人物栏、组内无分割线、跨角色内容、唯一卡数、组合顺序稳定、缺资料、续页完整性、别名筛选、EX双支援、数值完整和三语言文字边界。
+- [卡牌列表排版与语言回归](../tests/test_card_list_reference_layout.py)
 - `tests/test_visual_sample_fidelity.py`、`tests/test_single_image_upgrade.py`：共同视觉、完整结果及续发契约。
 - 服务器使用隔离代码、独立业务缓存和只读正式公开素材，隐藏QQ凭证并断网；检查冷／热缓存及新进程重启实图，将原尺寸图片与上述原图并排。测试通过不等于还原，服务器隔离验证也不等于QQ客户端验收。

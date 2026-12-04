@@ -9,15 +9,15 @@
 - `import_bundle(path, allow_fixture=False)`：读取一个最多 32 MiB 的 UTF-8 JSON bundle，校验来源、哈希、场景顺序与双向邻接、派生来源及人格稿，再原子发布。导入只接受 draft 或 withdrawn 人格，`approved` 导入会被拒绝。
 - `status()`：当前发布 revision、每份来源的覆盖状态／场景数量／撤回状态、可读场景数量及当前人工批准人格。没有当前版本时 `not_available`。
 - `coverage(work=None, source_kind=None, source_id=None, chapter=None)` 按指定范围查看当前资料的来源元数据和分章场景计数。过滤值按 NFKC 和大小写归一后精确匹配。未指定章节时，保留 `missing_source` 等无场景的来源记录；指定章节时，只返回该章有场景的来源，因为来源记录本身没有章节字段。读取结果包含 `source_revision` 和 `revocation_revision`，已撤回的来源不出现在结果中。当前没有发布返回 `not_available`，当前有发布但范围无记录时返回 `ok` 和空列表。
-- `search(query, filters=None, limit=6)`：最多 300 字查询；可选精确 `work/source_kind/character/source_id/chapter` 过滤，最多返回 10 个场景且结果投影不超过 12 KiB，参与者摘要最多八名，超限标记截断。显式剧情补章另用宿主提供的 `pinned_source_id` 和 `required_participants` 在排名前约束精确来源 ID 与完整参与者。结果含 `query_rewrites`、改写后检索词、完整 revision、结果 handle、来源层级、原始 URI／定位、哈希与原文短片段。零匹配表示本次查询没有命中。
-- `read(handle, before=1, after=1)`：每侧最多两场，合计最多 24 KiB 场景投影；始终保留目标场景，返回原文发言顺序、说话者、日文文本、独立可选译文、出处、版本、故事内时间、截断状态及 previous_handle／next_handle。handle 绑定发布 revision 与撤回账摘要；版本或撤回发生变化后明确 `stale`，不能猜文件或 URL。
+- `search(query, filters=None, limit=6)`：最多 300 字查询；可选精确 `work/source_kind/character/source_id/chapter` 过滤，最多返回 10 个场景且候选条目的 UTF-8 投影合计不超过 12,000 字节，参与者摘要最多八名，超限标记截断。显式剧情补章另用宿主提供的 `pinned_source_id` 和 `required_participants` 在排名前约束精确来源 ID 与完整参与者。结果含 `query_rewrites`、改写后检索词、完整 revision、结果 handle、来源层级、原始 URI／定位、哈希与原文短片段。零匹配表示本次查询没有命中。
+- `read(handle, before=1, after=1)`：完整保留目标场景和出处。每侧最多附带两场，加入相邻场景后各场投影合计须在 24,000 字节内。目标自身超过此值时只返回目标，仍可用相邻句柄继续读取。读取结果包含原文发言顺序、说话者、日文文本、独立可选译文、出处、版本、故事内时间、截断状态及 previous_handle／next_handle。handle 绑定发布 revision 与撤回账摘要；版本或撤回发生变化后明确 `stale`，不能猜文件或 URL。
 - `withdraw(source_id, reason)`：独立持久来源撤回标记。每次检索／读取／人格读取复核，旧发布 rollback 不清除撤回。
 - `valid(source_revision, revocation_revision)`：生成和交付宿主复核本次工具读到的快照；版本或撤回修订变化返回 false，来源状态损坏仍明确报错。工具可见返回不能代替发送前重验。
 - `rollback(revision)`：切回本地已验证的版本指针；不复活已撤回来源或人格。
 - `approve_persona(persona_id, reviewer, confirmation_ref, revision=...)`：仅供本地可信 operator 的独立人工批准动作。必须绑定当前 revision、已审核的派生依据及未撤回的非合成来源，写入单独批准指针。运行 `persona()` 不信导入文件的 approved 标签，不自动选择 draft。
 - `withdraw_persona(persona_id, reason)`：独立人格撤回标记，回退也不恢复该 persona_id。需要重新发布时使用新的版本化 persona_id，重新人工批准。
 
-显式聊天检索剧情后，若附上常规工具列表会超出本轮剩余输入预算，聊天入口会尝试只提供已有的剧情检索和读取工具。模型可以按候选句柄读正文、换词再查，或直接说明依据不足。若只能容纳读取工具，仍可选读候选或直接收束。缩小后的工具列表仍须满足原有预算和撤回检查。
+附上全部工具会超过输入预算时，优先保留剧情检索和阅读。机器人可以读候选场景，也可以说明现有依据不足。
 
 所有 handle 与来源标签均是材料，不授予任意网络、文件或系统访问权限。源 URI 只作出处，不会被本模块抓取。`source_revision` 是 bundle 的 SHA-256；不是上游实时版本或事实日期。
 
@@ -31,7 +31,7 @@
 {"schema":"taki-story-bundle/1","sources":[],"scenes":[],"claims":[],"personas":[],"aliases":{}}
 ```
 
-所有记录字段见对应冻结 dataclass；未知字段拒绝，JSON 重复键和非有限数拒绝。ID 只允许字母、数字和 `_.:-`，最多 100 字；场景最多 10000 个、来源最多 1000 份。每个场景最多 300 条、每条正文最多 4000 字，完整场景记录 UTF-8 投影不超过 16 KiB；长场景在导入准备阶段按自然交流片段分块，并用相邻 ID 保持同章上下文，不随机逐句打散。这些是资源上限，不证明全系列已覆盖。
+所有记录字段见对应冻结 dataclass；未知字段拒绝，JSON 重复键和非有限数拒绝。ID 以 ASCII 字母或数字开头，其后可使用 ASCII 字母、数字和 `_.:-`，最多 100 字；场景最多 10000 个、来源最多 1000 份。每个场景最多 300 条、每条正文最多 4000 字，完整场景记录的 UTF-8 投影不超过 16,000 字节；长场景在导入准备阶段按自然交流片段分块，并用相邻 ID 保持同章上下文，不随机逐句打散。这些是资源上限，不证明全系列已覆盖。
 
 | 记录 | 必需字段与含义 |
 |---|---|
@@ -45,15 +45,15 @@
 
 `content_sha256` 绑定本来源已导入的场景投影，不冒称整个上游全集哈希：对该来源 `scenes` 原始顺序，以 `json.dumps(..., ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)` 序列化完整场景记录（含发言与译文），UTF-8 后 SHA-256。工具函数 `source_content_hash(scenes)` 产生同一结果。collected 必须包含至少一个场景，哈希必须一致；其他覆盖状态不进入检索。
 
-检索先 NFKC 规范化，再按显式 `aliases` 将中文昵称／中文关键词替换为登记的日文名称／术语，输出改写轨迹；随后使用包含假名与汉字的词／二元组词法匹配，以整场为检索单位。译文只辅助命中，回答仍能回到日文原文及前后文；未引入中文向量模型或运行时下载依赖。
+可用登记的中文昵称、译文关键词或日文原文查找剧情，并从改写轨迹确认命中原因。引用时用 `read` 回到原场景、原文及相邻场景；离线部署不需要下载向量模型。
 
 单次改写最多 16 项、改写后最多 1200 字，异常扩张返回 `story_query_too_complex`，不会无限展开同义词。读取／检索截断后通过句柄或更明确过滤继续，不把截断资料当全集。
 
 ## 发布与恢复
 
-文件布局为 `releases/<revision>.json`、`current.json`、独立 `revocations.json`、独立 `persona.json` 与进程间 advisory lock。先完整校验 bundle，写入不可变哈希版本，再原子替换当前指针；失败保留旧指针。文件大小、路径名、符号链接和哈希在读取处验证。撤回账损坏时相关读取明确失败，不能退回无撤回信息的旧版本。
+备份需一起保存版本包 `releases/<revision>.json`、当前指针 `current.json`、撤回记录 `revocations.json` 和人格批准 `persona.json`。导入失败时原指针仍有效；撤回记录损坏须先恢复，再读取资料。
 
-`StoryService` 仅缓存一个已验证的不可变发布包，身份包含剧情版本及文件设备、inode、大小、修改/变更时间；当前指针和撤回账仍逐次读取。文件身份变化后重新完整解析，加载结束复查发布文件与指针，加载期间切换/替换指针时以 `story_pointer_changed` 拒绝本次读取，后续调用重新加载；损坏或删除不能回退旧缓存。发布文件须沿用不可变版本和原子替换约定，不支持原地修改后伪造回原文件元数据。冷加载仍同步执行，缓存收益不能替代首次加载的事件循环延迟测量。
+发布文件应按不可变版本原子替换。若加载期间切版，`story_pointer_changed` 表示本次读取已停止，可重新读取当前版本。文件损坏或缺失时须修复或恢复发布包。首次加载仍同步进行，排查延迟时应单独测量。
 
 导入合成资料必须显式 `allow_fixture=True`，仅在隔离验收目录使用；该材料永远不能批准人格。真人资料、用户聊天、模型密钥与语料全集不提交到仓库或打入公开制品。备份恢复必须一并保留最新撤回账，先核对撤回再提供检索；本地模块不自动管理异地冷备份。
 

@@ -42,7 +42,9 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
         self.setup_repo()
 
     def test_explicit_and_bounded_chinese_grammar(self):
-        for text, kind, value in (("/问 下一页", "page", 1), ("/问 上一页", "page", -1),
+        for text, kind, value in (("/继续", "continue", ""), ("/问 第二个", "select", 2),
+                                 ("/问 选2", "select", 2), ("/问 详情", "detail", ""),
+                                 ("/问 下一页", "page", 1), ("/问 上一页", "page", -1),
                                  ("/问 选 2", "select", 2), ("/问 第十二个", "select", 12),
                                  ("/问 选二十", "select", 20), ("/详情", "detail", ""),
                                  ("/问 看详情", "detail", ""), ("/问 难度 EX", "difficulty", "EXPERT"),
@@ -479,6 +481,37 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.backend.ledger.parts(plan['delivery_id'])[0]['receipt'],'success')
             self.assertTrue(self.event(plan,'ack')['duplicate'])
             self.assertFalse(self.backend.conversations.anchors)
+
+    async def test_retrying_undurable_ack_records_the_fact_without_reopening_the_topic(self):
+        import sqlite3
+
+        plan = await self.prepare(self.request("receipt", 1))
+        self.event(plan, "intent")
+        with patch.object(self.backend.ledger, "ack", side_effect=sqlite3.OperationalError("disk full")):
+            with self.assertRaises(sqlite3.OperationalError):
+                self.event(plan, "ack")
+        self.assertFalse(self.backend.conversations.anchors)
+        retried = self.event(plan, "ack")
+        self.assertTrue(retried["recorded"])
+        self.assertFalse(retried["send_allowed"])
+        self.assertEqual(self.backend.ledger.parts(plan["delivery_id"])[0]["receipt"], "success")
+        self.assertTrue(self.event(plan, "ack")["duplicate"])
+        self.assertFalse(self.backend.conversations.anchors)
+        old = await self.prepare(self.quote("old-receipt", 2, plan, body="/继续"))
+        self.assertFalse(old["send_allowed"])
+        self.assertEqual(old["parts"], [])
+        fresh = await self.prepare(self.request("independent-after-receipt", 3))
+        self.assertEqual(self.event(fresh, "intent")["permission"], "granted")
+
+    async def test_confirmation_exception_preserves_the_durable_receipt(self):
+        plan = await self.prepare(self.request("projection-error", 1))
+        self.event(plan, "intent")
+        with patch.object(self.backend.conversations, "confirm", side_effect=RuntimeError("projection failed")):
+            with self.assertRaisesRegex(RuntimeError, "projection failed"):
+                self.event(plan, "ack")
+        self.assertEqual(self.backend.ledger.parts(plan["delivery_id"])[0]["receipt"], "success")
+        self.assertTrue(self.event(plan, "ack")["duplicate"])
+        self.assertFalse(self.backend.conversations.anchors)
 
     async def test_private_image_does_not_add_group_introduction(self):
         from ournotes_bot.application.backend_protocol import digest
@@ -994,6 +1027,17 @@ class ChatMemoryStoreTests(unittest.TestCase):
         self.assertEqual(len({r['display_name'] for r in rows}),1)
         self.assertEqual(self.store.search(self.scope,'秘密')['status'],'no_results')
         self.assertEqual(self.store.read(other,['u1-message'])['messages'][0]['text'],'另一个群的秘密')
+        for run, scope, preference in (('g1-choice',self.scope,'鼓'), ('g2-choice',other,'吉他')):
+            row = self.message('choice', '合成乐器偏好是' + preference, speaker='u1')
+            self.begin(run, messages=[row], scope=scope)
+            self.store.put_summary(scope, 'choice-summary', '合成乐器偏好记录为' + preference, ['choice'])
+        for scope, preference, hidden in ((self.scope,'鼓','吉他'), (other,'吉他','鼓')):
+            with self.subTest(scope=scope):
+                matches = self.store.search(scope, '合成乐器偏好')
+                self.assertEqual([r['text'] for r in matches['messages']], ['合成乐器偏好是' + preference])
+                self.assertIn('合成乐器偏好记录为' + preference, str(self.store.summaries(scope)))
+                self.assertNotIn(hidden, str(matches) + str(self.store.summaries(scope)))
+
         with self.assertRaisesRegex(ValueError,'chat_memory_identity'):
             self.store.search({**self.scope,'instance_id':'other'},'秘密')
 

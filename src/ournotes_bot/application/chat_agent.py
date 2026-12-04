@@ -811,6 +811,15 @@ class ChatAgent:
                                                status='addressed_context',messages=len(rows))
         return combined
 
+    def record_input_overflow(self, work, messages, tools, bound):
+        backend = self.runtime.backend
+        backend.diagnostics.chat_event(work.request.request_id, 'error', backend.clock(),
+            status='model_input_too_large', input_required=min(bound, 10**6),
+            input_limit=work.model_snapshot.profile.max_input_tokens,
+            system_bytes=min(sum(len(m['content'].encode()) for m in messages if m['role']=='system'), 10**6),
+            tool_bytes=min(len(json.dumps(tools, ensure_ascii=False, separators=(',', ':')).encode()), 10**6),
+            input_images=sum(len(m.get('images', ())) for m in messages))
+
     def initial_context(self,work,messages,tools,*,compact_tools=None):
         """Fit mandatory content first. Update optional tool schemas in place before trimming history."""
         protected={work.request.message_id}
@@ -842,12 +851,7 @@ class ChatAgent:
                 minimum=self.runtime.input_bound(work,mandatory,tools)
                 if minimum<=maximum:break
         if minimum>maximum:
-            backend=self.runtime.backend
-            backend.diagnostics.chat_event(work.request.request_id,'error',backend.clock(),status='model_input_too_large',
-                input_required=min(minimum,10**6),input_limit=maximum,
-                system_bytes=min(sum(len(m['content'].encode()) for m in mandatory if m['role']=='system'),10**6),
-                tool_bytes=min(len(json.dumps(tools,ensure_ascii=False,separators=(',',':')).encode()),10**6),
-                input_images=sum(len(m.get('images',())) for m in mandatory))
+            self.record_input_overflow(work, mandatory, tools, minimum)
         require(minimum<=maximum,'model_input_too_large')
         # Reserve recent complete exchanges before trimming distant background.
         paired=set()

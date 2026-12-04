@@ -16,6 +16,7 @@ build/
 dist/
 *.log
 *.zip
+!docs/validation/agent-context/evidence.zip
 node_modules/
 /koishi/lib/
 /koishi/.local-tests/

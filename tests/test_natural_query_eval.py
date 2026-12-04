@@ -189,6 +189,10 @@ class NaturalQueryEvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(ModelError,'query_difficulty_mismatch'):
             execute(TOOLS['chart_get'],dict(query='迷星叫',difficulty=''),
                     '活动X关联这首歌的EXPERT等级',self.repo,entity_evidence=evidence)
+        for granted in ((), evidence):
+            with self.subTest(evidence=granted), self.assertRaisesRegex(ModelError, 'query_difficulty_mismatch'):
+                execute(TOOLS['chart_get'], dict(query='迷星叫', difficulty='HARD'),
+                        '迷星叫的EXPERT等级是多少', self.repo, entity_evidence=granted)
         action=dict(action='call_tool',capability='song.search',arguments=dict(query='迷星叫',
                     difficulty='',level_operator='gte',level=25,page=1))
         result=validate_capability_action(action,CAPABILITIES['song.search'],

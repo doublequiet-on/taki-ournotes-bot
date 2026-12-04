@@ -134,55 +134,63 @@ class PublicQueries:
         self.cache, self.lock = OrderedDict(), RLock()
         self.cooldowns = OrderedDict()
 
-    def read(self, path, *, ttl=60):
+    def read(self, path, *, ttl=60, project=None):
         with self.lock:
             cached = self.cache.get(path)
-            if cached and 0 <= self.clock() - cached.fetched_at < ttl:
-                self.cache.move_to_end(path)
-                return cached
-            failure = self.cooldowns.get(path)
-            if failure and failure[0] > self.clock():
-                raise PublicQueryError(failure[1], failure[2], max(1, int(failure[0] - self.clock())))
-            try:
-                status, body, headers = self.fetch(ORIGIN + path, 4_000_000, 25)
-            except (ChartDataError, OSError) as exc:
-                raise PublicQueryError('data_unavailable', '公开资料读取失败，请稍后重试。') from exc
-            if status != 200:
-                code, retry = response_failure(status, body, headers)
-                message = {'pending': '统计尚未就绪，请稍后重新查询。',
-                           'not_found': '该服没有找到对应的公开资料。',
-                           'rate_limited': '来源限流，请稍后重新查询。'}.get(code, '来源暂不可用，请稍后重试。')
-                if retry is not None and code in ('pending', 'rate_limited'):
-                    self.cooldowns[path] = (self.clock() + retry, code, message)
-                    self.cooldowns.move_to_end(path)
-                    while len(self.cooldowns) > 128:
-                        self.cooldowns.popitem(last=False)
-                raise PublicQueryError(code, message, retry)
-            try:
-                value = decode_json(body)
-                if not isinstance(value, dict):
-                    raise ValueError('Expected object')
-            except (ValueError, UnicodeError, RecursionError) as exc:
-                raise PublicQueryError('invalid_source', '来源资料格式异常。') from exc
-            snapshot = PublicSnapshot(body, self.clock(), path)
-            self.cache[path] = snapshot
-            self.cooldowns.pop(path, None)
+            if cached is None or not 0 <= self.clock() - cached.fetched_at < ttl:
+                return self._fetch_checked(path, project)
             self.cache.move_to_end(path)
-            while len(self.cache) > 128 or sum(len(s.body) for s in self.cache.values()) > 16_000_000:
-                self.cache.popitem(last=False)
-            return snapshot
+        # Recompute the age and region-specific projection from immutable, validated bytes.
+        return project(cached, decode_json(cached.body)) if project is not None else cached
+
+    def _fetch_checked(self, path, project):
+        failure = self.cooldowns.get(path)
+        if failure and failure[0] > self.clock():
+            raise PublicQueryError(failure[1], failure[2], max(1, int(failure[0] - self.clock())))
+        try:
+            status, body, headers = self.fetch(ORIGIN + path, 4_000_000, 25)
+        except (ChartDataError, OSError) as exc:
+            raise PublicQueryError('data_unavailable', '公开资料读取失败，请稍后重试。') from exc
+        if status != 200:
+            code, retry = response_failure(status, body, headers)
+            message = {'pending': '统计尚未就绪，请稍后重新查询。',
+                       'not_found': '该服没有找到对应的公开资料。',
+                       'rate_limited': '来源限流，请稍后重新查询。'}.get(code, '来源暂不可用，请稍后重试。')
+            if retry is not None and code in ('pending', 'rate_limited'):
+                self.cooldowns[path] = (self.clock() + retry, code, message)
+                self.cooldowns.move_to_end(path)
+                while len(self.cooldowns) > 128:
+                    self.cooldowns.popitem(last=False)
+            raise PublicQueryError(code, message, retry)
+        try:
+            value = decode_json(body)
+            if not isinstance(value, dict):
+                raise ValueError('Expected object')
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise PublicQueryError('invalid_source', '来源资料格式异常。') from exc
+        snapshot = PublicSnapshot(body, self.clock(), path)
+        # Validate the resource before replacing the last successful snapshot.
+        result = project(snapshot, value) if project is not None else snapshot
+        self.cache[path] = snapshot
+        self.cooldowns.pop(path, None)
+        self.cache.move_to_end(path)
+        while len(self.cache) > 128 or sum(len(s.body) for s in self.cache.values()) > 16_000_000:
+            self.cache.popitem(last=False)
+        return result
 
     def arena(self, region):
         region = region_value(region)
         server = 'jp' if region == 'jp' else 'intl'
         try:
-            identity = release_identity(decode_json(self.read(
-                f'/api/v1/servers/{server}/release?projection=identity').body), server)
+            identity = self.read(f'/api/v1/servers/{server}/release?projection=identity',
+                                 project=lambda snapshot, value: release_identity(value, server))
         except ChartDataError as exc:
             raise PublicQueryError('invalid_source', '竞技场资料版本身份异常。') from exc
         path = f'/api/v1/servers/{server}/arena?' + urlencode({'release': identity['releaseId'], 'projection': 3})
-        snapshot = self.read(path, ttl=1800)
-        value = decode_json(snapshot.body)
+        return self.read(path, ttl=1800, project=partial(self._arena_view, identity=identity, server=server, region=region))
+
+    @staticmethod
+    def _arena_view(snapshot, value, *, identity, server, region):
         if value.get('schema') != 'haneoka-arena-v1' or value.get('identity') != {
                 key: identity[key] for key in ('server', 'releaseId', 'sourceId')}:
             raise PublicQueryError('invalid_source', '竞技场资料版本不一致。')
@@ -228,8 +236,11 @@ class PublicQueries:
         query = {'thresholds': ','.join(map(str, thresholds))} if population else {'start': source_first}
         path = (f'/api/v1/game/records/{request.region}/arena/seasons/{season}/leagues/{request.band}/'
                 + operation + '?' + urlencode(query))
-        snapshot = self.read(path, ttl=1800 if population else 60)
-        value = decode_json(snapshot.body)
+        project = partial(self._board_view, request=request, season=season, thresholds=thresholds, source_first=source_first)
+        return self.read(path, ttl=1800 if population else 60, project=project)
+
+    def _board_view(self, snapshot, value, *, request, season, thresholds, source_first):
+        population = request.mode == '人数'
         if (value.get('region') != request.region or str(value.get('seasonId')) != str(season)
                 or str(value.get('bandId')) != str(request.band)):
             raise PublicQueryError('invalid_source', '竞技场榜单身份不一致。')
