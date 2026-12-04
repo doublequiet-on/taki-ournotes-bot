@@ -141,6 +141,15 @@ class Work:
     def quote_turn_only(self):
         return bool(self.quote_preview_reference or self.detached_quote_image_count)
 
+    @property
+    def reply_mention(self):
+        return not (self.chat or replies.explicit_chat(self.request.body))
+
+    @property
+    def text_limit(self):
+        # Only group replies that mention the sender need space for the QQ tag.
+        return 1500 if self.request.kind == 'group' and self.reply_mention else 1800
+
 
 class Backend:
     def __init__(self, repository, parser, settings, *, instance_id, app_id, ledger_path,
@@ -498,9 +507,7 @@ class Backend:
 
     async def prepare(self, work, commands):
         overflow = 0
-        # Reserve space for the gateway's native mention (identity <=256 chars).
-        # Private replies retain their original body budget.
-        text_limit = 1500 if work.request.kind == 'group' else 1800
+        text_limit = work.text_limit
         policy_token = CURRENT_POLICY.set(work.request.policy)
         scope_token = CURRENT_QUERY_SCOPE.set((self.instance_id, self.app_id, work.request.request_id))
         deadline_token = CURRENT_CONTENT_DEADLINE.set(min(work.content_deadline,
@@ -537,6 +544,16 @@ class Backend:
                 # its group through ACK, independently of query topic snapshots.
                 result=await self.prepare_call(work,self.prepare_command(work,commands[0]))
                 result=replace(result,text=replies.chat_text(result.text))
+                if not result.pages and result.image is None and (
+                        len(result.text) > text_limit or result.business_status == 'model_response_too_long'):
+                    if work.proactive is not None:
+                        result = replies.PreparedReply('', business_status='proactive_skip')
+                    else:
+                        result = replies.PreparedReply(replies.CHAT_TOO_LONG, business_status='model_response_too_long',
+                                                       parse_origin='policy', processing_route='local')
+                    work.chat_task = None
+                    agent = self.model_runtime.agent
+                    agent.audit(agent.store.generated, work.delivery, result.text)
                 parts=[] if work.proactive is not None and not result.text else replies.expand_replies([result],text_limit=text_limit)
                 self.diagnostics.outcomes(work.request.request_id,[result.business_status or 'unknown'])
             elif work.operation or work.anchor is not None:
@@ -706,7 +723,7 @@ class Backend:
         result = {'protocol': PROTOCOL, 'request_id': row['id'], 'delivery_id': row['delivery'],
                   'plan_version': 1, 'status': row['status'], 'send_allowed': live,
                   'expires_at': row['expires'], 'parts': [],
-                  'reply_mention': not bool(work and (work.chat or replies.explicit_chat(work.request.body)))}
+                  'reply_mention': work.reply_mention if work else True}
         if work and work.hint: result['processing_hint'] = True
         if work and work.active and row['epoch'] == epoch and self.ledger.active(epoch):
             challenge = self.permissions.challenge_view(work)
@@ -722,7 +739,7 @@ class Backend:
                                 image=f"/v1/deliveries/{row['delivery']}/parts/{part['id']}/image", mime=mime)
                 else:
                     text = ('图片上传失败，完整文字已保留；发送 /继续 查看。'
-                            if part['mode'] == 'fallback' and len(reply.text) > (1500 if work.request.kind == 'group' else 1800) else reply.text)
+                            if part['mode'] == 'fallback' and len(reply.text) > work.text_limit else reply.text)
                     view.update(kind='text', text=text)
             result['parts'].append(view)
         return result
@@ -807,7 +824,7 @@ class Backend:
                     agent = self.model_runtime.agent
                     agent.sent_query_images.remember(agent.image_scope(work.request), reply.image, reply.infographic_name)
                 candidate = reply.context
-                text_limit = 1500 if work.request.kind == 'group' else 1800
+                text_limit = work.text_limit
                 long_fallback = part['mode'] == 'fallback' and len(reply.text) > text_limit
                 if work.chat and self.model_runtime.agent:
                     self.model_runtime.agent.acknowledge(work,part_id,payload['message_id'],reply.text,

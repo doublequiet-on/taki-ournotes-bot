@@ -8105,6 +8105,29 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertIn('对方明确要复述的时候',bodies[0]['messages'][0]['content'])
         self.assertEqual(plan['parts'][0]['text'],'重复这句话')
 
+    async def check_proactive_rewrite(self, second_draft, expected_parts):
+        value = self.observation('群友在交流排练时的切分音')
+        self.tick += 1.6
+        draft = json.dumps(dict(participation='reply', text='长' * 1801), ensure_ascii=False)
+        self.client.request.side_effect = [self.result(draft), self.result(second_draft)]
+        plan, attempts, (candidate, *_) = await self.candidate(value)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual([part['text'] for part in plan['parts']], expected_parts)
+        ticket = self.agent.proactive.controller.groups[candidate.scope].tickets[candidate.candidate_id]
+        rows = [self.agent.runtime.usage.get(attempt) for attempt in attempts]
+        self.assertEqual(ticket.cost_micro, self.agent.proactive.row_cost(rows)['actual_cost_micro'])
+        self.assertEqual(ticket.decision, 'reply' if expected_parts else 'skip')
+        if expected_parts:
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
+        self.assertEqual(self.backend.lookup(plan['request_id'], 'e1')['status'], 'finished')
+
+    async def test_proactive_rewrite_is_billed_and_delivered_once(self):
+        await self.check_proactive_rewrite('听到了，下一次排练一起试试', ['听到了，下一次排练一起试试'])
+
+    async def test_proactive_rewrite_that_is_still_too_long_is_billed_and_skipped(self):
+        await self.check_proactive_rewrite('长' * 1801, [])
+
     async def test_staged_generation_can_withdraw_participation(self):
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',wire_profile='openai-responses-v1'))
         self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),self.result('<TAKI_SKIP>')]
@@ -11501,13 +11524,13 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.application.chat_capabilities import WebCapability
         from ournotes_bot.domain.model_calls import ToolCall
 
-        native = self.web_result()
+        bodies = self.capture_native_bodies()
+        native = self.web_result(url='https://example.org/list?id=1&utm_source=official')
         self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture'))
-        body = ('甲 12 项，乙 8 项。' + '待整理的统计说明' * 225)[:1799]
+        body = '甲 12 项，乙 8 项。[统计来源](https://example.org/list?id=1)' + '待整理的统计说明' * 225
         compact = '甲 12 项，乙 8 项'
-        footer = '\n\n来源：\n[Public source](https://example.org/news)'
-        self.assertLessEqual(len(body), 1800)
-        self.assertGreater(len(body + footer), 1800)
+        footer = '\n\n来源：\n[Public source](https://example.org/list?id=1&utm_source=official)'
+        self.assertGreater(len(body), 1800)
         self.client.request.side_effect = [
             self.result(calls=(ToolCall('search', 'web_search', '{"query":"Love Live 手游"}'),)),
             native, self.result(body), self.result(compact),
@@ -11515,8 +11538,29 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况')
         self.assertEqual([part['text'] for part in plan['parts']], [compact + footer])
         self.assertEqual(len(attempts), 4)
+        self.assertFalse(bodies[-1].get('tools'))
+        self.assertTrue(any(body in msg.get('content', '') for msg in bodies[-1]['input']))
         self.event(plan, 'intent')
         self.event(plan, 'ack')
+        agent = self.backend.model_runtime.agent
+        delivered = [row.text for rows in agent.context.scopes.values() for row in rows if row.role == 'assistant']
+        self.assertEqual(delivered, [compact + footer])
+
+    async def test_denied_rewrite_does_not_send_or_remember_the_first_draft(self):
+        draft = '未送达草稿' * 401
+        self.client.request.return_value = self.result(draft)
+        plan, attempts = await self.prepare_native('/聊 请统计以下lovelive手游的情况', allow=lambda n: n == 1)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(self.client.request.await_count, 1)
+        self.assertEqual(len(plan['parts']), 1)
+        text = plan['parts'][0]['text']
+        self.assertTrue(text)
+        self.assertNotIn('未送达草稿', text)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        agent = self.backend.model_runtime.agent
+        replies = [row.text for rows in agent.context.scopes.values() for row in rows if row.role == 'assistant']
+        self.assertNotIn(draft, replies)
 
     async def test_chat_compaction_stops_if_second_answer_is_still_too_long(self):
         original = '第一份草稿' * 401
