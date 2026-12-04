@@ -4667,6 +4667,110 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.repo.metadata.update(data_source='haneoka',data_version='r-fixture',text_version='t-fixture')
         verify=patch('ournotes_bot.application.site_lookup.verify_catalog');verify.start();self.addCleanup(verify.stop)
 
+    async def test_task_cancel_and_result_audits_record_only_counts_and_tool_timing(self):
+        self.catalog()
+        refs = ['song:100001']
+        task = self.task_call(refs,['notes'],'EXPERT')
+        read = self.call('read_entity_fields',entity_refs=refs,fields=['notes'],difficulty='EXPERT')
+        cancel = self.call('research_task',action='cancel',goal='',entity_refs=[],requirements=[])
+        for seq, calls in enumerate(((task, read), (cancel,)), 1):
+            self.client.request.side_effect = [self.result(calls=calls), self.result('工程回复。')]
+            plan,_ = await self.prepare_native('/聊 合成曲100001 的 EXPERT Note' if seq==1 else '/聊 取消刚才的任务',seq=seq)
+            self.assertEqual(plan['parts'][0]['business_status'], 'success')
+            store = self.backend.model_runtime.agent.store
+            saved = [(kind,json.loads(data)) for kind,data in store.db.execute(
+                "SELECT kind,data FROM events WHERE run_id=? AND kind IN ('task','research') ORDER BY rowid",
+                (plan['delivery_id'],))]
+            diagnostic = [(item['kind'], item['data']) for item in self.backend.diagnostics.read(plan['request_id'])['chat_events']
+                          if item['kind'] in ('task','research')]
+            self.assertEqual(saved, diagnostic)
+            actions = {data['action'] for _,data in saved}
+            if seq == 1:
+                self.assertTrue({'set','read_entity_fields','result'} <= actions, actions)
+            else:
+                self.assertIn('cancel', actions)
+            for kind,data in saved:
+                expected = {'action','status','total','completed','entities'} if kind=='task' else {
+                    'action','status','elapsed_ms','research_fallback','task_missing'}
+                self.assertEqual(set(data), expected)
+                self.assertNotIn('100001', json.dumps(data))
+                if kind == 'research':
+                    self.assertGreaterEqual(data['elapsed_ms'], 0)
+            self.event(plan,'intent')
+            self.event(plan,'ack')
+
+    def test_research_plan_accepts_two_targets_and_six_requirements_at_most(self):
+        from ournotes_bot.application.chat_agent import research_tools
+        from ournotes_bot.domain.model_calls import ModelError
+        from ournotes_bot.natural_query.native_tools import validate_call
+        registry = research_tools()
+        refs = ['song:100001', 'song:100002']
+        items = [dict(label='条件' + str(i), entity_refs=refs, fields=['level'],
+                      knowledge=False, difficulty='EXPERT') for i in range(6)]
+        for targets, requirements in ((refs, items), (refs + ['song:100003'], items), (refs, items + [items[0]])):
+            call = self.call('research_task', action='set', goal='有序检查', entity_refs=targets, requirements=requirements)
+            if len(targets) == 2 and len(requirements) == 6:
+                tool, args = validate_call(call, registry)
+                self.assertEqual((args['entity_refs'], args['requirements']), (targets, requirements))
+            else:
+                with self.assertRaisesRegex(ModelError, 'tool_arguments_invalid'):
+                    validate_call(call, registry)
+
+    async def test_card_and_snap_comparisons_keep_partial_skills_and_actual_attribute_units(self):
+        from test_query import CHARACTERS, CARDS, SONGS, META, SUPPORTS, build_data, build_support_cards
+        from ournotes_bot.data import Skill
+        self.catalog()
+        _, templates = build_data(CHARACTERS, CARDS, SONGS, META)
+        supports = build_support_cards(CHARACTERS, SUPPORTS)
+        skill = Skill('fixture', '合成技能', '合成说明')
+        captured = self.capture_native_bodies()
+        for seq, (label, kind, attr, template, divisor) in enumerate((
+                ('成员卡', 'card', 'cards', templates[0], 1),
+                ('SNAP', 'support_card', 'support_cards', supports[0], 100)), 1):
+            with self.subTest(kind=kind):
+                records = [replace(template, id=i, title='合成卡'+str(i), performance=1500+300*j,
+                                   technic=1500-200*j, visual=500, skills=(skill,),
+                                   catalog={'detail_loaded': True, 'skill_index_complete': j == 0}) for j,i in enumerate((31,32))]
+                setattr(self.repo, attr, records)
+                refs = [kind+':31', kind+':32']
+                fields = ['attributes','skills']
+                captured.clear()
+                read = self.call('read_entity_fields', entity_refs=refs, fields=fields, difficulty='')
+                self.client.request.side_effect = [self.result(calls=(self.task_call(refs, fields),
+                    read)),
+                    self.result('第二张的技能资料不完整。'), self.result('第二张的技能资料不完整。')]
+                question = '/聊 比较' + label + '31和' + label + '32的属性与技能'
+                plan,_ = await self.prepare_native(question,seq=seq)
+                result = next(json.loads(m['content']) for body in captured for m in body['messages']
+                              if m['role'] == 'tool' and m.get('tool_call_id') == read.id)
+                payload = result['data']
+                self.assertEqual(result['status'], 'partial')
+                self.assertEqual([row['fields']['attributes']['performance'] for row in payload['items']],
+                                 [1500/divisor,1800/divisor])
+                self.assertEqual(payload['second_minus_first']['attributes'],
+                                 {'performance':300/divisor, 'technic':-200/divisor, 'visual':0})
+                self.assertEqual(payload['items'][1]['missing_fields'], ['skills'])
+                coverage = self.backend.works[plan['delivery_id']].chat_task.coverage()
+                self.assertEqual(coverage['items'][1]['missing'], [refs[1]+'/skills'])
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+
+    async def test_research_ref_must_be_issued_even_when_the_record_exists(self):
+        self.catalog()
+        observations = []
+        async def provider(profile, body, **kwargs):
+            outcomes = [json.loads(m['content']) for m in body['messages'] if m['role'] == 'tool']
+            if not outcomes:
+                return self.result(calls=tuple(self.call('read_entity_fields', entity_refs=[ref],
+                    fields=['notes'], difficulty='EXPERT') for ref in ('song:100002','song:100001')))
+            observations.extend(outcomes)
+            return self.result('查到点名歌曲的合成音符数。')
+        self.client.request.side_effect = provider
+        plan, _ = await self.prepare_native('/聊 合成曲100001的EXPERT有多少Note')
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        self.assertEqual([item['status'] for item in observations], ['query_entity_mismatch','ok'])
+        self.assertEqual(observations[1]['data']['items'][0]['entity_ref'], 'song:100001')
+
     async def test_one_knowledge_hit_leaves_other_object_and_condition_open(self):
         self.catalog()
         NativeRuntimeTests.reviewed_fixture(self, '红色夹具：合成曲100001只在彩排时使用甲规则。')
@@ -4702,6 +4806,9 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         task = self.backend.works[reply['delivery_id']].chat_task
         self.assertEqual(task.coverage()['status'], 'partial')
         self.assertEqual(len(attempts), 4)
+        checks = [sum(m['role'] == 'system' and '收束前实际覆盖检查' in m['content'] for m in body['messages'])
+                  for body in bodies]
+        self.assertEqual(checks, [0, 0, 1, 1])
         self.assertEqual([item['missing'] for item in task.coverage()['items']],
                          [[refs[1]+'/knowledge'], [ref+'/knowledge' for ref in refs]])
         statuses = [json.loads(m['content'])['status'] for m in bodies[-1]['messages'] if m['role']=='tool']
@@ -4908,6 +5015,15 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(part['business_status'], 'query_source_changed')
         self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}])
 
+    def test_catalog_version_counts_metadata_except_the_freshness_probe_timestamp(self):
+        from ournotes_bot.query.continuation import catalog_version
+        self.repo.metadata.update(data_version='same-release', identity_checked_at=1, source_revision='original')
+        before = catalog_version(self.repo)
+        self.repo.metadata['identity_checked_at'] = 2
+        self.assertEqual(catalog_version(self.repo), before)
+        self.repo.metadata['source_revision'] = 'replacement'
+        self.assertNotEqual(catalog_version(self.repo), before)
+
     async def test_research_does_not_mix_current_view_versions_between_tools(self):
         from copy import copy
         self.catalog()
@@ -5061,6 +5177,33 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         agent.forget(source.scope,[source_id])
         remaining={row['message_id'] for row in agent.store.read(source.scope,[switched,followup,explicit])['messages']}
         self.assertEqual(remaining,{switched,followup})
+
+    async def test_approved_passage_and_catalog_detail_share_a_reply_without_publishing_analysis(self):
+        self.catalog()
+        document = NativeRuntimeTests.reviewed_fixture(self, '红色夹具里只有彩排条件，没有乐队资料。')
+        knowledge = self.backend.knowledge
+        def publication():
+            return (knowledge.approved_set_revision, {p.name:p.read_bytes() for p in document.parent.iterdir()
+                    if p.suffix in ('.md','.json')})
+        before = publication()
+        bodies = self.capture_native_bodies()
+        self.client.request.side_effect = [
+            self.result(calls=(self.call('knowledge_search',query='红色',server='jp',date=None,version=None),)),
+            self.result(calls=(self.call('site_search',resource='songs',server='jp',query='100001'),)),
+            self.result(calls=(self.call('site_read',handle='item1'),)),
+            self.result('彩排条件见红色夹具，合成曲属于 MyGO!!!!!。')]
+        plan,_ = await self.prepare_native('/聊 结合红色资料，合成曲100001是哪支乐队的歌')
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        outputs = [json.loads(row['content']) for row in bodies[-1]['messages'] if row['role']=='tool']
+        passage = json.loads(outputs[0]['data'])['passages'][0]['text']
+        self.assertIn('只有彩排条件', passage)
+        self.assertNotIn('MyGO', passage)
+        self.assertEqual(outputs[-1]['data']['entity_ref'], 'song:100001')
+        self.assertIn('MyGO', json.dumps(outputs[-1],ensure_ascii=False))
+        self.assertIn('Haneoka', plan['parts'][0]['text'])
+        self.assertEqual(publication(), before)
+        self.event(plan,'intent')
+        self.event(plan,'ack')
 
     async def test_knowledge_fallback_to_haneoka_has_sources_and_finite_diagnostics(self):
         self.catalog();bodies=self.capture_native_bodies()
@@ -7812,6 +7955,25 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.agent.proactive.followups.questions)
         self.assertFalse(self.agent.proactive.followups.timers)
 
+    async def test_short_followup_uses_the_configured_one_and_two_second_windows(self):
+        from ournotes_bot.application.backend_protocol import Request
+
+        self.client.request.return_value = self.result('你说哪一段？')
+        plan, _ = await self.prepare_native('/聊 哪段比较难')
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        for seq, seconds in enumerate((1, 2), 2):
+            with self.subTest(seconds=seconds):
+                self.save_conversation_settings(coalesce_seconds=seconds)
+                self.now += 0.01
+                raw = self.observation('副歌', seq=seq)
+                request = Request.parse(raw, 'fixture', 'app', self.now)
+                self.assertEqual(self.agent.proactive.observation_delay(request), 1000 * seconds)
+                self.tick += seconds - 0.01
+                self.assertGreater(self.agent.proactive.controller.start_delay(tuple(request.scope.values())), 0)
+                self.tick += 0.011
+                self.assertEqual(self.agent.proactive.controller.start_delay(tuple(request.scope.values())), 0)
+
     async def test_followup_uses_coalescing_without_unsolicited_cooldown(self):
         from ournotes_bot.application.backend_protocol import Request
         self.client.request.return_value=self.result('你说哪方面？')
@@ -7965,7 +8127,39 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(attempts),2)
             calls.append(knowledge.retrieve.call_count)
         self.assertEqual(calls,[1,1,2])
+        self.assertEqual([c.args[0].approved_set_revision for c in knowledge.prepare_evidence.call_args_list],
+                         ['1','1','2'])
         self.assertEqual(candidate[0].opportunity_id,self.agent.proactive.controller.groups[candidate[0].scope].opportunity.id)
+
+    async def test_opportunity_cache_keeps_only_two_query_keys_and_freshly_prepares_each_result(self):
+        from types import SimpleNamespace
+        from ournotes_bot.domain.knowledge import EvidenceLease
+        from ournotes_bot.domain.model_calls import ToolCall
+        knowledge = Mock(approved_set_revision='synthetic')
+        knowledge.validate_current.return_value = True
+        knowledge.prepare_evidence.side_effect = ['fresh evidence '+str(i) for i in range(1,6)]
+        knowledge.retrieve.side_effect = lambda query, scope, revision: SimpleNamespace(
+            code='ok', lease=EvidenceLease(revision, scope, ()))
+        self.backend.knowledge = knowledge
+        value = self.observation('查日服工程资料')
+        self.tick += 1.6
+        queries = ('甲问题','乙问题','丙问题')
+        seen = []
+        async def respond(profile,body,**kwargs):
+            outputs = [json.loads(m['content']) for m in body['messages'] if m['role']=='tool']
+            if not outputs:
+                return self.result(calls=tuple(ToolCall(str(i),'knowledge_search',json.dumps(
+                    dict(server='jp',date=None,version=None,query=q))) for i,q in enumerate(queries)))
+            seen.extend(o['data'] for o in outputs)
+            return self.result('{"participation":"skip"}')
+        self.client.request.side_effect = respond
+        _,_,candidate = await self.candidate(value)
+        cache = self.agent.proactive.controller.groups[candidate[0].scope].opportunity.knowledge_leases
+        self.assertEqual([key[0] for key in cache], list(queries[1:]))
+        self.assertTrue(all(isinstance(value,EvidenceLease) for value in cache.values()))
+        self.assertEqual(seen, ['fresh evidence 1','fresh evidence 2','fresh evidence 3'])
+        self.assertEqual(knowledge.retrieve.call_count, 3)
+        self.assertEqual(knowledge.prepare_evidence.call_count, 3)
 
     async def test_opportunity_knowledge_cache_does_not_cross_server_or_publication(self):
         from types import SimpleNamespace
@@ -8265,11 +8459,17 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         bodies=ChatAgentTests.capture_native_bodies(self)
         self.client.request.side_effect=[self.result('{"participation":"reply","text":"","delay_seconds":null}'),
                                          self.result('行，副歌今天算你赢')]
-        value=self.observation('第三天总算把副歌那下换手接上了！');self.tick+=1.6
+        previous = self.observation('昨天还说副歌的换手接不上，是这一段吗？')
+        self.current_user = 'u2'
+        self.now += .01
+        value=self.observation('第三天总算把副歌那下换手接上了！', seq=2);self.tick+=1.6
         plan,attempts,_=await self.candidate(value)
         self.assertEqual(len(attempts),2)
         self.assertEqual(len(bodies),2)
         for body in bodies:
+            turns = [json.loads(item['content']) for item in body['input'][1:] if item.get('role') == 'user']
+            self.assertEqual([(turn['message_id'], turn['speaker_id']) for turn in turns],
+                             [(previous['message_id'], 'u1'), (value['message_id'], 'u2')])
             prompt=str(body['input'][0]['content'])
             self.assertIn('能接住一个细节就倾向 reply',prompt)
             self.assertIn('两人在互答',prompt)
@@ -8721,11 +8921,77 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
 
     def test_dedicated_currency_cannot_bypass_shared_reference_unit(self):
         from ournotes_bot.domain.model_calls import ModelError
-        self.dedicated_model();path=self.backend.model_runtime.proactive_config.path
-        value=json.loads(path.read_text(encoding='utf-8'));value['profile']['price']['reference_rate']+=1
-        value['profile']['config_version']='changed-reference';path.write_text(json.dumps(value),encoding='utf-8')
-        with self.assertRaisesRegex(ModelError,'reference_unit_mismatch'):
-            self.backend.model_runtime.proactive_snapshot('g1')
+        self.dedicated_model()
+        path = self.backend.model_runtime.proactive_config.path
+        original = path.read_text(encoding='utf-8')
+        price = json.loads(original)['profile']['price']
+        other_currency = 'CNY' if price['currency'] == 'USD' else 'USD'
+        for key, setting in [('currency', other_currency), ('reference_rate', price['reference_rate'] + 1)]:
+            with self.subTest(key=key):
+                value = json.loads(original)
+                value['profile']['price'][key] = setting
+                value['profile']['config_version'] = 'changed-' + key
+                path.write_text(json.dumps(value), encoding='utf-8')
+                with self.assertRaisesRegex(ModelError, 'reference_unit_mismatch'):
+                    self.backend.model_runtime.proactive_snapshot('g1')
+                self.client.request.assert_not_called()
+
+    def test_service_admission_rechecks_the_last_slot_inside_usage_reservation(self):
+        from types import SimpleNamespace
+        from ournotes_bot.application.chat_jobs import service_request_id
+        from ournotes_bot.domain.model_calls import ModelError
+
+        runtime = self.backend.model_runtime
+        usage = runtime.usage
+        policy = replace(self.policy, proactive=replace(self.policy.proactive, max_calls_per_hour=1))
+        request = Request.parse(self.request('fixture-slot', 1), 'fixture', 'app', self.now)
+        jobs = [service_request_id('proactive', 'fixture', 'app', 'g1', source) for source in ('first', 'second')]
+        for job in jobs:
+            self.agent.service_budget.check(policy, 'proactive', self.snapshot.profile, job, 1)
+        checked = []
+        check = self.agent.service_budget.check
+
+        def observe(*args, **kwargs):
+            checked.append((args[3], usage.db.in_transaction))
+            return check(*args, **kwargs)
+
+        user = usage.key('service', 'fixture', 'app', 'g1', policy.service_subject_id, 'proactive')
+        group = usage.key('group', 'g1')
+        with patch.object(self.agent.service_budget, 'check', side_effect=observe), patch.object(
+            self.agent.proactive, 'opportunity_budget', return_value={}
+        ):
+            for index, job in enumerate(jobs):
+                work = SimpleNamespace(request=request, proactive=object(), continuation=False,
+                                       model_snapshot=self.snapshot, service_policy=policy, service_request_id=job)
+                if index == 0:
+                    runtime.reserve(work, 'admitted', user, group, 10)
+                else:
+                    with self.assertRaisesRegex(ModelError, 'quota_exceeded'):
+                        runtime.reserve(work, 'denied', user, group, 10)
+        self.assertEqual(checked, [(job, True) for job in jobs])
+        self.assertEqual([row[0] for row in usage.db.execute('SELECT id FROM attempts')], ['admitted'])
+        self.client.request.assert_not_called()
+
+    async def test_delivered_service_receipt_older_than_hour_still_blocks_long_cooldown(self):
+        self.policy = replace(self.policy, proactive=replace(self.policy.proactive, cooldown_seconds=7200))
+        self.agent.services.policy.return_value = self.policy
+        self.agent.store.clock = self.agent.service_budget.clock = lambda: self.now
+        value = self.observation()
+        self.tick += 1.6
+        self.client.request.return_value = self.result('{"participation":"reply","text":"接住上一句"}')
+        plan, _, _ = await self.candidate(value)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        delivered, = self.agent.store.proactive_replies(Request_scope())
+        self.now += 4000
+        self.tick += 4000
+        self.assertEqual(self.agent.store.proactive_replies(Request_scope()), (delivered,))
+        self.current_user = 'u2'
+        fresh = self.observation("换个话题，我练完新歌了", seq=2)
+        self.tick += 1.6
+        self.client.request.reset_mock()
+        request = Request.parse(fresh, 'fixture', 'app', self.now)
+        self.assertIsNone(self.agent.proactive.candidate(request))
         self.client.request.assert_not_called()
 
     async def test_proactive_budget_failure_never_uses_fallback(self):
@@ -12886,6 +13152,24 @@ class ChatServiceJobsTests(unittest.TestCase):
         self.assertEqual(dict(permit.budget_details)['unknown_cost_micro'],0)
         self.assertEqual(self.ledger.get('attempt-source'),previous)
 
+
+    def test_zero_daily_and_evaluation_limits_keep_hourly_service_admission(self):
+        from ournotes_bot.application.chat_jobs import ServiceError
+        from ournotes_bot.domain.model_calls import Usage
+
+        self.attempt('proactive', 'first', Usage(80, 0, 10, None, 90, 'known'))
+        original = self.save()
+        legacy = replace(original, proactive=replace(original.proactive, max_cost_micro_per_day=0,
+                         max_evaluations_per_hour=0, max_calls_per_hour=2))
+        self.budget.check(legacy, 'proactive', self.profile, self.request('proactive', 'second'), 1)
+        self.attempt('proactive', 'second', Usage(80, 0, 10, None, 90, 'known'))
+        with self.assertRaisesRegex(ServiceError, 'chat_service_call_limit'):
+            self.budget.check(legacy, 'proactive', self.profile, self.request('proactive', 'third'), 1)
+        self.now[0] += 3601
+        self.budget.check(legacy, 'proactive', self.profile, self.request('proactive', 'third'), 1)
+        capped = replace(legacy, proactive=replace(legacy.proactive, max_cost_micro_per_day=1))
+        with self.assertRaisesRegex(ServiceError, 'chat_service_daily_cost_limit'):
+            self.budget.check(capped, 'proactive', self.profile, self.request('proactive', 'third'), 1)
 
     def test_evaluations_count_requests_not_tool_calls(self):
         from ournotes_bot.domain.model_calls import Usage

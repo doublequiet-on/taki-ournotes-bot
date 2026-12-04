@@ -43,9 +43,10 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
                     policy=dict(natural_query="local", epoch="policy", global_revision=0, group_revision=0))
 
     async def wait_prepared(self, request_id):
-        async with asyncio.timeout(3):
+        async def wait_for_status_change():
             while self.backend.ledger.request(request_id)["status"] == "preparing":
                 await asyncio.sleep(.005)
+        await asyncio.wait_for(wait_for_status_change(), timeout=3)
         self.assertEqual(self.backend.ledger.request(request_id)["status"], "prepared")
 
     async def test_freshness_edges_stale_arrival_and_reread_execute_only_first_admission(self):
@@ -201,8 +202,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
             client = TestClient(TestServer(create_app(self.backend,"x"*32)))
             await client.start_server()
             try:
-                async with asyncio.timeout(10):
-                    await cleaned.wait()
+                await asyncio.wait_for(cleaned.wait(), timeout=10)
                 self.assertEqual(maintenance[0], 60)
                 self.assertEqual(jobs.listing()["items"], [])
             finally:

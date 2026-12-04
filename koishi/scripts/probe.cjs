@@ -1163,6 +1163,37 @@ async function main() {
       assert.deepEqual(stages, ['prepare', 'put', 'complete'])
     })
   })
+  await run('Default material queue accepts eight three-megabyte inputs and releases the entire budget', () => materialFixture(async f => {
+    const { MaterialStore } = require('../lib/materials'), entered = deferred(), resume = deferred()
+    const api = async (_method, url) => {
+      if (url.endsWith('/prepare')) {
+        entered.resolve(); await resume.promise
+        return { upload_id: 'queued', presigned_url: 'fixture' }
+      }
+      return { image_id: 'queued', url: 'qqbot-media://image/v1/queued' }
+    }
+    for (const limits of [{ maxPending: 9, maxBytes: 24_000_000 }, { maxPending: 8, maxBytes: 24_000_001 }]) {
+      assert.throws(() => new MaterialStore(f.directory, f.app, api, f.put, Date.now, limits), /invalid material queue limits/)
+    }
+    const store = new MaterialStore(f.directory, f.app, api, f.put)
+    const bytes = Buffer.alloc(3_000_000)
+    Buffer.from(picture).copy(bytes)
+    const uploads = Array.from({ length: 8 }, () => store.acquire(bytes))
+    try {
+      await entered.promise
+      await until(() => store.diagnostics().queued === 7)
+      assert.equal(store.diagnostics().pending_bytes, 24_000_000)
+      assert.equal(store.diagnostics().pending, 8)
+      await assert.rejects(store.acquire(picture), /material queue capacity/)
+    } finally {
+      resume.resolve()
+      const leases = await Promise.all(uploads)
+      for (const lease of leases) lease.release()
+      await store.close()
+    }
+    assert.equal(store.diagnostics().pending_bytes, 0)
+    assert.equal(store.diagnostics().pending, 0)
+  }))
   await run('Material compatibility reader preserves the loaded schema and all unknown ownership',()=>materialFixture(async f=>{
     const {MaterialStore}=require('../lib/materials'),clock=Date.now(),api=async()=>{throw Error('must not access platform')}
     const pendingBytes=Buffer.concat([picture,Buffer.from('pending')]),deletedBytes=Buffer.concat([picture,Buffer.from('deleted')])

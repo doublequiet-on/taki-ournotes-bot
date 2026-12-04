@@ -177,3 +177,57 @@ class QueryVisualClaimsTests(unittest.TestCase):
                     self.assertIn("摘要未确认", joined)
                     self.assertIn("ID 详情", joined)
                     self.assertNotIn("1234", joined)
+
+    def test_song_renderer_does_not_write_images_or_shared_cache_to_disk(self):
+        import builtins
+        import io
+        from PIL import Image
+        from ournotes_bot.rendering import song_layout
+        from test_song_asset_reuse import SongAssetReuseTests
+
+        songs = SongAssetReuseTests().songs(["same"]*2)
+        fetched = []
+        def image(url, size):
+            fetched.append(url)
+            return Image.new("RGBA", size, "red")
+        def readonly(opener):
+            def guarded(name, mode="r", *args, **kwargs):
+                self.assertFalse(set(mode) & set("wax+"), (name, mode))
+                return opener(name, mode, *args, **kwargs)
+            return guarded
+        with patch.object(builtins, "open", side_effect=readonly(builtins.open)), \
+                patch.object(io, "open", side_effect=readonly(io.open)), \
+                patch("os.replace", side_effect=AssertionError("renderer attempted to replace shared files")):
+            first, _ = song_layout.render_list(songs, "", load=image)
+            second, _ = song_layout.render_list(songs, "", load=image)
+        self.assertEqual(first, second)
+        self.assertTrue(first[0].image)
+        self.assertEqual(fetched, ["same", "same"])
+
+    def test_information_lists_and_details_share_the_native_rarity_anchor(self):
+        from ournotes_bot.query.contracts.info import InfoAnswer, InfoRow, InfoView, info_text
+        from ournotes_bot.rendering import info_layout
+
+        calls = []
+        original = Canvas.rarity_badge
+        def capture(canvas, rarity, right, bottom, width, height):
+            calls.append((rarity, right, bottom, width, height))
+            return original(canvas, rarity, right, bottom, width, height)
+        sources = cards_fixture.ReferenceLayoutTests()
+        with patch.object(Canvas, "rarity_badge", capture):
+            for card, badge_size in ((sources.member(), (126, 92)), (sources.memory(), (100, 70))):
+                with self.subTest(card=card.id):
+                    calls.clear()
+                    catalog_layout.render_list((card,), "", load=lambda *args: None)
+                    self.assertEqual([c[0] for c in calls], [card.rarity])
+                    calls.clear()
+                    card_detail_layout.render(card, load=lambda *args: None)
+                    self.assertEqual([(c[0], c[3:]) for c in calls], [(card.rarity, badge_size)])
+            row = InfoRow("合成卡", kind="card", image_url="synthetic:wide", image_kind="wide", rarity=4)
+            for layout, presentation in (("detail", "gacha"), ("activity-summary", "activity"), ("character", "character")):
+                with self.subTest(presentation=presentation):
+                    calls.clear()
+                    view = InfoView("关联资料", rows=(row,), layout=layout, presentation=presentation)
+                    pages = info_layout.render_info(InfoAnswer(info_text((view,)), views=(view,)), load=lambda *args: None)
+                    self.assertTrue(pages)
+                    self.assertEqual([c[0] for c in calls], [4])

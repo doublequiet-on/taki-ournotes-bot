@@ -415,6 +415,89 @@ class CatalogDirectoryAndSourceClaimsTests(unittest.TestCase):
                              ((100, None, 0), (None, None, None), "tracker_observed_via_haneoka"))
             self.assertEqual(source._path(old_key).read_bytes(), original)
 
+    def test_unknown_skill_mechanic_is_unconfirmed_without_model_generation(self):
+        from ournotes_bot.ai_client import AIClient
+        from ournotes_bot.sources.haneoka.haneoka_members import parse, UNKNOWN
+        from test_haneoka_members import HaneokaMemberTests
+
+        fixture = HaneokaMemberTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        skill = fixture.saved["documents"]["skills"]["7"]
+        with patch.object(AIClient, "request", side_effect=AssertionError("model must not generate effects")) as model:
+            known = parse(fixture.saved).summaries["51"]
+            self.assertIn("120", known[1][0])
+            skill["effects"][0]["triggerType"] = 999
+            unknown = parse(fixture.saved).summaries["51"]
+            self.assertEqual(unknown[1], UNKNOWN)
+            self.assertEqual(unknown[0], known[0])
+            model.assert_not_called()
+
+    def test_legacy_board_positional_fields_and_new_defaults(self):
+        from ournotes_bot.sources.moenotes_events import BoardSnapshot, EventSong
+
+        song = EventSong("fixture", "1", "fixture")
+        values = (song, (0,), 1000, 1100, 1200, 0.1, "status", ("note",), (0,), "quality",
+                  ("123",), ("user",), "legacy", "legacy_time", "legacy_contract", (None,), 1300)
+        board = BoardSnapshot(*values)
+        old_names = ("song", "scores", "fetched_ms", "server_ms", "received_ms", "age_seconds", "status",
+                     "notes", "observed_scores", "quality", "player_ids", "player_names", "source", "time_kind",
+                     "contract_version", "player_details", "http_date_ms")
+        self.assertEqual(tuple(getattr(board, name) for name in old_names), values)
+        self.assertEqual((board.display_ranks, board.raw_ranks, board.value_states, board.provider,
+                          board.snapshot_id, board.normalization_version, board.freshness, board.error_code,
+                          board.game_region, board.observed_ms), ((), (), (), None, None, "legacy/1", "unknown", None, None, None))
+
+    def test_declared_song_and_card_model_filter_values(self):
+        song = CAPABILITIES["song.search"]
+        for op in ("eq", "gte", "gt", "lte", "lt"):
+            for difficulty in ("EASY", "NORMAL", "HARD", "EXPERT", "ALL"):
+                args = dict(query="", level_operator=op, level=25, difficulty=difficulty,
+                            colors=[1, 2, 3, 4, 5], integer_level=True,
+                            mission_mode="exact", missions=["JUST", "COMBO", "LUCK"])
+                self.assertEqual(song.invalid_fields(args), (), (op, difficulty))
+        self.assertIn("level_operator", song.invalid_fields(dict(level_operator="between", level=25)))
+        self.assertIn("missions", song.invalid_fields(dict(missions=["future"])))
+        for name, rarities, invalid in (("member_card.search", [2, 3, 4, 20], 10),
+                                        ("support_card.search", [2, 3, 4, 10], 20)):
+            cap = CAPABILITIES[name]
+            self.assertEqual(cap.invalid_fields(dict(rarities=rarities, gekisou_categories=["JUST","COMBO","LUCK"])), ())
+            self.assertIn("rarities", cap.invalid_fields(dict(rarities=[invalid])))
+
+    def test_static_jp_catalog_and_public_snapshot_show_respective_clock_offsets(self):
+        from ournotes_bot.domain.public_queries import PublicSnapshot
+        from ournotes_bot.query.public_queries import quality_lines
+        from test_info_queries import activity, gacha
+
+        repo = Repository(catalog(gachas=(gacha(7, "卡池", start=86400, end=172800),),
+                                  activities=(activity(8, "活动", start=86400, end=172800),)))
+        for command in ("/查卡池 7", "/查活动 8"):
+            result = resolve_command(command, repo)
+            text = (result.info or result.activity).text
+            self.assertIn("1970-01-02 09:00", text)
+            self.assertIn("UTC+9", text)
+        snapshot = PublicSnapshot(b"{}", 86400, "fixture", observed_ms=86400000, server_ms=86400000)
+        labels = quality_lines(snapshot)
+        self.assertIn("来源观测：1970-01-02 08:00:00", labels)
+        self.assertIn("本机接收：1970-01-02 08:00:00", labels)
+        self.assertTrue(any("北京时间 UTC+8" in label for label in labels))
+
+    def test_current_activity_commands_select_region_and_display_both_challenge_ids(self):
+        from types import SimpleNamespace
+        from test_info_queries import CurrentSource, NOW
+        from ournotes_bot.sources.moenotes_events import EventSnapshot, EventSong
+
+        for command, internal in (("jp", "jp"), ("hk", "tw"), ("kr", "kr"), ("en", "en")):
+            event = EventSnapshot(internal, "42", "合成活动", "nowOn", (NOW-100)*1000, (NOW+100)*1000,
+                                  (EventSong("8", "888", "曲名", collect_status="collecting"),), source="haneoka")
+            feed = CurrentSource(event)
+            repo = SimpleNamespace(event_cutoffs=feed, capture_catalog=lambda: catalog())
+            result = resolve_command("/查活动 " + command + " 当前", repo).activity
+            self.assertEqual(feed.calls, [internal])
+            self.assertEqual(result.status, "success")
+            for expected in ("合成活动", "活动 ID 42", "进行中", "开始：", "结束：", "歌曲 ID 888", "挑战 ID 8"):
+                self.assertIn(expected, result.text)
+
     def test_catalog_freshness_rechecked_on_capture_at_configured_boundary(self):
         from test_haneoka_catalog import CatalogTests
 
