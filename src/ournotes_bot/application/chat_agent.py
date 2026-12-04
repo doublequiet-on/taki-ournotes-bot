@@ -33,7 +33,7 @@ from ..sources.errors import ChartDataError
 from ..data import DataError
 from .runtime_tasks import finish_thread
 from .site_lookup import SiteLookup
-from .notice_deadline import quoted_notice_deadline, quoted_notice_end
+from .notice_deadline import implicit_notice_question, quoted_notice_deadline, quoted_notice_end
 from .chat_context import ChatContext
 from .chat_tasks import ResearchTask, TaskContexts, FIELDS, RESOURCES, entity_ref, explicit_entities, read_entity_fields, task_transition
 from .chat_store import ChatStore
@@ -1382,15 +1382,26 @@ class ChatAgent:
         elif work.proactive.followup is not None:
             work.knowledge_scope_at_start=self.knowledge_scopes.get((self.context.scope(work.request),work.request.user_id))
         history=self.context.messages(context_request) if work.proactive is None else self.proactive.history(work)
-        if (work.proactive is None and has_quote and not quote_prefix and request.quote_hint != 'image'
+        if (work.proactive is None and (has_quote or implicit_notice_question(user_question))
+                and not quote_prefix and request.quote_hint != 'image'
                 and not (request.attachments or quote_images or work.chat_additions or work.chat_addition_images)):
             reference_id = context_request.reference['message_id'] if context_request.reference else None
             rows = [(item, json.loads(item['content'])) for item in history]
             quoted = next((row['text'] for _, row in rows if row['message_id'] == reference_id), preview)
-            if (not reference_id or not self.image_contains(context_request, reference_id)) and (
-                    target := quoted_notice_deadline(user_question, quoted)):
+            source_ids = {request.message_id, reference_id}
+            target = quoted_notice_deadline(user_question, quoted or '')
+            if not has_quote and len(rows) >= 3:
+                previous, answer, current = (row for _, row in rows[-3:])
+                if (current['message_id'] == request.message_id and previous['role'] == 'user'
+                        and previous['speaker_id'] == request.user_id and answer['role'] == 'assistant'
+                        and answer['reply_to'] == previous['message_id']):
+                    prior = quoted_notice_deadline(user_question, answer['text'])
+                    if prior and prior.query:
+                        target = prior
+                        source_ids.update((previous['message_id'], answer['message_id']))
+            if target and (not reference_id or not self.image_contains(context_request, reference_id)):
                 if retain_turn:
-                    selected = [(item, row) for item, row in rows if row['message_id'] in (reference_id, request.message_id)]
+                    selected = [(item, row) for item, row in rows if row['message_id'] in source_ids]
                     self.audit(self.store.begin, work, [item for item, _ in selected])
                     self.bind_memory(work, [row for _, row in selected])
                 return await self.answer_quoted_notice_deadline(work, target, tool_deadline, deadline, retain_turn)
@@ -2471,7 +2482,7 @@ class ChatAgent:
                 else:
                     text = '当前公告里没找到这个事项。你可以把公告链接发给我核对'
             else:
-                end = quoted_notice_end(result['fields'], target.server, mission=target.mission)
+                end = quoted_notice_end(result['fields'], target.server, mission=target.mission, title=target.title)
                 if end is None:
                     text = '读到了公告，但我没能从对应段落确认一个明确的截止时间'
                 else:

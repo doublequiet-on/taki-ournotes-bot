@@ -2944,6 +2944,14 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(initial['parts'][0]['text'], reminder)
             self.event(initial, 'intent')
             self.event(initial, 'ack')
+            self.current_user = 'another-speaker'
+            other, attempts = await self.prepare_native('taki 这个活动什么时候截止？', seq=40)
+            self.assertEqual(attempts, [])
+            self.assertIn('名字或公告链接', other['parts'][0]['text'])
+            self.assertEqual(paths, [])
+            self.event(other, 'intent')
+            self.event(other, 'ack')
+            self.current_user = 'u1'
             quoted = {**self.request('quote-notice', 2), 'quoted_text': initial['parts'][0]['text']}
             with patch.object(self, 'request', return_value=quoted):
                 plan, attempts = await self.prepare_native(question, seq=2)
@@ -2974,6 +2982,88 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.event(failure, 'intent')
             self.event(failure, 'ack')
         self.client.request.assert_awaited_once()
+
+    async def test_notice_deadlines_require_matching_task_body_and_local_timezone(self):
+        from datetime import datetime, timezone
+        from urllib.parse import urlsplit
+        from ournotes_bot.sources.haneoka.notices import Notices
+
+        jp_range = '<p>【開催期間】</p><p>2026/12/01 12:00 ～ 2026/12/21 12:00</p>'
+        mission = '<h2>✦ 期間限定ミッション</h2>'
+        intl_range = '<p>Mission Period</p><p>2026/12/01 12:00 to 2026/12/21 12:00'
+        cases = (
+            ('问活动但公告无正文', 'jp', 'taki 这个活动什么时候截止？', '', '「Abracadabra」', None),
+            ('问活动何时截止', 'jp', 'taki 这个活动什么时候截止？', mission + jp_range,
+             '「Abracadabra」', '12 月 21 日 11:00'),
+            ('相邻登录奖励', 'jp', 'taki 截止时间呢', mission + '<p>詳細はゲーム内で確認</p>'
+             '<h2>ログインボーナス</h2>' + jp_range, '「Abracadabra」', None),
+            ('另一首歌的任务', 'jp', 'taki 截止时间呢', '<h2>✦ 楽曲「Abracadabra」の追加</h2>'
+             '<h2>✦「Reverse Day」期間限定ミッション</h2>' + jp_range, '「Abracadabra」と「Reverse Day」', None),
+            ('客服时区', 'intl', 'taki 截止时间呢', '<h2>✦ Limited-Time Missions</h2>' + intl_range
+             + '</p><p>Customer support hours: 10:00 to 16:00 UTC-5.</p>', '"Abracadabra"', None),
+            ('任务期间带时区', 'intl', 'taki 截止时间呢', '<h2>✦ Limited-Time Missions</h2>' + intl_range
+             + ' (UTC-5)</p><p>Customer support: 10:00 GMT+1</p>', '"Abracadabra"', '12 月 22 日 01:00'),
+        )
+        observed = datetime.fromtimestamp(self.now - 60, timezone.utc).isoformat()
+        self.client.request.return_value = self.result('这个任务在 12 月 31 日截止。')
+        for seq, (label, server, question, html, title, expected) in enumerate(cases, 1):
+            with self.subTest(label=label):
+                paths = []
+                common = dict(server=server, available=True, fetchedAt=observed,
+                              actualSourceLocale='ja' if server == 'jp' else 'en')
+                row = dict(id=87, title=title, startAt=1793340000, endAt=1821625200, updatedAt=1796363940)
+
+                def fetch(url, limit, timeout):
+                    parts = urlsplit(url)
+                    self.assertIn('server=' + server, parts.query)
+                    paths.append(parts.path)
+                    data = dict(common, announcements=[row]) if parts.path.endswith('/announcements') else (
+                        dict(common, **row, html=html))
+                    return json.dumps(data).encode(), {'x-haneoka-announcement-fetched-at': observed}
+
+                edition = '日服' if server == 'jp' else '国际服'
+                req = dict(self.request('notice-boundary-' + str(seq), seq),
+                           quoted_text=edition + '《Abracadabra》的限时任务记得做')
+                with patch.object(self, 'request', return_value=req), patch(
+                        'ournotes_bot.application.site_lookup.Notices', return_value=Notices(fetch=fetch, clock=lambda: self.now)):
+                    plan, attempts = await self.prepare_native(question, seq=seq)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(paths, ['/api/v1/announcements', '/api/v1/announcements/87'])
+                self.assertEqual(attempts, [])
+                reply = plan['parts'][0]['text']
+                self.assertIn('/announcements/87/', reply)
+                if expected:
+                    self.assertIn(expected, reply)
+                else:
+                    self.assertIn('没能', reply)
+                    self.assertNotRegex(reply.split('\n\n来源：')[0], r'\d+\s*月\s*\d+\s*日|\d{4}[-/]\d{1,2}[-/]\d{1,2}')
+
+    async def test_unquoted_notice_deadline_reads_the_previous_same_speakers_task(self):
+        from datetime import datetime, timezone
+
+        stamp = datetime.fromtimestamp(self.now - 60, timezone.utc).isoformat()
+        source = dict(source='Haneoka', server='jp', language='ja', observed_at=stamp)
+        row = dict(id=87, title='楽曲「Abracadabra」', startAt=1, endAt=2, updatedAt=1)
+        full = dict(row, text='期間限定ミッション\n【開催期間】\n2026/12/01 12:00 ～ 2026/12/21 12:00',
+                    text_truncated=False)
+        self.client.request.side_effect = [self.result('记得做日服《Abracadabra》的限时任务。')]
+        initial, _ = await self.prepare_native('taki 帮我提醒一下群友做任务')
+        self.event(initial, 'intent')
+        self.event(initial, 'ack')
+        with patch('ournotes_bot.application.site_lookup.Notices') as notices:
+            notices.return_value.read.side_effect = [dict(source, rows=[row]), dict(source, rows=[full])]
+            plan, attempts = await self.prepare_native('taki 这个活动什么时候截止？', seq=2)
+        self.assertEqual(attempts, [])
+        self.assertEqual([call.args[2:] for call in notices.return_value.read.call_args_list], [(), (87,)])
+        self.assertIn('12 月 21 日 11:00', plan['parts'][0]['text'])
+
+    async def test_unquoted_notice_deadline_clarifies_without_a_matching_turn(self):
+        self.client.request.return_value = self.result('12 月 31 日截止。')
+        plan, attempts = await self.prepare_native('taki 这个活动什么时候截止？')
+        self.assertEqual(attempts, [])
+        self.assertIn('名字或公告链接', plan['parts'][0]['text'])
+        self.client.request.assert_not_awaited()
 
     async def test_chat_meta_grounds_independent_ranking_before_reading_resources(self):
         from ournotes_bot.domain.meta_query import MetaError,MetaSnapshot,MetaSong,MetaSource
