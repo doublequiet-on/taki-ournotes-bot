@@ -1,0 +1,5 @@
+version = 4
+
+[[package]]
+name = "taki_knowledge_scan"
+version = "0.1.0"

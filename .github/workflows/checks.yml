@@ -98,6 +98,23 @@ jobs:
             (cd "$install_dir" && "$install_dir/venv/bin/python" -I "$GITHUB_WORKSPACE/scripts/check_installed_query_upgrade.py")
           done
 
+  knowledge-native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Build the native scanner and verify the knowledge authority
+        run: |
+          cargo test --locked --manifest-path native/knowledge_scan/Cargo.toml
+          cargo build --locked --release --manifest-path native/knowledge_scan/Cargo.toml
+          python -m pip install -e .
+          export OURNOTES_KNOWLEDGE_NATIVE_LIBRARY="$PWD/native/knowledge_scan/target/release/libtaki_knowledge_scan.so"
+          PYTHONPATH=src:tests python -B -m unittest test_platform_boundary.KnowledgeAuthorityTests -v
+
   offline-linux-bundle:
     runs-on: ubuntu-24.04
     outputs:

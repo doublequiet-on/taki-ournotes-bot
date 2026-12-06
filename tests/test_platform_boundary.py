@@ -196,6 +196,32 @@ class KnowledgeAuthorityTests(unittest.TestCase):
         from ournotes_bot.domain.knowledge import KnowledgeScope
         return self.service.retrieve('工程测试', KnowledgeScope(**scope), self.service.approved_set_revision)
 
+    @unittest.skipUnless(os.getenv('OURNOTES_KNOWLEDGE_NATIVE_LIBRARY'), 'native scanner not configured')
+    def test_native_reuses_parse_only_after_reading_live_bytes(self):
+        from unittest.mock import patch
+        from ournotes_bot.application import knowledge_service
+        self.write_fixture()
+        self.assertEqual(self.service.refresh()['code'], 'ready')
+        native = self.service.native_scan
+        self.assertIsNotNone(native)
+        original = knowledge_service.scan_directory
+        with patch.object(knowledge_service, 'scan_directory', wraps=original) as scan:
+            lease = self.retrieve().lease
+            self.assertTrue(lease.chunks)
+            scan.assert_not_called()
+            path = self.service.root / 'ci-fixture.md'
+            before = path.read_bytes()
+            stat = path.stat()
+            updated = before.replace('隔离'.encode(), '替代'.encode(), 1)
+            self.assertNotEqual(updated, before)
+            self.assertEqual(len(updated), len(before))
+            path.write_bytes(updated)
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            self.assertFalse(self.service.valid(lease))
+            scan.assert_called()
+            path.write_bytes(before)
+            self.assertFalse(self.service.valid(lease))
+
     def test_retention_proof_rechecks_authority_without_copying_evidence_text(self):
         import json
         self.write_fixture(text='仅用于哈希恢复测试的合成正文。')

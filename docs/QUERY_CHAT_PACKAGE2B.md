@@ -26,6 +26,17 @@
 
 单文件上限 2 MB，目录上限 1,000 篇／32 MB，索引最多 2,000 段；拒绝目录越界、重复 ID、重复 JSON 键、非有限数字及错误字段类型。单篇格式错误会记录路径和错误码并停用该篇；清单损坏、版本倒退、撤销记录消失或目录身份不确定时关闭知识供答，普通查询继续运行。
 
+## 可选的 Rust 核验
+
+在仓库根目录运行 `cargo build --locked --release --manifest-path native/knowledge_scan/Cargo.toml`。将
+`OURNOTES_KNOWLEDGE_NATIVE_LIBRARY` 指向构建产物的绝对路径，Linux x86-64 使用
+`libtaki_knowledge_scan.so`，Windows 使用 `taki_knowledge_scan.dll`。只加载受信构建产物。
+未设置时沿用 Python。配置的动态库无法加载时记一条日志，继续使用 Python。
+
+热查询由 Rust 重新读入文件并逐字节核对，使用最多两个工作线程。只有目录清单、文件内容和审批清单都一致时
+才复用上次的解析结果。首读、有改动和原生读取不支持的文件由原 Python 扫描处理。批准、撤回、向量索引和
+出示证据时的复查继续由原知识服务执行。
+
 ## 当前批准集合与索引
 
 `application/knowledge_service.py` 持有两份独立状态：
