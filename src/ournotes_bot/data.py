@@ -108,12 +108,18 @@ class DataError(RuntimeError):
     pass
 
 
+_QUERY_TRANSLATION = str.maketrans({
+    "灯": "燈",
+    "爱": "愛",
+    # Match hiragana and katakana spellings of the same title.
+    **{chr(code): chr(code - 0x60) for code in range(ord("ァ"), ord("ヶ") + 1)},
+    **dict.fromkeys("-_·・!！?？'\"“”‘’"),
+})
+
+
 def normalize(value: str) -> str:
-    value = unicodedata.normalize("NFKC", value).casefold()
-    value = value.translate(str.maketrans({"灯": "燈", "爱": "愛"}))
-    # Match Japanese hiragana and katakana spellings of the same title.
-    value = "".join(chr(ord(char) - 0x60) if "ァ" <= char <= "ヶ" else char for char in value)
-    return "".join(char for char in value if not char.isspace() and char not in "-_·・!！?？'\"“”‘’")
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    return "".join(folded.translate(_QUERY_TRANSLATION).split())
 
 
 def localized_text(item: Song | Card | SupportCard | Skill, field_name: str, locale: str = "zh") -> str:

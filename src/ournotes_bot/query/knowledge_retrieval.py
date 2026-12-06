@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, dataclass, replace
+from functools import cached_property
 import hashlib
 import json
 import math
@@ -39,6 +40,15 @@ class IndexRow:
     search_text: str
     terms: tuple[str, ...]
     vector: tuple[float, ...] | None = None
+
+    @cached_property
+    def lexical(self) -> tuple[Counter[str], int, tuple[str, ...]]:
+        bag = tokens(self.search_text)
+        return bag, sum(bag.values()), tuple(normalized(term) for term in self.terms)
+
+    @cached_property
+    def passage_terms(self) -> frozenset[str]:
+        return frozenset(tokens(self.chunk.text))
 
 
 class SemanticBuildError(KnowledgeError):
@@ -173,17 +183,19 @@ def rank(query, rows, query_vector):
     # passage, not merely repeated in every passage's document keywords.
     # ON identifies this entire corpus, not a gameplay entity. Treating it as
     # one promotes source footers ("ON新手教程") above actual skill passages.
-    entities = set(re.findall(r'[a-z_]+', normalized(query)))-{'lv','jp','intl','id','on'}
-    bags = [tokens(row.search_text) for row in rows]
-    average = sum(sum(bag.values()) for bag in bags)/len(bags) or 1
-    frequency = Counter(t for bag in bags for t in bag)
+    query_text = normalized(query)
+    entities = set(re.findall(r'[a-z_]+', query_text))-{'lv','jp','intl','id','on'}
+    features = [row.lexical for row in rows]
+    average = sum(length for _, length, _ in features)/len(features) or 1
+    # Corpus statistics belong to the rows authorized for this request.
+    frequency = Counter(t for bag, _, _ in features for t in bag if t in query_terms)
+    weights = [(t, math.log(1+(len(rows)-frequency[t]+0.5)/(frequency[t]+0.5)))
+               for t in query_terms if frequency[t]]
     lexical, semantic = {}, {}
-    for i, (row, bag) in enumerate(zip(rows, bags)):
-        length = sum(bag.values())
-        score = sum(math.log(1+(len(rows)-frequency[t]+0.5)/(frequency[t]+0.5)) *
-                    (bag[t]*2.2)/(bag[t]+1.2*(0.25+0.75*length/average))
-                    for t in query_terms if bag[t])
-        score += 3*sum(1 for term in row.terms if normalized(term) in normalized(query))
+    for i, (row, (bag, length, labels)) in enumerate(zip(rows, features)):
+        denominator = 1.2*(0.25+0.75*length/average)
+        score = sum(weight * (bag[t]*2.2)/(bag[t]+denominator) for t, weight in weights if bag[t])
+        score += 3*sum(1 for term in labels if term in query_text)
         if score > 0:
             lexical[i] = score
         if row.vector is not None and query_vector is not None:
@@ -197,7 +209,7 @@ def rank(query, rows, query_vector):
             fused[i] = fused.get(i, 0)+1/(60+position)
     return tuple(rows[i].chunk for i in sorted(fused, key=lambda i: (
         bool(re.search(r'^## 依据与边界', rows[i].chunk.text, re.M)),
-        -len(entities.intersection(tokens(rows[i].chunk.text))), -fused[i], rows[i].chunk.chunk_id)))
+        -len(entities & rows[i].passage_terms) if entities else 0, -fused[i], rows[i].chunk.chunk_id)))
 
 
 def complete_sections(ranked, rows):
@@ -206,13 +218,21 @@ def complete_sections(ranked, rows):
     Remaining ranked sections still compete for the same six-chunk/6000-char
     budget. Companions come only from the already scope-filtered index.
     """
+    if not ranked:
+        return
+
+    def section_key(chunk):
+        return chunk.key, chunk.chunk_id.rsplit(':', 2)[0]
+
+    sections = {}
+    for row in rows:
+        sections.setdefault(section_key(row.chunk), []).append(row.chunk)
+
     seen = set()
     for chunk in ranked:
         if chunk.chunk_id in seen:
             continue
-        section = chunk.chunk_id.rsplit(':', 2)[0]
-        siblings = [row.chunk for row in rows if row.chunk.key == chunk.key
-                    and row.chunk.chunk_id.rsplit(':', 2)[0] == section]
+        siblings = sections.get(section_key(chunk), [])
         position = siblings.index(chunk)
         companions = siblings[max(0, position-1):max(0, position-1)+3]
         # Relevance first, then source order; no speculative distant completion.
