@@ -49,7 +49,7 @@ def field(row, other, name, matched=True):
     return translated(row.get(name, []), (other or {}).get(name), matched=matched)
 
 
-def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
+def _prepare_skill(jp, other, jp_refs, other_refs):
     matched = False
     try:
         matched = (isinstance(other, dict) and jp.get("id") == other.get("id")
@@ -66,6 +66,11 @@ def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
             peer = other_refs["targets"].get(key, {})
             refs["targets"][key] = {**row, "name": translated(row.get("name", []), peer.get("name"),
                                                               matched=row.get("raw") == peer.get("raw"))}
+    return names, templates, refs
+
+
+def _render_skill(kind, jp, prepared, level):
+    names, templates, refs = prepared
     descriptions, complete, chinese_language = {}, True, "ja/en"
     for locale, index in LANGUAGES.items():
         selected = next((i for i in (index, 0, 1) if i < len(templates) and templates[i].strip()), None)
@@ -89,6 +94,10 @@ def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
         complete &= valid
     return Skill(kind, language(names) or "技能", descriptions["zh"],
                  {"name": localized(names), "description": descriptions}), complete, chinese_language
+
+
+def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
+    return _render_skill(kind, jp, _prepare_skill(jp, other, jp_refs, other_refs), level)
 
 
 def level1(row, progression, support):
@@ -284,12 +293,13 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                     skill = by_id.get(skill_id)
                     if skill is None:
                         continue
-                    converted, valid, lang = skill_record(kind, skill, peer_by_id.get(skill_id), refs, other_refs)
+                    prepared = _prepare_skill(skill, peer_by_id.get(skill_id), refs, other_refs)
+                    converted, valid, lang = _render_skill(kind, skill, prepared, 5)
                     complete &= valid
                     skills.append(converted)
                     from .visual_skill_contracts import summary as reviewed_summary, automatic_summary
-                    levels = [skill_record(kind,skill,peer_by_id.get(skill_id),refs,other_refs,lv)
-                              for lv in range(1,5)] + [(converted, valid, lang)]
+                    levels = [_render_skill(kind, skill, prepared, lv) for lv in range(1, 5)]
+                    levels.append((converted, valid, lang))
                     short = reviewed_summary(skill, refs) or automatic_summary(levels)
                     cat = category(kind, skill)
                     if kind == "liveSkill":

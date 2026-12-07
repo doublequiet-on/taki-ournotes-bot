@@ -200,6 +200,16 @@ def information_character_aliases() -> tuple[tuple[str, str], ...]:
     return tuple(_aliases().get("character", {}).items())
 
 
+def song_alias_targets(needle: str) -> set[str]:
+    entries = _aliases().get("song", {})
+    targets = []
+    if isinstance(entries, dict):
+        for alias, target in entries.items():
+            if normalize(alias) == needle:
+                targets.extend(target if isinstance(target, list) else [target])
+    return {normalize(str(t)) for t in targets if isinstance(t, (str, int))}
+
+
 def scoped_song_matches(term: str, catalog: tuple, *, partial: bool = False) -> tuple[str, ...]:
     """Resolve names/aliases only against the requested server's Master catalog."""
     needle = normalize(term)
@@ -208,14 +218,9 @@ def scoped_song_matches(term: str, catalog: tuple, *, partial: bool = False) -> 
     exact = tuple(key for key, names in catalog if needle == key or needle in {normalize(n) for n in names})
     if exact:
         return exact
-    entries = _aliases().get("song", {})
-    targets = []
-    if isinstance(entries, dict):
-        for alias, target in entries.items():
-            if normalize(alias) == needle:
-                targets.extend(target if isinstance(target, list) else [target])
-    targets = {normalize(str(t)) for t in targets if isinstance(t, (str, int))}
-    found = tuple(key for key, names in catalog if targets.intersection({key, *(normalize(n) for n in names)}))
+    targets = song_alias_targets(needle)
+    found = (tuple(key for key, names in catalog if targets.intersection({key, *(normalize(n) for n in names)}))
+             if targets else ())
     if found or not partial:
         return found
     return tuple(key for key, names in catalog if any(needle in normalize(n) for n in names))
@@ -388,6 +393,9 @@ def _source_name_exists(intent: str, term: str, repository: SongRepository) -> b
     if not needle:
         return False
     if intent in {"song", "chart"}:
+        index = getattr(repository, "song_name_index", None)
+        if index is not None:
+            return needle in index.exact or (intent == "song" and needle in index.band_names)
         return any(
             needle == str(song.id) or needle in _names(song, "title")
             or (intent == "song" and needle in _names(song, "band"))
