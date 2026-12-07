@@ -53,18 +53,17 @@ def normalize_song(key, row, meta, bands, server, release):
     if any(type(d) is not int or d not in range(4) for d in difficulties) or len(set(difficulties)) != len(difficulties):
         raise MetaError('source_incomplete', '歌曲难度目录包含未核定或重复难度。')
     meta = meta if isinstance(meta, dict) else {}
-    charts, times, warnings = [], [], set()
+    charts, times, levels, warnings = [], [], [], set()
     for i, _ in enumerate(DIFFICULTIES):
         item = meta.get(str(i), {})
         ch = item.get('chart', {}) if isinstance(item, dict) else {}
         ch = ch if isinstance(ch, dict) else {}
-        available = i in difficulties and ch.get('metaStatus') == 'available'
+        published_chart = i in difficulties
+        available = published_chart and ch.get('metaStatus') == 'available'
         reference = ch.get('reference', {})
         reference = reference if isinstance(reference, dict) else {}
         duration = number(ch.get('time')) if (available and reference.get('durationBasis') ==
             'maximum-last-judged-note-time-across-song-difficulties') else None
-        if i in difficulties:
-            times.append(duration)
         for warning in ch.get('metaWarnings', []) if isinstance(ch.get('metaWarnings'), list) else []:
             if isinstance(warning, str):
                 warnings.add(warning[:200])
@@ -75,6 +74,9 @@ def normalize_song(key, row, meta, bands, server, release):
         displayed = number(ch.get('displayLevel')) or number(ch.get('playLevel'))
         if level != displayed:
             level = None
+        if published_chart:
+            times.append(duration)
+            levels.append(level)
         values = {'level': level, 'notes': number(ch.get('n'), integer=True) if available else None,
                   'nps': number(ch.get('nps'), zero=True) if available else None}
         for field, raw in (('bpm_first', 'firstBpm'), ('bpm_min', 'minBpm'), ('bpm_max', 'maxBpm')):
@@ -91,7 +93,9 @@ def normalize_song(key, row, meta, bands, server, release):
     published = tuple(v if type(v) in (int, float) and math.isfinite(v) else None for v in published[:10]) if isinstance(published, list) else ()
     sound = row.get('musicSound')
     audio_duration = number(sound.get('durationMs')) if isinstance(sound, dict) else None
-    return MetaSong(key, title, ids, band, jacket, duration, tuple(charts), published, tuple(sorted(warnings))[:30], audio_duration)
+    max_level = max(levels) if all(level is not None for level in levels) else None
+    return MetaSong(key, title, ids, band, jacket, duration, tuple(charts), published,
+                    tuple(sorted(warnings))[:30], audio_duration, max_level=max_level)
 
 
 class SongMetricsRepository:
@@ -116,7 +120,10 @@ class SongMetricsRepository:
             raise MetaError('source_unavailable', '歌曲指标查询繁忙，请稍后重试。')
         try:
             snapshot=self._collect(server, deadline)
-            coverage={'duration_seconds':sum(s.duration_seconds is not None for s in snapshot.songs)}
+            coverage = {
+                'duration_seconds': sum(s.duration_seconds is not None for s in snapshot.songs),
+                'max_level': sum(s.max_level is not None for s in snapshot.songs),
+            }
             for field in ('level','notes','nps','bpm_first','bpm_min','bpm_max'):
                 coverage[field]=sum(dict(chart).get(field) is not None for song in snapshot.songs for chart in song.charts)
             self._observations[server]={'code':'ready','release_id':snapshot.source.release_id,
