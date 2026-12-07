@@ -29,4 +29,4 @@ data.py 是唯一主体实现，类、名称规则、聚合仓库及缓存职责
 
 向上阅读：[仓库 L1](../../L1.md)。源码文件头提供唯一 L3，具体行为与字段以实现为准。
 
-Haneoka 主资料准备由 `_catalog_refresh_lock` 串行化，HTTP、转换和写盘在 `_song_lock` 外完成；短发布锁同时替换记录、metadata、缓存状态和成功时间。`capture_catalog()` 在同一短锁内借用这些引用，读者在锁外做统计和哈希；旧记录不原地修改。该视图不深冻结，不扩展 Yume 刷新原子性。测试 `test_catalog_concurrency.py`。
+Haneoka 主资料准备由 `_catalog_refresh_lock` 串行化，HTTP、转换和写盘在 `_song_lock` 外完成；短发布锁同时替换记录、metadata、缓存状态和成功时间。`capture_catalog()` 在同一短锁内借用这些引用，读者在锁外做统计和哈希；旧记录不原地修改。该视图不深冻结，不扩展 Yume 刷新原子性。公开缓存冷启动复用本次校验生成的记录。歌曲名称和 ID 索引随 Haneoka 记录发布，由捕获该批歌曲的请求视图复用。测试 `test_catalog_concurrency.py`。

@@ -28,6 +28,7 @@ from ..natural_query.query_validation import EntityEvidence
 from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
+from ..query.song_metrics import execute_meta, parse_band_ranking_question
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query
 from ..sources.errors import ChartDataError
 from ..data import DataError
@@ -1284,17 +1285,20 @@ class ChatAgent:
         merged = '\n补充：'.join([*(row['text'] for row in original), supplement])
         return route, merged, original, reply
 
-    @staticmethod
-    def standalone_activity(work, question):
+    def standalone_facts(self, work, question):
         request = work.request
         if (work.proactive is not None or work.missing_anchor or work.unavailable_quote_image
                 or request.attachments or request.reference or request.quote_hint or request.quoted_text
                 or work.chat_additions or work.chat_addition_images):
-            return None
-        intent = activity_time_intent(chat_query_question(question))
-        return intent if intent.standalone else None
+            return None, None
+        question = chat_query_question(question)
+        intent = activity_time_intent(question)
+        if intent.standalone:
+            return intent, None
+        return None, parse_band_ranking_question(question)
 
-    async def run(self,work,question,user,group,deadline,*,local_activity=None):
+    async def run(self,work,question,user,group,deadline,*,local_activity=None,local_ranking=None):
+        standalone = local_activity is not None or local_ranking is not None
         meta_question=question
         runtime=self.runtime
         work.addressed_context_sources = ()
@@ -1360,7 +1364,7 @@ class ChatAgent:
                 scope_terms.extend('版本 '+version for version in versions)
             if scope_terms:
                 meta_question = user_question = ' '.join((*scope_terms,user_question))
-        route = ('activity_time' if local_activity else
+        route = ('activity_time' if local_activity else 'song_ranking' if local_ranking else
                  explicit_evidence_route(user_question) if explicit_text else proactive_evidence)
         if explicit_text and route=='story_clarify' and context_request.reference and not quote_images and request.quote_hint!='image':
             reference_id = context_request.reference['message_id']
@@ -1465,8 +1469,7 @@ class ChatAgent:
             history.append({'role':'user','content':json.dumps(asdict(ChatMessage(
                 request.message_id,request.user_id,question,request.timestamp_ms,display_name=request.sender_name)),ensure_ascii=False)})
         light=work.proactive is not None and getattr(work.proactive,'lightweight',False)
-        if local_activity:
-            # A standalone calendar answer only depends on this question.
+        if standalone:
             work.chat_context_cuts.add('standalone_question')
             history = [item for item in history if json.loads(item['content']).get('message_id') == request.message_id]
         elif quote_focus:
@@ -1487,7 +1490,7 @@ class ChatAgent:
         history_ids={json.loads(item['content']).get('message_id') for item in history}
         history.extend({'role':'user','content':json.dumps(asdict(row),ensure_ascii=False)}
                        for row in getattr(work,'chat_additions',()) if row.message_id not in history_ids)
-        summaries=[] if (local_activity or light or proactive_evidence or transition=='switch' or quote_focus or quote_images or
+        summaries=[] if (standalone or light or proactive_evidence or transition=='switch' or quote_focus or quote_images or
                          work.proactive is not None and work.proactive.followup is not None) else self.store.summaries(
                              request.scope,limit=1,after_ms=summary_cutoff)
         summary_rows=[]
@@ -1741,7 +1744,7 @@ class ChatAgent:
             just_card,just_levels,missing=just_card_question(user_question,named)
             if missing:
                 local_answer='告诉我'+'、'.join(missing)+'。'
-        work.chat_task=(self.tasks.begin(request,valid_source,inherit=not (quote_focus or local_activity),transition=transition)
+        work.chat_task=(self.tasks.begin(request,valid_source,inherit=not (quote_focus or standalone),transition=transition)
                         if retain_turn and task_enabled else ResearchTask())
         if task_enabled:
             work.chat_task.entities.update(named)
@@ -1837,7 +1840,7 @@ class ChatAgent:
         if web is not None:
             registry['web_search']=Tool('web_search','检索公开互联网信息；query只含完成问题所需公开关键词，不包含群聊、身份、私密内容或内部网址。',
                 obj({'query':string(160)},('query',)),'web')
-        initial_tools = [] if force_final or local_answer or local_activity or story_fact or just_evidence or draw_guarantee else (
+        initial_tools = [] if force_final or local_answer or standalone or story_fact or just_evidence or draw_guarantee else (
             [registry[lookup].wire()] if lookup else [tool.wire() for tool in registry.values()])
         if (self.named_group_turn(work) and quote_images and initial_tools
                 and not (lookup or route or work.chat_task.goal or chat_needs_evidence(user_question))):
@@ -1917,6 +1920,20 @@ class ChatAgent:
             runtime.check(work,deadline,leases)
             return PreparedReply(text,business_status='success',evidence=leases,
                                  evidence_deadline=work.content_deadline if leases else None)
+        if local_ranking is not None:
+            repository = await runtime.current_repository()
+            runtime.check(work, deadline, leases)
+            result = await runtime.backend.gate.run(execute_meta, local_ranking, repository)
+            runtime.check(work, deadline, leases)
+            if isinstance(result, PreparedReply):
+                return result
+            trace_evidence('song_metrics', result.status)
+            text = result.text()
+            if retain_turn:
+                self.audit(self.store.generated, work.delivery, text)
+            return PreparedReply(text, parse_origin='policy', processing_route='local',
+                                 business_status='success' if result.status == 'ok' else result.status,
+                                 evidence=leases, evidence_deadline=work.content_deadline if leases else None)
         if local_activity or (public_plan and activity_questions):
             activity_evidence = await self.load_activity_evidence(work, activity_questions, queried_day)
             trace_evidence('catalog_info', activity_evidence['status'])
