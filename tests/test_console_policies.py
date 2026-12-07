@@ -3102,6 +3102,8 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             MetaSong('100001', '其他乐队更短的曲', (1,), 'MyGO!!!!!', '', 25, ((), (), (), ())),
             MetaSong('100069', '合成较长曲', (4,), 'millsage', '', 117, ((), (), (), ())),
             MetaSong('100075', '合成较短曲', (4,), 'millsage', '', 87, ((), (), (), ())),
+            MetaSong('100080', '合成鸡团较长曲', (2,), 'Ave Mujica', '', 115, ((), (), (), ())),
+            MetaSong('100092', '合成鸡团较短曲', (2,), 'Ave Mujica', '', 90, ((), (), (), ())),
             MetaSong('100091', '乐队未知的曲', None, '未知', '', 20, ((), (), (), ())),
         )
 
@@ -3114,6 +3116,8 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             ('taki你说millsage哪首歌最长', 'jp', '合成较长曲', '117 秒'),
             ('taki，你说国际服millsage哪首歌最短？', 'intl', '合成较短曲', '87 秒'),
             ('taki 你说M团哪一首最短', 'jp', '合成较短曲', '87 秒'),
+            ('takim团最短的歌', 'jp', '合成较短曲', '87 秒'),
+            ('taki鸡团最短的歌', 'jp', '合成鸡团较短曲', '90 秒'),
         )
         for seq, (question, server, song, duration) in enumerate(cases, 1):
             with self.subTest(question=question):
@@ -3136,6 +3140,47 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts, [])
         self.assertEqual(plan['parts'][0]['business_status'], 'source_unavailable')
         self.assertEqual(plan['parts'][0]['text'], '合成来源暂不可用')
+        self.client.request.assert_not_awaited()
+
+    async def test_named_band_level_ranking_uses_published_levels_without_duration(self):
+        from ournotes_bot.domain.meta_query import MetaSnapshot, MetaSource
+        from ournotes_bot.sources.haneoka.song_metrics import normalize_song
+
+        bands = {'1': {'bandName': ['MyGO!!!!!']}, '2': {'bandName': ['Ave Mujica']}}
+
+        def song(key, title, band, hard, expert):
+            row = {'musicId': int(key), 'musicTitle': [title], 'bandIds': [band],
+                   'difficulty': [{'difficulty': 2}, {'difficulty': 3}]}
+            charts = {str(number): {'chart': {'metaStatus': 'available', 'r': level, 'displayLevel': level}}
+                      for number, level in ((2, hard), (3, expert)) if level is not None}
+            return normalize_song(key, row, charts, bands, 'jp', 'fixture-release')
+
+        songs = (
+            song('100001', '其他乐队更难的曲', 1, 27, 30),
+            song('100040', '最高专家谱面', 2, 22, 28.5),
+            song('100092', '最高困难谱面', 2, 24, 26),
+        )
+        missing_expert = song('100090', '专家等级缺失', 2, 20, None)
+        self.assertIsNone(missing_expert.max_level)
+        cases = (
+            ('takimujica难度最高的歌', songs, '最高专家谱面', '最高谱面等级 EXPERT 28.5', 'success'),
+            ('taki鸡团 HARD 难度最高的歌', songs, '最高困难谱面', '等级 24', 'success'),
+            ('taki鸡团难度最高的歌', songs + (missing_expert,), '最高专家谱面', '缺失：最高谱面等级 1', 'partial'),
+        )
+        for seq, (question, rows, title, detail, status) in enumerate(cases, 1):
+            with self.subTest(question=question):
+                self.repo.song_metrics.current = Mock(return_value=MetaSnapshot(
+                    MetaSource('jp', 'fixture-release', 'fixture-source', self.now), rows))
+                plan, attempts = await self.prepare_native(question, seq=seq)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(attempts, [])
+                self.repo.song_metrics.current.assert_called_once_with('jp')
+                part = plan['parts'][0]
+                self.assertEqual(part['business_status'], status)
+                self.assertIn(title, part['text'])
+                self.assertIn(detail, part['text'])
+                self.assertNotIn('其他乐队更难的曲', part['text'])
         self.client.request.assert_not_awaited()
 
     async def test_named_band_chat_with_a_non_song_superlative_still_uses_chat(self):
@@ -4628,9 +4673,9 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
     def test_entry_rules_and_chat_ending(self):
         from ournotes_bot.application import replies
         from ournotes_bot.natural_query.query_agent import is_ai_request
-        for text in ('立希，今天好累','TAKI 你好','taki你在吗'):
+        for text in ('立希，今天好累','TAKI 你好','taki你在吗','takim团最短的歌','takimujica难度最高的歌'):
             self.assertTrue(replies.named_chat(text),text)
-        for text in ('takip','/other 立希','/查卡 立希','查卡 立希','/查 立希的卡'):
+        for text in ('takip','Takina哪首歌最短','takimujica今天聊点什么','/other 立希','/查卡 立希','查卡 立希','/查 立希的卡'):
             self.assertFalse(replies.named_chat(text),text)
         self.assertTrue(is_ai_request('／查 蓝色歌曲'))
         self.assertFalse(is_ai_request('/查卡 947'))

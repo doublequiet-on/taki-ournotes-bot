@@ -12,6 +12,9 @@ from .entity_lexicon import band_aliases, band_name_variants
 
 
 NOTE = r'(?<![a-z0-9_])note(?![a-z0-9_])'
+HIGHEST_LEVEL = r'(?:[难難]度\s*最高|最高\s*[难難]度|等[级級]\s*最高|最[难難])'
+HIGHEST_LEVEL_RANKING = (rf'哪一?首.*{HIGHEST_LEVEL}'
+                         rf'|{HIGHEST_LEVEL}\s*的?\s*(?:是\s*)?(?:哪一?首|歌|谱面|前\s*(?:\d+|[一二两三四五六七八九十]+)首)')
 GAME_PREFIX = (r'^(?:我们\s*(?:的\s*)?)?(?:(?:bang\s+dream\s*!?\s*)?our\s*notes?|on)(?![a-z0-9_])'
                r'\s*(?:里面|里|中)?[\s,:]*')
 
@@ -24,7 +27,7 @@ def parse_meta_question(question, repository):
     # Card skill durations are not song timing; preserve their established route.
     if re.search(r'成员卡|角色卡|卡牌|留影卡|支援卡|号卡|技能|(?<![a-z])(?:cards?|snap|support)(?![a-z])', text):
         return None
-    if not re.search(rf'最短|最长|时长|時間|秒|nps|bpm|密度|{NOTE}.*(?:最多|最少|至少|至多|[<>])|(?:最多|最少).*{NOTE}|按.*(?:等级|音符)|谱面指标', text):
+    if not re.search(rf'最短|最长|{HIGHEST_LEVEL_RANKING}|时长|時間|秒|nps|bpm|密度|{NOTE}.*(?:最多|最少|至少|至多|[<>])|(?:最多|最少).*{NOTE}|按.*(?:等级|音符)|谱面指标', text):
         return None
     if re.search(r'音频|音源|结算|效率|得分|预测|配队|估计|定数', text):
         raise MetaError('unsupported_field', '这里支持谱面末判定时长、等级、Note 数、NPS 和 BPM；不支持该指标。')
@@ -84,6 +87,7 @@ def parse_meta_question(question, repository):
         raise MetaError('invalid_argument', '请只指定一个结果数量。')
     limit = count(limits[0]) if limits else None
     sort_patterns = ((r'最短', 'duration_seconds', 'asc'), (r'最长', 'duration_seconds', 'desc'),
+        (HIGHEST_LEVEL, 'level' if difficulty else 'max_level', 'desc'),
         (rf'(?:{NOTE}\s*数?|音符数?)\s*(?:最多|最高)', 'notes', 'desc'),
         (rf'(?:{NOTE}\s*数?|音符数?)\s*(?:最少|最低)', 'notes', 'asc'),
         (r'(?:nps|密度)(?:最高|最大)', 'nps', 'desc'), (r'(?:nps|密度)(?:最低|最小)', 'nps', 'asc'),
@@ -137,16 +141,19 @@ def parse_meta_question(question, repository):
         difficulty=difficulty, filters=tuple(filters), order_by=tuple(order), limit=limit if limit is not None else (1 if order else 10))
 
 
-def parse_band_duration_question(question, repository):
-    """Recognize a complete, single-song duration ranking in ordinary chat."""
-    if not re.search(r'最短|最长', question) or not re.search(r'歌|谱面|时长|哪一?首', question):
+def parse_band_ranking_question(question):
+    """Recognize a complete, single-song ranking in ordinary chat."""
+    text = unicodedata.normalize('NFKC', question).casefold().strip()
+    if not re.search(rf'最短|最长|{HIGHEST_LEVEL}', text) or not re.search(r'歌|谱面|时长|哪一?首', text):
         return None
+    # A joined address is valid only when the remainder forms a complete band ranking.
+    text = re.sub(r'^taki(?=[a-z0-9_])', '', text)
     try:
-        spec = parse_meta_question(question, repository)
+        spec = parse_meta_question(text, None)
     except MetaError:
         return None
     if (spec is not None and len(spec.band_ids) == 1 and spec.limit == 1
-            and len(spec.order_by) == 2 and spec.order_by[0].field == 'duration_seconds'):
+            and len(spec.order_by) == 2 and spec.order_by[0].field in ('duration_seconds', 'level', 'max_level')):
         return spec
     return None
 
@@ -154,9 +161,13 @@ def parse_band_duration_question(question, repository):
 def select_meta(spec, snapshot):
     candidates, missing = [], Counter()
     eligible = complete = unknown = 0
-    required = set(MetaResult(spec, 'ok').fields) | {o.field for o in spec.order_by}
+    ranked_fields = {order.field for order in spec.order_by if order.field != 'song_id'}
+    required = ranked_fields
+    if not ranked_fields.intersection(('level', 'max_level')):
+        required = ranked_fields | set(MetaResult(spec, 'ok').fields)
     for song in snapshot.songs:
-        values = {'song_id':song.song_id, 'band_ids':song.band_ids, 'duration_seconds':song.duration_seconds}
+        values = {'song_id':song.song_id, 'band_ids':song.band_ids, 'duration_seconds':song.duration_seconds,
+                  'max_level':song.max_level}
         if spec.difficulty:
             values.update(song.charts[DIFFICULTIES.index(spec.difficulty)])
         pending = set()

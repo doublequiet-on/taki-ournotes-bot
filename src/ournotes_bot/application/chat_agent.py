@@ -28,7 +28,7 @@ from ..natural_query.query_validation import EntityEvidence
 from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
-from ..query.song_metrics import execute_meta, parse_band_duration_question
+from ..query.song_metrics import execute_meta, parse_band_ranking_question
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query
 from ..sources.errors import ChartDataError
 from ..data import DataError
@@ -1295,10 +1295,10 @@ class ChatAgent:
         intent = activity_time_intent(question)
         if intent.standalone:
             return intent, None
-        return None, parse_band_duration_question(question, self.runtime.backend.repository)
+        return None, parse_band_ranking_question(question)
 
-    async def run(self,work,question,user,group,deadline,*,local_activity=None,local_duration=None):
-        standalone = local_activity is not None or local_duration is not None
+    async def run(self,work,question,user,group,deadline,*,local_activity=None,local_ranking=None):
+        standalone = local_activity is not None or local_ranking is not None
         meta_question=question
         runtime=self.runtime
         work.addressed_context_sources = ()
@@ -1364,7 +1364,7 @@ class ChatAgent:
                 scope_terms.extend('版本 '+version for version in versions)
             if scope_terms:
                 meta_question = user_question = ' '.join((*scope_terms,user_question))
-        route = ('activity_time' if local_activity else 'song_duration' if local_duration else
+        route = ('activity_time' if local_activity else 'song_ranking' if local_ranking else
                  explicit_evidence_route(user_question) if explicit_text else proactive_evidence)
         if explicit_text and route=='story_clarify' and context_request.reference and not quote_images and request.quote_hint!='image':
             reference_id = context_request.reference['message_id']
@@ -1920,10 +1920,10 @@ class ChatAgent:
             runtime.check(work,deadline,leases)
             return PreparedReply(text,business_status='success',evidence=leases,
                                  evidence_deadline=work.content_deadline if leases else None)
-        if local_duration is not None:
+        if local_ranking is not None:
             repository = await runtime.current_repository()
             runtime.check(work, deadline, leases)
-            result = await runtime.backend.gate.run(execute_meta, local_duration, repository)
+            result = await runtime.backend.gate.run(execute_meta, local_ranking, repository)
             runtime.check(work, deadline, leases)
             if isinstance(result, PreparedReply):
                 return result

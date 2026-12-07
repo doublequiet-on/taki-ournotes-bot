@@ -513,6 +513,9 @@ class QueryRefactorTests(unittest.TestCase):
         from ournotes_bot.query.song_metrics import parse_meta_question
         self.assertEqual(parse_meta_question('请问母鸡卡最短的歌是哪首',self.repo).band_ids,(2,))
         self.assertIsNone(parse_meta_question('四星5秒技能的成员卡',self.repo))
+        self.assertIsNone(parse_meta_question('这首歌的最高难度是多少',self.repo))
+        ranking = parse_meta_question('鸡团哪一首歌难度最高', self.repo)
+        self.assertEqual(ranking.order_by[0], MetaOrder('max_level', 'desc'))
         for question in ('家团最短的0首', '最短的前51首', '韩服最短的歌', '家团最短但红色的歌', 'NPS最高的歌'):
             with self.subTest(question=question), self.assertRaises(MetaError):
                 parse_meta_question(question,self.repo)

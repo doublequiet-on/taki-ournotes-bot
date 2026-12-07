@@ -480,10 +480,10 @@ class ModelRuntime:
                 if work.proactive is not None:
                     require(work.active,'proactive_stale')
                 work.model_started_at=time.monotonic()
-                local_activity, local_duration = self.agent.standalone_facts(work, question)
-                if local_activity is not None or local_duration is not None:
+                local_activity, local_ranking = self.agent.standalone_facts(work, question)
+                if local_activity is not None or local_ranking is not None:
                     return await self.agent.run(work, question, user, group, deadline,
-                                                local_activity=local_activity, local_duration=local_duration)
+                                                local_activity=local_activity, local_ranking=local_ranking)
                 return await self.routed(work,lambda end:self.agent.run(work,question,user,group,end),deadline)
             execution_seconds, _ = self.agent.turn_timing(work)
             seconds=min(execution_seconds,work.content_deadline-time.monotonic(),
