@@ -48,6 +48,19 @@
     },
     {
       "kind": "band",
+      "alias": "mujica",
+      "target": "Ave Mujica",
+      "status": "accepted",
+      "language": "en",
+      "evidence_kind": "official",
+      "sources": [
+        "https://haneoka.org/intl/en/stories/mujica_002_1_05/story/"
+      ],
+      "accessed": "2026-12-08",
+      "reason": "国际服乐队剧情以 Mujica 简称 Ave Mujica，日服公开歌曲目录可核对乐队全名和关联曲目。"
+    },
+    {
+      "kind": "band",
       "alias": "梦团",
       "target": "梦限大MewType",
       "status": "legacy_pending",
