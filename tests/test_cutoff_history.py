@@ -1,6 +1,7 @@
 """History integrity, resource limits, restarts and runtime-only sampling."""
 import asyncio
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -13,6 +14,7 @@ from unittest.mock import Mock, patch
 
 from ournotes_bot.sources.cutoff_history import CutoffHistory
 from ournotes_bot.sources.cutoff_sampler import HistorySampler
+from ournotes_bot.sources.cutoff_score_projection import score_projector
 from ournotes_bot.sources.moenotes_events import BoardSnapshot, EventSong, EventSnapshot, EventCutoffRepository
 from test_event_cutoffs import PublicFixture
 
@@ -47,6 +49,36 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(len(stored), 100)
             columns = {r[1] for r in db.execute("PRAGMA table_info(observations)")}
             self.assertFalse(columns & {"players", "user_id", "name", "deck"})
+
+    def test_native_and_python_observation_contract_agree(self):
+        native = os.environ.get("OURNOTES_CUTOFF_TEST_LIBRARY")
+        if not native:
+            self.skipTest("native library is built by the Cutoff Rust checks")
+        ranks = (3, 1, 3, 100)
+        self.store.record(self.evt, board(self.evt, scores=(0, None, 17)))
+        self.store.record(self.evt, board(self.evt, NOW + 1200000, (1, 2**130, 9)))
+        self.store.record(self.evt, board(self.evt, NOW + 1500000, (8, 3, 12)))
+
+        def read():
+            return self.store.read(self.evt, self.evt.songs[0], ranks)
+
+        with patch.dict(os.environ, {"OURNOTES_CUTOFF_NATIVE_LIBRARY": native}):
+            project = score_projector(ranks)
+            self.assertIsNotNone(project)
+            self.assertEqual(project(("[0,null,17]",)), [(17, 0, 17, None)])
+            self.assertIsNone(project((f"[1,{2**130},9]",)))
+            for encoded in (f"[1,{2**130},9]", "[1,2,9]", "[1,2,]"):
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute("UPDATE observations SET scores=? WHERE source_ms=?", (encoded, NOW + 1200000))
+                with patch.dict(os.environ, {"OURNOTES_CUTOFF_NATIVE_LIBRARY": ""}):
+                    expected = read()
+                self.assertEqual(read(), expected)
+                if encoded == "[1,2,9]":
+                    self.assertTrue(expected.points[1].break_before)
+                    self.assertEqual(expected.points[1].scores, (9, 1, 9, None))
+                elif encoded == "[1,2,]":
+                    self.assertFalse(expected.points)
+                    self.assertEqual(self.store.last_error, "storage_error")
 
     def test_dedup_flat_new_time_and_restart(self):
         b = board(self.evt)
