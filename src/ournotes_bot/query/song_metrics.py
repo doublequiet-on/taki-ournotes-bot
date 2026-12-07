@@ -31,7 +31,7 @@ def parse_meta_question(question, repository):
     if re.search(r'台服|港服|韩服|美服|欧服|(?<![a-z])(?:hk|tw|kr|en)(?![a-z])', text):
         raise MetaError('invalid_argument', '歌曲指标按资源区服查询，请指定日服 jp 或国际服 intl。')
     # Scope and address words are accepted only as a question prefix.
-    text = re.sub(r'^(?:(?:请问|请|帮我|查一下|查询|找出|找一下|看看|taki(?![a-z0-9_])|立希)[\s,:]*)+', '', text)
+    text = re.sub(r'^(?:(?:请问|请|帮我|查一下|查询|找出|找一下|看看|你说|taki(?![a-z0-9_])|立希)[\s,:]*)+', '', text)
     text, game_prefix = re.subn(GAME_PREFIX, '', text)
     text = re.sub(r'^当前\s*(?=日服|国际服|國際服|jp(?![a-z])|intl(?![a-z]))', '', text)
     servers = []
@@ -122,7 +122,7 @@ def parse_meta_question(question, repository):
             filters.append(MetaFilter('level','gte' if match[2]=='以上' else 'lte',float(match[1])))
         text = re.sub(pattern, ' ', text)
     if limit is None:
-        match = re.search(r'(\d+|[一二两三四五六七八九十]+)\s*首', text)
+        match = re.search(r'(?<!哪)(\d+|[一二两三四五六七八九十]+)\s*首', text)
         if match:
             limit = count(match[1]);text = text[:match.start()] + ' ' + text[match.end():]
     # A metric-only detail still requires an explicit difficulty for chart metrics.
@@ -130,11 +130,25 @@ def parse_meta_question(question, repository):
     if mentioned - {'duration_seconds'} and not difficulty:
         raise MetaError('invalid_argument', '请指定难度：EASY / NORMAL / HARD / EXPERT（EZ / NM / HD / EX）。')
     text = re.sub('|'.join(labels), ' ', text)
-    text = re.sub(r'请问|帮我|查一下|查询|找出|显示|告诉我|有哪些|是哪一首|是哪首|哪首|哪些|歌曲|谱面指标|谱面|乐队|难度|排序|全部|所有|的|歌|是|多少|和|、|[,，?？。!！\s]', '', text)
+    text = re.sub(r'请问|帮我|查一下|查询|找出|显示|告诉我|有哪些|是哪一首|是哪首|哪一?首|哪些|歌曲|谱面指标|谱面|乐队|难度|排序|全部|所有|的|歌|是|多少|和|、|[,，?？。!！\s]', '', text)
     if text:
         raise MetaError('invalid_argument', f'尚不能确认条件“{text[:40]}”。例：家团 EX 27级以上最短的前3首。')
     return MetaQuerySpec(resource_server=servers[0] if servers else 'jp', band_ids=tuple(sorted(set(bands))),
         difficulty=difficulty, filters=tuple(filters), order_by=tuple(order), limit=limit if limit is not None else (1 if order else 10))
+
+
+def parse_band_duration_question(question, repository):
+    """Recognize a complete, single-song duration ranking in ordinary chat."""
+    if not re.search(r'最短|最长', question) or not re.search(r'歌|谱面|时长|哪一?首', question):
+        return None
+    try:
+        spec = parse_meta_question(question, repository)
+    except MetaError:
+        return None
+    if (spec is not None and len(spec.band_ids) == 1 and spec.limit == 1
+            and len(spec.order_by) == 2 and spec.order_by[0].field == 'duration_seconds'):
+        return spec
+    return None
 
 
 def select_meta(spec, snapshot):

@@ -3095,6 +3095,57 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.domain.model_calls import AttemptResult,Usage
         return AttemptResult('ok',Usage(10,0,2,None,12,'known'),calls,text,output_items=items)
 
+    async def test_named_band_duration_ranking_reads_the_scoped_song_metrics(self):
+        from ournotes_bot.domain.meta_query import MetaError, MetaSnapshot, MetaSong, MetaSource
+
+        rows = (
+            MetaSong('100001', '其他乐队更短的曲', (1,), 'MyGO!!!!!', '', 25, ((), (), (), ())),
+            MetaSong('100069', '合成较长曲', (4,), 'millsage', '', 117, ((), (), (), ())),
+            MetaSong('100075', '合成较短曲', (4,), 'millsage', '', 87, ((), (), (), ())),
+            MetaSong('100091', '乐队未知的曲', None, '未知', '', 20, ((), (), (), ())),
+        )
+
+        def read(server):
+            return MetaSnapshot(MetaSource(server, 'fixture-release', 'fixture-source', self.now), rows)
+
+        self.repo.song_metrics.current = Mock(side_effect=read)
+        cases = (
+            ('taki你说m团哪首歌最短', 'jp', '合成较短曲', '87 秒'),
+            ('taki你说millsage哪首歌最长', 'jp', '合成较长曲', '117 秒'),
+            ('taki，你说国际服millsage哪首歌最短？', 'intl', '合成较短曲', '87 秒'),
+            ('taki 你说M团哪一首最短', 'jp', '合成较短曲', '87 秒'),
+        )
+        for seq, (question, server, song, duration) in enumerate(cases, 1):
+            with self.subTest(question=question):
+                self.repo.song_metrics.current.reset_mock()
+                plan, attempts = await self.prepare_native(question, seq=seq)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(attempts, [])
+                self.repo.song_metrics.current.assert_called_once_with(server)
+                part = plan['parts'][0]
+                self.assertEqual(part['business_status'], 'partial')
+                self.assertIn(song, part['text'])
+                self.assertIn(duration, part['text'])
+                self.assertIn('已知数据中', part['text'])
+                self.assertIn(f'Haneoka · {server} · fixture-release', part['text'])
+                self.assertNotIn('其他乐队更短的曲', part['text'])
+
+        self.repo.song_metrics.current.side_effect = MetaError('source_unavailable', '合成来源暂不可用')
+        plan, attempts = await self.prepare_native('taki你说茉团哪首歌最短', seq=len(cases) + 1)
+        self.assertEqual(attempts, [])
+        self.assertEqual(plan['parts'][0]['business_status'], 'source_unavailable')
+        self.assertEqual(plan['parts'][0]['text'], '合成来源暂不可用')
+        self.client.request.assert_not_awaited()
+
+    async def test_named_band_chat_with_a_non_song_superlative_still_uses_chat(self):
+        self.repo.song_metrics.current = Mock(side_effect=AssertionError('not a song ranking'))
+        self.client.request.return_value = self.result('你说的是哪个时期的造型？')
+        plan, attempts = await self.prepare_native('taki你说m团谁的头发最短')
+        self.assertTrue(attempts)
+        self.assertIn('造型', plan['parts'][0]['text'])
+        self.repo.song_metrics.current.assert_not_called()
+
     async def test_named_quoted_notice_deadline_reads_body_before_reply(self):
         from datetime import datetime, timezone
         from urllib.parse import parse_qs, urlsplit
