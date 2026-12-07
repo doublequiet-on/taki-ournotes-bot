@@ -89,6 +89,46 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(repository.cache_state, "stale")
         self.assertEqual(len(repository.songs), len(self.saved["documents"]["jp"]["songs"]))
 
+    def test_cold_public_cache_validates_once_with_zero_derived_budget(self):
+        self.repo.load(refresh=True)
+        for age, state in ((0, "cached"), (self.repo.ttl + 1, "stale")):
+            with self.subTest(state=state):
+                offline = Mock(side_effect=AssertionError("startup made a public request"))
+                cold = source.CatalogRepository(
+                    self.path, clock=lambda: self.now + age, fetch=offline, derived_cache_bytes=0,
+                )
+                with patch.object(source, "validate", wraps=source.validate) as validate:
+                    records, metadata, info = cold.load_with_info(prefer_public_cache=True)
+                validate.assert_called_once()
+                offline.assert_not_called()
+                expected = source.validate(self.repo.saved, self.now + age, stale=state == "stale")
+                self.assertEqual((records, info), (expected[0], expected.info))
+                self.assertEqual(cold.state, state)
+                self.assertIsNotNone(metadata["last_successful_sync_at"])
+                self.assertEqual(cold.cache_metrics()["retained_bytes"], 0)
+
+    def test_song_name_index_stays_with_the_captured_catalog(self):
+        from ournotes_bot.commands import resolve_command
+
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        previous = bot.capture_query_view()
+        song = previous.songs[0]
+        query = f"/查曲 {song.title}"
+        self.assertEqual(resolve_command(query, previous).songs[0].id, song.id)
+        self.assertIs(previous.song_name_index.exact[str(song.id)][0], song)
+
+        new_title = "Published replacement song title"
+        for server in ("jp", "intl"):
+            self.saved["documents"][server]["songs"][str(song.id)]["musicTitle"] = [new_title, "", "", "", ""]
+        bot.load(refresh=True)
+        current = bot.capture_query_view()
+        self.assertEqual(previous.metadata["data_version"], current.metadata["data_version"])
+        self.assertIsNot(previous.song_name_index, current.song_name_index)
+        self.assertEqual(resolve_command(query, previous).songs[0].title, song.title)
+        self.assertEqual(resolve_command(f"/查曲 {new_title}", current).songs[0].title, new_title)
+        self.assertNotEqual(resolve_command(query, current).songs, (song,))
+
     def test_current_cache_reuses_verified_conversion_and_bounds_shared_slot(self):
         self.repo.load(refresh=True)
         original_size = self.repo.cache_metrics()['retained_bytes']

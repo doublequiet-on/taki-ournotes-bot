@@ -245,6 +245,45 @@ class CatalogView:
     source_snapshot: dict | None = None
 
 
+@dataclass(frozen=True)
+class SongNames:
+    song: Song
+    titles: tuple[str, ...]
+    bands: tuple[str, ...] = ()
+    primary_band: str = ""
+    phonetic: str = ""
+
+    @classmethod
+    def from_song(cls, song, *, include_bands=True):
+        titles = tuple(dict.fromkeys(normalize(value) for value in (
+            song.title, *song.titles, *song.localized.get("title", {}).values()
+        )))
+        if not include_bands:
+            return cls(song, titles)
+        primary = normalize(song.band)
+        bands = (primary, *(normalize(value) for value in song.localized.get("band", {}).values()))
+        phonetic = normalize(roman_to_hiragana(song.localized.get("title", {}).get("en", "")))
+        return cls(song, titles, bands, primary, phonetic)
+
+
+@dataclass(frozen=True, init=False)
+class SongNameIndex:
+    '''Normalized song names and IDs from one Catalog publication.'''
+    rows: tuple[SongNames, ...]
+    exact: dict[str, tuple[Song, ...]]
+    band_names: frozenset[str]
+
+    def __init__(self, songs):
+        rows = tuple(map(SongNames.from_song, songs))
+        exact = {}
+        for row in rows:
+            for name in {*row.titles, str(row.song.id)}:
+                exact.setdefault(name, []).append(row.song)
+        object.__setattr__(self, "rows", rows)
+        object.__setattr__(self, "exact", {name: tuple(items) for name, items in exact.items()})
+        object.__setattr__(self, "band_names", frozenset(name for row in rows for name in row.bands))
+
+
 class SongRepository:
     CACHE_SCHEMA = 4
 
@@ -453,6 +492,13 @@ class SongRepository:
                 self.last_successful_sync_at = metadata["last_successful_sync_at"]
                 self._detail_cards.clear()
                 self._detail_support_cards.clear()
+
+    @property
+    def song_name_index(self):
+        publication = self._records_publication
+        if publication is not None and publication[0] is self.songs:
+            return getattr(publication, "song_name_index", None)
+        return None
 
     def capture_catalog(self) -> CatalogView:
         """Capture related Haneoka publication fields without source I/O.

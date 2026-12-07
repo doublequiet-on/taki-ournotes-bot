@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass, fields, is_dataclass
 from urllib.parse import urlencode
 
-from ...data import DataError
+from ...data import DataError, SongNameIndex
 from .catalog_access import check_access
 from .catalog_records import convert, integer
 from .info_catalog import convert_info
@@ -71,6 +71,7 @@ class CatalogRecords(tuple):
         for collection in records:
             digest.update(repr(collection).encode("utf-8"))
         result.fingerprint = digest.hexdigest()
+        result.song_name_index = SongNameIndex(result[0])
         return result
 
 
@@ -284,15 +285,29 @@ class CatalogRepository:
                     "hits": self._derived_hits, "builds": self._derived_builds,
                     "bypasses": self._derived_bypasses}
 
-    def _read(self):
+    def _read_envelope(self):
         if self.path.stat().st_size > MAX_BYTES:
             raise ValueError("Catalog cache size limit")
         envelope = decode_json(self.path.read_bytes())
         saved = envelope["snapshot"]
         if hashlib.sha256(encoded(saved)).hexdigest() != envelope["sha256"]:
             raise ValueError("Catalog cache checksum mismatch")
+        return saved
+
+    def _read(self):
+        saved = self._read_envelope()
         validate(saved, self.clock())
         return saved
+
+    def _restore_publication(self):
+        try:
+            saved = self._read_envelope()
+            stale = self.state == "stale" or not 0 <= self.clock() - saved["fetched_at"] < self.ttl
+            publication, _ = self._new_publication(saved, stale=stale)
+        except ERRORS:
+            return None
+        self.saved, self.saved_publication = saved, publication
+        return publication
 
     def _read_public_snapshot(self):
         try:
@@ -586,11 +601,7 @@ class CatalogRepository:
 
     def load(self, refresh=False, *, prefer_public_cache=False):
         with self.lock:
-            if self.saved is None:
-                try:
-                    self.saved = self._read()
-                except ERRORS:
-                    pass
+            restored = self._restore_publication() if self.saved is None else None
             if not self._durable_initialized:
                 if self.saved is not None:
                     self._durable_summary = self.saved.get("change_summary")
@@ -602,11 +613,15 @@ class CatalogRepository:
             if not refresh and self.saved and (public_start or (self._access_checked and fresh)):
                 stale = self.state == "stale" or not fresh
                 result = self._saved_result(stale=stale)
+                if restored is not None:
+                    self._limit_derived(restored)
                 if stale:
                     self.state = "stale"
                 if self.state not in {"unsaved", "stale"}:
                     self.state = "cached"
                 return self._publication(result)
+            if restored is not None:
+                self._limit_derived(restored)
             try:
                 access = None if public_start else self._access()
                 publication, result, view = self._collect_visible(access, summarize=True)
