@@ -58,12 +58,20 @@
       "sha256": "f4b8a34d1f838fe411540cb7c97b1c384ac9738a876c4104500bc42508b2312a"
     },
     "FormationSupportCardOutline.png": {
-      "url": "https://haneoka.org/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/FormationSupportCardOutline--Sprite--3259072604590696245.png?release=r-c7a12eb078c437aee966",
-      "sha256": "94add57e04d1026ea4d78983cb36f9d7eb74f7c219c466db8f942d502c4f8256"
+      "url": "https://haneoka.org/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/FormationSupportCardOutline--Sprite--3259072604590696245.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "2d4cf7392d93df88f6481d405103288c35e4395ade888a7bd58e99cb336d84da",
+      "size": [
+        26,
+        26
+      ]
     },
     "FrameSquare_6px.png": {
-      "url": "https://haneoka.org/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/FrameSquare_6px--Sprite--7533066405191909566.png?release=r-c7a12eb078c437aee966",
-      "sha256": "724e70afd1593d8cecf7ebac5bb574d92c0064c200da03a72eac21c24d87370f"
+      "url": "https://haneoka.org/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/FrameSquare_6px--Sprite--7533066405191909566.png?release=r-8ad25d408b6ffea08ac9",
+      "pixels": "51fedc98a9c0b7411800aa496628e2515e5b5d506c1fb599ad1e18be31dbd49f",
+      "size": [
+        18,
+        18
+      ]
     },
     "card-63.png": {
       "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/63/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
