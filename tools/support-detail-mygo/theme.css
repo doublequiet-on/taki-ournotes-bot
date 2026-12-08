@@ -1,0 +1,129 @@
+@font-face {font-family:"MyGO Lyrics";src:url("assets/mygo-lyric-regular.ttf");font-weight:100 499}
+@font-face {font-family:"MyGO Lyrics";src:url("assets/mygo-lyric-medium.ttf");font-weight:500 900}
+@font-face {font-family:"MyGO Figures";src:url("assets/mygo-stat-regular.ttf");font-weight:100 499}
+@font-face {font-family:"MyGO Figures";src:url("assets/mygo-stat-medium.ttf");font-weight:500 900}
+* {box-sizing:border-box}
+:root {--ink:#244555;--blue:#315d73;--muted:#526b73;--rule:#91a8a9;--read:"MyGO Lyrics",sans-serif;
+  font:22px/1.38 var(--read);color:var(--ink);font-synthesis:none;background:#e4edee}
+body,figure,h1,h2,h3,p,dl,dt,dd,table {margin:0}
+main {position:relative;display:grid;grid-template-columns:1fr 1fr;width:1160px;isolation:isolate;overflow:hidden;
+  background:#e9eeea;border:1px solid #b1c4c3}
+.leaf {min-width:0;position:relative}
+.left {display:flex;flex-direction:column;padding:23px 27px 19px 25px;isolation:isolate;
+  background:linear-gradient(90deg,transparent 95%,#a0b1ae42 99%,#6a81844a),
+             linear-gradient(119deg,#d9e7e8 0,#eff3ec 46%,#e6edeb 92%)}
+.left::before {content:"";position:absolute;z-index:-1;inset:0 0 auto 0;height:220px;background:url("assets/mygo-ink-wash.svg") left top/100% auto no-repeat;opacity:.44}
+.left::after {content:"";display:block;flex:1;min-height:204px;margin-top:4px;
+  background:url("assets/mygo-watercolor-umbrella.png") left 4px bottom -20px/90% auto no-repeat,url("assets/mygo-notebook-rule.svg#lines") left top/100% 88px repeat-y}
+.right {display:flex;flex-direction:column;padding:22px 24px 19px 25px;isolation:isolate;
+  background:linear-gradient(90deg,#566e7438 0,#9eb0af28 6px,transparent 23px),
+             linear-gradient(129deg,#fcfbf2 6%,#f6f8f1 48%,#e5eff0)}
+.right::after {content:"";align-self:flex-end;flex:none;width:198px;aspect-ratio:3;
+  margin-top:auto;padding-top:16px;box-sizing:content-box;
+  background:url("assets/mygo-pebble-study.svg") right bottom/100% auto no-repeat}
+.member-heading {display:flex;align-items:center;gap:13px;min-height:45px;margin:0 0 12px}
+.wordmark {width:108px;height:45px;object-fit:contain}
+.names {flex:1;min-width:0;font-size:24px;line-height:1.25}
+.names span {display:inline-block}
+.card-id,.relation-id,.grade,.skill-range,td,.reading {font-family:"MyGO Figures","MyGO Lyrics",sans-serif;font-variant-numeric:tabular-nums}
+.card-id {align-self:center;font-size:21px;white-space:nowrap;color:var(--muted)}
+.photo-mount {padding:5px;background:#fbfbf3;box-shadow:.8px 1.3px 1px #43595d66,1.5px 3px 5px #5a6d6e52}
+.art {position:relative;aspect-ratio:16/9}
+.art img {position:absolute;display:block}
+.scene {inset:1.75%;width:96.5%;height:96.5%;object-fit:contain}
+.frame {inset:0;width:100%;height:100%}
+.attr {top:5px;left:5px;width:34px}
+.emblem {top:5px;right:5px;width:32px}
+.rarity {bottom:5px;right:6px;width:47px}
+.print-title {padding:15px 1px 7px}
+h1 {font:500 47px/1.18 var(--read);letter-spacing:.01em;color:#183948;text-wrap:pretty}
+.print-title [lang="ja"] {font:400 22px/1.3 var(--read);color:var(--muted);margin-top:4px}
+.meta {display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:21px;color:var(--muted);
+  padding:5px 2px 12px}
+.traits {display:inline-flex;align-items:baseline;gap:.45em}
+.level-sheet {padding:12px 8px 2px;
+  background:url("assets/mygo-notebook-rule.svg") center top/100% 100% no-repeat}
+h2 {font:500 27px/1.25 var(--read)}
+.base-block h2,.growth h2 {padding:0 2px 6px}
+table {width:100%;border-collapse:collapse;color:var(--ink);text-align:right;line-height:1.3}
+th {font-weight:500;color:var(--muted);font-size:20px}
+td {font-size:23px}
+td,th {padding:5px 4px;white-space:nowrap}
+td:first-child,th:first-child {text-align:left}
+thead,tr:first-child:has(th) {border-bottom:1px solid #8fa7aa}
+.stats :is(td,th):nth-child(2) {color:#8c4354}
+.stats :is(td,th):nth-child(3) {color:#326b87}
+.stats :is(td,th):nth-child(4) {color:#756126}
+.stats tbody tr:last-child td,.levels td:last-child {font-weight:550}
+.growth {margin-top:10px;padding-top:10px;border-top:1px solid #9bb1b1}
+.growth .levels {margin-bottom:5px}
+.growth td:first-child,.event-readings td:first-child {font-family:var(--read);font-size:20px}
+.skill-print {position:relative;container-type:inline-size}
+.sectionhead {margin:0 1px 6px;display:flex;align-items:center;justify-content:space-between}
+.sectionhead::after {content:"";width:66px;height:28px;background:url("assets/mygo-penguin-bandage.svg") center/contain no-repeat;transform:rotate(-5deg);opacity:.86}
+.skill-range {font-size:20px;margin-left:13px;font-weight:400;color:var(--muted)}
+article {position:relative;display:grid;grid-template-columns:47px minmax(0,1fr);gap:12px;
+  --score-width:356;--score-height:calc(100cqw * 38 / var(--score-width));
+  padding:calc(var(--score-height) + 3px) 13px 13px 11px;isolation:isolate}
+article + article {margin-top:9px}
+article::before {content:"";position:absolute;inset:0 0 auto;height:var(--score-height);
+  background:url("assets/mygo-support-staves.svg#live") left top/100% auto no-repeat}
+article[data-role="激奏支援"]::before {background-image:url("assets/mygo-support-staves.svg#rush")}
+article:first-of-type::before {background-image:url("assets/mygo-support-staves.svg#live-open")}
+article[data-role="激奏支援"]:first-of-type::before {background-image:url("assets/mygo-support-staves.svg#rush-open")}
+article::after {content:"";position:absolute;inset:calc(100cqw * 29.5 / var(--score-width)) 0 0;z-index:-1;
+  background:url("assets/mygo-score-frame.svg") center/100% 100% no-repeat}
+.filter-rail {display:flex;flex-direction:column;align-items:center;gap:5px}
+.icon {width:32px;height:32px;object-fit:contain}
+.role {font-size:19px;color:var(--muted);width:2em;text-align:center;line-height:1.17}
+.filter-body {min-width:0}
+h3 {font:500 24px/1.24 var(--read);color:#1c4256}
+h3 > span {font-size:19px;color:#516d74}
+.game-copy {font:400 21px/1.43 var(--read);margin:7px 0 8px;line-break:strict;overflow-wrap:break-word}
+.game-copy > span {display:block}
+.game-copy .clause {display:inline-block;max-width:100%;vertical-align:top}
+.game-copy b {font-weight:560;color:#163d51}
+.skill-print article:first-of-type .game-copy > span:last-child b:last-child {
+  position:relative;white-space:nowrap;
+}
+.skill-print article:first-of-type .game-copy > span:last-child b:last-child::after {
+  content:"";position:absolute;inset:-2px -4px -2px;
+  background:url("assets/mygo-pencil-marks.svg#ring") center/100% 100% no-repeat;pointer-events:none;
+}
+.lower-levels {display:grid;grid-template-columns:66px 1fr max-content;align-items:baseline;gap:8px;padding:3px 4px 0;border-top:1px solid #afbfbd86;font-size:20px}
+.lower-levels + .lower-levels {border:0}
+.grade {color:var(--muted);font-size:19px;white-space:nowrap}
+.reading {white-space:nowrap;color:#274c61}
+.reading b {font-weight:500}
+.relations {display:grid;gap:12px;margin-top:17px}
+.relations dt {font-size:24px;line-height:1.3;font-weight:500}
+.events {position:relative;isolation:isolate;padding:8px 13px 10px;filter:drop-shadow(.6px 1.1px .6px #5c62583c)}
+.events::before {content:"";position:absolute;inset:0;z-index:-1;clip-path:polygon(0 .7%,48% 0,100% .6%,99.7% 99.3%,80% 100%,57% 99%,24% 99.7%,.3% 99%);
+  background:linear-gradient(119deg,#f4efdc,#fbf8eb 57%,#f1efdf)}
+.events dd {position:relative}
+.event-line {position:absolute;top:-29px;right:1px;color:var(--muted);font-size:19px}
+.source {display:grid;grid-template-columns:36% minmax(0,1fr);gap:12px;align-items:center}
+.event .source {margin:9px 0 9px}
+.banner,.poolart {display:block;width:100%;aspect-ratio:7/3;object-fit:contain}
+.event .banner {padding:3px;background:#fffdf6;box-shadow:0 1px 3px #51605b65;transform:rotate(-1.2deg)}
+.event .source {position:relative}
+.event .source::after {content:"";position:absolute;left:12%;top:-5px;width:48px;height:10px;transform:rotate(3deg);background:#cbb77995}
+.targets {display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:6px;color:var(--muted)}
+.targets span {display:flex;align-items:center;gap:3px;font-size:19px}
+.game-mark {width:21px;height:21px;object-fit:contain}
+.scope {font-size:20px;margin-bottom:3px}
+.event-readings :is(td,th) {padding:3px 2px}
+.event-readings td {font-size:21px}
+.gachas dt {margin:0 1px 6px;display:flex;align-items:center;gap:14px}
+.gachas dt::after {content:"";height:1px;flex:1;background:#9aafb2}
+.gachas dd {position:relative;margin:0 2px;padding:8px 10px;isolation:isolate;
+  background:linear-gradient(110deg,#e0e8e5,#eef1eb 55%,#e1e9e6);
+  border-inline:1px solid #b7c7c5;box-shadow:0 1px 1px #526b691c}
+.gachas dd + dd {border-top:1px dashed #91aaa9}
+.gachas dd + dd::before,.gachas dd + dd::after {content:"";position:absolute;top:-4px;width:7px;height:7px;background:#eff3ee;border-radius:50%}
+.gachas dd + dd::before {left:-4px}.gachas dd + dd::after {right:-4px}
+.gachas .source {grid-template-columns:32% minmax(0,1fr);gap:14px}
+.gachas .relation-caption {min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px}
+.gachas h3 {width:100%;font-size:22px;text-wrap:pretty}
+.gachas .relation-id,.print-role {font-size:19px;color:var(--muted)}
+.gachas .relation-id {order:1}.gachas .print-role {order:2}

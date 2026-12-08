@@ -1,0 +1,181 @@
+{
+  "id": 75,
+  "bandId": 1,
+  "title": "突然袭击的入镜",
+  "originalTitle": "不意打ちのフレームイン",
+  "members": [
+    "长崎爽世",
+    "千早爱音"
+  ],
+  "category": "限定",
+  "startDate": "2026.10.28",
+  "art": "card-75-full.png",
+  "frame": "frame-SSR.png",
+  "attribute": {
+    "name": "琉金",
+    "image": "attr-Yellow.png"
+  },
+  "rarity": {
+    "name": "SSR",
+    "image": "RarityIconCenter_SSR.png"
+  },
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "stats": [
+    [
+      "Lv.1",
+      "11.79%",
+      "17.08%",
+      "12.60%"
+    ],
+    [
+      "Lv.90",
+      "29%",
+      "42%",
+      "31%"
+    ]
+  ],
+  "growth": [
+    [
+      "等级上限",
+      50,
+      60,
+      70,
+      80,
+      90
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "COMBO辅助（MyGO!!!!!加成）",
+      "icon": "icon_skill_judgement.png",
+      "description": "将BAD及以下判定转换为GOOD（最多6次）\n若为「MyGO!!!!!」成员，最多可触发12次",
+      "lowerLevels": [
+        {
+          "before": "通常",
+          "values": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "after": "次"
+        },
+        {
+          "before": "MyGO!!!!!成员",
+          "values": [
+            2,
+            4,
+            6,
+            8
+          ],
+          "after": "次"
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "LUCK抽选辅助（MyGO!!!!!加成）",
+      "icon": "icon_skill_luck_lottery.png",
+      "description": "LUCK激奏开始时有80%的概率发动，使抽选结果保底为LUCKY（最多1次）\n若为「MyGO!!!!!」成员\n结果保底为SUPER LUCKY",
+      "lowerLevels": [
+        {
+          "before": "发动概率",
+          "values": [
+            30,
+            40,
+            50,
+            60
+          ],
+          "after": "%"
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": 4,
+      "name": "A day～#HalloweenSnap～",
+      "scope": "活动道具掉落、本卡活动综合力",
+      "targets": [
+        {
+          "label": "属性",
+          "icons": [
+            {
+              "image": "attr-Blue.png",
+              "name": "绀碧"
+            },
+            {
+              "image": "attr-Green.png",
+              "name": "翡翠"
+            },
+            {
+              "image": "attr-Yellow.png",
+              "name": "琉金"
+            }
+          ]
+        },
+        {
+          "label": "乐队",
+          "icons": [
+            {
+              "image": "band_Icon_mygo.png",
+              "name": "MyGO!!!!!"
+            },
+            {
+              "image": "band-2-emblem.png",
+              "name": "Ave Mujica"
+            }
+          ]
+        }
+      ],
+      "banner": "event-4.png",
+      "bonuses": [
+        [
+          "合计",
+          "+60%",
+          "+70%",
+          "+80%",
+          "+90%",
+          "+100%"
+        ],
+        [
+          "其中专属",
+          "+30%",
+          "+35%",
+          "+40%",
+          "+45%",
+          "+50%"
+        ]
+      ]
+    }
+  ],
+  "gachas": [
+    {
+      "id": 16,
+      "name": "晦冥的夜行者们招募",
+      "role": "当期精选",
+      "banner": "gacha-16.png"
+    },
+    {
+      "id": 17,
+      "name": "万圣节 SSR必得券招募",
+      "role": "当期精选",
+      "banner": "gacha-17.png"
+    }
+  ]
+}
