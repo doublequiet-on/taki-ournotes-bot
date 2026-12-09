@@ -19,7 +19,7 @@ class CatalogAccess:
     token: str = field(repr=False)
 
     def fetcher(self):
-        return partial(authorized_get, token=self.token)
+        return partial(authorized_get, token=self.token, header_retry=True, retry_http_500=True)
 
 
 def read_token(path):

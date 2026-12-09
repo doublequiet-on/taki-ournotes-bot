@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from copy import deepcopy
+from functools import partial
 import json
 import logging
 import math
@@ -37,10 +38,34 @@ ENTITIES = {"songs": "musicId", "cards": "cardId", "support-cards": "supportCard
             "characters": "characterId", "bands": "bandId"}
 MAX_BYTES = 24_000_000
 DERIVED_CACHE_BYTES = 64 * 1024 * 1024
-# Download accounting also includes discovery indexes and batch envelopes which
-# are not retained in the snapshot. Keep the existing cache/rollback limit.
-MAX_DOWNLOAD_BYTES = 40_000_000
+# A complete public refresh also downloads visibility pages and batch envelopes.
+# The 2026-12-09 release pair needed over 42 MB on this path. Keep the separate
+# on-disk limit so earlier releases can still read the cache after rollback.
+MAX_DOWNLOAD_BYTES = 64_000_000
+# Event details can be much larger than ordinary collection entities.
+EVENT_BATCH_SIZE = 8
 ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError, OverflowError, AttributeError)
+
+
+def _failure_reason(exc):
+    """Keep upstream payloads, credential paths and request URLs out of logs."""
+    message = str(exc)
+    if re.fullmatch(r"Haneoka (?:resource )?HTTP [1-5][0-9]{2}", message):
+        return message
+    if message in {
+        "Catalog download budget",
+        "Catalog refresh deadline",
+        "Catalog cache size limit",
+        "Haneoka resource access was not verified",
+        "Haneoka response identity mismatch",
+        "Haneoka response is too large",
+        "Invalid Haneoka resource credential",
+    }:
+        return message
+    reason = type(exc).__name__
+    if exc.__cause__ is not None:
+        reason += "/" + type(exc.__cause__).__name__
+    return reason
 
 
 def encoded(value):
@@ -197,7 +222,7 @@ def added_since(previous, candidate):
 
 
 class CatalogRepository:
-    def __init__(self, path, ttl_hours=6, *, fetch=public_get, clock=time.time,
+    def __init__(self, path, ttl_hours=6, *, fetch=partial(public_get, retry_http_500=True), clock=time.time,
                  derived_cache_bytes=DERIVED_CACHE_BYTES, token_file=None):
         self.path, self.ttl = path, ttl_hours * 3600
         self.fetch, self.clock = fetch, clock
@@ -366,8 +391,8 @@ class CatalogRepository:
             return None
         try:
             return check_access(self.token_file)
-        except ERRORS:
-            logger.warning("Haneoka 授权不可用，读取公开目录")
+        except ERRORS as exc:
+            logger.warning("Haneoka 授权不可用，读取公开目录；reason=%s", _failure_reason(exc))
             return None
 
     def _discard_old_query_view(self, view):
@@ -386,8 +411,8 @@ class CatalogRepository:
         if access is not None:
             try:
                 return prepare(access.fetcher(), access.key)
-            except ERRORS:
-                logger.warning("Haneoka 授权目录刷新失败，读取公开目录")
+            except ERRORS as exc:
+                logger.warning("Haneoka 授权目录刷新失败，读取公开目录；reason=%s", _failure_reason(exc))
         return prepare(None, None)
 
     @public_http_scope()
@@ -413,6 +438,18 @@ class CatalogRepository:
             value = decode_json(raw)
             check_headers(headers, ident or identity(value, server))
             return value
+
+        def fetch_entities(server, resource, ident, ids, batch_size):
+            entities = {}
+            for offset in range(0, len(ids), batch_size):
+                requested = ids[offset:offset + batch_size]
+                batch = get(server, resource, ident, requested)
+                items = batch.get("items")
+                if (batch.get("missing") != [] or not isinstance(items, dict)
+                        or set(items) != set(requested)):
+                    raise ValueError("incomplete Catalog batch")
+                entities.update(items)
+            return entities
 
         for server in ("jp", "intl"):
             ident = identities[server] = identity(get(server, "release"), server)
@@ -445,14 +482,7 @@ class CatalogRepository:
                     # The shared snapshot's count describes its validated rows.
                     spec["count"] = len(rows)
                 if resource in {"songs", "cards", "support-cards"}:
-                    full, keys = {}, sorted(rows)
-                    for offset in range(0, len(keys), 100):
-                        requested = keys[offset:offset + 100]
-                        batch = get(server, resource, ident, requested)
-                        if batch.get("missing") != [] or set(batch.get("items", {})) != set(requested):
-                            raise ValueError("incomplete Catalog batch")
-                        full.update(batch["items"])
-                    rows = full
+                    rows = fetch_entities(server, resource, ident, sorted(rows), 100)
                 return resource, rows
 
             with ThreadPoolExecutor(max_workers=3) as pool:
@@ -479,7 +509,7 @@ class CatalogRepository:
             events=get(server,'events',ident)
             event_ids=[str(integer(int(key),1)) for key,row in events['entries'].items() if row.get('kind')=='game-event']
             if len(event_ids)>5000:raise ValueError('Event collection size limit')
-            docs['events']={key:get(server,'events/'+key,ident) for key in event_ids}
+            docs['events'] = fetch_entities(server, 'events', ident, event_ids, EVENT_BATCH_SIZE)
             docs['gacha']=get(server,'gacha',ident)['entries']
             documents[server] = docs
         return {"schema": 1, "source": SOURCE, "fetched_at": self.clock(), "identities": identities, "documents": documents}
@@ -632,6 +662,7 @@ class CatalogRepository:
                 self._discard_old_query_view(view)
                 self._limit_derived(publication)
             except ERRORS as exc:
+                logger.warning("Haneoka 公开目录刷新失败；reason=%s", _failure_reason(exc))
                 # Missing or expired authorization never falls back to private data.
                 self._discard_old_query_view(None)
                 if self._saved_access is not None:
@@ -647,7 +678,8 @@ class CatalogRepository:
                 return self._publication(result)
             try:
                 self._write(candidate)
-            except ERRORS:
+            except ERRORS as exc:
+                logger.warning("Haneoka 公开目录保存失败；reason=%s", _failure_reason(exc))
                 self.state = "unsaved"
             else:
                 self._durable_summary = candidate["change_summary"]

@@ -173,11 +173,13 @@ class CatalogTests(unittest.TestCase):
         bot.haneoka_token_file = token_file
         calls = []
 
-        def authenticated(url, limit, timeout, token):
+        def authenticated(url, limit, timeout, token, *, header_retry=False, retry_http_500=False):
             self.assertEqual(token, "hnk_" + "x" * 43)
             parts = urlsplit(url)
             self.assertEqual(parts.netloc, "haneoka.org")
             calls.append(parts.path)
+            self.assertEqual(header_retry, parts.path != "/api/v1/content-visibility")
+            self.assertEqual(retry_http_500, header_retry)
             if parts.path == "/api/v1/content-visibility":
                 return source.encoded({"group": "admin", "version": 5}), {}
             server, resource = parts.path.split("/")[-2:]
@@ -497,7 +499,9 @@ class CatalogTests(unittest.TestCase):
             value = ident
         else:
             self.assertEqual(query["release"], [ident["releaseId"]])
-            value = ({"entries": {}} if resource in {"events","gacha"} else self.saved["documents"][server][resource])
+            value = self.saved["documents"][server].get(resource, {})
+            if resource in {"events", "gacha"} and "id" not in query:
+                value = {"entries": value}
             if "id" in query:
                 self.assertLessEqual(len(query["id"]), 100)
                 value = {"items": {k: value[k] for k in query["id"]}, "missing": []}
@@ -587,6 +591,36 @@ class CatalogTests(unittest.TestCase):
         docs["song-meta"]["970001"] = {"musicId": 970001}
         resources["song-meta"]["count"] = 3
         with self.assertRaisesRegex(ValueError, "Incomplete song metadata"):
+            self.repo._collect()
+
+    def test_event_details_use_release_pinned_small_batches(self):
+        rows = self.saved["documents"]["jp"]["events"] = {
+            str(i): {"id": str(i), "kind": "game-event"}
+            for i in range(1, source.EVENT_BATCH_SIZE + 2)
+        }
+        rows["99"] = {"id": "99", "kind": "campaign"}
+        expected = {key: row for key, row in rows.items() if key != "99"}
+        observed = []
+
+        def respond(url, limit, timeout):
+            raw, headers = self.respond(url, limit, timeout)
+            parts = urlsplit(url)
+            ids = parse_qs(parts.query).get("id")
+            if parts.path.endswith("/events") and ids:
+                observed.append(ids)
+                if missing:
+                    data = json.loads(raw)
+                    data["missing"] = [ids[0]]
+                    return source.encoded(data), headers
+            return raw, headers
+
+        self.repo.fetch = respond
+        missing = False
+        snapshot = self.repo._collect()
+        self.assertEqual(snapshot["documents"]["jp"]["events"], expected)
+        self.assertEqual([len(ids) for ids in observed], [source.EVENT_BATCH_SIZE, 1])
+        missing = True
+        with self.assertRaisesRegex(ValueError, "incomplete Catalog batch"):
             self.repo._collect()
 
     def test_download_budget_counts_all_decoded_responses_at_exact_boundary(self):
