@@ -42,6 +42,8 @@ DERIVED_CACHE_BYTES = 64 * 1024 * 1024
 # The 2026-12-09 release pair needed over 42 MB on this path. Keep the separate
 # on-disk limit so earlier releases can still read the cache after rollback.
 MAX_DOWNLOAD_BYTES = 64_000_000
+# Event details can be much larger than ordinary collection entities.
+EVENT_BATCH_SIZE = 8
 ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError, OverflowError, AttributeError)
 
 
@@ -437,6 +439,18 @@ class CatalogRepository:
             check_headers(headers, ident or identity(value, server))
             return value
 
+        def fetch_entities(server, resource, ident, ids, batch_size):
+            entities = {}
+            for offset in range(0, len(ids), batch_size):
+                requested = ids[offset:offset + batch_size]
+                batch = get(server, resource, ident, requested)
+                items = batch.get("items")
+                if (batch.get("missing") != [] or not isinstance(items, dict)
+                        or set(items) != set(requested)):
+                    raise ValueError("incomplete Catalog batch")
+                entities.update(items)
+            return entities
+
         for server in ("jp", "intl"):
             ident = identities[server] = identity(get(server, "release"), server)
             catalog = get(server, "catalog", ident)
@@ -468,14 +482,7 @@ class CatalogRepository:
                     # The shared snapshot's count describes its validated rows.
                     spec["count"] = len(rows)
                 if resource in {"songs", "cards", "support-cards"}:
-                    full, keys = {}, sorted(rows)
-                    for offset in range(0, len(keys), 100):
-                        requested = keys[offset:offset + 100]
-                        batch = get(server, resource, ident, requested)
-                        if batch.get("missing") != [] or set(batch.get("items", {})) != set(requested):
-                            raise ValueError("incomplete Catalog batch")
-                        full.update(batch["items"])
-                    rows = full
+                    rows = fetch_entities(server, resource, ident, sorted(rows), 100)
                 return resource, rows
 
             with ThreadPoolExecutor(max_workers=3) as pool:
@@ -502,7 +509,7 @@ class CatalogRepository:
             events=get(server,'events',ident)
             event_ids=[str(integer(int(key),1)) for key,row in events['entries'].items() if row.get('kind')=='game-event']
             if len(event_ids)>5000:raise ValueError('Event collection size limit')
-            docs['events']={key:get(server,'events/'+key,ident) for key in event_ids}
+            docs['events'] = fetch_entities(server, 'events', ident, event_ids, EVENT_BATCH_SIZE)
             docs['gacha']=get(server,'gacha',ident)['entries']
             documents[server] = docs
         return {"schema": 1, "source": SOURCE, "fetched_at": self.clock(), "identities": identities, "documents": documents}
