@@ -173,12 +173,13 @@ class CatalogTests(unittest.TestCase):
         bot.haneoka_token_file = token_file
         calls = []
 
-        def authenticated(url, limit, timeout, token, *, header_retry=False):
+        def authenticated(url, limit, timeout, token, *, header_retry=False, retry_http_500=False):
             self.assertEqual(token, "hnk_" + "x" * 43)
             parts = urlsplit(url)
             self.assertEqual(parts.netloc, "haneoka.org")
             calls.append(parts.path)
             self.assertEqual(header_retry, parts.path != "/api/v1/content-visibility")
+            self.assertEqual(retry_http_500, header_retry)
             if parts.path == "/api/v1/content-visibility":
                 return source.encoded({"group": "admin", "version": 5}), {}
             server, resource = parts.path.split("/")[-2:]

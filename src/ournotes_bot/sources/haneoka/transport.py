@@ -62,29 +62,31 @@ def public_proxy_options():
     return {'proxy': value}
 
 
-def public_get(url, limit, timeout):
-    status, body, headers = public_response(url, limit, timeout)
+def public_get(url, limit, timeout, *, retry_http_500=False):
+    status, body, headers = public_response(url, limit, timeout, retry_http_500=retry_http_500)
     if status != 200:
         raise ChartDataError(f"Haneoka HTTP {status}")
     return body, headers
 
 
-def public_response(url, limit, timeout, *, header_retry=True, error_body=False):
+def public_response(url, limit, timeout, *, header_retry=True, error_body=False, retry_http_500=False):
     """Bounded anonymous response, including pending and rate-limit status."""
-    return _response(url, limit, timeout, header_retry=header_retry, error_body=error_body)
+    return _response(url, limit, timeout, header_retry=header_retry, error_body=error_body,
+                     retry_http_500=retry_http_500)
 
 
-def authorized_get(url, limit, timeout, token, *, header_retry=False):
+def authorized_get(url, limit, timeout, token, *, header_retry=False, retry_http_500=False):
     """Send the resource credential directly to the validated Haneoka origin."""
     if not re.fullmatch(r"hnk_[A-Za-z0-9_-]{43}", token):
         raise ChartDataError("Invalid Haneoka resource credential")
-    status, body, headers = _response(url, limit, timeout, header_retry=header_retry, error_body=False, token=token)
+    status, body, headers = _response(url, limit, timeout, header_retry=header_retry, error_body=False,
+                                      retry_http_500=retry_http_500, token=token)
     if status != 200:
         raise ChartDataError(f"Haneoka resource HTTP {status}")
     return body, headers
 
 
-def _response(url, limit, timeout, *, header_retry, error_body, token=None):
+def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, token=None):
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.netloc != "haneoka.org" or parts.fragment:
         raise ChartDataError("Invalid Haneoka URL")
@@ -102,7 +104,7 @@ def _response(url, limit, timeout, *, header_retry, error_body, token=None):
                     timeout=aiohttp.ClientTimeout(total=timeout), trust_env=False,
                     cookie_jar=aiohttp.DummyCookieJar()))
             session = state['session']
-            for attempt in range(2 if header_retry else 1):
+            for attempt in range(2 if header_retry or retry_http_500 else 1):
                 received_headers = False
                 try:
                     async with AsyncExitStack() as stack:
@@ -114,6 +116,11 @@ def _response(url, limit, timeout, *, header_retry, error_body, token=None):
                             **(public_proxy_options() if token is None else {}),
                         )), timeout / 2 if header_retry and attempt == 0 else None)
                         received_headers = True
+                        if retry_http_500 and attempt == 0 and response.status == 500:
+                            # Give a transient upstream failure one retry under the same deadline.
+                            response.release()
+                            await asyncio.sleep(0.25)
+                            continue
                         if response.status != 200 and not error_body:
                             # Existing public_get rejects these at headers; public
                             # queries need status/Retry-After, never an error body.

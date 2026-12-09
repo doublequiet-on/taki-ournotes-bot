@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from copy import deepcopy
+from functools import partial
 import json
 import logging
 import math
@@ -219,7 +220,7 @@ def added_since(previous, candidate):
 
 
 class CatalogRepository:
-    def __init__(self, path, ttl_hours=6, *, fetch=public_get, clock=time.time,
+    def __init__(self, path, ttl_hours=6, *, fetch=partial(public_get, retry_http_500=True), clock=time.time,
                  derived_cache_bytes=DERIVED_CACHE_BYTES, token_file=None):
         self.path, self.ttl = path, ttl_hours * 3600
         self.fetch, self.clock = fetch, clock
