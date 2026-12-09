@@ -37,10 +37,32 @@ ENTITIES = {"songs": "musicId", "cards": "cardId", "support-cards": "supportCard
             "characters": "characterId", "bands": "bandId"}
 MAX_BYTES = 24_000_000
 DERIVED_CACHE_BYTES = 64 * 1024 * 1024
-# Download accounting also includes discovery indexes and batch envelopes which
-# are not retained in the snapshot. Keep the existing cache/rollback limit.
-MAX_DOWNLOAD_BYTES = 40_000_000
+# A complete public refresh also downloads visibility pages and batch envelopes.
+# The 2026-12-09 release pair needed over 42 MB on this path. Keep the separate
+# on-disk limit so earlier releases can still read the cache after rollback.
+MAX_DOWNLOAD_BYTES = 64_000_000
 ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError, OverflowError, AttributeError)
+
+
+def _failure_reason(exc):
+    """Keep upstream payloads, credential paths and request URLs out of logs."""
+    message = str(exc)
+    if re.fullmatch(r"Haneoka (?:resource )?HTTP [1-5][0-9]{2}", message):
+        return message
+    if message in {
+        "Catalog download budget",
+        "Catalog refresh deadline",
+        "Catalog cache size limit",
+        "Haneoka resource access was not verified",
+        "Haneoka response identity mismatch",
+        "Haneoka response is too large",
+        "Invalid Haneoka resource credential",
+    }:
+        return message
+    reason = type(exc).__name__
+    if exc.__cause__ is not None:
+        reason += "/" + type(exc.__cause__).__name__
+    return reason
 
 
 def encoded(value):
@@ -366,8 +388,8 @@ class CatalogRepository:
             return None
         try:
             return check_access(self.token_file)
-        except ERRORS:
-            logger.warning("Haneoka 授权不可用，读取公开目录")
+        except ERRORS as exc:
+            logger.warning("Haneoka 授权不可用，读取公开目录；reason=%s", _failure_reason(exc))
             return None
 
     def _discard_old_query_view(self, view):
@@ -386,8 +408,8 @@ class CatalogRepository:
         if access is not None:
             try:
                 return prepare(access.fetcher(), access.key)
-            except ERRORS:
-                logger.warning("Haneoka 授权目录刷新失败，读取公开目录")
+            except ERRORS as exc:
+                logger.warning("Haneoka 授权目录刷新失败，读取公开目录；reason=%s", _failure_reason(exc))
         return prepare(None, None)
 
     @public_http_scope()
@@ -632,6 +654,7 @@ class CatalogRepository:
                 self._discard_old_query_view(view)
                 self._limit_derived(publication)
             except ERRORS as exc:
+                logger.warning("Haneoka 公开目录刷新失败；reason=%s", _failure_reason(exc))
                 # Missing or expired authorization never falls back to private data.
                 self._discard_old_query_view(None)
                 if self._saved_access is not None:
@@ -647,7 +670,8 @@ class CatalogRepository:
                 return self._publication(result)
             try:
                 self._write(candidate)
-            except ERRORS:
+            except ERRORS as exc:
+                logger.warning("Haneoka 公开目录保存失败；reason=%s", _failure_reason(exc))
                 self.state = "unsaved"
             else:
                 self._durable_summary = candidate["change_summary"]

@@ -74,11 +74,11 @@ def public_response(url, limit, timeout, *, header_retry=True, error_body=False)
     return _response(url, limit, timeout, header_retry=header_retry, error_body=error_body)
 
 
-def authorized_get(url, limit, timeout, token):
+def authorized_get(url, limit, timeout, token, *, header_retry=False):
     """Send the resource credential directly to the validated Haneoka origin."""
     if not re.fullmatch(r"hnk_[A-Za-z0-9_-]{43}", token):
         raise ChartDataError("Invalid Haneoka resource credential")
-    status, body, headers = _response(url, limit, timeout, header_retry=False, error_body=False, token=token)
+    status, body, headers = _response(url, limit, timeout, header_retry=header_retry, error_body=False, token=token)
     if status != 200:
         raise ChartDataError(f"Haneoka resource HTTP {status}")
     return body, headers
