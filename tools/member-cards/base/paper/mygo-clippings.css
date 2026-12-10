@@ -1,16 +1,16 @@
 /* A loose event clipping and its hand-copied figures share a slip of paper. */
 main[data-band-id="1"] .relation-page {
-  padding-top:17px;
+  padding-top:12px;
   padding-inline:9px 8px;
 }
-main[data-band-id="1"] .relation-page .relations { gap:17px; }
+main[data-band-id="1"] .relation-page .relations { gap:12px; }
 /* Give the photo a wider measure while keeping the table and tickets on their text margins. */
 main[data-band-id="1"] .relation-page:has(.events .clipping) { padding-inline:4px; }
 .relation-page:has(.events .clipping) .gachas { margin-inline:3px 2px; }
-.relation-page .events { position:relative; isolation:isolate; padding:4px 7px 10px 2px; }
+.relation-page .events { position:relative; isolation:isolate; padding:3px 7px 7px 2px; }
 .relation-page .events:has(.clipping) {
   padding-inline:0;
-  filter:drop-shadow(.6px 1px .5px #5d5e4f40) drop-shadow(1px 2px 1.6px #60645422);
+  filter:drop-shadow(.4px .8px .5px #4e564a2a) drop-shadow(1px 2.2px 3.2px #4e585018);
 }
 .relation-page .events:has(.clipping) dd {
   grid-template-columns:7px minmax(min-content,1fr) 11px; column-gap:0;
@@ -27,16 +27,16 @@ main[data-band-id="1"] .relation-page:has(.events .clipping) { padding-inline:4p
   content:""; position:absolute; bottom:0; left:1%; width:95%; height:2px;
   background:#82745345; clip-path:polygon(0 5%,31% 47%,55% 10%,80% 46%,100% 0,83% 72%,56% 55%,31% 86%,1% 41%);
 }
-.relation-page .events dt { margin:0 0 10px 2px; }
+.relation-page .events dt { margin:0 0 7px 2px; }
 .relation-page .events:has(.clipping) dd > .clipping {
-  grid-column:1 / -1; min-width:0; position:relative; display:block; margin:1px 2px 5px;
-  padding:3px 3px 5px; background:#fffdf5; transform:rotate(-1.25deg);
-  box-shadow:.4px .9px .6px #494d3c65,1.1px 2.5px 2px #65604746;
+  grid-column:1 / -1; min-width:0; position:relative; display:block; margin:1px 2px 6px;
+  padding:3px 3px 4px; background:#fffefb; transform:rotate(-.7deg);
+  box-shadow:.3px .8px .6px #444d4642, 1px 2px 3.4px #4d564f22;
 }
 .relation-page .clipping::after {
-  content:""; position:absolute; width:26%; height:10px; top:-5px; left:52%;
-  transform:rotate(5deg); background:repeating-linear-gradient(89deg,#ffffff15 0 1px,transparent 1px 4px),#d5be81a8;
-  box-shadow:inset 0 1px #fff6d87d,inset 0 -1px #9e906c3b;
+  content:""; position:absolute; width:24%; height:9px; top:-4.5px; left:53%;
+  transform:rotate(3.5deg); background:repeating-linear-gradient(89deg,#ffffff26 0 1px,transparent 1px 4px),#e3ddc8b5;
+  box-shadow:inset 0 1px #ffffff80,inset 0 -1px #8d88732a;
   clip-path:polygon(1% 2%,99% 0,97% 23%,100% 41%,97% 61%,100% 73%,98% 98%,0 100%,2% 77%,0 60%,3% 45%,0 25%);
 }
 main[data-band-id="1"] .events .clipping > .relation-banner { width:100%; max-width:none; }
@@ -61,10 +61,10 @@ main[data-band-id="1"] .gachas dt {
 }
 .relation-page .gachas { position:relative; isolation:isolate; }
 .relation-page .gachas:has(dd)::after {
-  content:""; position:absolute; z-index:-1; bottom:-3px; right:3px;
-  width:84%; height:9px; pointer-events:none; transform:rotate(-.8deg);
-  background:radial-gradient(ellipse at 66% 34%,#4a585c6b,transparent 74%);
-  filter:blur(1px);
+  content:""; position:absolute; z-index:-1; bottom:-2px; right:4px;
+  width:82%; height:7px; pointer-events:none; transform:rotate(-.5deg);
+  background:radial-gradient(ellipse at 66% 34%,#4a585c3d,transparent 74%);
+  filter:blur(1.2px);
 }
 /* A shallow cut in the notebook holds the leading edge of the strip. */
 .relation-page .gachas dt::after {
@@ -107,10 +107,13 @@ main[data-band-id="1"] .relations .gachas dd:last-child {
              inset 0 -.85px #7c94957a,inset 0 -3px 4px -3px #fffef3;
 }
 main[data-band-id="1"]:has(.relation-page) .relations .gachas dd .relation-banner { width:100%; }
+main[data-band-id="1"].many-pools .relations .gachas dd {
+  padding:6px 9px 5px;
+}
 main[data-band-id="1"] .relation-page:last-child {
-  padding-bottom:80px;
+  padding-bottom:62px;
 }
 main[data-band-id="1"] .relation-page:last-child::before {
-  bottom:7px; right:11px; width:min(75%,119px); height:65px;
+  bottom:5px; right:10px; width:min(72%,108px); height:55px;
   background-image:url('../graphics/mygo-pebble-detail.svg');
 }

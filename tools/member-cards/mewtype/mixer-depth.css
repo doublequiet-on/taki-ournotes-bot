@@ -11,8 +11,8 @@
   & .console-unit {
     border-color:#fbf1ef #b8a6bc #a791aa #e4cfd9;
     box-shadow:inset 1px 1px 1px #fff9f5,inset -1px -1px 1px #c0acbf,
-      1px 1px #d7c6d5,2px 2px #c7b7ca,3px 3px #b2a3bc,4px 4px #a497ad,
-      4px 7px 6px #6f53793b,5px 9px 10px #89768f26;
+      1.5px 1.5px #d4c4d3,3px 3px #bcb0c6,
+      4px 7px 10px #6d557824;
   }
   & .console-bank .level-fill {stroke-width:2.25; stroke-linecap:round;}
   & .console-unit > .master-axis {border-top-color:#ae9caf;box-shadow:inset 0 1px #fffbf5;}

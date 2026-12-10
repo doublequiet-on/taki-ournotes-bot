@@ -8,5 +8,5 @@
   & .bonus-table tbody td, & .stats .reading td { color: #325443; }
   & .stats .reading td:last-child, & .level { color: #006c4b; }
   & .week-date:not(.in-period) { color: #657267; }
-  & .week-date.in-period:not(.opens,.closes) { color: #005840; background: #ceeedb; }
+  & .week-date.in-period:not(.opens,.closes) { color: #14543e; background: #d6eadf; }
 }

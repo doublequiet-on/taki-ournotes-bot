@@ -191,9 +191,9 @@ function resistCoverText(sheet, paint, scale, diagonal = false) {
     ctx.save();
     ctx.setTransform(scale,0,0,scale,0,0);
     ctx.globalCompositeOperation = "destination-out";
-    ctx.globalAlpha = .53;
-    ctx.filter = "blur("+scale*2.3+"px)";
-    for (const [dx,dy] of [[0,0],[-1.8,-1.2],[1.8,-1.2],[-1.8,1.2],[1.8,1.2]]) {
+    ctx.globalAlpha = .72;
+    ctx.filter = "blur("+scale*2.8+"px)";
+    for (const [dx,dy] of [[0,0],[-2.4,-1.6],[2.4,-1.6],[-2.4,1.6],[2.4,1.6]]) {
       ctx.drawImage(lineup, box.x-bounds.x+dx, box.y-bounds.y+dy, box.width, box.height);
     }
     ctx.restore();
@@ -209,16 +209,29 @@ function resistCoverText(sheet, paint, scale, diagonal = false) {
   }
   const walker=document.createTreeWalker(sheet.querySelector("main"),NodeFilter.SHOW_TEXT);
   const range=new Range();
+  const headerMask=document.createElement("canvas");
+  headerMask.width=paint.width; headerMask.height=paint.height;
+  const hmask=headerMask.getContext("2d"); hmask.scale(scale,scale);
+  hmask.fillStyle="#000";
   for (let node; (node=walker.nextNode());) {
     if (!node.textContent.trim() || node.parentElement.closest(".art-page")) continue;
+    const inHeader = Boolean(node.parentElement.closest(".lyric-page header"));
     range.selectNodeContents(node);
     for (const r of range.getClientRects()) {
-      mask.fillRect(r.x-bounds.x-3,r.y-bounds.y-2,r.width+6,r.height+4);
+      if (inHeader) {
+        hmask.fillRect(r.x-bounds.x-11,r.y-bounds.y-6,r.width+22,r.height+12);
+      } else {
+        mask.fillRect(r.x-bounds.x-4,r.y-bounds.y-2.5,r.width+8,r.height+5);
+      }
     }
   }
   ctx.save(); ctx.setTransform(1,0,0,1,0,0);
   ctx.globalCompositeOperation="destination-out";
   ctx.filter="blur("+scale*(diagonal ? 6 : 3.5)+"px)";
-  ctx.globalAlpha=diagonal ? .80 : .96;
-  ctx.drawImage(resist,0,0); ctx.restore();
+  ctx.globalAlpha=diagonal ? .84 : .96;
+  ctx.drawImage(resist,0,0);
+  ctx.filter="blur("+scale*8+"px)";
+  ctx.globalAlpha=.96;
+  ctx.drawImage(headerMask,0,0);
+  ctx.restore();
 }

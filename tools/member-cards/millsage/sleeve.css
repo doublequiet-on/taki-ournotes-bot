@@ -6,25 +6,22 @@
 }
 
 main[data-band-id="4"] {
-  --paper: #fdfbf8;
-  --text: #322f35;
-  --secondary: #615c63;
-  --heading: #39333e;
-  --display: #29252e;
-  --value: #443e46;
-  --accent: #a39882;
-  --rule: #d9d5d1;
-  --fold: linear-gradient(90deg, #8582982b, #aaa6c01c 3px, #ffffffb8 7px, transparent 13px);
+  --paper: #fcfaf6;
+  --text: #27222c;
+  --secondary: #564f5b;
+  --heading: #2e2436;
+  --display: #1e1824;
+  --value: #362e3c;
+  --accent: #9b8e78;
+  --rule: #ddd8d0;
+  --fold: linear-gradient(90deg, #6e687a1c, #9993a812 3px, #ffffffb8 7px, transparent 13px);
   background: url("lily-field.svg") center bottom / 100% auto no-repeat,
-              linear-gradient(90deg, transparent, #c1b69f91 15%, #eae6dd 48%, #c1b69f91 85%, transparent)
+              linear-gradient(90deg, transparent, #c4b89f88 15%, #ece8df 48%, #c4b89f88 85%, transparent)
                 center 8px / calc(100% - 36px) 1px no-repeat,
-              linear-gradient(118deg, transparent 8%, #efd4f035 19%, #e0d7f854 26%,
-                #ceeaf644 35%, transparent 48%),
               url("window-light.svg") center / 100% 100% no-repeat,
-              linear-gradient(118deg, #fdfbf8 4%, #faf2f9 19%, #efe8fa 29%,
-                #ecf6fa 40%, #fcfdfe 54%, #fefdfb 66%, #f5e9f8 80%, #eef6fb 90%, #fdfbfc);
+              linear-gradient(162deg, #fdfbf8 0%, #faf8f4 46%, #f6f4ef 100%);
   width: 556px;
-  border: 1px solid #d6d2cd;
+  border: 1px solid #d9d4cc;
   grid-template-columns: 232px minmax(0, 1fr);
   font-size: 17px;
 }
@@ -35,7 +32,7 @@ main[data-band-id="4"]:has(> .relation-page) {
 }
 
 main[data-band-id="4"] .art-page {
-  padding: 21px 16px 0 18px;
+  padding: 15px 16px 0 18px;
 }
 
 main[data-band-id="4"] .art-page figure {
@@ -49,8 +46,8 @@ main[data-band-id="4"] .art-page figure::after {
   z-index: -1;
   pointer-events: none;
   inset: 0;
-  background: linear-gradient(112deg, #fff, #ede4f2 28%, #eaf2fa 49%, #fff 77%);
-  box-shadow: 0 1px 2px #5c546044, 1px 3px 8px #6f65712a;
+  background: linear-gradient(135deg, #fffefb, #f7f4ee 56%, #fffdf9);
+  box-shadow: 0 .8px 1.6px #4e47542a, 0 2px 5px #57505c16;
 }
 
 main[data-band-id="4"] .portrait-frame {
@@ -72,15 +69,15 @@ main[data-band-id="4"] .portrait-frame::after { z-index: 2; }
 main[data-band-id="4"] .portrait-frame .corner { z-index: 3; }
 
 main[data-band-id="4"] .numbers {
-  --etch: #443f48;
-  --faint-etch: #5f5c64;
-  --cut-light: 0 .65px 0 #ffffffe8;
+  --etch: #2d2633;
+  --faint-etch: #524b58;
+  --cut-light: 0 .5px 0 #ffffffd8;
   position: relative;
   isolation: isolate;
-  margin: 17px -6px 0;
+  margin: 11px -6px 0;
   padding: 9px 10px 8px 12px;
   border-radius: 5px;
-  box-shadow: 1px 3px 4px -3px #55627075;
+  box-shadow: 0 1.5px 3.5px -2px #4c465445;
 }
 
 main[data-band-id="4"] .numbers::after {
@@ -93,9 +90,9 @@ main[data-band-id="4"] .numbers::after {
   border-image: url("stat-frame.svg") 10 / 10px stretch;
   background:
     url("fractured-glass.svg") center / 100% 100% no-repeat,
-    linear-gradient(122deg, transparent 23%, #ffffff59 23.6%, #ffffff14 29%, transparent 29.6%,
-      transparent 67%, #ffffff38 67.5%, transparent 71%),
-    linear-gradient(127deg, #a0bdc034, #fffdf838 30%, #fffdf322 69%, #9ab5b93d);
+    linear-gradient(122deg, transparent 23%, #ffffff52 23.6%, #ffffff10 29%, transparent 29.6%,
+      transparent 67%, #ffffff30 67.5%, transparent 71%),
+    linear-gradient(140deg, #f3f0ea78, #fffefb99 36%, #faf7f27a 72%, #ede9e278);
   background-origin: border-box;
   clip-path: polygon(5px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 5px),
     calc(100% - 5px) 100%, 4px 100%, 0 calc(100% - 4px), 0 5px);
@@ -155,15 +152,18 @@ main[data-band-id="4"] [data-petal="training"] {--petal-ink: url(#training-ink);
 main[data-band-id="4"] [data-petal="awakening"] {--petal-ink: url(#awakening-ink);}
 main[data-band-id="4"] [data-petal="full-bloom"] {--petal-ink: url(#full-bloom-ink);}
 main[data-band-id="4"] .lily-readings [data-petal] text {
-  fill: var(--petal-ink);
-  mix-blend-mode: multiply;
+  fill: #26202d;
+  paint-order: stroke;
+  stroke: #fcfaf7eb;
+  stroke-width: 2.6px;
+  stroke-linejoin: round;
   text-shadow: none;
 }
 main[data-band-id="4"] .lily-readings .petal-reading .petal-name {
-  fill: hsl(from var(--stat) h 32% 33% / .96);
+  fill: hsl(from var(--stat) h 34% 28% / .98);
 }
 main[data-band-id="4"] .lily-readings [data-petal="visual"] .petal-name {
-  fill: hsl(from var(--stat) calc(h - 8) 48% 32% / .96);
+  fill: hsl(from var(--stat) calc(h - 8) 48% 27% / .98);
 }
 main[data-band-id="4"] .lily-readings .total-arrow {
   fill: #7a8376;
@@ -171,29 +171,30 @@ main[data-band-id="4"] .lily-readings .total-arrow {
 }
 main[data-band-id="4"] .base-reading {font-size: 13.5px;}
 main[data-band-id="4"] .gain-value {font: 530 15.5px "Roboto Variable", sans-serif;}
-main[data-band-id="4"] .cultivation {font-size: 14px;}
+main[data-band-id="4"] .cultivation {font-size: 13.5px; fill: #4f4656;}
 main[data-band-id="4"] .lily-readings .full-value {
-  fill: #36333b;
-  font: 650 24px "Millsage Serif", serif;
-  letter-spacing: -.02em;
+  fill: #150e1f;
+  font: 740 25.5px "Millsage Serif", serif;
+  letter-spacing: -.022em;
+  stroke-width: 3px;
 }
 
 /* Keep the foreground clear of the final stat even on a short two-fold card. */
 main[data-band-id="4"] .plate-illustration {
-  height: 81px;
+  height: 62px;
   margin: auto -16px 0 -18px;
   mix-blend-mode: normal;
   background: none;
 }
 
 main[data-band-id="4"] .lyric-page {
-  padding: 24px 20px 137px;
+  padding: 17px 18px 84px;
   background: var(--fold);
 }
 
 /* The high flowers live at the outside edge of the sheet, on the skill fold for two-fold cards. */
 main[data-band-id="4"] .lyric-page:last-child {
-  padding-bottom: 125px;
+  padding-bottom: 82px;
 }
 
 main[data-band-id="4"] .ensemble-heading {
@@ -239,7 +240,7 @@ main[data-band-id="4"] .traits > span + span::before { content: none; }
 main[data-band-id="4"] .traits .debut { flex-basis: 100%; }
 
 main[data-band-id="4"] .lyric-page h1 {
-  margin: 10px 0 3px;
+  margin: 6px 0 2px;
   font: 600 clamp(30px, var(--title-fit, 13cqi), 39px)/1.18 "Millsage Serif","Noto Sans SC Variable",serif;
   letter-spacing: -.012em;
   overflow-wrap: anywhere;
@@ -283,11 +284,11 @@ main[data-band-id="4"] .church-window::before {
   /* Place the pools of light on the axes of the three lancets (44, 140 and
      236 in the 280-unit drawing). The same layers cover crown and text. */
   background:
-    linear-gradient(113deg, transparent 21%, #fffffd55 26%, transparent 32% 67%, #ffffff65 73%, transparent 78%),
-    radial-gradient(ellipse 28% 66% at 16% 18%, #cec1df9e, #e1d8eb63 55%, transparent),
-    radial-gradient(ellipse 23% 75% at 49% 16%, #f3d8a69c, #f5e7ce5c 62%, transparent),
-    radial-gradient(ellipse 31% 71% at 84% 30%, #c9c6e596, #d5e5ec87 54%, transparent),
-    linear-gradient(168deg, #faf7fc70, #f7f9fa94 58%, #f1ebf3a8);
+    linear-gradient(113deg, transparent 21%, #fffffd44 26%, transparent 32% 67%, #ffffff4f 73%, transparent 78%),
+    radial-gradient(ellipse 28% 66% at 16% 18%, #d7cde258, #eae4f030 55%, transparent),
+    radial-gradient(ellipse 23% 75% at 49% 16%, #efe0c170, #f5ead438 62%, transparent),
+    radial-gradient(ellipse 31% 71% at 84% 30%, #d9d6e84f, #e5ebef44 54%, transparent),
+    linear-gradient(168deg, #fdfcf9c8, #faf8f4d4 58%, #f7f4eed8);
   mask:
     url("lancet-head.svg#silhouette") center top / 100% auto no-repeat,
     linear-gradient(#000 0 0) center bottom / 100% calc(100% - var(--head-height) + .5px) no-repeat;
@@ -300,12 +301,14 @@ main[data-band-id="4"] .window-crown {
 main[data-band-id="4"] .window-glass {
   padding: 0 15px 5px;
   border-bottom: 2px solid #fffdf8;
-  box-shadow: 0 1px 0 #cdc6d078;
+  box-shadow: 0 1px 0 #cfc7c078;
   position: relative;
   isolation: isolate;
   --left-wrap: center top / 100% auto no-repeat;
   --right-wrap: center bottom / 100% auto no-repeat;
-  background: url("grisaille.svg") center top / 100% auto repeat-y;
+  background:
+    linear-gradient(180deg, #fffdf980, #fcfaf690 54%, #faf7f278),
+    url("grisaille.svg") center top / 100% auto repeat-y;
 }
 main[data-band-id="4"] .window-glass::before {
   content: "";
@@ -318,9 +321,9 @@ main[data-band-id="4"] .window-glass::before {
 main[data-band-id="4"] .lyric-page > .section {
   justify-content: space-between;
   align-items: baseline;
-  min-height: 24px;
+  min-height: 22px;
   padding: 0;
-  margin: 13px 0 2px;
+  margin: 9px 0 2px;
   font: 570 18px/1.25 "Millsage Serif", serif;
   letter-spacing: .025em;
 }
@@ -340,17 +343,17 @@ main[data-band-id="4"] .skills article {
   display: block;
 }
 main[data-band-id="4"] .skills article + article {
-  margin-top: 7px;
-  padding-top: 8px;
+  margin-top: 5px;
+  padding-top: 6px;
   position: relative;
 }
 main[data-band-id="4"] .skills article + article::before {
   content: "";
   position: absolute;
-  inset: 0 -6px auto;
+  inset: 0 -4px auto;
   height: 1px;
-  background: #a99caa75;
-  box-shadow: 0 1px #fffdf5;
+  background: linear-gradient(90deg, transparent, #bfb29d88 14%, #bfb29d88 86%, transparent);
+  box-shadow: 0 1px #fffdf5b8;
 }
 main[data-band-id="4"] .skillhead {
   display: grid;
@@ -388,13 +391,14 @@ main[data-band-id="4"] .kind {
   display: inline;
   margin: 0 .42em 0 0;
   line-height: 1.15;
-  font-size: 12.5px;
-  letter-spacing: .025em;
-  color: var(--secondary);
-  font-weight: 480;
+  font-size: 12px;
+  letter-spacing: .04em;
+  color: #5c5163;
+  font-weight: 580;
 }
 main[data-band-id="4"] .skillhead h3 {
-  font: 590 17px/1.38 "Millsage Serif",serif;
+  font: 620 17px/1.38 "Millsage Serif",serif;
+  color: #211a28;
   display: inline;
   text-wrap: pretty;
   overflow-wrap: anywhere;
@@ -409,7 +413,7 @@ main[data-band-id="4"] .effect {
 main[data-band-id="4"] .condition {
   padding: 0;
   margin: 0;
-  color: #49454c;
+  color: #36303c;
   font-size: 15.5px;
   line-height: 1.46;
   text-wrap: pretty;
@@ -436,17 +440,19 @@ main[data-band-id="4"] .sequence > .level {
 }
 
 main[data-band-id="4"] .level:last-child {
-  color: var(--heading);
+  color: #24192e;
   font-weight: 680;
+  background: #ede4d47c;
+  border-radius: 3px;
 }
 
 main[data-band-id="4"] .relation-page {
-  padding: 22px 14px 164px 15px;
+  padding: 16px 14px 112px 15px;
   background: var(--fold);
 }
 main[data-band-id="4"] .return-print { display: none; }
 main[data-band-id="4"] .relations {
-  gap: 21px;
+  gap: 15px;
   color: #433c44;
 }
 
@@ -454,7 +460,7 @@ main[data-band-id="4"] .relations dt {
   display: flex;
   align-items: center;
   gap: 9px;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
   color: #4d424b;
   font: 570 18px/1.4 "Millsage Serif",serif;
   letter-spacing: .025em;
@@ -469,7 +475,7 @@ main[data-band-id="4"] .relations dd {
   gap: 5px;
   padding: 0;
 }
-main[data-band-id="4"] .relations dd + dd { margin-top: 16px; }
+main[data-band-id="4"] .relations dd + dd { margin-top: 11px; }
 
 main[data-band-id="4"] .piano-print {
   position: relative;
@@ -517,12 +523,10 @@ main[data-band-id="4"] .gachas dd {
   position: relative;
   margin-inline: 5px;
   padding: 5px 6px 9px;
-  border: 1px solid #ded6dd;
+  border: 1px solid #dfd9d2;
   border-radius: 2px;
-  background:
-    linear-gradient(132deg,transparent 80%,#f4e5bd 85%,#fff9de 87%,#d7c594 90%,transparent 91%) right bottom / 36px 10px no-repeat,
-    linear-gradient(128deg,#fffdfa 38%,#f7f2fa 72%,#f1f7f8);
-  box-shadow: 1px 2px 3px #67566f26;
+  background: linear-gradient(145deg,#fffefb 40%,#faf7f2 100%);
+  box-shadow: 0 1px 2.5px #574e5c1e;
 }
 main[data-band-id="4"] .gachas::after {
   content: "";
@@ -660,10 +664,18 @@ main[data-band-id="4"] .bonus-table thead th:is(:nth-child(2),:nth-child(3),:nth
 main[data-band-id="4"] .bonus-table thead th:is(:nth-child(2),:nth-child(3),:nth-child(5))::after {
   z-index: 2;
   background: url("ebony-key.svg") top / 100% 100% no-repeat;
-  filter: drop-shadow(.4px .9px .55px #26212859);
+  filter: brightness(1.36) saturate(.72) drop-shadow(.35px .85px .5px #2621284a);
 }
-main[data-band-id="4"] .bonus-table tbody tr:first-child td { font-weight: 650; }
-main[data-band-id="4"] .key-value { padding-inline: .5px; }
+main[data-band-id="4"] .bonus-table tbody tr:first-child td {
+  font-weight: 660;
+  color: #241c2c;
+  background: var(--key-seam), linear-gradient(180deg, #f3ecdf99, #faf6ee78), var(--ivory-face);
+}
+main[data-band-id="4"] .bonus-table tbody tr:first-child th:first-child {
+  color: #2d2434;
+  font-weight: 600;
+}
+main[data-band-id="4"] .key-value { padding-inline: .5px; letter-spacing: -.02em; }
 main[data-band-id="4"] .key-value small {
   font-size: .8em;
   font-weight: 480;
@@ -744,6 +756,6 @@ main[data-band-id="4"] .gachas dd::after {
 
 main[data-band-id="4"] .lily-readings [data-petal] :is(.initial-reading, .gain-value),
 main[data-band-id="4"] .lily-readings .initial-total {
-  fill: #463f47;
-  font-weight: 560;
+  fill: #5a5261;
+  font-weight: 480;
 }

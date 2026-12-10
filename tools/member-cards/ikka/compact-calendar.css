@@ -1,7 +1,7 @@
 /* The date range shares a line of paper with its weeks. Pool images keep
    their original aspect ratio and the text column can grow for long names. */
 :is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .relation-page {
-  & .calendar-head { margin-top: 15px; }
+  & .calendar-head { margin-top: 7px; }
   & .calendar-head::before { height: 25px; }
   & .calendar-head:has(.event-window) { padding: 9px 8px 6px; }
   & .event-window {
@@ -38,7 +38,11 @@
     gap: 3px 7px;
     align-items: center;
   }
-  & .gachas dd .relation-banner { width: 100%; max-width: none; height: auto; }
+  & .gachas dd .relation-banner {
+    width: 100%; max-width: none; height: auto;
+    border-radius: 2px;
+    box-shadow: 0 .6px 1.6px #322c2429;
+  }
   & .gachas dd .relation-caption { min-width: 0; line-height: 1.25; }
   & .gachas dd .relation-name { overflow-wrap: anywhere; }
   & .relations .pool-list dt { display: block; }
@@ -51,7 +55,7 @@
   & .pool-photo { min-width: 0; margin: 0; }
   & .pool-photo figcaption {
     display: flex;
-    padding-top: 2px;
+    padding-top: 4px;
     font-variant-numeric: tabular-nums;
   }
   & .pool-photo .relation-id {

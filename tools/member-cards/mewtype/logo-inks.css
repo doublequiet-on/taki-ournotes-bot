@@ -38,11 +38,11 @@ main.foldsheet[data-band-id="3"] .master-full path { fill: #ffe276; }
 .console-bridge .grille {width:18px;}
 .console-bridge .level-key {font-size:11.8px;}
 .console-bank .readout .rl {font-size:12.4px; font-weight:500;}
-.console-bank .readout .rv {font-size:16px; font-weight:500;}
-.console-bank .read-mid-low .rv, .console-bank .read-mid-high .rv {font-size:15.2px;}
-.console-bank .read-current .rv {font-size:17.5px; font-weight:600;}
-.console-bank .read-full .rv {font-size:19px; font-weight:600;}
-.console-bank .read-full .rl {font-size:12.5px; font-weight:600;}
+.console-bank .readout .rv {font-size:15.5px; font-weight:500; fill:#5a677d;}
+.console-bank :is(.read-mid-low, .read-mid-high) .rv {font-size:15.2px;}
+.console-bank .read-current .rv {font-size:17.5px; font-weight:640; fill:#2a3554;}
+.console-bank .read-full .rv {font-size:19.5px; font-weight:720; fill:#261c4d;}
+.console-bank .read-full .rl {font-size:12.5px; font-weight:660; fill:#7d551e;}
 .console-unit > .master-axis {
   border-top:1px solid #a59cae;
   box-shadow:inset 0 1px #fffafbc9;

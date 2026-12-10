@@ -73,6 +73,8 @@ async function drawCoverFloor(cardId, inks, mvShapes, entryway = false, hand = t
       }
       if (matte) finishMattePaint(pigment,scale);
       ctx.save(); ctx.setTransform(1,0,0,1,0,0);
+      ctx.globalAlpha = .86;
+      ctx.filter = "saturate(.86)";
       ctx.drawImage(paint,0,0); ctx.restore();
     }
     if (foyer) {

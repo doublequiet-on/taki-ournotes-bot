@@ -4,7 +4,7 @@ main.foldsheet[data-band-id="3"] .filter-panel {
   --index-width: 42px;
   --field-width: 73px;
   --rule: #c9c4cb;
-  margin: 16px 0 0;
+  margin: 10px 0 0;
   min-width: 0;
   border: 1px solid #bab5c0;
   border-radius: 3px;
@@ -50,7 +50,7 @@ main.foldsheet[data-band-id="3"] .filter-panel {
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 11px 2px 0;
+    padding: 8px 2px 0;
     border-right: 1px solid #c7c0ca;
     background: linear-gradient(180deg,color-mix(in srgb,var(--role-fill) 55%,#f3f0f1) 0, #efecef 60px, #f0edf0 100%);
   }
@@ -65,11 +65,11 @@ main.foldsheet[data-band-id="3"] .filter-panel {
     font: 600 12.5px/1.45 "Noto Sans SC Variable",sans-serif;
     letter-spacing: .035em;
   }
-  & .filter-body { min-width: 0; padding: 10px 8px 11px 9px; }
-  & .skillhead { margin: 0 0 7px; padding-bottom: 5px; border-bottom: 1px solid #d6d0d5; }
-  & .skillhead h3 { display: block; font-size: 16.8px; line-height: 1.28; color: #453b55; }
+  & .filter-body { min-width: 0; padding: 7px 8px 7px 9px; }
+  & .skillhead { margin: 0 0 4px; padding-bottom: 3px; border-bottom: 1px solid #dbd4da; }
+  & .skillhead h3 { display: block; font-size: 16.5px; line-height: 1.26; color: #362c45; }
   & .skillhead .keep { max-width: 100%; white-space: normal; }
-  & .clauses { display: grid; gap: 6px; }
+  & .clauses { display: grid; gap: 4px; }
   & .effect, & .condition, & .ladder { margin: 0; }
   & .condition { font-size: 14.6px; line-height: 1.46; }
   & .tier-guide {
@@ -78,22 +78,29 @@ main.foldsheet[data-band-id="3"] .filter-panel {
     align-items: end;
     margin: 4px 0 1px;
   }
+  & .tier-guide:not(:has(.field-key)) {
+    grid-template-columns: minmax(0,1fr);
+  }
+  & .tier-guide:not(:has(.field-key)) .tier-captions {
+    grid-column: 1;
+  }
   & .field-key, & .duration-field > :first-child, & .skills .duration-label.field-key {
-    margin: 0; color: #605665;
+    margin: 0; color: #5c5262;
     font-size: 12px; line-height: 1.4; font-weight: 500;
   }
   & .tier-captions {
     grid-column: 2; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
     font: 500 10px/1.45 "Roboto Variable", sans-serif;
     font-variant-numeric: tabular-nums;
-    color: #726976; text-align: center;
+    color: #6d6473; text-align: center;
   }
-  & .tier-captions > :last-child { color: #806640; }
+  & .tier-captions > :last-child { color: #8c5a20; }
   & .skills .sequence {
     display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr;
     min-width: 0; padding: 0; margin: 0; gap: 0;
   }
   & .skills .effect > .sequence { margin-left: var(--field-width); }
+  & .skills .effect:not(:has(.tier-guide .field-key)) > .sequence { margin-left: 0; }
   & .skills .level {
     display: block; min-width: 0;
     padding: 3px 0;

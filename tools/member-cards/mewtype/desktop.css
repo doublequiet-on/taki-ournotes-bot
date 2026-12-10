@@ -20,8 +20,7 @@
   clip-path:none; border:0; isolation:isolate;
   background:
     url("stage-floor.svg") bottom center / 100% 245px no-repeat,
-    radial-gradient(ellipse at 93% 59%,#eed9ed 0,transparent 37%),
-    linear-gradient(120deg,#fbf2f2 0%,#f4ebf3 29%,#f5f1fa 56%,#e4e2f3 85%,#dfdeed);
+    linear-gradient(155deg,#faf8fc 0%,#f5f3fa 52%,#edeef7 100%);
   & > :is(.art-page,.lyric-page,.relation-page) {background:transparent; border:0;box-shadow:none;}
   & > section::before,& > section::after {content:none;}
   & .studio-desk {position:relative; isolation:isolate;}
@@ -40,27 +39,27 @@
   & .relation-page .web-window {box-shadow:0 1px 1px #64557059,0 4px 10px #5a456b23;}
   & .relation-page .gacha-ad {box-shadow:1.5px 2px #f7a5c1,3px 3px #947b97,4.5px 4.5px #b3d9e7,0 7px 10px #5a456b26;}
   & .art-page .portrait-frame {box-shadow:0 0 0 1px #fffaf6,0 1px 2px #8879987a,0 4px 10px #8b739628;}
-  & .console-unit {border-color:#baa8bb;box-shadow:inset 0 1px white,0 1.7px 0 #a79ab0,0 4px 10px #8771902a;}
+  & .console-unit {border-color:#baaab9;box-shadow:inset 0 1px white,0 1.5px 0 #a99db2,0 3px 8px #7b6b8520;}
   & .host-corner {z-index:1;}
-  & .snack-corner {isolation:isolate;position:relative;}
-  & .snack-corner::before {content:"";position:absolute;bottom:5%;left:0;right:9%;height:15%;
-    border-radius:50%;background:#68596346;filter:blur(6px);transform:rotate(-4deg);z-index:-1;}
-  & .snack-corner img {filter:drop-shadow(0 1px 1px #51495f37);}
+  & .snack-corner {isolation:isolate;position:relative;width:82%;align-self:flex-start;margin:auto auto -4px -10px;}
+  & .snack-corner::before {content:"";position:absolute;bottom:5%;left:0;right:9%;height:14%;
+    border-radius:50%;background:#68596330;filter:blur(5px);transform:rotate(-4deg);z-index:-1;}
+  & .snack-corner img {filter:brightness(1.06) saturate(.84) contrast(.93) drop-shadow(0 1px 1px #51495f2b);}
 }
 
 #print main.foldsheet[data-band-id="3"] {
   position:relative;
   & .animal-orbit {display:block; pointer-events:none;}
   &:has(> .animal-orbit) {
-    --orbit-room:155px;
+    --orbit-room:118px;
     & > .animal-orbit {
       position:absolute; bottom:0; left:var(--left); width:calc(100% - var(--left) - 9px);
       height:var(--orbit-room); object-fit:contain; object-position:right bottom;
     }
-    & > .lyric-page {padding-bottom:calc(var(--orbit-room) + 12px);}
+    & > .lyric-page {padding-bottom:calc(var(--orbit-room) + 4px);}
     & .relation-page {padding-bottom:var(--orbit-room);}
   }
-  & .studio-desk:has(+ .animal-orbit) {margin-bottom:21px;}
+  & .studio-desk:has(+ .animal-orbit) {margin-bottom:10px;}
   & .lyric-page > .animal-orbit {width:100%; height:auto; margin-top:auto;}
   & > .lyric-page {overflow:visible;}
   & .studio-desk > .window-maru {

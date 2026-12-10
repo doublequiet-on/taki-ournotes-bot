@@ -2,7 +2,7 @@
    breadcrumb assembled from the two real record IDs. */
 main.foldsheet[data-band-id="3"] > .relation-page {
   & .relations {
-    gap: 17px;
+    gap: 12px;
     margin-inline: 0;
   }
   & .relations > .web-window {
@@ -112,7 +112,7 @@ main.foldsheet[data-band-id="3"] > .relation-page {
   & .relations .record-address .relation-id {
     font: inherit; letter-spacing: inherit; padding: 0; margin: 0; color: inherit;
   }
-  & .window-content { padding: 8px; display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+  & .window-content { padding: 7px; display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; }
   & .relations .web-window dd .relation-caption {
     display:block; width:auto; min-width:0; max-width:none;
   }
@@ -138,7 +138,8 @@ main.foldsheet[data-band-id="3"] > .relation-page {
     color:#4e4c62; padding:4px 0 2px; margin:0;
     border-top:1px solid var(--rule);
   }
-  & .relations .web-window .bonus-table tbody tr:first-child { background:#edf4f9; }
+  & .relations .web-window .bonus-table tbody tr:first-child { background:#eaf2f9; color:#2b3a54; font-weight:600; }
+  & .relations .web-window .bonus-table tbody tr:first-child td:last-child { color:#23355c; font-weight:720; }
   & .relations .web-window .bonus-table tr > :not(:first-child) { padding-inline:2px 1px; }
   & .web-window.gachas:has(dd:nth-of-type(3)) .window-content:has(> .relation-banner) {
     grid-template-columns: minmax(0,1fr) 40%;

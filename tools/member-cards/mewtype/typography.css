@@ -17,16 +17,17 @@
   & .browser-tab {font-size:13.2px;}
   & .ad-mark {letter-spacing:.02em;}
   & .skillhead h3 {
-    font-family:var(--type-ui); font-weight:590;
-    font-size:16px; line-height:1.4; letter-spacing:0;
-    color:#3f374b;
+    font-family:var(--type-ui); font-weight:620;
+    font-size:16px; line-height:1.38; letter-spacing:0;
+    color:#342a42;
   }
   & .relations .window-content .relation-name {
-    font-family:var(--type-prose); font-weight:500; line-height:1.38;
+    font-family:var(--type-prose); font-weight:540; line-height:1.38;
+    color:#2e253b;
   }
   & .skills .condition {
-    font-family:var(--type-prose); font-size:15px; font-weight:400;
-    line-height:1.53; color:#443d4c;
+    font-family:var(--type-prose); font-size:14.4px; font-weight:420;
+    line-height:1.42; color:#342e3e;
   }
   & :is(.filter-rail .kind,.field-key,.duration-field > :first-child,.ladder-rows .threshold,.bonus-table caption,.level-key) {
     font-family:var(--type-ui); font-weight:500; letter-spacing:0;
@@ -50,7 +51,15 @@
 #print main.foldsheet[data-band-id="3"] .lyric-page header h1 .title-phrase {display:inline; word-break:keep-all; overflow-wrap:anywhere;}
 #print main.foldsheet[data-band-id="3"] .lyric-page header h1:has(> wbr) > .title-phrase {display:inline-block;}
 
-#print main.foldsheet[data-band-id="3"] .source-level {display:block; color:#705d72; font:500 10.5px/1.4 var(--type-ui); margin:3px 0;}
-#print main.foldsheet[data-band-id="3"] .source-group + .source-group {margin-top:7px;}
+#print main.foldsheet[data-band-id="3"] .source-level {
+  display:inline-block;
+  padding:0 5px;
+  border-radius:2px;
+  background:#f1eaf6;
+  color:#5b4a69;
+  font:600 10.5px/1.4 var(--type-ui);
+  margin:1px 0 2px;
+}
+#print main.foldsheet[data-band-id="3"] .source-group + .source-group {margin-top:4px;}
 #print main.foldsheet[data-band-id="3"] .source-group .condition {white-space:pre-line;}
 #print main.foldsheet[data-band-id="3"] .source-reading {color:inherit; background:linear-gradient(transparent 72%,#ffe2aa 72%); white-space:nowrap;}

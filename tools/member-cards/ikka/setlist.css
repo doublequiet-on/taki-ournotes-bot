@@ -27,7 +27,7 @@ main[data-band-id="5"] .ikka-setlist {
   right: -4px;
   transform: rotate(11deg);
   background: url("./setlist-tape.svg") center / 100% 100% no-repeat;
-  filter: drop-shadow(.2px .8px .5px #2e392b4a);
+  filter: saturate(.84) brightness(1.02) drop-shadow(.25px .8px .55px #2e392b3d);
 }
 main[data-band-id="5"] .lyric-page:has(.ikka-setlist) > header {
   border-bottom-color: transparent;

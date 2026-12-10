@@ -3,7 +3,7 @@ body { background:#e5ded8; }
 #print { width:fit-content; margin:0 auto; padding:7px 5px 8px; background:linear-gradient(155deg,#e9e1dc,#dcd6d1); }
 .sheet-shadow { filter:drop-shadow(0 2px 1.4px #57494a59); }
 main.foldsheet[data-band-id="3"] {
-  --left:273px; --right:291px; --stat-type-room:.65;
+  --left:266px; --right:268px; --stat-type-room:.65;
   display:grid; align-items:stretch; width:628px;
   grid-template-columns:var(--left) minmax(0,1fr);
   clip-path:polygon(0 5px,var(--left) 0,100% 5px,100% 100%,var(--left) calc(100% - 5px),0 100%);
@@ -13,7 +13,7 @@ main.foldsheet[data-band-id="3"]:has(> .relation-page) {
   clip-path:polygon(0 5px,var(--left) 0,calc(100% - var(--right)) 7px,100% 1px,
                     100% calc(100% - 4px),calc(100% - var(--right)) 100%,var(--left) calc(100% - 7px),0 100%);
 }
-.foldsheet > .art-page {padding:18px 14px 4px 13px;}
+.foldsheet > .art-page {padding:13px 12px 4px 12px;}
 .foldsheet .art-page figure {margin:0; padding:0;}
 .foldsheet .numbers {margin:8px 0 0; padding:1px 2px 8px; border:0;}
 .foldsheet .stats.ruled thead th {font-size:13px; color:#725564; border-bottom:1px solid #bd929661; padding-bottom:3px;}
@@ -25,7 +25,7 @@ main.foldsheet[data-band-id="3"]:has(> .relation-page) {
 .foldsheet .growth-total {margin-top:2px; border-top:1px solid #bd929661; padding-top:3px;}
 .foldsheet .snack-corner {margin:auto -14px -4px -13px; padding:7px 0 0; align-self:stretch;}
 .foldsheet .snack-corner img {display:block; width:100%; height:auto;}
-.foldsheet > .lyric-page {padding:19px 17px 19px 18px; display:flex; flex-direction:column;}
+.foldsheet > .lyric-page {padding:14px 15px 12px 15px; display:flex; flex-direction:column;}
 .foldsheet .masthead {display:grid; grid-template-columns:minmax(0,1fr) 121px; align-items:center; gap:5px;}
 .foldsheet .identity {display:flex; align-items:center; gap:6px; min-width:0;}
 .host-medallion {
@@ -74,7 +74,7 @@ main.foldsheet[data-band-id="3"]:has(> .relation-page) {
 .foldsheet .skills .condition {line-height:1.47; color:#4a3d49;}
 .foldsheet .skills .level {font-size:15.5px;}
 .foldsheet .skills .threshold, .foldsheet .score-pair th {padding-left:8px;}
-.foldsheet .relation-page {--feed-ink:#533f53;--feed-line:#bc9caf;display:flex;flex-direction:column;padding:21px 13px 4px 16px;color:var(--feed-ink);}
+.foldsheet .relation-page {--feed-ink:#533f53;--feed-line:#bc9caf;display:flex;flex-direction:column;padding:14px 12px 4px 13px;color:var(--feed-ink);}
 .foldsheet .relations {gap:17px;}
 .foldsheet .relations .events {padding:8px 8px 11px; isolation:isolate;}
 .foldsheet .events::before {

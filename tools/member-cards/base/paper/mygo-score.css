@@ -22,24 +22,27 @@ main[data-band-id="1"] .lyric-page .jp { letter-spacing: .025em; }
 
 /* The three systems share the same paper and reading width. */
 main[data-band-id="1"] .corner-print { width:min(60%,calc(100% - 138px),192px); height:82px; right:3px; top:2px; }
-main[data-band-id="1"] .lyric-page h1 { margin-top:24px; }
-main[data-band-id="1"] .skills { gap:12px; }
+main[data-band-id="1"] .lyric-page { padding:12px 15px 14px 14px; }
+main[data-band-id="1"] .lyric-page h1 { margin-top:14px; font-weight:500; letter-spacing:-.035em; }
+main[data-band-id="1"] .skills { gap:8px; }
 main[data-band-id="1"] .lyric-page article {
   position:relative;
-  padding:38px 8px 9px;
+  padding:31px 8px 6px;
   margin-inline:0;
   border:0;
 }
 main[data-band-id="1"] .lyric-page article::before {
-  content:""; position:absolute; inset:0 0 auto; height:38px;
-  background:var(--rehearsal-staff) left top / 100% 38px no-repeat;
+  content:""; position:absolute; inset:0 0 auto; height:32px;
+  background:var(--rehearsal-staff) left top / 100% 32px no-repeat;
+  opacity:.76;
   pointer-events:none;
 }
 main[data-band-id="1"] .lyric-page article::after {
   content:"";
   position:absolute;
-  inset:29.5px 0 0;
+  inset:25px 0 0;
   background:url('../graphics/mygo-score-frame.svg') center / 100% 100% no-repeat;
+  opacity:.42;
   pointer-events:none;
 }
 main[data-band-id="1"] .skills .effect:last-child:has(.sequence) .sequence {
@@ -82,9 +85,9 @@ main[data-band-id="1"] .score-pair tr + tr > th { background-size:calc(100% - 8p
 
 
 /* The observation belongs to the outer foot of the final fold in either layout. */
-main[data-band-id="1"] > section:last-child { padding-bottom:56px; }
+main[data-band-id="1"] > section:last-child { padding-bottom:46px; }
 main[data-band-id="1"] > section:last-child::before {
-  content:""; position:absolute; right:10px; bottom:7px; width:128px; height:42px;
+  content:""; position:absolute; right:10px; bottom:5px; width:124px; height:40px;
   pointer-events:none; background:url('../graphics/mygo-pebble-study.svg') center / contain no-repeat;
 }
 
@@ -108,52 +111,67 @@ main[data-band-id="1"]:has(.relation-page) .relations .gachas dd .relation-capti
   max-width:none;
 }
 main[data-band-id="1"] .gachas .relation-caption .relation-id {
-  grid-area:auto; margin:0; color:#526d79;
+  grid-area:auto; margin:0; color:#435f6d; font-weight:500;
 }
 main[data-band-id="1"] .gachas .relation-caption .relation-name {
-  grid-area:auto; min-width:0; line-height:1.4; text-wrap:wrap;
+  grid-area:auto; min-width:0; line-height:1.38; color:#18303e; text-wrap:wrap;
 }
 main[data-band-id="1"] .gachas .pool-qualifier { display:inline-block; max-width:100%; }
 main[data-band-id="1"]:has(.relation-page .bonus-table) { width:790px; }
 main[data-band-id="1"] .events .relation-banner { width:96%; }
 
 main[data-band-id="1"] .bonus-table {
-  table-layout:auto; margin-top:6px; color:#405a68;
+  table-layout:auto; margin-top:6px; color:#2b4757;
 }
-main[data-band-id="1"] .bonus-table caption { margin-bottom:6px; }
+main[data-band-id="1"] .bonus-table caption { margin-bottom:5px; color:#1c3847; font-weight:500; }
 main[data-band-id="1"] .bonus-table thead th:first-child { white-space:nowrap; }
-main[data-band-id="1"] .bonus-table tbody :is(th,td) { padding:5px 0; }
+main[data-band-id="1"] .bonus-table tbody :is(th,td) { padding:4.5px 0; }
 main[data-band-id="1"] .bonus-table thead th { padding:0 0 5px; }
 main[data-band-id="1"] .bonus-table .included th { padding-left:1px; }
 main[data-band-id="1"] .bonus-table tr > :not(:first-child) { padding-left:4px; }
+main[data-band-id="1"] .bonus-table tbody tr:not(.included) { background:#d8e6ea52; color:#15364a; font-weight:540; }
 main[data-band-id="1"] .bonus-table .included { color:var(--secondary); }
 main[data-band-id="1"] .bonus-table tbody tr:not(.included) td:last-child {
-  color:var(--display); font-weight:550;
+  color:var(--display); font-weight:660;
 }
-/* Leave the full measure below the title for conditions and level values. */
-main[data-band-id="1"] .lyric-page > .section { margin-top:13px; }
+/* Keep the rehearsal staves as the sole graphic motif in the skill area; remove clip-art stickers. */
+main[data-band-id="1"] .lyric-page > .section {
+  margin-top:9px;
+  margin-bottom:7px;
+  padding-bottom:3px;
+  border-bottom:1px solid #6b8c9a3d;
+  justify-content:space-between;
+}
+main[data-band-id="1"] .lyric-page > .section .levels-label {
+  font-size:12.5px; color:#3d5b6a; font-weight:500;
+}
 main[data-band-id="1"] .skills article[data-skill-role] .skillhead {
-  position:relative; align-content:center; min-height:32px; padding-inline-end:38px;
+  position:relative; align-content:center; min-height:26px; padding-inline-end:0;
 }
-main[data-band-id="1"] .skillhead::after {
-  content:""; position:absolute; top:50%; right:2px; width:32px; height:32px;
-  transform:translateY(-50%); background:var(--snack) center / contain no-repeat; pointer-events:none;
+main[data-band-id="1"] .skills .skillhead .kind {
+  display:inline-block;
+  padding:0 5px;
+  margin-right:5px;
+  border-radius:2px;
+  border:.7px solid #59829655;
+  background:#d5e6eb7a;
+  color:#183d52;
+  font-size:12px;
+  font-weight:560;
+  line-height:1.45;
+  vertical-align:1px;
 }
-main[data-band-id="1"] [data-skill-role="队长"] { --snack:url('../graphics/mygo-sanzi.svg'); }
-main[data-band-id="1"] [data-skill-role="演出"] { --snack:url('../graphics/mygo-parfait.svg'); }
-main[data-band-id="1"] [data-skill-role="激奏"] { --snack:url('../graphics/mygo-konpeito.svg'); }
+main[data-band-id="1"] .skills .skillhead h3 {
+  color:#143347;
+  font-weight:540;
+}
 main[data-band-id="1"] .skills:has(.score-pair) .effect .sequence {
   padding-left:72px;
-}
-main[data-band-id="1"] .lyric-page > .section::after {
-  content:""; flex:0 0 68px; align-self:center; height:27px; margin-left:auto; margin-right:5px;
-  background:url('../graphics/mygo-penguin-bandage.svg') center / contain no-repeat;
-  pointer-events:none;
 }
 
 main[data-band-id="1"] .traits:has(.debut) { flex-wrap:wrap; row-gap:2px; }
 main[data-band-id="1"] .debut { flex-basis:100%; font-size:12px; line-height:16px; }
-main[data-band-id="1"] header:has(.debut) h1 { margin-top:9px; }
+main[data-band-id="1"] header:has(.debut) h1 { margin-top:6px; }
 main[data-band-id="1"] .numbers:has(+ .cultivation) { margin-bottom:2px; }
 main[data-band-id="1"] .numbers:has(+ .cultivation) .stats thead {
   font-family:"MyGO Lyric Notebook","Noto Sans SC Variable",sans-serif;
@@ -162,10 +180,20 @@ main[data-band-id="1"] .cultivation {
   color:var(--text); font-family:"MyGO Lyric Notebook","Noto Sans SC Variable",sans-serif;
 }
 .cultivation .growth-bonuses, .cultivation .growth-total {
-  display:flex; justify-content:space-between; align-items:baseline; gap:5px; white-space:nowrap;
+  display:flex; justify-content:space-between; align-items:baseline; gap:4px; white-space:nowrap;
 }
-.growth-bonuses { color:var(--secondary); font-size:13px; line-height:22px; }
-.growth-bonuses b { font-weight:400; color:var(--value); }
-.growth-total { font-size:15px; line-height:22px; }
-.growth-total strong { font-family:"MyGO Notebook","MyGO Lyric Notebook",sans-serif; font-size:22px; font-weight:520; line-height:1; color:var(--display); }
+.growth-bonuses { color:#365261; font-size:12px; line-height:20px; }
+.growth-bonuses b { font-weight:540; color:#183a4d; }
+.growth-total {
+  margin-top:3px;
+  padding:4px 5px 3px;
+  border-top:1px solid #59829659;
+  border-radius:2px;
+  background:linear-gradient(92deg,#c8dfe760,#ddeae91f);
+  font-size:15px;
+  font-weight:540;
+  line-height:22px;
+  color:#113147;
+}
+.growth-total strong { font-family:"MyGO Notebook","MyGO Lyric Notebook",sans-serif; font-size:25px; font-weight:620; line-height:1; color:#0c2a40; }
 main[data-band-id="1"] .cultivation + .plate-illustration { margin-top:6px; }

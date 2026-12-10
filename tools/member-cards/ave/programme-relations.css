@@ -1,8 +1,8 @@
 /* The event is printed as a playbill. Each recruitment entry has a numbered tear-off stub. */
 main[data-band-id="2"] .relation-page {
-  padding-inline: 8px 9px;
+  padding: 12px 9px 10px 8px;
 }
-.relation-page .relations { gap: 17px; }
+.relation-page .relations { gap: 11px; }
 main[data-band-id="2"] .relations dt {
   display: flex;
   align-items: center;
@@ -175,9 +175,10 @@ main[data-band-id="2"] .events .target-group img { width: 16px; height: 16px; }
 }
 .relation-page .bonus-table thead { color: var(--poster-secondary); border-bottom: .7px solid var(--poster-rule); }
 .relation-page .bonus-table thead th { padding-block: 2px; }
-.relation-page .bonus-table tbody tr:not(.included) { color: #fae9ec; background: #821c3b52; }
-.relation-page .bonus-table tbody tr:not(.included) td { font-weight: 620; }
-.relation-page .bonus-table tr.included { color: var(--poster-secondary); }
+.relation-page .bonus-table tbody tr:not(.included) { color: #fcf0f2; background: #7d1b3a66; }
+.relation-page .bonus-table tbody tr:not(.included) td { font-weight: 640; }
+.relation-page .bonus-table tbody tr:not(.included) td:last-child { color: #fde5b6; font-weight: 720; }
+.relation-page .bonus-table tr.included { color: #dacdd4; }
 .relation-page .bonus-table .included th {
   position: relative;
   padding: 3px 0 3px 6px;
@@ -226,7 +227,7 @@ main[data-band-id="2"] .gachas dd::after {
   border-color: #8e6b40 #f3dab0 #ebce99 #8d6d46;
   pointer-events: none;
 }
-main[data-band-id="2"] .gachas dd + dd { margin-top: 6px; }
+main[data-band-id="2"] .gachas dd + dd { margin-top: 5px; }
 main[data-band-id="2"] .gachas dd .relation-caption { display: contents; }
 main[data-band-id="2"] .gachas dd .relation-id {
   grid-area: 1 / 1 / 3 / 2;
@@ -250,11 +251,11 @@ main[data-band-id="2"] .gachas dd .relation-id {
   font-variant-numeric: lining-nums tabular-nums;
 }
 .relation-page .gachas .relation-id b {
-  font: 600 17px/1.12 Georgia,serif;
+  font: 650 17px/1.12 Georgia,serif;
   font-variant-numeric: lining-nums tabular-nums;
   letter-spacing: -.045em;
-  color: #432c23;
-  text-shadow: 0 .5px #fff0c3, 0 -.3px #74563770;
+  color: #2f1c15;
+  text-shadow: 0 .5px #fff0c3a0, 0 -.3px #74563755;
 }
 .relation-page .gachas .relation-id::before,
 .relation-page .gachas .relation-id::after {
@@ -282,9 +283,9 @@ main[data-band-id="2"] .gachas dd .relation-banner {
   grid-area: 2 / 2;
   display: block;
   min-width: 0;
-  padding: 4px 5px 5px;
-  color: #352520;
-  font: 600 12.5px/1.36 Georgia,SimSun,serif;
+  padding: 3px 5px 4px;
+  color: #261813;
+  font: 640 12.5px/1.34 Georgia,SimSun,serif;
   letter-spacing: .015em;
 }
 .relation-page .gachas .pool-qualifier {

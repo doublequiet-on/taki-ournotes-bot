@@ -48,13 +48,13 @@ main.foldsheet[data-band-id="3"] .lyric-page header {
     justify-self: end;
   }
   & .studio-strip {
-    margin-top: 12px;
+    margin-top: 7px;
     display: flex;
     align-items: center;
     gap: 8px;
     color: #645c6e;
     border-bottom: 1px solid #cfc9d0;
-    padding: 0 3px 4px 2px;
+    padding: 0 3px 3px 2px;
   }
   & .studio-label {
     display: inline-flex;
@@ -75,8 +75,8 @@ main.foldsheet[data-band-id="3"] .lyric-page header {
     color: #9b4663;
   }
   & .obs-preview {
-    margin: 0 0 4px;
-    padding: 13px 11px 9px;
+    margin: 0 0 2px;
+    padding: 8px 10px 6px;
     background: linear-gradient(125deg, #e9e4eb35, #fffefa18 50%, #ebe6e735);
   }
   & .obs-preview + .jp { margin-left: 10px; }

@@ -23,24 +23,24 @@
     border-radius:3px;box-shadow:inset .8px 1px 2px #9f8eaa3b,0 1px #fffcff;
   }
   & .filter-panel {
-    position:relative;left:-3px;
-    border-color:#bfaabb #b3a0b3 #a58da4 #cec0d0;
+    position:relative;left:-2px;
+    border-color:#c3b2c0 #b6a4b6 #a893a7 #d0c3d2;
     border-radius:6px;
-    background:linear-gradient(118deg,#fffcfe,#faf6fb 77%,#f3eff8);
+    background:linear-gradient(125deg,#fffdff,#fcf9fd 76%,#f6f3fa);
     box-shadow:
-      1px 1px 0 #d4c2ce,2px 2px 0 #cebac8,3px 3px 0 #c7b4c4,
-      4px 4px 0 #bcaabe,5px 5px 0 #ac9aac,
-      5px 7px 3px #5e426438,7px 11px 11px #61446a37;
+      1.5px 1.5px 0 #d5c5d2,
+      3px 3px 0 #c2b1c2,
+      4px 7px 12px #5d466820;
     --trough-paint:
-      linear-gradient(180deg,#84728735,transparent 4px,transparent calc(100% - 3px),#ffffff61),
-      linear-gradient(90deg,#e9e3ea,#f2edf3 79.9%,#f9e0a6 80%,#ffedc5);
-    --trough-edge:inset 1px 1.6px 2px #6e597759,inset 0 0 0 .7px #93829788,inset 0 -1px #fffefa,0 1px #fff;
+      linear-gradient(180deg,#84728728,transparent 4px,transparent calc(100% - 3px),#ffffff61),
+      linear-gradient(90deg,#ece7ee,#f3eff4 79.9%,#f8e3b2 80%,#fff0cc);
+    --trough-edge:inset 1px 1.4px 1.8px #6e597748,inset 0 0 0 .7px #93829778,inset 0 -1px #fffefa,0 1px #fff;
   }
   & .filter-panel > h2.section {
     background:
-      linear-gradient(180deg,#fff4 0%,transparent 18%,transparent 80%,#a83c681f),
-      linear-gradient(98deg,#ff879f,#ff9bb4 68%,#ffc1d3);
-    box-shadow:inset 0 1px #fff5fbcc,inset 0 -1px #bb678866;
+      linear-gradient(180deg,#fff5 0%,transparent 22%,transparent 80%,#a83c6814),
+      linear-gradient(98deg,#f59fb4,#f7b4c5 66%,#fbd0dc);
+    box-shadow:inset 0 1px #fff8fbcc,inset 0 -1px #bf759052;
   }
   & .filter-rail {
     box-shadow:inset 1px 0 #fff9,inset -1px 0 #a480982b;

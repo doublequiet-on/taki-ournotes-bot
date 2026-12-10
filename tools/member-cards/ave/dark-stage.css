@@ -10,12 +10,12 @@
 .ave-book {
   /* A single pool of footlight spans all three folds of the programme. */
   background:
-    radial-gradient(ellipse 31% 12% at 18% 100%,#ec6b642f,transparent 93%),
-    radial-gradient(ellipse 50% 48% at 24% 101%,#b7194e6e,transparent 85%),
-    linear-gradient(90deg,#21060d70,transparent 18%,transparent 65%,#23061083),
+    radial-gradient(ellipse 31% 12% at 18% 100%,#d9666024,transparent 93%),
+    radial-gradient(ellipse 48% 45% at 24% 101%,#8d153e59,transparent 85%),
+    linear-gradient(90deg,#1d050c78,transparent 18%,transparent 65%,#1f060e8a),
     radial-gradient(ellipse 100% 108% at 38% 107%,
-      #a81440 0%,#991238 18%,#77112f 39%,#530e25 57%,
-      #350f1c 74%,#250d16 88%,#1c0a10 100%);
+      #7f1234 0%,#6d102d 20%,#530e24 41%,#3c0c1d 59%,
+      #2a0c17 76%,#1f0a13 89%,#18080e 100%);
   border-color:#69515e;
   box-shadow:-1px -1px #846577,1px 2px #4a3844,2px 4px #201723,4px 10px 18px #05030acc;
 }
@@ -49,9 +49,9 @@ main[data-band-id="2"] .relation-banner {box-shadow:0 0 0 .6px #b49b9e66,0 1px 3
   opacity:1;
   filter:drop-shadow(0 0 1.8px #eec287) drop-shadow(1px 2px 1px #120a10);
 }
-.stage-sections :is(.title,.row-label,.row-total,.value) {fill:#eee3df}
-.stage-sections .growth-count {fill:#c7b6bc}
-.stage-sections .headline {fill:#55243a}
+.stage-sections :is(.title,.row-label,.row-total,.value) {fill:#f3eae6}
+.stage-sections .growth-count {fill:#dfd0d5}
+.stage-sections .headline {fill:#3f1428}
 
 main[data-band-id="2"] .art-page > .ave-puppet-scene {
   position:relative;
@@ -69,12 +69,13 @@ main[data-band-id="2"] .art-page > .ave-puppet-scene {
   overflow:visible;
 }
 
+main[data-band-id="2"] .lyric-page { padding:12px 14px 12px 13px; }
 main[data-band-id="2"] .lyric-page header:has(+ .section + .skills) {
   padding-bottom:0;
   border-bottom:0;
 }
 main[data-band-id="2"] .lyric-page .section:has(+ .skills) {
-  margin:20px 6px 10px 0;
+  margin:11px 6px 7px 0;
   gap:8px;
   font-size:19px;
   line-height:1.25;
@@ -96,13 +97,13 @@ main[data-band-id="2"] .lyric-page .section .levels-label {
   white-space:nowrap;
 }
 main[data-band-id="2"] .lyric-page .skills {
-  gap:12px;
+  gap:8px;
   margin-inline:-4px;
 }
 main[data-band-id="2"] .lyric-page .skills > article {
   position:relative;
   margin:0;
-  padding:10px 9px;
+  padding:8px 9px;
   border:1px solid;
   border-color:#dfbc82 #996c47 #80583e #c49a69;
   background:#411625 linear-gradient(105deg,

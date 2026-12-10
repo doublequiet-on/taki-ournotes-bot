@@ -1,19 +1,19 @@
 .live-wall {
   --slip-hem: 12px;
-  --dining-set-width: 200px;
+  --dining-set-width: 184px;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   width: max-content;
   margin: auto;
-  padding: 16px;
+  padding: 12px;
   background: #fafaf6;
 }
 .live-wall canvas[data-material] { position:absolute; inset:0; width:100%; height:100%; z-index:-1; }
 .live-wall main[data-band-id="5"],
 .live-wall main[data-band-id="5"] > section { background:transparent; border:0; box-shadow:none; }
 .live-wall .plate-illustration, .live-wall .corner-print, .live-wall .return-print { display:none; }
-.live-wall main[data-band-id="5"] .art-page { padding:6px 9px 14px; }
+.live-wall main[data-band-id="5"] .art-page { padding:4px 8px 14px; }
 .live-wall .lyric-page { anchor-name: --rehearsal-fold; }
 .live-wall .art-page { anchor-name: --ledger-fold; }
 .live-wall::after {
@@ -56,8 +56,8 @@
   background-repeat:no-repeat;
   box-shadow:0 1px 1px #61442938, 1px 3px 4px #52331e2b;
 }
-.live-wall .lyric-page h1 { color:#322f30; }
-.live-wall .stats td:last-child { color:#008957; }
+.live-wall .lyric-page h1 { color:#262321; }
+.live-wall .stats td:last-child { color:#166b4e; }
 @font-face { font-family: IkkaDisplay; src:url("/media/fonts/SheHuiTi.otf"); font-weight:400; }
 @font-face { font-family: IkkaSection; src:url("/media/fonts/KuaikanWorld-1.4.ttf"); font-weight:400; }
 .live-wall main[data-band-id="5"] .lyric-page h1 { font-family:IkkaDisplay,sans-serif; font-weight:400; }
