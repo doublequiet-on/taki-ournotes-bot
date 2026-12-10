@@ -87,7 +87,7 @@ def minimum_data_archive_bytes(data: Path, *, deadline=None) -> int:
 def backup_file_budget(config: dict) -> int:
     """Only backup tar files may opt into a larger, explicitly bounded budget."""
     value = config.get('backup_file_budget_bytes', 2 * GIB)
-    if type(value) is not int or not 2 * GIB <= value <= 5 * GIB:
+    if type(value) is not int or not 2 * GIB <= value <= 6 * GIB:
         raise Rejected('backup_file_budget_configuration_invalid')
     return value
 

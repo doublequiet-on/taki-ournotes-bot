@@ -1064,9 +1064,9 @@ class LinuxBackendTests(unittest.TestCase):
 
     def test_backup_file_budget_is_explicit_and_strict(self):
         self.assertEqual(backup_file_budget({}), 2 * GIB)
-        for value in (2 * GIB, 3 * GIB, 4 * GIB, 5 * GIB):
+        for value in (2 * GIB, 3 * GIB, 4 * GIB, 5 * GIB, 5 * GIB + 1, 6 * GIB):
             self.assertEqual(backup_file_budget({'backup_file_budget_bytes': value}), value)
-        for value in (None, True, '3221225472', 3.0 * GIB, 0, 2 * GIB - 1, 5 * GIB + 1, {}):
+        for value in (None, True, '3221225472', 3.0 * GIB, 0, 2 * GIB - 1, 6 * GIB + 1, {}):
             with self.subTest(value=value):
                 config = dict(self.config, backup_file_budget_bytes=value)
                 with self.assertRaisesRegex(Rejected, 'backup_file_budget_configuration_invalid'):
@@ -1075,7 +1075,7 @@ class LinuxBackendTests(unittest.TestCase):
                     validate_config(config)
 
     def test_configured_budget_reaches_code_and_data_tar(self):
-        self.backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=5 * GIB))
+        self.backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=6 * GIB))
         release = self.candidate()
         (self.base / 'data').mkdir()
         def runner(argv, **kwargs):
@@ -1085,7 +1085,7 @@ class LinuxBackendTests(unittest.TestCase):
         archive = Path(self.backend.backup(self.baseline, release))
         self.state(transaction=dict(phase='stopping', backup=str(archive)))
         self.backend._snapshot_stopped_data()
-        self.assertEqual([c[1]['file_budget_bytes'] for c in self.calls], [5 * GIB, 5 * GIB])
+        self.assertEqual([c[1]['file_budget_bytes'] for c in self.calls], [6 * GIB, 6 * GIB])
 
     def test_expanded_backup_budget_accepts_growth_and_keeps_disk_reserve(self):
         from deploy.linux_backend import minimum_data_archive_bytes
@@ -1093,14 +1093,14 @@ class LinuxBackendTests(unittest.TestCase):
         unit = 64 * 1024
         data = self.base / 'data'
         data.mkdir()
-        (data / 'history').write_bytes(b'x' * (4 * unit + 512))
+        (data / 'history').write_bytes(b'x' * (5 * unit + 512))
         minimum = minimum_data_archive_bytes(data)
         with patch('deploy.linux_backend.GIB', unit), \
                 patch('deploy.linux_backend.shutil.disk_usage') as disk_usage:
             disk_usage.return_value = Mock(free=minimum + 2 * unit)
             with self.assertRaisesRegex(Rejected, 'data_backup_file_budget'):
-                LinuxBackend(dict(self.config, backup_file_budget_bytes=4 * unit))._preflight_data_backup()
-            backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=5 * unit))
+                LinuxBackend(dict(self.config, backup_file_budget_bytes=5 * unit))._preflight_data_backup()
+            backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=6 * unit))
             backend._preflight_data_backup()
             disk_usage.return_value = Mock(free=minimum + 2 * unit - 1)
             with self.assertRaisesRegex(Rejected, 'insufficient_backup_disk'):
