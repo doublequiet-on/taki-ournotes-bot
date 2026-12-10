@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>夹层玻璃的亮边与灰青切面</title>
+  <defs>
+    <!-- Both highlights follow the window light at the upper right. -->
+    <linearGradient id="top" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="64" y2="0">
+      <stop stop-color="#c1cfce"/><stop offset=".22" stop-color="#f8fcfa"/>
+      <stop offset=".46" stop-color="#b9c9ca"/><stop offset=".64" stop-color="#e9f3f2"/>
+      <stop offset=".74" stop-color="#fff"/><stop offset=".87" stop-color="#fff"/>
+      <stop offset="1" stop-color="#bacaca"/>
+    </linearGradient>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64">
+      <stop stop-color="#9cadb0"/><stop offset=".13" stop-color="#759296"/>
+      <stop offset=".22" stop-color="#c0d8d9"/><stop offset=".26" stop-color="#faffff"/>
+      <stop offset=".32" stop-color="#bfd2d4"/><stop offset=".55" stop-color="#97aaad"/>
+      <stop offset="1" stop-color="#889c9e"/>
+    </linearGradient>
+  </defs>
+  <!-- Nine-slice edging. The two offset outlines are the lips of the glass panes. -->
+  <path d="M5 1H59L63 5V58L58 63H5L1 59V5Z"
+        fill="none" stroke="#a3b6b8" stroke-opacity=".68" stroke-width=".85"/>
+  <path d="M5 1.6H58.8L61 4H6.4L3.7 6.8V58L1.6 59V5.2Z"
+        fill="url(#top)"/>
+  <path d="M61 4 63 5.3V58L58 63H5L3.1 60.5H57.1L60.5 57.1Z"
+        fill="url(#edge)" opacity=".92"/>
+  <path d="M59.5 5 61 4V57.5L57.5 61H4.3L5.8 59H56.8L59.5 56.6Z"
+        fill="#d3e3e2" fill-opacity=".72"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M4.2 7V54M7 61H54" stroke="#f6ffff" stroke-width=".65" opacity=".72"/>
+    <path d="M36 1.25H54M61.9 12V21" stroke="#fff" stroke-width="1.05"/>
+    <path d="M38 3.8H48.5M62.4 23.5V26.2" stroke="#fff" stroke-width=".55" opacity=".9"/>
+    <path d="m58.4 1.9 3.4 3.4" stroke="#fff" stroke-width="1.25"/>
+  </g>
+</svg>

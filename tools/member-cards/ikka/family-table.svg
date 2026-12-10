@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 246 192">
+  <defs>
+    <linearGradient id="cloth" x2=".8" y2="1"><stop stop-color="#fff5e9"/><stop offset="1" stop-color="#efd4cf"/></linearGradient>
+    <g id="chair">
+      <path fill="#6d5542" d="m-19 2 3-1 2 29-3 1zm32-5 3-1 2 28-3 1z"/>
+      <path fill="#856747" d="m-21-1 29-6 12 6-29 9z"/>
+      <path fill="#51899e" d="m-20-4 29-6 10 5-29 9z"/>
+      <path fill="#544439" fill-rule="evenodd" d="m-10-31 31-6-1 68-3 1 0-33-24 6 1 32-3 1zm4 5 1 25 5-1-1-25zm9-2 0 25 5-1 0-25zm9-1 0 24 5-1 1-24z"/>
+      <path fill="none" stroke="#b49773" stroke-width=".9" d="m-9-30 29-6"/>
+    </g>
+  </defs>
+  <!-- Silkscreen study of the dining-room shot around 0:24 in Homie's Tie!!. -->
+  <path d="M151 0v20" stroke="#85796b" fill="none"/>
+  <path fill="#ce6738" d="M146 19q5-5 10 0l2 3q9 3 14 17-20 7-42 0 5-13 14-17z"/>
+  <ellipse cx="151" cy="39" rx="21" ry="4.4" fill="#ed9663"/>
+  <ellipse cx="151" cy="39" rx="17" ry="2.5" fill="#fff0c4"/>
+  <g fill="#aa9070" opacity=".88">
+    <use href="#chair" transform="translate(82 110) scale(.82)"/><use href="#chair" transform="translate(132 102) scale(.74)"/>
+  </g>
+  <path fill="#6d5946" d="m40 116 4 1-2 43-4 1zm67 12 5-1-1 51-5 2zm96-28 4-1-2 42-4 2z"/>
+  <path fill="url(#cloth)" d="m26 106 128-23 69 13-126 32z"/>
+  <path fill="#d6a6af" d="m26 106 71 22-1 28-32-10-2-4-5 2-35-13z"/>
+  <path fill="#be8e9e" d="m97 128 126-32 2 20-9 1-2 4-39 8-34 10-5-1-40 18z"/>
+  <path fill="#e6bfc2" d="m96 127-4 26 7-1zm-69-19-5 22 5 2zm179-7 4 19 4-1z"/>
+  <path fill="none" stroke="#957784" opacity=".64" d="m96 130-4 21m91-43 3 17"/>
+  <use href="#chair" transform="translate(192 131) scale(.86)"/>
+  <use href="#chair" transform="translate(139 148) scale(1.03)"/>
+  <g transform="translate(39 153)">
+    <path fill="#78674f" d="m-21-3 29-5 15 7-29 9z"/>
+    <path fill="#83b784" d="m-22-6 30-5 14 7-29 8z"/>
+    <path fill="#655947" d="m-20-5-8-26 3-1 11 26zm26 3-7-24 3-2 9 25zm-25 2 3-1-4 24-3 2zm30 2 4-1 7 26-4 1z"/>
+    <path fill="#827661" d="M-34-36q13 2 33 5l7 9q-19 2-33-6z"/>
+  </g>
+</svg>

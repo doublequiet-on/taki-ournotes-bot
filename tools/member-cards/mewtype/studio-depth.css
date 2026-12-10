@@ -1,0 +1,48 @@
+/* A translucent backplate carries the preview. Only the solid skill module projects forward. */
+#print main.foldsheet[data-band-id="3"] .lyric-page .studio-desk {
+  &::before, &::after {
+    position:absolute; pointer-events:none; content:""; inset:-7px -5px -9px -6px;
+    clip-path:polygon(0 8px,8px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%);
+  }
+  &::before {
+    z-index:-2; transform:translate(2.5px,4px); border:0;
+    background:linear-gradient(156deg,#c8c6dd 3%,#f7d9e8 42%,#b0b6d3 79%,#aaa4bf);
+  }
+  &::after {
+    z-index:-1; border:1px solid #fff9ff;
+    background:
+      linear-gradient(126deg,transparent 8%,#ffffff8c 19%,#ffffff1a 34%,transparent 38%),
+      linear-gradient(148deg,#f9f5fbe6,#eeeaf6ea 45%,#e3dfefe6);
+    box-shadow:inset -1.4px -1.5px #c2bcd2,inset 1.2px 1.1px #fff;
+  }
+  & header .band-shelf { filter:drop-shadow(1.4px 2.8px 1.6px #52426439); }
+  & .obs-preview {isolation:isolate;}
+  & .obs-preview::before {
+    content:"";position:absolute;pointer-events:none;z-index:-1;inset:1px 0 -1px;
+    background:linear-gradient(115deg,#e3dcea82,#f9f5fcab 45%,#ebe7f671);
+    border-radius:3px;box-shadow:inset .8px 1px 2px #9f8eaa3b,0 1px #fffcff;
+  }
+  & .filter-panel {
+    position:relative;left:-2px;
+    border-color:#c3b2c0 #b6a4b6 #a893a7 #d0c3d2;
+    border-radius:6px;
+    background:linear-gradient(125deg,#fffdff,#fcf9fd 76%,#f6f3fa);
+    box-shadow:
+      1.5px 1.5px 0 #d5c5d2,
+      3px 3px 0 #c2b1c2,
+      4px 7px 12px #5d466820;
+    --trough-paint:
+      linear-gradient(180deg,#84728728,transparent 4px,transparent calc(100% - 3px),#ffffff61),
+      linear-gradient(90deg,#ece7ee,#f3eff4 79.9%,#f8e3b2 80%,#fff0cc);
+    --trough-edge:inset 1px 1.4px 1.8px #6e597748,inset 0 0 0 .7px #93829778,inset 0 -1px #fffefa,0 1px #fff;
+  }
+  & .filter-panel > h2.section {
+    background:
+      linear-gradient(180deg,#fff5 0%,transparent 22%,transparent 80%,#a83c6814),
+      linear-gradient(98deg,#f59fb4,#f7b4c5 66%,#fbd0dc);
+    box-shadow:inset 0 1px #fff8fbcc,inset 0 -1px #bf759052;
+  }
+  & .filter-rail {
+    box-shadow:inset 1px 0 #fff9,inset -1px 0 #a480982b;
+  }
+}

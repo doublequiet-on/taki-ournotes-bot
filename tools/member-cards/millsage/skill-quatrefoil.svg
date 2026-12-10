@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 34">
+  <title>镶住技能图标的四叶灰彩玻璃</title>
+  <defs>
+    <path id="rim" d="M8.6 6.1H13.1C14.4 2.8 16.8 1.2 20 1.2S25.6 2.8 26.9 6.1H31.4V9.6C36.2 10.3 39 13.2 39 17S36.2 23.7 31.4 24.4V27.9H26.9C25.6 31.2 23.2 32.8 20 32.8S14.4 31.2 13.1 27.9H8.6V24.4C3.8 23.7 1 20.8 1 17S3.8 10.3 8.6 9.6Z"/>
+    <linearGradient id="glass" x1="0" y1="0" x2=".86" y2="1">
+      <stop stop-color="#ddd3ed"/><stop offset=".25" stop-color="#fffaff"/>
+      <stop offset=".52" stop-color="#faf5e9"/><stop offset=".78" stop-color="#d0dfe0"/>
+      <stop offset="1" stop-color="#bab3c3"/>
+    </linearGradient>
+    <linearGradient id="lead" x1=".1" y1="0" x2=".85" y2="1">
+      <stop stop-color="#81798a"/><stop offset=".43" stop-color="#aaa09b"/><stop offset="1" stop-color="#746e80"/>
+    </linearGradient>
+  </defs>
+  <use href="#rim" fill="url(#glass)" fill-opacity=".54" stroke="url(#lead)" stroke-width=".95" stroke-linejoin="round"/>
+  <path d="M2 17Q6 17 9.7 11V23Q6 17 2 17Z" fill="#d3c3ea" opacity=".4"/>
+  <path d="M38 17Q34 17 30.3 11V23Q34 17 38 17Z" fill="#c2e3ea" opacity=".42"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M2.7 17Q2.9 12.8 8.2 11.3M15 5.4Q17 2.5 20.4 2.7M32.4 22.6Q35.8 21.9 37.1 19"
+          stroke="#fffaf0" stroke-width="1.1"/>
+    <path d="M2 17Q6 17 9.7 11M2 17Q6 17 9.7 23M38 17Q34 17 30.3 11M38 17Q34 17 30.3 23"
+          stroke="#a69bac" stroke-width=".6"/>
+  </g>
+  <path d="M17 6.7L20 2.7L23 6.7ZM17 27.3L20 31.3L23 27.3Z" fill="#d6c8a7" stroke="#a49a90" stroke-width=".55"/>
+  <rect x="10.2" y="7.2" width="19.6" height="19.6" rx=".5" fill="#dfd5cf" stroke="#aa9fa1" stroke-width=".55"/>
+</svg>
