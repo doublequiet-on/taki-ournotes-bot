@@ -87,6 +87,12 @@ python -B scripts/compress_cutoff_history.py export compressed.sqlite3 restored.
 
 本机旧备份 129.88 MiB 压缩后主库 20.19 MiB（约减少 84.5%）；这是旧样本的测量，不含运行 WAL、备份或迁移临时空间，不保证所有活动相同比例。新库不改变数据保留时长，也不删除时钟异常记录。部署及正式库迁移需分别验收，此工具没有自动上线动作。
 
+## 可选的 Rust 榜线抽分
+
+在仓库根目录用 `cargo build --offline --locked --release --manifest-path native/cutoff_projection/Cargo.toml` 编译本机动态库。若要启用，在进程环境中把 `OURNOTES_CUTOFF_NATIVE_LIBRARY` 指向构建产物的绝对路径，例如 Linux 下的 `native/cutoff_projection/target/release/libtaki_cutoff_projection.so`；默认使用 Python。动态库应由部署人员从已审核源码构建。
+
+Rust 只从 SQLite 读出的观测分数抽取所请求的名次。库不可用或遇到超界整数、旧格式与损坏数据时，由原 Python 解码处理。采样、数据库格式、断线、来源时间和绘图共用原流程。
+
 ## Provider分区与留存恢复接口
 
 Haneoka /2观测由任务07写入独立schema4分区，旧库保留unknown来源；压缩107支持logical4，导出不降级其逻辑合同。按需/后台写入、实际副本清单、dry-run、回退条件及供10调用的删除权威检查见 [历史数据合同](HISTORY_DATA_CONTRACT.md)。留存期限和字段政策未定，不启用生产自动清理。

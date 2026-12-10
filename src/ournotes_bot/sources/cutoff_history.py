@@ -18,9 +18,11 @@ import time
 import zlib
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
+from itertools import islice
 from pathlib import Path
 
 from . import history_compression as compressed
+from .cutoff_score_projection import MAX_BATCH_ROWS, score_projector
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS boards (
@@ -75,6 +77,37 @@ class HistoryView:
     points: tuple[HistoryPoint, ...] = ()
     warning: str = ""
     total: int = 0
+
+
+def _selected_history_rows(rows, music_id):
+    previous = None
+    for stamp, received, encoded, quality, music in rows:
+        if music == music_id and stamp != previous:
+            yield stamp, received, encoded, quality
+            previous = stamp  # Conflicting rows were all marked unusable during insertion.
+
+
+def _python_history_scores(rows, ranks):
+    for stamp, received, encoded, quality in rows:
+        raw = json.loads(encoded)
+        scores = tuple(raw[r - 1] if quality == "valid" and r <= len(raw) else None for r in ranks)
+        yield stamp, received, scores, quality
+
+
+def _history_scores(rows, music_id, ranks):
+    selected = _selected_history_rows(rows, music_id)
+    project = score_projector(ranks)
+    if project is None:
+        yield from _python_history_scores(selected, ranks)
+        return
+    missing = (None,) * len(ranks)
+    while batch := tuple(islice(selected, MAX_BATCH_ROWS)):
+        scores = project(tuple(row[2] for row in batch))
+        if scores is None:
+            yield from _python_history_scores(batch, ranks)
+        else:
+            for (stamp, received, _, quality), projected in zip(batch, scores):
+                yield stamp, received, projected if quality == "valid" else missing, quality
 
 
 class CutoffHistory:
@@ -374,14 +407,9 @@ class CutoffHistory:
                 if len(failures) > max_points:
                     return HistoryView(warning="缺口记录超出本次绘图预算；原始历史完整保留。", total=total)
                 points = []
-                for stamp, received, encoded, quality, music in db.execute(
-                    "SELECT source_ms,received_ms,scores,quality,music FROM observations WHERE server=? AND event=? AND challenge=? AND source_ms>0 ORDER BY source_ms,id", key):
-                    if music != str(song.music_id):
-                        continue
-                    if points and points[-1].time_ms == stamp:
-                        continue  # Conflicting rows were all marked unusable during insertion.
-                    raw = json.loads(encoded)
-                    scores = tuple(raw[r - 1] if quality == "valid" and r <= len(raw) else None for r in ranks)
+                rows = db.execute(
+                    "SELECT source_ms,received_ms,scores,quality,music FROM observations WHERE server=? AND event=? AND challenge=? AND source_ms>0 ORDER BY source_ms,id", key)
+                for stamp, received, scores, quality in _history_scores(rows, str(song.music_id), ranks):
                     previous = points[-1] if points else None
                     cut = bool(previous and (stamp - previous.time_ms > gap_ms or
                         bisect.bisect_right(failures, received) > bisect.bisect_right(failures, previous.received_ms)))
