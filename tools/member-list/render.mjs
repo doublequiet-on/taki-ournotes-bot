@@ -22,7 +22,7 @@ for (const id of ids) {
 }
 const count = Math.max(...sample.people.map(person => person.ids.length));
 const frames = new Set(ids.map(id => 'frame-' + cards[id].rarity + '.png'));
-const width = Math.max(320, 126 + count * 172);
+const width = Math.max(316, 142 + count * 174);
 const source = path.join(root, '.cache/haneoka');
 const bundle = await build({
   absWorkingDir: root, entryPoints: ['list.js'], outdir: 'out', write: false,
