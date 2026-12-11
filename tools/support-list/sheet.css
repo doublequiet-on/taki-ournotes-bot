@@ -1,0 +1,185 @@
+:root {
+  --identity-width: 150px;
+  --identity-gap: 10px;
+  --tile: 220px;
+}
+
+#sheet.member-rows section {
+  --tab: var(--identity-width);
+}
+
+#sheet.member-rows section.mixed {
+  --wash-strong: color-mix(in srgb, var(--accent) 26%, var(--board-bg));
+  --wash-soft: color-mix(in srgb, var(--accent) 10%, var(--board-bg));
+}
+
+#sheet.member-rows .identity {
+  display: grid;
+  grid-template-columns: calc(var(--identity-width) - var(--identity-gap)) minmax(0, 1fr);
+  column-gap: var(--identity-gap);
+  align-items: center;
+}
+
+#sheet.member-rows .party {
+  min-width: 0;
+  color: var(--sheet-ink);
+}
+
+#sheet.member-rows .party img {
+  display: block;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2.5px var(--accent), 0 0 0 3.5px rgb(24 27 36 / 11%);
+}
+
+#sheet.member-rows .party.single {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 36px 8px;
+}
+
+#sheet.member-rows .party.single .faces {
+  display: flex;
+  justify-content: center;
+}
+
+#sheet.member-rows .party.single .faces img {
+  width: 56px;
+  height: 56px;
+}
+
+#sheet.member-rows .party.single .names {
+  max-width: 100%;
+  text-align: center;
+}
+
+#sheet.member-rows .party.single .names b {
+  display: block;
+  line-height: 1.22;
+  font-size: 17px;
+  font-weight: 660;
+  letter-spacing: -.015em;
+  color: var(--sheet-ink);
+  overflow-wrap: anywhere;
+}
+
+#sheet.member-rows .party.roster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: start;
+  padding: 2px 2px 2px 10px;
+}
+
+#sheet.member-rows .party.roster.duo {
+  row-gap: 8px;
+  padding-bottom: 24px;
+}
+
+#sheet.member-rows .party.roster.many {
+  row-gap: 4px;
+}
+
+#sheet.member-rows .party.roster > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+#sheet.member-rows .party.roster.duo img {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 3px rgb(24 27 36 / 10%);
+}
+
+#sheet.member-rows .party.roster.many img,
+#sheet.member-rows .party.roster.long img {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-width: 1.5px;
+  box-shadow: 0 0 0 1.8px var(--accent), 0 0 0 2.6px rgb(24 27 36 / 10%);
+}
+
+#sheet.member-rows .party.roster b {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.18;
+  font-weight: 620;
+  letter-spacing: -.015em;
+  color: var(--sheet-ink);
+  text-align: left;
+}
+
+#sheet.member-rows .party.roster .stage-name {
+  margin-bottom: 0;
+  line-height: 1.14;
+  font-weight: 500;
+}
+
+#sheet.member-rows .tile-column {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+#sheet.member-rows article {
+  flex: 0 0 var(--tile);
+}
+
+#sheet.member-rows .art {
+  aspect-ratio: 16 / 9;
+}
+
+#sheet.member-rows .support-badges {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 22px;
+}
+
+#sheet.member-rows .support-badges .skill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  column-gap: 4px;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+#sheet.member-rows .support-badges .skill + .skill {
+  padding-left: 7px;
+  padding-right: 0;
+}
+
+#sheet.member-rows .support-badges .skill + .skill::before {
+  top: 4px;
+  bottom: 3px;
+}
+
+#sheet.member-rows .support-badges img {
+  flex: 0 0 16px;
+}
+
+#sheet.member-rows .support-badges b {
+  flex: none;
+  font: 700 16.5px/20px var(--app-font);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -.025em;
+  color: #151822;
+}
+
+#sheet.member-rows .support-badges .unit {
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -.02em;
+  color: #545a6b;
+}
