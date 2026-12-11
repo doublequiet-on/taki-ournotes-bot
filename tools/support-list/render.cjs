@@ -68,7 +68,7 @@ async function main() {
     for (const group of groups) group.sort((a,b)=>rarity.indexOf(a.display.rarity)-rarity.indexOf(b.display.rarity)
       || a.record.card_type-b.record.card_type || a.record.id-b.record.id);
   }
-  const width = 178 + 216*Math.max(...groups.map(g=>g.length));
+  const width = 170 + 228*Math.max(...groups.map(g=>g.length));
   const assets = new Map(Object.entries((await example('media')).images).map(([name,spec])=>[spec.url,path.join(ref,'.cache/media',name)]));
   const themes = await example('themes');
   const source = path.join(ref,'.cache/haneoka');
@@ -80,7 +80,7 @@ async function main() {
     await read(path.join(ref,'list.css')),await read(path.join(__dirname,'sheet.css'))].join('\n');
   const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><link rel="icon" href="data:,">
     <link rel="stylesheet" href="/fonts/roboto/wght.css"><link rel="stylesheet" href="/fonts/noto-sans-sc/wght.css">
-    <style>${css}</style><body class="sample-120"></body></html>`;
+    <style>${css}</style><body></body></html>`;
   const browser = await chromium.launch({executablePath:process.env.BROWSER_PATH});
   try {
     const page = await browser.newPage({viewport:{width,height:900},deviceScaleFactor:3,locale:'zh-CN'});

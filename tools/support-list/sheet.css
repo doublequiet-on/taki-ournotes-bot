@@ -1,190 +1,185 @@
-#sheet {max-width:390px;gap:6px;padding:6px}
-header {display:flex;align-items:baseline;justify-content:space-between;padding:3px 6px 4px}
-h1,h2 {margin:0}
-h1 {font-size:23px;letter-spacing:.01em}
-header span {font-size:16px;color:#495065}
-section {display:block;padding:10px 10px 4px;border-radius:8px;
-  --near:36%;--far:10%;
-  background:linear-gradient(105deg,color-mix(in srgb,var(--accent) var(--near),white),color-mix(in srgb,var(--accent) var(--far),white) 85%)}
-.mixed {--near:70%;--far:25%}
-.identity {display:grid;grid-template-columns:minmax(0,1fr) 186px;gap:10px;align-items:center;margin-bottom:7px}
-.party {min-width:0;display:grid;gap:8px;justify-items:center}
-.faces {display:flex;justify-content:center}
-.faces img {width:36px;height:36px;object-fit:cover;border-radius:50%;border:2px solid white;outline:1px solid var(--accent)}
-.faces img + img {margin-left:-7px}
-.names {display:flex;justify-content:center;flex-wrap:wrap;gap:2px 8px;text-align:center;font-size:16px;line-height:1.35}
-.names b {font-weight:550}
-.art {aspect-ratio:16 / 9}
-.skill-strip {height:38px;grid-template-columns:repeat(3,1fr)}
-.skill {grid-template-rows:18px 18px;align-content:center;font-size:16px;line-height:18px}
-.copy {width:100%;display:flex;justify-content:space-between;align-items:baseline;margin-top:3px}
-h2 {justify-self:start;font-size:18px;line-height:1.35;font-weight:700}
-.support-badges {grid-template-columns:repeat(2,1fr);height:34px}
-.support-badges .skill {grid-template-rows:16px 17px}
-#sheet:has(.support-badges) .identity {grid-template-columns:minmax(0,1fr) 56%;margin-bottom:0}
-#sheet:has(.support-badges) .party {gap:5px}
-#sheet:has(.support-badges) :is(.faces,.names) {display:grid;grid-template-columns:repeat(2,54px);justify-items:center;gap:4px}
-#sheet:has(.support-badges) .faces img {width:42px;height:42px;margin:0}
-#sheet:has(.support-badges) .party:has(.faces img:only-child) :is(.faces,.names) {grid-template-columns:auto}
-#sheet:has(.support-badges) .roster {display:grid;grid-template-columns:1fr;gap:3px;text-align:left;justify-items:start}
-.roster>div {display:flex;align-items:center;gap:6px;line-height:1.2}
-.roster img {width:30px;height:30px;border:2px solid white;border-radius:50%;outline:1px solid var(--accent)}
-
-.tile-column {display:grid;gap:6px;min-width:0}
-#sheet.member-rows {max-width:none;padding:4px 5px;gap:3px}
-#sheet.member-rows .identity {grid-template-columns:156px minmax(0,1fr);gap:6px;margin:0}
-#sheet.member-rows section {padding:6px 4px;border-radius:7px}
-#sheet.member-rows .tile-column {display:flex;flex-wrap:nowrap;align-items:start;gap:4px}
-#sheet.member-rows article {flex:0 0 184px}
-/* Member-list reference: (94px column - 44px portrait) / 2 = 25px to the frame. */
-#sheet.member-rows .identity {column-gap:0}
-#sheet.member-rows .party {justify-self:end;margin-right:20px}
-#sheet.member-rows .faces img {width:44px;height:44px}
-#sheet.member-rows .roster {justify-self:stretch;margin-right:17px}
-#sheet.member-rows .roster>div {width:100%;flex-direction:row-reverse;justify-content:flex-start}
-#sheet.member-rows .roster b {text-align:right}
-#sheet.member-rows .party:has(.faces) {width:112px}
-#sheet.member-rows .party:has(.faces img:only-child) {width:94px;margin-right:0}
-#sheet.member-rows .party.roster {width:139px;justify-self:end;margin-right:17px}
-#sheet.member-rows .party.roster>div {justify-self:stretch}
-.sample-120 #sheet.member-rows .identity {grid-template-columns:120px minmax(0,1fr)}
-.sample-120 #sheet.member-rows .party:has(.faces) {margin-right:4px}
-.sample-120 #sheet.member-rows .party:has(.faces img:only-child) {margin-right:0}
-.sample-120 #sheet.member-rows .party.roster {width:114px;margin-right:6px}
-.sample-120 #sheet.member-rows .roster>div {column-gap:4px}
-.sample-120 .roster img {flex:0 0 30px}
-
 :root {
-  --paper: #f6f3ed;
-  --sheet-ink: #262731;
-  --reading-ink: #252936;
+  --identity-width: 150px;
+  --identity-gap: 10px;
+  --tile: 220px;
 }
-html, body, #sheet { background:var(--paper); color:var(--sheet-ink); }
-#sheet, #sheet.member-rows { gap:3px; }
-#sheet section.band-start { margin-top:4px; }
-#sheet section {
-  --tab:94px;
-  --tint:color-mix(in srgb,var(--accent) 9%,#fffdf8);
-  --rule:color-mix(in srgb,var(--accent) 13%,#c6c2ba);
-  isolation:isolate;
-  position:relative;
-  border-radius:3px;
-  background:linear-gradient(95deg,var(--tint),color-mix(in srgb,var(--accent) 5%,#fffdf8));
-  box-shadow:inset 0 -1px var(--rule),inset 0 1px #fffc;
-}
-#sheet.member-rows section { --tab:120px; border-radius:3px; }
-#sheet section::before {
-  content:"";
-  position:absolute;
-  z-index:-1;
-  inset:0 auto 0 0;
-  box-sizing:border-box;
-  width:calc(var(--tab) - 4px);
-  border-left:3px solid color-mix(in srgb,var(--accent) 83%,#363841);
-  background:
-    linear-gradient(135deg,transparent 46%,rgb(79 72 80 / 16%) 47% 49%,transparent 50%) right bottom / 20px 20px no-repeat,
-    linear-gradient(110deg,color-mix(in srgb,var(--accent) 45%,#fffaf2),color-mix(in srgb,var(--accent) 26%,#fffaf2));
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%);
-}
-#sheet .who, #sheet .party { color:var(--sheet-ink); }
-#sheet :is(.who,.party) img {
-  border:2px solid #fffdf8;
-  outline:1px solid color-mix(in srgb,var(--accent) 70%,#6d6870);
-  box-shadow:0 1px 2px #24212a21;
-}
-#sheet .art { filter:drop-shadow(0 1px 1px rgb(47 34 39 / 15%)); }
-#sheet .copy {
-  display:flex;
-  justify-content:flex-start;
-  align-items:center;
-  gap:6px;
-  margin:3px 0 0;
-  width:100%;
-}
-#sheet .copy strong {
-  color:#494953;
-  font:550 16px/1.1 var(--app-font);
-  font-variant-numeric:tabular-nums;
-  white-space:nowrap;
-}
-#sheet .copy::after { content:""; flex:1; height:1px; background:var(--rule); }
-#sheet .copy .prefix { color:#615e65; font-weight:425; }
 
-#sheet .skill-strip {background:rgb(255 255 255 / 60%);color:#202330;box-shadow:inset 0 1px #ffffff66}
-#sheet .skill + .skill {border-color:rgb(35 39 55 / 16%)}
-#sheet .skill b {font-weight:500;font-variant-numeric:lining-nums tabular-nums}
-#sheet .who img,#sheet.member-rows .party.single .faces img {width:50px;height:50px}
-#sheet.member-rows .party.single {width:116px;justify-self:start;margin:0 0 20px}
-.sample-120 #sheet.member-rows .party.roster {width:118px;justify-self:start;margin:0;align-self:center;padding-left:3px}
-.sample-120 #sheet.member-rows .party.roster.duo {margin-bottom:20px;row-gap:4px}
-.sample-120 #sheet.member-rows .party.roster>div {flex-direction:row;align-items:center;justify-content:flex-start;gap:4px}
-#sheet.member-rows .party.roster b {text-align:left;line-height:1.14}
-.sample-120 #sheet.member-rows .party.duo img {width:40px;height:40px;flex:0 0 40px}
-.sample-120 #sheet.member-rows .party:is(.many,.long) img {width:30px;height:30px;flex:0 0 30px}
-/* Give the longest roster the same right margin as a short one, at full type size. */
-.sample-120 #sheet.member-rows .identity {
-  grid-template-columns:var(--identity-width) minmax(0,1fr);
+#sheet.member-rows section {
+  --tab: var(--identity-width);
 }
-#sheet.member-rows section::before {
-  width:calc(var(--identity-width) - 2px);
-}
-.sample-120 #sheet.member-rows .party.single,
-.sample-120 #sheet.member-rows .party.roster {
-  width:calc(var(--identity-width) - 8px);
-}
-.sample-120 #sheet.member-rows .party.roster {
-  padding-inline:5px 7px;
-}
-.sample-120 #sheet.member-rows section .party.single {
-  position:absolute;
-  inset:0 auto 0 0;
-  width:calc(var(--identity-width) - 2px);
-  margin:0;
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-}
-.sample-120 #sheet.member-rows .identity:has(.single) .tile-column {grid-column:2}
-.sample-120 #sheet.member-rows .party.single .names {max-width:calc(100% - 20px)}
 
-:root {--identity-width:150px}
-#sheet .support-badges .skill {display:flex;white-space:nowrap}
-#sheet .support-badges b {flex:none}
-#sheet.member-rows article {flex-basis:212px}
-#sheet .support-badges {
-  height:24px;
-  padding:0 5px 2px;
-  grid-template-columns:repeat(2,minmax(0,1fr));
+#sheet.member-rows section.mixed {
+  --wash-strong: color-mix(in srgb, var(--accent) 26%, var(--board-bg));
+  --wash-soft: color-mix(in srgb, var(--accent) 10%, var(--board-bg));
 }
-#sheet .support-badges .skill {
-  position:relative;
-  justify-content:flex-start;
-  align-items:center;
-  column-gap:4px;
+
+#sheet.member-rows .identity {
+  display: grid;
+  grid-template-columns: calc(var(--identity-width) - var(--identity-gap)) minmax(0, 1fr);
+  column-gap: var(--identity-gap);
+  align-items: center;
 }
-#sheet .support-badges .skill + .skill {
-  border-left:0;
-  padding-left:5px;
+
+#sheet.member-rows .party {
+  min-width: 0;
+  color: var(--sheet-ink);
 }
-#sheet .support-badges .skill + .skill::before {
-  content:'';
-  position:absolute;
-  left:0;
-  height:12px;
-  width:1px;
-  background:rgb(35 39 55 / 19%);
+
+#sheet.member-rows .party img {
+  display: block;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2.5px var(--accent), 0 0 0 3.5px rgb(24 27 36 / 11%);
 }
-#sheet .support-badges img {
-  width:16px;
-  height:16px;
-  flex:0 0 16px;
-  align-self:center;
-  margin:0;
-  transform:none;
+
+#sheet.member-rows .party.single {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 36px 8px;
 }
-#sheet .support-badges b {
-  align-self:center;
-  line-height:18px;
-  margin:0;
+
+#sheet.member-rows .party.single .faces {
+  display: flex;
+  justify-content: center;
+}
+
+#sheet.member-rows .party.single .faces img {
+  width: 56px;
+  height: 56px;
+}
+
+#sheet.member-rows .party.single .names {
+  max-width: 100%;
+  text-align: center;
+}
+
+#sheet.member-rows .party.single .names b {
+  display: block;
+  line-height: 1.22;
+  font-size: 17px;
+  font-weight: 660;
+  letter-spacing: -.015em;
+  color: var(--sheet-ink);
+  overflow-wrap: anywhere;
+}
+
+#sheet.member-rows .party.roster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: start;
+  padding: 2px 2px 2px 10px;
+}
+
+#sheet.member-rows .party.roster.duo {
+  row-gap: 8px;
+  padding-bottom: 24px;
+}
+
+#sheet.member-rows .party.roster.many {
+  row-gap: 4px;
+}
+
+#sheet.member-rows .party.roster > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+#sheet.member-rows .party.roster.duo img {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 3px rgb(24 27 36 / 10%);
+}
+
+#sheet.member-rows .party.roster.many img,
+#sheet.member-rows .party.roster.long img {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-width: 1.5px;
+  box-shadow: 0 0 0 1.8px var(--accent), 0 0 0 2.6px rgb(24 27 36 / 10%);
+}
+
+#sheet.member-rows .party.roster b {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.18;
+  font-weight: 620;
+  letter-spacing: -.015em;
+  color: var(--sheet-ink);
+  text-align: left;
+}
+
+#sheet.member-rows .party.roster .stage-name {
+  margin-bottom: 0;
+  line-height: 1.14;
+  font-weight: 500;
+}
+
+#sheet.member-rows .tile-column {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+#sheet.member-rows article {
+  flex: 0 0 var(--tile);
+}
+
+#sheet.member-rows .art {
+  aspect-ratio: 16 / 9;
+}
+
+#sheet.member-rows .support-badges {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 22px;
+}
+
+#sheet.member-rows .support-badges .skill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  column-gap: 4px;
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+#sheet.member-rows .support-badges .skill + .skill {
+  padding-left: 7px;
+  padding-right: 0;
+}
+
+#sheet.member-rows .support-badges .skill + .skill::before {
+  top: 4px;
+  bottom: 3px;
+}
+
+#sheet.member-rows .support-badges img {
+  flex: 0 0 16px;
+}
+
+#sheet.member-rows .support-badges b {
+  flex: none;
+  font: 700 16.5px/20px var(--app-font);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -.025em;
+  color: #151822;
+}
+
+#sheet.member-rows .support-badges .unit {
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -.02em;
+  color: #545a6b;
 }
