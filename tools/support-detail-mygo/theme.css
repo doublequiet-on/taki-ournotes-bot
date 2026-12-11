@@ -127,3 +127,461 @@ h3 > span {font-size:19px;color:#516d74}
 .gachas h3 {width:100%;font-size:22px;text-wrap:pretty}
 .gachas .relation-id,.print-role {font-size:19px;color:var(--muted)}
 .gachas .relation-id {order:1}.gachas .print-role {order:2}
+
+/* === Unified 2-page spread aligned with MewType v2 structure (balanced left/right density) === */
+main.foldsheet[data-band-id="1"] {
+  --paper: #f8f9f5; --leaf: #d8e5e6; --text: #1a303e; --secondary: #47606e;
+  --heading: #133a4e; --display: #0d2c42; --value: #1f4154; --seam: #4a657023;
+  --accent: #2b6e91;
+  width: 1240px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  background: var(--paper);
+  border: 1px solid #aebfbf;
+}
+
+main.foldsheet[data-band-id="1"][data-has-relations="false"] {
+  width: 1140px;
+  grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
+}
+
+/* Left page: PR #281 art-page sky wash, inner crease shadow & restrained umbrella footer */
+main.foldsheet[data-band-id="1"] .art-page {
+  padding: 20px 24px 14px 22px;
+  background:
+    url("assets/mygo-ink-wash.svg") left top / 100% auto no-repeat,
+    linear-gradient(148deg, #b1ccd5 -4%, #dde9e7 37%, #eff4ef 65%, #d6e6e9 100%);
+}
+
+main.foldsheet[data-band-id="1"] .art-page::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 24px;
+  height: auto;
+  z-index: 0;
+  opacity: 1;
+  background: linear-gradient(90deg, transparent, #405b6610 65%, #344e5b32 100%);
+  pointer-events: none;
+}
+
+main.foldsheet[data-band-id="1"] .art-page::after {
+  min-height: 74px;
+  margin-top: 8px;
+  background:
+    url("assets/mygo-watercolor-umbrella.png") left 8px bottom -12px / 230px auto no-repeat,
+    url("assets/mygo-notebook-rule.svg#lines") left top / 100% 72px repeat-y;
+}
+
+main.foldsheet[data-band-id="1"][data-has-relations="true"] .art-page::after {
+  min-height: 82px;
+  background:
+    url("assets/mygo-watercolor-umbrella.png") left 10px bottom -12px / 245px auto no-repeat,
+    url("assets/mygo-notebook-rule.svg#lines") left top / 100% 72px repeat-y;
+}
+
+.member-heading { gap: 11px; min-height: 40px; margin: 0 0 10px; }
+.wordmark { width: 98px; height: 40px; }
+.names { font-size: 22.5px; line-height: 1.24; color: var(--heading); }
+
+.print-title { padding: 12px 1px 5px; }
+h1 { font-size: 42px; line-height: 1.16; color: var(--display); }
+.print-title [lang="ja"] { font-size: 20px; margin-top: 3px; }
+
+.meta { align-items: center; padding: 4px 2px 10px; font-size: 19.5px; }
+.traits { gap: 8px; align-items: center; }
+.card-id { font-size: 19.5px; }
+.category-pill { display: inline-block; padding: 0 7px; border-radius: 3px; font-size: 17px; line-height: 1.36; font-weight: 500; }
+.category-pill.is-perm { border: 1px solid #6b8e9a78; background: #d8e7ec88; color: #1e485c; }
+.category-pill.is-limited { border: 1px solid #8a6c8e70; background: #e9e1ec80; color: #3d2f4d; }
+.release-date { font-family: "MyGO Figures", "MyGO Lyrics", sans-serif; font-variant-numeric: tabular-nums; color: #45616d; font-size: 19px; }
+
+.level-sheet { padding: 10px 8px 2px; }
+h2 { font-size: 24px; color: var(--heading); }
+.base-block h2, .growth h2 { padding: 0 2px 4px; }
+th { font-size: 18.5px; }
+td { font-size: 21px; }
+td, th { padding: 4px 3px; }
+.stats tbody tr:last-child { background: #d8e6ea58; }
+.stats tbody tr:last-child th, .stats tbody tr:last-child td { font-weight: 560; }
+.growth { margin-top: 8px; padding-top: 8px; }
+.growth thead th:last-child { color: var(--display); font-weight: 560; }
+.growth tbody td:last-child { background: #cfe2ea72; color: var(--display); font-weight: 560; border-radius: 3px; }
+
+/* Right page: PR #281 lyric-page crease shadow, compact skills + stacked relations */
+main.foldsheet[data-band-id="1"] .lyric-page {
+  padding: 18px 20px 16px 24px;
+  background:
+    linear-gradient(90deg, #3b515d42 0, #6479832b 2px, #8093981d 8px, #8192980a 20px, transparent 33px),
+    linear-gradient(127deg, #fbfbf4 3%, #f6f8f2 48%, #e4edef 100%);
+}
+
+main.foldsheet[data-band-id="1"][data-has-relations="true"] .lyric-page {
+  padding: 16px 19px 18px 23px;
+}
+
+main.foldsheet[data-band-id="1"] .lyric-page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: min(46%, 185px);
+  aspect-ratio: 300 / 206;
+  pointer-events: none;
+  background: url("assets/mygo-ink-wash.svg") center / 100% 100% no-repeat;
+  transform: rotate(180deg);
+  opacity: 0.54;
+}
+
+main.foldsheet[data-band-id="1"] .lyric-page::after {
+  width: 158px;
+  aspect-ratio: 3;
+  margin-top: auto;
+  padding-top: 10px;
+  background: url("assets/mygo-pebble-study.svg") right bottom / 100% auto no-repeat;
+}
+
+/* When relations exist, tuck compact pebble accent in bottom-right corner without adding vertical flow height */
+main.foldsheet[data-band-id="1"][data-has-relations="true"] .lyric-page::after {
+  position: absolute;
+  right: 12px;
+  bottom: 5px;
+  width: 78px;
+  aspect-ratio: 2.3;
+  margin-top: 0;
+  padding-top: 0;
+  pointer-events: none;
+  opacity: 0.92;
+  background: url("assets/mygo-pebble-detail.svg") right bottom / contain no-repeat;
+}
+
+/* Skill header, rehearsal staves & pencil-brace Lv.1-5 table */
+.sectionhead { margin: 0 1px 5px; padding-bottom: 3px; border-bottom: 1px solid #6b8c9a3d; }
+.sectionhead::after { width: 58px; height: 24px; }
+.skill-range { font-family: "MyGO Lyrics", "MyGO Figures", sans-serif; font-size: 18.5px; margin-left: 11px; color: #3d5b6a; font-weight: 500; }
+
+article { display: block; padding: calc(var(--score-height) - 1px) 12px 8px 12px; }
+article + article { margin-top: 7px; }
+
+.skillhead { display: flex; align-items: center; gap: 7px; min-width: 0; padding-bottom: 3px; border-bottom: 1px solid #96aeb148; }
+.skillhead .icon { width: 27px; height: 27px; flex: none; }
+.skillhead .role {
+  display: inline-block; flex: none; width: auto; padding: 1px 6px; border-radius: 3px;
+  border: 1px solid #5982965a; background: #d5e6eb7d; color: #183d52;
+  font-size: 15.5px; font-weight: 560; line-height: 1.32; white-space: nowrap;
+}
+.skillhead h3 { min-width: 0; font-size: 21px; line-height: 1.22; color: #143347; font-weight: 540; }
+.skillhead h3 > span { font-size: 16.5px; font-weight: 400; color: #4e6a72; }
+
+.game-copy { font-size: 19px; line-height: 1.38; margin: 5px 0 5px; color: var(--text); }
+.game-copy .base-copy > span, .game-copy .member-cond > span { display: block; }
+.game-copy .member-cond { margin-top: 3px; padding: 2.5px 0 2.5px 9px; border-left: 2.5px solid #6b93a6; background: #dde9ec44; border-radius: 0 3px 3px 0; }
+
+.skill-print article:first-of-type .game-copy > span:last-child b:last-child::after { content: none; }
+.skill-print article:first-of-type .game-copy .member-cond > span:last-child b:last-child {
+  position: relative; white-space: nowrap; padding-inline: 6px; margin-left: 2px;
+}
+.skill-print article:first-of-type .game-copy .member-cond > span:last-child b:last-child::after {
+  content: ""; position: absolute; inset: -3px -1px -2px;
+  background: url("assets/mygo-pencil-marks.svg#ring") center / 100% 100% no-repeat; pointer-events: none;
+}
+
+.tier-table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 2px; border-top: 1px solid #9bb1b178; }
+.tier-table thead { border-bottom: 1px solid #9bb1b168; }
+.tier-table thead th { padding: 2px 2px 1.5px; font-family: "MyGO Figures", "MyGO Lyrics", sans-serif; font-size: 15.5px; font-weight: 500; color: #54707a; text-align: center; }
+.tier-table thead th:first-child { width: 32%; text-align: left; padding-left: 10px; color: #5a757e; }
+.tier-table thead th.is-max { color: var(--display); font-weight: 560; }
+.tier-table tbody { position: relative; }
+.tier-table.has-brace tbody::before {
+  content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 8px;
+  background: url("assets/mygo-pencil-marks.svg#brace") center / 100% 100% no-repeat; pointer-events: none;
+}
+.tier-table tbody th { padding: 3px 4px 3px 12px; text-align: left; font-family: var(--read); font-size: 17.5px; font-weight: 400; color: #355664; white-space: nowrap; }
+.tier-table:not(.has-brace) thead th:first-child,
+.tier-table:not(.has-brace) tbody th { padding-left: 2px; }
+.tier-table tbody td { padding: 3px 2px; text-align: center; font-family: "MyGO Figures", "MyGO Lyrics", sans-serif; font-size: 18.5px; color: #274c61; }
+.tier-table tbody tr + tr > * { border-top: 1px solid #89a2aa55; }
+.tier-table tbody td.is-max { background: #cfe2ea80; color: var(--display); font-weight: 560; border-radius: 3px; }
+
+/* Right page stacked relations: compact torn-edge event clipping & horizontal perforated gacha tickets */
+.lyric-page .relations {
+  display: grid;
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.lyric-page .relations dt {
+  font-size: 21px;
+  line-height: 1.22;
+  font-weight: 500;
+  color: var(--heading);
+}
+
+/* PR #281 torn-edge cream event clipping with compact horizontal banner + info header */
+.lyric-page .events {
+  position: relative;
+  isolation: isolate;
+  padding: 6px 12px 7px;
+  filter: drop-shadow(.4px .9px .6px #4e564a2e) drop-shadow(1px 2.2px 3.2px #4e58501c);
+}
+
+.lyric-page .events::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(117deg, #f6f1df, #fbf8ec 55%, #f5f1e1);
+  clip-path: polygon(.4% .6%, 43% .1%, 99.6% .5%, 99.8% 93%, 99% 99.1%, 83% 99.4%, 66% 99%, 48% 99.8%, 30% 99.3%, 12% 100%, .7% 99.4%, 0 47%);
+}
+
+.lyric-page .events dt {
+  margin: 0 0 5px 1px;
+}
+
+.lyric-page .events .event-top {
+  display: grid;
+  grid-template-columns: 31% minmax(0, 1fr);
+  gap: 11px;
+  align-items: center;
+  margin-bottom: 5px;
+}
+
+.lyric-page .events .clipping {
+  position: relative;
+  padding: 2.5px 2.5px 3px;
+  background: #fffefb;
+  transform: rotate(-0.8deg);
+  box-shadow: .3px .8px .6px #444d4642, 1px 2px 3.4px #4d564f22;
+}
+
+.lyric-page .events .clipping::after {
+  content: "";
+  position: absolute;
+  width: 34%;
+  height: 9px;
+  top: -4.5px;
+  left: 34%;
+  transform: rotate(3deg);
+  background: repeating-linear-gradient(89deg, #ffffff26 0 1px, transparent 1px 4px), #e3ddc8c2;
+  box-shadow: inset 0 1px #ffffff80, inset 0 -1px #8d88732a;
+  clip-path: polygon(1% 2%, 99% 0, 97% 23%, 100% 41%, 97% 61%, 100% 73%, 98% 98%, 0 100%, 2% 77%, 0 60%, 3% 45%, 0 25%);
+}
+
+.lyric-page .events .event-info {
+  min-width: 0;
+}
+
+.lyric-page .events .event-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.lyric-page .events .event-meta .relation-id {
+  font-size: 17px;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+
+.lyric-page .events .event-meta h3 {
+  font-size: 20px;
+  line-height: 1.22;
+  color: var(--display);
+}
+
+.lyric-page .events .targets {
+  margin: 0;
+  gap: 2px 9px;
+}
+
+.lyric-page .events .targets span {
+  font-size: 17px;
+}
+
+.lyric-page .events .scope {
+  font-size: 17px;
+  color: var(--heading);
+  margin-bottom: 2px;
+}
+
+.lyric-page .events table th {
+  font-size: 16px;
+  padding: 2px 2px;
+}
+
+.lyric-page .events table td {
+  font-size: 18px;
+  padding: 2.5px 2px;
+}
+
+.lyric-page .event-readings tr.bonus-total {
+  background: #d8e6ea5c;
+  color: #15364a;
+  font-weight: 550;
+}
+
+.lyric-page .event-readings tr.bonus-total td:first-child {
+  font-size: 17px;
+  font-weight: 550;
+  color: #15364a;
+}
+
+.lyric-page .event-readings tr.bonus-total td.is-max {
+  background: #c8dfe78a;
+  color: var(--display);
+  font-weight: 600;
+  border-radius: 3px;
+}
+
+.lyric-page .event-readings tr.bonus-sub {
+  color: #526b73;
+}
+
+.lyric-page .event-readings tr.bonus-sub td:first-child {
+  position: relative;
+  font-size: 16px;
+  padding-left: 12px;
+  color: #526b73;
+}
+
+.lyric-page .event-readings tr.bonus-sub td:first-child::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 22%;
+  bottom: 42%;
+  width: 4px;
+  border: solid #91978998;
+  border-width: 0 0 1px 1px;
+  border-radius: 0 0 0 2px;
+}
+
+.lyric-page .event-readings tr.bonus-sub td.is-max {
+  color: #284d60;
+  font-weight: 540;
+}
+
+/* PR #281 perforated ticket strip with compact horizontal banner + caption rows */
+.lyric-page .gachas {
+  position: relative;
+  isolation: isolate;
+}
+
+.lyric-page .gachas dt {
+  position: relative;
+  z-index: 1;
+  margin: 0 1px 6px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lyric-page .gachas dt::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 5px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, #f6f7ef 14%, #bdc9c4 33%, #7b908de0 48%, #6c828140 72%, transparent);
+  clip-path: polygon(0 37%, 21% 24%, 61% 20%, 100% 33%, 99% 60%, 68% 100%, 25% 88%, 1% 57%);
+}
+
+.lyric-page .gachas dd {
+  --uncut: linear-gradient(#000, #000);
+  --top-left: var(--uncut); --top-right: var(--uncut);
+  --bottom-left: var(--uncut); --bottom-right: var(--uncut);
+  --perforation: var(--uncut);
+  position: relative;
+  margin: 0 2px;
+  padding: 6px 10px;
+  border: 0;
+  background:
+    linear-gradient(90deg, #adc3c12e, transparent 7px, transparent 96%, #adc3c128),
+    linear-gradient(100deg, #e0e9e8, #e7edeb 70%, #e3ebe8);
+  box-shadow: inset .65px 0 #a6b8b74a, inset -.7px 0 #a6b8b759;
+  mask-image: var(--top-left), var(--top-right), var(--bottom-left), var(--bottom-right), var(--perforation);
+  mask-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 7px 100%;
+  mask-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat-x;
+  mask-composite: intersect;
+}
+
+.lyric-page .gachas dd:has(+ dd) {
+  --bottom-left: radial-gradient(circle at left bottom, transparent 3.5px, #000 4px);
+  --bottom-right: radial-gradient(circle at right bottom, transparent 3.5px, #000 4px);
+}
+
+.lyric-page .gachas dd + dd {
+  border-top: 0;
+  --top-left: radial-gradient(circle at left top, transparent 3.5px, #000 4px);
+  --top-right: radial-gradient(circle at right top, transparent 3.5px, #000 4px);
+  --perforation: radial-gradient(ellipse 1.4px 1.8px at 50% 1.2px, transparent 76%, #000 100%);
+}
+
+.lyric-page .gachas dd + dd::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  width: auto;
+  height: 4px;
+  border-radius: 0;
+  left: 0;
+  top: 0;
+  background: radial-gradient(ellipse 1.5px 1.8px at 50% 1.6px, #94aaa880 75%, transparent 100%) 0 0 / 7px 100% repeat-x;
+}
+
+.lyric-page .gachas dd + dd::after { display: none; }
+
+.lyric-page .gachas dd:last-child {
+  box-shadow: inset .65px 0 #a6b8b74a, inset -.8px 0 #8ca19f77, inset 0 -.85px #7c94957a, inset 0 -3px 4px -3px #fffef3;
+}
+
+.lyric-page .gachas .ticket-inner {
+  display: grid;
+  grid-template-columns: 28% minmax(0, 1fr);
+  gap: 11px;
+  align-items: center;
+}
+
+.lyric-page .gachas .poolart {
+  width: 100%;
+  box-shadow: 0 1px 2px #44585c38;
+}
+
+.lyric-page .gachas .relation-caption {
+  min-width: 0;
+  display: block;
+}
+
+.lyric-page .gachas h3 {
+  font-size: 19.5px;
+  line-height: 1.22;
+  color: #18303e;
+}
+
+.lyric-page .gachas .ticket-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.lyric-page .gachas .relation-id {
+  font-size: 17px;
+  color: #2b4f62;
+  font-weight: 500;
+}
+
+.lyric-page .gachas .print-role {
+  padding: 0 7px;
+  border-radius: 3px;
+  border: 1px solid #6b8e9a62;
+  background: #f4f8f7c4;
+  color: #2c5264;
+  font-size: 15.5px;
+  line-height: 1.32;
+}

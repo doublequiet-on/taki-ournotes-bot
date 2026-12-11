@@ -14,34 +14,98 @@ const cell = (tag, value) => `<${tag}>${escape(value)}</${tag}>`;
 const rankRow = values => `<tr>${values.map(value => cell('td', value)).join('')}</tr>`;
 const rankHead = ranks => `<tr>${['留影 Rank', ...ranks].map(value => cell('th', value)).join('')}</tr>`;
 
+function resolveLv5Value(skill, row, totalRows) {
+  const desc = skill.description || '';
+  const before = row.before || '';
+  const after = row.after || '';
+  const parts = desc.split(/若为「[^」]+」成员/);
+  const baseText = parts[0] || '';
+  const condText = parts[1] || '';
+  const isMemberRow = /成员/.test(before);
+  const scope = isMemberRow ? condText : (totalRows > 1 ? baseText : desc);
+  if (after === 'LIFE') {
+    const m = scope.match(/LIFE回复\s*(\d+(?:\.\d+)?)/);
+    if (m) return m[1];
+  }
+  const escapedAfter = after.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (after === '次') {
+    const cadence = scope.match(/每(?:达成)?\s*(\d+(?:\.\d+)?)次/);
+    if (cadence) return cadence[1];
+  }
+  const matches = [...scope.matchAll(new RegExp(`(\\d+(?:\\.\\d+)?)${escapedAfter}`, 'g'))];
+  if (matches.length === 1) return matches[0][1];
+  return null;
+}
+
+function formatDescription(description) {
+  const rawLines = description.split(/\r?\n/);
+  const blocks = [];
+  let inCond = false;
+  for (const line of rawLines) {
+    const marked = escape(line).replace(
+      /(SUPER LUCKY|LUCKY|BAD|LIFE回复\d+|\d+(?:\.\d+)?(?:次|秒|%)|GREAT|PERFECT|GOOD)/g,
+      match => {
+        if (match.startsWith('LIFE回复')) {
+          return `LIFE回复<b>${match.slice('LIFE回复'.length)}</b>`;
+        }
+        return `<b>${match}</b>`;
+      }
+    );
+    const clauses = marked.split(/(?<=，)/u);
+    const lineHtml = `<span>${clauses.map(clause => `<span class="clause">${clause}</span>`).join('')}</span>`;
+    if (line.startsWith('若为「')) {
+      inCond = true;
+      blocks.push({cond: true, html: lineHtml});
+    } else if (inCond) {
+      blocks[blocks.length - 1].html += lineHtml;
+    } else {
+      blocks.push({cond: false, html: lineHtml});
+    }
+  }
+  return blocks.map(b => b.cond ? `<div class="member-cond">${b.html}</div>` : `<div class="base-copy">${b.html}</div>`).join('');
+}
+
 function skillPanel(skill) {
   const suffix = skill.name.indexOf('（');
   const title = suffix < 0 ? escape(skill.name) :
     escape(skill.name.slice(0, suffix)) + '<span>' + escape(skill.name.slice(suffix)) + '</span>';
-  const lines = skill.description.split(/\r?\n/).map(line => {
-    const marked = escape(line).replace(/(SUPER LUCKY|LUCKY|BAD|\d+(?:\.\d+)?(?:次|秒|%)|GREAT|PERFECT|GOOD)/g, '<b>$1</b>');
-    const clauses = marked.split(/(?<=，)/u);
-    return `<span>${clauses.map(clause => `<span class="clause">${clause}</span>`).join('')}</span>`;
+  const copyHtml = formatDescription(skill.description);
+  const rows = skill.lowerLevels.map(row => ({
+    row,
+    lv5: resolveLv5Value(skill, row, skill.lowerLevels.length),
+  }));
+  const hasLv5 = rows.every(r => r.lv5 !== null);
+  const sharedUnit = rows.every(r => r.row.after === 'LIFE') ? 'LIFE' : '';
+  const heads = hasLv5 ? ['Lv.1', 'Lv.2', 'Lv.3', 'Lv.4', 'Lv.5'] : ['Lv.1', 'Lv.2', 'Lv.3', 'Lv.4'];
+  const thead = `<thead><tr><th class="unit-head">${escape(sharedUnit)}</th>${heads.map((h, i) => `<th${hasLv5 && i === heads.length - 1 ? ' class="is-max"' : ''}>${h}</th>`).join('')}</tr></thead>`;
+  const tbodyRows = rows.map(({row, lv5}) => {
+    const unit = sharedUnit ? '' : (row.after || '');
+    const vals = [...row.values.map(v => `${v}${unit}`)];
+    if (hasLv5) vals.push(`${lv5}${unit}`);
+    const tds = vals.map((v, i) => `<td${hasLv5 && i === vals.length - 1 ? ' class="is-max"' : ''}>${escape(v)}</td>`).join('');
+    return `<tr><th scope="row">${escape(row.before)}</th>${tds}</tr>`;
   }).join('');
-  const growth = skill.lowerLevels.map((row,i) => `<div class="lower-levels">
-    <span class="grade">${i ? '' : 'Lv.1–4'}</span><span>${escape(row.before)}</span>
-    <span class="reading"><b>${row.values.map(escape).join(' / ')}</b> ${escape(row.after)}</span></div>`).join('');
-  return `<article data-role="${escape(skill.role)}"><div class="filter-rail">${image(skill.icon,'icon')}<div class="role">${escape(skill.role)}</div></div>
-    <div class="filter-body"><h3>${title}</h3><p class="game-copy">${lines}</p>${growth}</div></article>`;
+  const braceClass = rows.length > 1 ? ' has-brace' : '';
+  const tierTable = `<table class="tier-table${braceClass}">${thead}<tbody>${tbodyRows}</tbody></table>`;
+  return `<article data-role="${escape(skill.role)}">
+    <div class="skillhead">${image(skill.icon,'icon')}<span class="role">${escape(skill.role)}</span><h3>${title}</h3></div>
+    <div class="game-copy">${copyHtml}</div>${tierTable}</article>`;
 }
 
 function eventEntry(event, card) {
   const marks = event.targets.map(group => `<span>${escape(group.label)}${group.icons.map(icon => image(icon.image,'game-mark',icon.name)).join('')}</span>`).join('');
-  return `<dd><div class="event-line">
-    <span class="relation-id">ID ${escape(event.id)}</span>
-    </div><div class="window-content"><section class="event index-entry"><div class="source">
-    ${image(event.banner,'banner',event.name)}<div class="print-caption relation-caption"><h3>${escape(event.name)}</h3><p class="targets">${marks}</p></div>
-    </div><div class="event-readings"><p class="scope">${escape(event.scope)}</p><table class="levels">
-    <tbody>${rankHead(card.ranks)}${event.bonuses.map(rankRow).join('')}</tbody></table></div></section></div></dd>`;
+  const bonusRows = event.bonuses.map((row, idx) =>
+    `<tr class="${idx === 0 ? 'bonus-total' : 'bonus-sub'}">${row.map((value, ci) => `<td${ci === row.length - 1 ? ' class="is-max"' : ''}>${escape(value)}</td>`).join('')}</tr>`
+  ).join('');
+  return `<dd><div class="event-top"><div class="clipping">${image(event.banner,'banner',event.name)}</div>
+    <div class="event-info"><div class="event-meta"><span class="relation-id">ID ${escape(event.id)}</span><h3>${escape(event.name)}</h3></div>
+    <p class="targets">${marks}</p></div></div>
+    <div class="event-readings"><p class="scope">${escape(event.scope)}</p><table class="levels">
+    <tbody>${rankHead(card.ranks)}${bonusRows}</tbody></table></div></dd>`;
 }
 
 function relations(card) {
-  const events = card.events.length ? `<div class="events web-window"><dt><span class="browser-tab">加成活动</span></dt>${card.events.map(e => eventEntry(e,card)).join('')}</div>` : '';
+  const events = card.events.length ? `<div class="events"><dt>加成活动</dt>${card.events.map(e => eventEntry(e,card)).join('')}</div>` : '';
   const seen = new Set();
   const pools = card.gachas.filter(pool => {
     if (seen.has(pool.id)) return false;
@@ -49,32 +113,35 @@ function relations(card) {
     return true;
   });
   const idLabel = pool => `<span class="print-id relation-id">ID ${escape(pool.id)}</span>`;
-  const rows = pools.map(pool => `<dd><div class="window-content"><section class="related index-entry"><div class="source">
-    ${image(pool.banner,'poolart',pool.name)}<div class="print-caption relation-caption"><h3>${escape(pool.name)}</h3>
-    ${pool.role ? `<p class="print-role">${escape(pool.role)}</p>` : ''}${pools.length > 1 ? idLabel(pool) : ''}</div></div></section></div></dd>`).join('');
-  const gachas = rows ? `<div class="gachas web-window gacha-ad"><dt><span class="ad-title">关联卡池</span>${pools.length === 1 ? idLabel(pools[0]) : ''}</dt>${rows}</div>` : '';
+  const rows = pools.map(pool => `<dd><div class="ticket-inner">
+    ${image(pool.banner,'poolart',pool.name)}<div class="relation-caption"><h3>${escape(pool.name)}</h3>
+    <div class="ticket-meta">${pools.length > 1 ? idLabel(pool) : ''}${pool.role ? `<span class="print-role">${escape(pool.role)}</span>` : ''}</div></div></div></dd>`).join('');
+  const gachas = rows ? `<div class="gachas"><dt><span>关联卡池</span>${pools.length === 1 ? idLabel(pools[0]) : ''}</dt>${rows}</div>` : '';
   return events || gachas ? `<dl class="relations">${events}${gachas}</dl>` : '';
 }
 
 function documentFor(card) {
   if (card.bandId !== 1) throw new Error('This template expects a MyGO!!!!! card (bandId 1).');
+  const hasRelations = card.events.length > 0 || card.gachas.length > 0;
   const members = card.members.map((name,i) => `<span>${escape(name)}${i < card.members.length-1 ? '、' : ''}</span>`).join('');
   const stats = card.stats.map(([level,...values]) =>
     `<tr><th scope="row">${escape(level)}</th>${values.map(value => cell('td',value)).join('')}</tr>`).join('');
+  const catClass = card.category === '常驻' ? 'category-pill is-perm' : 'category-pill is-limited';
+  const relHtml = hasRelations ? relations(card) : '';
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${escape(card.title)}</title>
     <base href="${localURL('./')}/"><link rel="stylesheet" href="theme.css">
-    <main class="foldsheet" data-band-id="1">
-    <section class="leaf left"><header><div class="member-heading">${image('wordmark-1.png','wordmark','MyGO!!!!!')}<p class="names">${members}</p></div></header>
+    <main class="foldsheet" data-band-id="1" data-has-relations="${hasRelations}">
+    <section class="leaf left art-page"><header><div class="member-heading">${image('wordmark-1.png','wordmark','MyGO!!!!!')}<p class="names">${members}</p></div></header>
     <div class="hero-print"><div class="photo-mount">
     <figure class="art">${image(card.art,'scene',card.title)}${image(card.frame,'frame')}${image(card.attribute.image,'attr',card.attribute.name)}${image(card.rarity.image,'rarity',card.rarity.name)}${image('band_Icon_mygo.png','emblem','MyGO!!!!!')}</figure></div>
     <div class="print-title"><h1><span>${escape(card.title)}</span></h1><p lang="ja">${escape(card.originalTitle)}</p></div>
-    <div class="meta"><span class="traits"><span class="card-id">ID ${escape(card.id)}</span><span>${escape(card.category)}</span></span><span>实装时间 ${escape(card.startDate)}</span></div></div>
+    <div class="meta"><span class="traits"><span class="card-id">ID ${escape(card.id)}</span><span class="${catClass}">${escape(card.category)}</span></span><span class="release-date">实装时间 ${escape(card.startDate)}</span></div></div>
     <div class="level-sheet"><section class="base-block"><h2>等级基础值</h2><table class="stats">
     <thead><tr>${['等级','表演','技巧','形象'].map(value => cell('th',value)).join('')}</tr></thead><tbody>${stats}</tbody></table></section>
     <div class="growth"><h2>留影培养</h2><table class="levels"><thead>${rankHead(card.ranks)}</thead>
     <tbody>${card.growth.map(rankRow).join('')}</tbody></table></div></div></section>
-    <section class="leaf right relation-page"><div class="skill-print intl-skills"><div class="sectionhead"><h2>支援技能<small class="skill-range">Lv.5</small></h2></div>
-    ${card.skills.map(skillPanel).join('')}</div>${relations(card)}</section></main></html>`;
+    <section class="leaf right lyric-page"><div class="skill-print intl-skills"><div class="sectionhead"><h2>支援技能<small class="skill-range">Lv.1 → 5</small></h2></div>
+    ${card.skills.map(skillPanel).join('')}</div>${relHtml}</section></main></html>`;
 }
 
 async function checkPrintedFonts(page) {
@@ -114,7 +181,7 @@ async function main() {
   const html = documentFor(card);
   const browser = await chromium.launch({executablePath:process.env.BROWSER_PATH || undefined});
   try {
-    const page = await browser.newPage({viewport:{width:1160,height:940},deviceScaleFactor:3});
+    const page = await browser.newPage({viewport:{width:1280,height:960},deviceScaleFactor:3});
     const url = localURL('preview.html');
     await page.route(url, route => route.fulfill({contentType:'text/html; charset=utf-8',body:html}));
     await page.goto(url);
@@ -129,7 +196,7 @@ async function main() {
     });
     await checkPrintedFonts(page);
     const sheet = page.locator('main');
-    const clipped = await sheet.evaluate(main => [...main.querySelectorAll('td,th,.filter-body,.relation-caption')].filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.textContent));
+    const clipped = await sheet.evaluate(main => [...main.querySelectorAll('td,th,.skillhead,.relation-caption')].filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.textContent));
     if (clipped.length) throw new Error('Clipped content: '+clipped.join(' | '));
     await fs.mkdir(path.dirname(output), {recursive:true});
     await sheet.screenshot({path:output,type:'png'});
