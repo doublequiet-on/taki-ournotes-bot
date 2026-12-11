@@ -1,0 +1,121 @@
+{
+  "id": 52,
+  "bandId": 1,
+  "title": "牵手，向前迈进",
+  "originalTitle": "繋いで、前へ",
+  "members": [
+    "高松灯",
+    "千早爱音"
+  ],
+  "category": "常驻",
+  "startDate": "2026.09.24",
+  "art": "card-52-full.png",
+  "frame": "frame-SSR.png",
+  "attribute": {
+    "name": "绀碧",
+    "image": "attr-Blue.png"
+  },
+  "rarity": {
+    "name": "SSR",
+    "image": "RarityIconCenter_SSR.png"
+  },
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "growth": [
+    [
+      "等级上限",
+      50,
+      60,
+      70,
+      80,
+      90
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "stats": [
+    [
+      "Lv.1",
+      "15.86%",
+      "13.01%",
+      "12.60%"
+    ],
+    [
+      "Lv.90",
+      "39%",
+      "32%",
+      "31%"
+    ]
+  ],
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "LIFE回复（MyGO!!!!!加成）",
+      "icon": "icon_skill_life.png",
+      "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「MyGO!!!!!」成员\n则LIFE回复900",
+      "lowerLevels": [
+        {
+          "before": "通常",
+          "values": [
+            200,
+            250,
+            300,
+            350
+          ],
+          "after": "LIFE"
+        },
+        {
+          "before": "MyGO!!!!!成员",
+          "values": [
+            400,
+            500,
+            600,
+            700
+          ],
+          "after": "LIFE"
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "JUST时机辅助（MyGO!!!!!加成）",
+      "icon": "icon_skill_just_judgement.png",
+      "description": "JUST激奏期间，每达成40次PERFECT，将下一次PERFECT转化为JUST（最多5次）\n若为「MyGO!!!!!」成员\n则每20次发动",
+      "lowerLevels": [
+        {
+          "before": "通常",
+          "values": [
+            65,
+            60,
+            55,
+            50
+          ],
+          "after": "次"
+        },
+        {
+          "before": "MyGO!!!!!成员",
+          "values": [
+            45,
+            40,
+            35,
+            30
+          ],
+          "after": "次"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "gachas": []
+}

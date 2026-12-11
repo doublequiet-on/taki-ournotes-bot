@@ -1,0 +1,10 @@
+{
+  "name": "taki-mygo-support-detail",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "playwright-core": "1.64.1"
+  }
+}
