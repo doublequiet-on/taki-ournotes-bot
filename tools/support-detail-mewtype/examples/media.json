@@ -96,6 +96,10 @@
     "icon_skill_scoreup.png": {
       "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
       "sha256": "b9b3c07c93e0fbd647665acfdb160abbf6d4c131d71b94c10789b9729abab578"
+    },
+    "MaokenAssortedSans-Lite.ttf": {
+      "url": "https://raw.githubusercontent.com/maoken-fonts/MaokenAssortedSans/f01a94115444beaa60d7aefa9544fd123fb48d71/lite%20version/MaokenAssortedSans-Lite.ttf",
+      "sha256": "bdba8228f3b1831d68fc2340bf8383a16c65d939feb32c36b43a8e9d45d22403"
     }
   },
   "gradients": {

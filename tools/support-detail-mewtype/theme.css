@@ -1541,3 +1541,513 @@ main { --marker: url("art/title-stroke.svg"); }
 .intl-skills .lower-levels > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 main.foldsheet .relations .gacha-ad dd .relation-caption .relation-id { display: block; font: inherit; font-size: 19px; }
 .gacha-ad dd + dd { border-top: 1px solid #dfd4dc; }
+
+/* === Round 2: Unified with PR #281 MewType member-detail design system === */
+@font-face {
+  font-family: "Maoken Assorted Sans";
+  font-weight: 400;
+  src: url(".cache/MaokenAssortedSans-Lite.ttf");
+}
+
+main.foldsheet[data-band-id="3"] {
+  --type-display: "Maoken Assorted Sans", "AlbumPen", "Noto Sans SC Variable", sans-serif;
+  --type-prose: "AlbumPen", "Noto Sans SC Variable", sans-serif;
+  --type-ui: "Noto Sans SC Variable", sans-serif;
+  --type-data: "Roboto Variable", "Noto Sans SC Variable", sans-serif;
+  width: 1200px;
+  padding: 46px 26px 86px;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  column-gap: 28px;
+  align-items: start;
+  border: 2px solid #bab4ce;
+  border-radius: 12px;
+  background:
+    url("art/stage-floor.svg") bottom center / 100% 210px no-repeat,
+    linear-gradient(155deg, #faf8fc 0%, #f5f3fa 52%, #edeef7 100%);
+}
+
+main.foldsheet[data-band-id="3"][data-has-relations="false"] {
+  width: 1140px;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  padding-bottom: 80px;
+}
+
+main.foldsheet[data-band-id="3"]::before {
+  opacity: 0.35;
+}
+
+/* PR #281 desktop top bar with pastel traffic lights & peeking Maru */
+.desktop-bar {
+  height: 30px;
+  background: linear-gradient(100deg, #dfd4e8, #d2c5df 64%, #d6c8dc);
+  border-bottom: 1px solid #b8abc7;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.55);
+}
+
+.desktop-bar::before {
+  top: 9px;
+  left: 14px;
+}
+
+.desktop-bar .bar-maru {
+  position: absolute;
+  right: 14px;
+  top: -3px;
+  width: 68px;
+  height: auto;
+  pointer-events: none;
+}
+
+/* PR #281 bottom stage floor with giant yokan + mascot orbit */
+.desktop-floor {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 82px;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: 0 0 10px 10px;
+}
+
+.desktop-floor .yokan {
+  position: absolute;
+  left: 18px;
+  bottom: 4px;
+  width: 142px;
+  height: auto;
+  filter: brightness(1.05) saturate(0.86) contrast(0.95) drop-shadow(0 2px 3px rgba(81, 73, 95, 0.22));
+}
+
+.desktop-floor .animal-orbit {
+  position: absolute;
+  right: 18px;
+  bottom: 4px;
+  width: 640px;
+  max-width: 62%;
+  height: 70px;
+  object-fit: contain;
+  object-position: right bottom;
+}
+
+/* Left page frosted studio-desk frame & PR #281 typography */
+.foldsheet[data-band-id="3"] .left {
+  padding: 13px 14px 14px;
+  border-radius: 7px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.88), rgba(251, 248, 255, 0.78) 72%, rgba(250, 242, 255, 0.65));
+  border: 1px solid rgba(196, 184, 210, 0.78);
+  box-shadow: 0 2px 0 rgba(145, 132, 156, 0.16), 0 4px 12px rgba(102, 81, 116, 0.08);
+}
+
+.left header {
+  padding: 0 2px 6px;
+}
+
+.left header::before {
+  display: none;
+}
+
+.left header .member-heading .names {
+  font-family: var(--type-display);
+  font-weight: 400;
+  font-size: 21px;
+  color: #3a2f46;
+  letter-spacing: 0.01em;
+  white-space: normal;
+  mix-blend-mode: normal;
+}
+
+.left .print-title {
+  padding: 13px 2px 4px;
+}
+
+.left .print-title h1 {
+  font-family: var(--type-display);
+  font-weight: 400;
+  font-size: 46px;
+  line-height: 1.18;
+  color: #2e253b;
+  padding: 5px 10px 9px;
+  margin: 0 0 7px;
+  outline: 1px solid #c98daa;
+  mix-blend-mode: normal;
+}
+
+.left .print-title [lang="ja"] {
+  font-family: var(--type-prose);
+  font-size: 18.5px;
+  color: #5e5466;
+}
+
+.left .hero-print .meta {
+  font-family: var(--type-data);
+  font-size: 17.5px;
+  color: #5a5064;
+  margin-top: 4px;
+  padding: 6px 2px 2px;
+  border-top: 1px solid #d7cad5;
+  mix-blend-mode: normal;
+}
+
+.preview-heading,
+.left .level-sheet .base-block h2,
+.left .level-sheet .growth h2 {
+  font-family: var(--type-display);
+  font-weight: 400;
+  letter-spacing: 0.025em;
+}
+
+.preview-heading span {
+  font-family: var(--type-data);
+  font-weight: 500;
+}
+
+.foldsheet .left .level-sheet {
+  margin-top: 12px;
+  padding: 0 13px 11px;
+  border: 1px solid #baaab9;
+  border-radius: 5px;
+  background: linear-gradient(125deg, #fbf4f8, #fffdfe 55%, #f6f2fa);
+  box-shadow: inset 0 1px white, 0 1.5px 0 #a99db2, 0 3px 8px rgba(123, 107, 133, 0.14);
+}
+
+.left .level-sheet .base-block h2 {
+  font-size: 20px;
+  color: #45273c;
+  padding: 5px 13px;
+  margin: 0 -13px 6px;
+  background: linear-gradient(103deg, #f1bacd, #f2d3e0 55%, #e6dcf0);
+}
+
+.left .level-sheet .growth {
+  margin-top: 9px;
+  padding-top: 8px;
+}
+
+.left .level-sheet .growth h2 {
+  font-size: 19px;
+  color: #4a374c;
+  margin-bottom: 3px;
+}
+
+.level-sheet .base-block .stats,
+.level-sheet .growth .levels {
+  font-family: var(--type-data);
+  mix-blend-mode: normal;
+}
+
+.level-sheet .base-block .stats tbody tr:last-child {
+  background: rgba(250, 236, 198, 0.38);
+}
+
+.level-sheet .base-block .stats tbody tr:last-child th {
+  font-weight: 700;
+  color: #584032;
+}
+
+.level-sheet .growth .levels thead th:last-child {
+  color: #8c5a20;
+  font-weight: 700;
+}
+
+.level-sheet .growth .levels tbody td:last-child {
+  background: rgba(250, 236, 198, 0.5);
+  color: #584032;
+  font-weight: 720;
+  border-radius: 3px;
+}
+
+/* Right page PR #281 OBS Filter Window */
+.right .skill-print {
+  border: 1px solid #bc95a4;
+  border-radius: 6px;
+  background: rgba(255, 252, 255, 0.94);
+  box-shadow: 0 2px 0 rgba(145, 132, 156, 0.16), 0 4px 12px rgba(102, 81, 116, 0.08);
+}
+
+.right .skill-print .sectionhead:has(> h2:only-child) {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 11px 0 0;
+  background: linear-gradient(103deg, #fc7688, #ff96ad 61%, #ffb6c8);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.45), inset 0 -1px rgba(166, 75, 102, 0.28);
+}
+
+.right .skill-print .sectionhead h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 0 5px 12px;
+  color: #45273c;
+  font-family: var(--type-display);
+  font-size: 21px;
+  font-weight: 400;
+  letter-spacing: 0.025em;
+  mix-blend-mode: normal;
+}
+
+.right .skill-print .sectionhead h2::before {
+  content: "";
+  width: 17px;
+  height: 17px;
+  flex: none;
+  background-color: #45273c;
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.35' stroke-linecap='round'%3E%3Cpath d='M1 4h4m4 0h6M1 11h7m4 0h3'/%3E%3Ccircle cx='7' cy='4' r='2'/%3E%3Ccircle cx='10' cy='11' r='2'/%3E%3C/svg%3E");
+}
+
+.right .skill-print .sectionhead .skill-range {
+  margin-left: auto;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: rgba(255, 250, 252, 0.76);
+  border: 1px solid rgba(154, 86, 113, 0.24);
+  color: #5d364d;
+  font-family: var(--type-data);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.skill-print article,
+.skill-print article + article {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+
+.skill-print .filter-rail {
+  padding: 10px 2px 0;
+  gap: 5px;
+  border-right: 1px solid #d3b7c4;
+  background: linear-gradient(180deg, #e7eef4, #fae8ef 70px, #f9edf1);
+}
+
+.skill-print article + article .filter-rail {
+  background: linear-gradient(180deg, #faeec9, #fae8ef 70px, #f9edf1);
+}
+
+.right .skill-print article .filter-rail .role {
+  font-family: var(--type-ui);
+  font-size: 16.5px;
+  font-weight: 560;
+  color: #664358;
+}
+
+.skill-print .filter-body {
+  padding: 8px 11px 10px;
+}
+
+.skill-print .filter-body h3 {
+  font-family: var(--type-ui);
+  font-size: 20.5px;
+  font-weight: 640;
+  color: #342a42;
+  margin: 0 0 5px;
+  padding: 0 0 4px;
+  border-bottom: 1px solid #dfd4dc;
+}
+
+.intl-skills .filter-body h3 span {
+  font-size: 16.5px;
+  font-weight: 460;
+  color: #645568;
+}
+
+.intl-skills .source-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  margin: 0 0 3px;
+  border-radius: 3px;
+  background: #f1eaf6;
+  color: #5b4a69;
+  font-family: var(--type-ui);
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1.38;
+}
+
+.intl-skills .filter-body .game-copy {
+  margin: 0 0 7px;
+  font-family: var(--type-prose);
+  font-size: 18.5px;
+  line-height: 1.44;
+  color: #342e3e;
+  font-weight: 500;
+}
+
+.intl-skills .game-copy .base-copy > span,
+.intl-skills .game-copy .member-cond > span {
+  display: block;
+}
+
+.intl-skills .game-copy b {
+  font-family: var(--type-data);
+  font-weight: 660;
+  color: #2c2238;
+  background: linear-gradient(transparent 68%, #ffe2aa 68%);
+  padding-inline: 2px;
+  border-radius: 2px;
+}
+
+.intl-skills .game-copy .member-cond {
+  margin-top: 5px;
+  padding: 4px 8px 4px 9px;
+  border-left: 3px solid #e17b9c;
+  border-radius: 0 4px 4px 0;
+  background: #fdf2f6;
+  color: #3c2b3d;
+}
+
+.intl-skills .game-copy .cond-tag {
+  font-style: normal;
+  font-weight: 650;
+  color: #8a3159;
+}
+
+/* Compact PR #281 inline 2-column Lv.1-5 tier grid (shared header per skill) */
+.intl-skills .tier-grid {
+  display: grid;
+  gap: 3px;
+}
+
+.intl-skills .tier-row {
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.intl-skills .tier-head-row {
+  grid-template-columns: 126px repeat(5, minmax(0, 1fr));
+  gap: 0;
+}
+
+.intl-skills .tier-head-row.cols-4 {
+  grid-template-columns: 126px repeat(4, minmax(0, 1fr));
+}
+
+.intl-skills .tier-head-row > .tier-key {
+  padding-right: 8px;
+}
+
+.intl-skills .tier-colhead {
+  text-align: center;
+  font-family: var(--type-data);
+  font-size: 12.5px;
+  font-weight: 560;
+  color: #746a7b;
+  line-height: 1.25;
+}
+
+.intl-skills .tier-colhead.is-max {
+  color: #8c5a20;
+  font-weight: 700;
+}
+
+.intl-skills .tier-key {
+  font-family: var(--type-ui);
+  font-size: 14.5px;
+  font-weight: 540;
+  line-height: 1.24;
+  color: #564c5f;
+}
+
+.intl-skills .tier-strip {
+  display: grid;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid #d9d1dc;
+}
+
+.intl-skills .tier-strip.cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.intl-skills .tier-strip.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.intl-skills .tier-cell {
+  display: block;
+  min-width: 0;
+  padding: 3.5px 2px;
+  text-align: center;
+  white-space: nowrap;
+  background: linear-gradient(#f1edf2, #f8f6f7);
+  color: #4c4455;
+  font-family: var(--type-data);
+  font-size: 16.5px;
+  font-weight: 560;
+  line-height: 1.28;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.intl-skills .tier-cell + .tier-cell {
+  border-left: 1px solid #dbd3de;
+}
+
+.intl-skills .tier-cell.is-max {
+  background: linear-gradient(#faecc6, #fff5da);
+  border-left-color: #dac9a4;
+  color: #584032;
+  font-weight: 720;
+}
+
+/* Right page PR #281 relations (browser window + gacha popup) */
+main.foldsheet[data-band-id="3"] > .relation-page .relations {
+  margin-top: 11px;
+  gap: 10px;
+}
+
+main.foldsheet[data-band-id="3"] > .relation-page .relations .browser-tab,
+main.foldsheet[data-band-id="3"] > .relation-page .relations .gacha-ad .ad-title {
+  font-family: var(--type-display);
+  font-weight: 400;
+  font-size: 19px;
+  letter-spacing: 0.025em;
+}
+
+.relation-caption h3 {
+  font-family: var(--type-prose);
+  font-weight: 540;
+  color: #2e253b;
+}
+
+.event-readings .scope {
+  font-family: var(--type-ui);
+  font-size: 17.5px;
+  margin-top: 4px;
+}
+
+.event-readings table {
+  font-family: var(--type-data);
+  font-size: 18.5px;
+  mix-blend-mode: normal;
+}
+
+.event-readings table tbody tr:nth-child(2) {
+  background: rgba(216, 233, 245, 0.45);
+  font-weight: 600;
+}
+
+.event-readings table tbody tr:nth-child(3) {
+  color: #635969;
+}
+
+.event-readings table tbody tr:nth-child(2) td:last-child {
+  background: rgba(250, 236, 198, 0.58);
+  color: #584032;
+  font-weight: 740;
+}
+
+.event-readings table tbody tr:nth-child(3) td:last-child {
+  color: #6c4f3b;
+  font-weight: 650;
+}
+
+main.foldsheet[data-band-id="3"] > .relation-page .relations .events + .gachas.web-window.gacha-ad {
+  margin: 0 3px 0 10px;
+}
+
+main.foldsheet[data-band-id="3"] > .relation-page .relations .gacha-ad > dt .relation-id {
+  margin-right: 18px;
+  font-family: var(--type-data);
+}
