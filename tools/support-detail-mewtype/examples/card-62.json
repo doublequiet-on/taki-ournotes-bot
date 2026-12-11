@@ -1,0 +1,162 @@
+{
+  "id": 62,
+  "bandId": 3,
+  "members": [
+    "千石由乃"
+  ],
+  "title": "苍蓝焰心",
+  "originalTitle": "青く燃える心",
+  "category": "卡池招募",
+  "startDate": "2026.09.30",
+  "attribute": {
+    "image": "attr-Blue.png",
+    "name": "绀碧"
+  },
+  "rarity": {
+    "name": "SSR",
+    "image": "RarityIconCenter_SSR.png"
+  },
+  "art": "card-62.png",
+  "frame": "frame-SSR.png",
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "演出技能延长（梦限大MewType加成）",
+      "icon": "icon_skill_activationtime.png",
+      "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长5.00秒",
+      "lowerLevels": [
+        {
+          "before": "通常延长",
+          "values": [
+            "1.25",
+            "1.50",
+            "1.75",
+            "2.00"
+          ],
+          "after": "秒"
+        },
+        {
+          "before": "梦限大MewType成员延长",
+          "values": [
+            "2.50",
+            "3.00",
+            "3.50",
+            "4.00"
+          ],
+          "after": "秒"
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "JUST得分UP（梦限大MewType加成）",
+      "icon": "icon_skill_scoreup.png",
+      "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高40%）\n若为「梦限大MewType」成员\n则得分提升3%",
+      "lowerLevels": [
+        {
+          "before": "最高",
+          "values": [
+            15,
+            20,
+            25,
+            30
+          ],
+          "after": "%"
+        }
+      ]
+    }
+  ],
+  "stats": [
+    [
+      "Lv.1",
+      "13.01%",
+      "12.20%",
+      "16.26%"
+    ],
+    [
+      "Lv.90",
+      "32%",
+      "30%",
+      "40%"
+    ]
+  ],
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "growth": [
+    [
+      "等级上限",
+      50,
+      60,
+      70,
+      80,
+      90
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "events": [
+    {
+      "id": 1,
+      "name": "爱的奔流 AtoZ",
+      "banner": "event-1.png",
+      "targets": [
+        {
+          "label": "属性",
+          "icons": [
+            {
+              "image": "attr-Blue.png",
+              "name": "绀碧"
+            }
+          ]
+        },
+        {
+          "label": "乐队",
+          "icons": [
+            {
+              "image": "band-3-emblem.png",
+              "name": "梦限大MewType"
+            }
+          ]
+        }
+      ],
+      "scope": "活动道具掉落、本卡活动综合力",
+      "bonuses": [
+        [
+          "合计",
+          "+60%",
+          "+70%",
+          "+80%",
+          "+90%",
+          "+100%"
+        ],
+        [
+          "其中专属",
+          "+30%",
+          "+35%",
+          "+40%",
+          "+45%",
+          "+50%"
+        ]
+      ]
+    }
+  ],
+  "gachas": [
+    {
+      "id": 10,
+      "name": "由我主演的赛博之夜招募",
+      "banner": "gacha-10.png",
+      "role": "当期精选"
+    }
+  ]
+}

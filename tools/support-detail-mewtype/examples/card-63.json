@@ -1,0 +1,155 @@
+{
+  "id": 63,
+  "bandId": 3,
+  "members": [
+    "仲町阿拉蕾",
+    "宫永野乃花",
+    "峰月律",
+    "藤都子"
+  ],
+  "title": "魔法露露・应援！",
+  "originalTitle": "マジカルフィジカル・エール！",
+  "category": "卡池招募",
+  "startDate": "2026.09.30",
+  "attribute": {
+    "image": "attr-Blue.png",
+    "name": "绀碧"
+  },
+  "rarity": {
+    "name": "SSR",
+    "image": "RarityIconCenter_SSR.png"
+  },
+  "art": "card-63.png",
+  "frame": "frame-SSR.png",
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "判定辅助（梦限大MewType加成）",
+      "icon": "icon_skill_judgement.png",
+      "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多10次）\n若为「梦限大MewType」成员，对GOOD也生效",
+      "lowerLevels": [
+        {
+          "before": "最多",
+          "values": [
+            5,
+            6,
+            7,
+            8
+          ],
+          "after": "次"
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "JUST时机辅助（梦限大MewType加成）",
+      "icon": "icon_skill_just_judgement.png",
+      "description": "JUST激奏期间\nJUST判定范围扩大200%\n若为「梦限大MewType」成员\n则JUST判定范围扩大300%",
+      "lowerLevels": [
+        {
+          "before": "JUST激奏开始后",
+          "values": [
+            2,
+            3,
+            4,
+            5
+          ],
+          "after": "秒内"
+        }
+      ]
+    }
+  ],
+  "stats": [
+    [
+      "Lv.1",
+      "15.86%",
+      "12.60%",
+      "13.01%"
+    ],
+    [
+      "Lv.90",
+      "39%",
+      "31%",
+      "32%"
+    ]
+  ],
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "growth": [
+    [
+      "等级上限",
+      50,
+      60,
+      70,
+      80,
+      90
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "events": [
+    {
+      "id": 1,
+      "name": "爱的奔流 AtoZ",
+      "banner": "event-1.png",
+      "targets": [
+        {
+          "label": "属性",
+          "icons": [
+            {
+              "image": "attr-Blue.png",
+              "name": "绀碧"
+            }
+          ]
+        },
+        {
+          "label": "乐队",
+          "icons": [
+            {
+              "image": "band-3-emblem.png",
+              "name": "梦限大MewType"
+            }
+          ]
+        }
+      ],
+      "scope": "活动道具掉落、本卡活动综合力",
+      "bonuses": [
+        [
+          "合计",
+          "+60%",
+          "+70%",
+          "+80%",
+          "+90%",
+          "+100%"
+        ],
+        [
+          "其中专属",
+          "+30%",
+          "+35%",
+          "+40%",
+          "+45%",
+          "+50%"
+        ]
+      ]
+    }
+  ],
+  "gachas": [
+    {
+      "id": 10,
+      "name": "由我主演的赛博之夜招募",
+      "banner": "gacha-10.png",
+      "role": "当期精选"
+    }
+  ]
+}
