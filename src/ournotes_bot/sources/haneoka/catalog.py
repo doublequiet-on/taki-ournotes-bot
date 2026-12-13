@@ -339,6 +339,24 @@ def added_since(previous, candidate):
     return previous.get("change_summary") or {"at": candidate["fetched_at"], "ids": additions}
 
 
+def _needs_awake_upgrade(jp):
+    """Old snapshots lack this table. Never take a broken prefix for the full progression."""
+    groups = {card.get("memberCardAwakeGroup") for card in jp.get("cards", {}).values()}
+    groups.discard(None)
+    if not groups:
+        return False
+    stages = {group: [] for group in groups}
+    for entry in jp.get("progression", {}).get("memberCardAwake") or ():
+        raw = entry.get("raw", {})
+        group = raw.get("_group")
+        if group in stages:
+            count = raw.get("_awakeCount")
+            if type(count) is not int:
+                return True
+            stages[group].append(count)
+    return any(sorted(counts) != [1, 2, 3, 4, 5] for counts in stages.values())
+
+
 def _needs_gacha_upgrade(jp):
     previous = jp.get("gacha-details")
     return bool(jp.get("gacha") and "gacha" in jp["catalog"]["resources"]
@@ -639,6 +657,8 @@ class CatalogRepository:
                 return prior
             try:
                 candidate = self._collect(access.fetcher())
+                if _needs_awake_upgrade(candidate["documents"]["jp"]):
+                    raise ValueError("Incomplete member awakening data")
                 if current is not None and candidate["identities"] != current:
                     raise ValueError("Haneoka response identity mismatch")
                 candidate["change_summary"] = added_since(prior.publication.snapshot if prior else None, candidate)
@@ -787,6 +807,8 @@ class CatalogRepository:
             progression = get(server, "progression", ident)
             docs["progression"] = {k: progression[k] for k in ("memberCardLevels", "memberCardRanks", "supportCardLevels", "supportCardRanks")}
             docs["progression"].update({k: progression.get(k,[]) for k in ("memberCardLevelLimits","playerRanks")})
+            if server == "jp":
+                docs["progression"]["memberCardAwake"] = progression.get("memberCardAwake", [])
             events=get(server,'events',ident)
             event_ids=[str(integer(int(key),1)) for key,row in events['entries'].items() if row.get('kind')=='game-event']
             if len(event_ids)>5000:raise ValueError('Event collection size limit')
@@ -875,10 +897,16 @@ class CatalogRepository:
                     metadata = deepcopy(result[1])
                     metadata['identity_checked_at'] = self.clock()
                     return catalog.publication, CatalogResult(result[0], metadata, result.info)
-            if self.saved is not None and self.saved['identities'] == current:
+            # A query-only refresh never updates the on-disk catalog. An incomplete
+            # projection must not preempt a repaired result at the same release.
+            def reusable(snapshot):
+                return (snapshot is not None and snapshot["identities"] == current
+                        and not _needs_awake_upgrade(snapshot["documents"]["jp"]))
+
+            if reusable(self.saved):
                 result = self._saved_result()
                 publication = self.saved_publication
-            elif self._query_publication is not None and self._query_publication.snapshot['identities'] == current:
+            elif self._query_publication is not None and reusable(self._query_publication.snapshot):
                 publication = self._query_publication
                 result = self._derived(publication)
             else:
@@ -908,7 +936,10 @@ class CatalogRepository:
                     current = self.probe_identities()
                     same = before is not None and all(
                         all(before['identities'][s][k] == current[s][k] for k in ('releaseId','sourceId')) for s in ('jp','intl'))
-                    if same and not _needs_gacha_upgrade(before["documents"]["jp"]):
+                    # Older projections discarded awakening data. Refresh once, even if the
+                    # upstream identity did not move, and keep the prior publication on error.
+                    jp = before["documents"]["jp"] if before else {}
+                    if same and not _needs_awake_upgrade(jp) and not _needs_gacha_upgrade(jp):
                         self._saved_result()
                         try:
                             disk_valid = self._read() == persistent_snapshot(before)
@@ -971,6 +1002,8 @@ class CatalogRepository:
                 candidate = self._collect()
                 candidate["change_summary"] = added_since(self.saved, candidate)
                 jp = candidate["documents"]["jp"]
+                if _needs_awake_upgrade(jp):
+                    raise ValueError("Incomplete member awakening data")
                 if ("gacha-details" in jp
                         and len(_cache_body(candidate)) + ENVELOPE_BYTES > MAX_BYTES):
                     for doc in candidate["documents"].values():

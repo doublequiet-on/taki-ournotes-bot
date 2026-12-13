@@ -166,11 +166,12 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
     def result(blob, format, size):
         return EncodedImage(blob, format, "image/png" if format == "PNG" else "image/jpeg", size, tuple(attempts))
     try:
-        if strategy not in {"legacy", "png-first", "art", "private"}:
+        if strategy not in {"legacy", "png-first", "art", "private", "sheet", "sheet-private"}:
             raise ValueError("Unknown encoding strategy")
         if strategy == "art":
             max_edge, max_pixels = 8192, 12_000_000
-        byte_limit = {"art": 3_000_000, "private": PRIVATE_IMAGE_BYTES}.get(strategy, MAX_IMAGE_BYTES)
+        byte_limit = {"art": 3_000_000, "private": PRIVATE_IMAGE_BYTES,
+                      "sheet-private": PRIVATE_IMAGE_BYTES}.get(strategy, MAX_IMAGE_BYTES)
         if strategy == "png-first" and not preserve_size:
             raise ValueError("PNG-first requires a native-size canvas")
         if preserve_size:
@@ -210,14 +211,18 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
         else:
             profiles = ((95, 0), (92, 0), (90, 0), (88, 0), (92, 2), (90, 2), (88, 2))
         large = working.width * working.height >= _LARGE_CANVAS
-        if large and not preserve_size and strategy in ("legacy", "private"):
+        if large and not preserve_size and strategy in ("legacy", "private", "sheet", "sheet-private"):
             # Streaming has a little more overhead. Exhaust the full-resolution
             # choices before scaling the image.
             profiles += ((86, 2), (84, 2))
+            if strategy in ("sheet", "sheet-private"):
+                # In dense tables a smaller type size costs more legibility than
+                # moderate JPEG compression. Try the native pixel grid first.
+                profiles += ((80, 2), (78, 2), (76, 2), (72, 2))
         for attempt in range(8):
             # A private copy comes from a JPEG/PNG master. Test the smallest
             # full-size profile first when the canvas alone exceeds 120 MB.
-            probe = strategy == "private" and working.width * working.height >= _LARGE_CANVAS
+            probe = strategy in ("private", "sheet-private") and working.width * working.height >= _LARGE_CANVAS
             fallback = None
             choices = profiles[-1:] + profiles[:-1] if probe else profiles
             for index, (quality, subsampling) in enumerate(choices):

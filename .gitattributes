@@ -4,3 +4,5 @@
 /koishi/vendor/taki-console-0.1.0-candidate.2.tgz export-ignore
 /koishi/vendor/taki-console-0.1.0-candidate.3.tgz export-ignore
 /docs/validation/agent-context export-ignore
+# Standalone design studies live in Git. The browser uses deploy/html-renderer/templates.
+/tools export-ignore

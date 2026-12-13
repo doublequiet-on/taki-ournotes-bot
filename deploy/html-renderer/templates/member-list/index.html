@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+<link rel="icon" href="data:,">
+<title>成员卡列表</title>
+<link rel="stylesheet" href="fonts/roboto/wght.css">
+<link rel="stylesheet" href="fonts/noto-sans-sc/wght.css">
+<link rel="stylesheet" href="v2.css">
+<link rel="stylesheet" href="ids.css">
+<link rel="stylesheet" href="night.css">
+<link rel="stylesheet" href="tracks.css">
+<link rel="stylesheet" href="live.css">
+<body data-view="v2" data-id="b" data-flush>
+  <main id="sheet" data-taki-root aria-label="成员卡列表"></main>
+  <template id="person">
+    <section>
+      <div class="who">
+        <div class="identity">
+          <img class="face" alt="">
+          <b class="name"></b>
+        </div>
+      </div>
+      <div class="cards"></div>
+    </section>
+  </template>
+  <template id="member">
+    <article>
+      <div class="art">
+        <img class="tile__media" alt="">
+        <img class="frame" alt="">
+        <img class="tile__mark" alt="">
+        <div class="copy"><span class="hash">#</span><strong></strong></div>
+      </div>
+      <div class="skill-strip"></div>
+    </article>
+  </template>
+  <template id="reading">
+    <div class="skill">
+      <div class="label"><img alt=""></div>
+      <div class="number"><b></b><span class="unit"></span></div>
+    </div>
+  </template>
+  <script src="list.js"></script>
+</body>
+</html>

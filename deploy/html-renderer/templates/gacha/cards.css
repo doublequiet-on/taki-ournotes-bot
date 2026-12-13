@@ -1,0 +1,83 @@
+/* The opaque stripe is 3–9 pixels from each edge of the game's 228×298 and 324×182 frames. */
+.frame{position:relative;display:block;isolation:isolate;width:100%;background:#10142a;box-shadow:0 4px 8px #070b225c}
+.frame.member{aspect-ratio:228/298;--ix:2.63%;--iy:2.01%;--mark:21%}
+.frame.support{aspect-ratio:324/182;--ix:1.85%;--iy:3.30%;--mark:14%}
+.frame img{position:absolute;display:block}
+.art-photo{left:var(--ix);top:var(--iy);width:calc(100% - var(--ix)*2);height:calc(100% - var(--iy)*2);object-fit:cover}
+.art-border{inset:0;width:100%;height:100%;object-fit:fill;z-index:2}
+.art-attr{width:clamp(10px,var(--mark),34px);height:auto;z-index:3;left:calc(var(--ix)*1.6);top:calc(var(--iy)*1.6)}
+.support:is([data-art="SupportCard51"],[data-art="SupportCard58"],[data-art="SupportCard63"],[data-art="SupportCard89"]){--mark:11.5%}
+.frame .art-code{position:absolute;z-index:1;left:var(--ix);bottom:var(--iy);color:white;background:#17182fe8;line-height:1.18;font-size:16px;font-weight:590;letter-spacing:-.2px;font-variant-numeric:tabular-nums;padding:1px 8px 3px 5px;clip-path:polygon(0 0,100% 0,calc(100% - 5px) 100%,0 100%);box-shadow:inset 0 1px 0 #d0d7ee7d;text-shadow:0 1px 2px #151629}
+.art-code small{font-size:.82em;margin-right:1px;font-weight:490}
+.compact .frame .art-code{font-size:14px;padding:1px 7px 2px 4px}
+.compact.wide .frame .art-code{padding-left:5px}
+
+section:has(.trade) .title>span{font-size:17px;font-weight:450;color:#d1dcf2}
+section:has(.trade) .title>span time{font-weight:510}
+.trade{--cols:minmax(0,1fr) 102px 88px;--cool:#c1d3ec;--blue:#88d7f7;--violet:#c7acf7;font-size:18px;color:#f1f5ff}
+.trade .price-head,.trade .price-row{display:grid;grid-template-columns:var(--cols);align-items:center;text-align:right;gap:0;padding-inline:7px 14px;isolation:isolate;position:relative}
+.trade .price-head{--ink:var(--blue);--shade:#3a649d;color:#d6e4fa;min-height:38px;font-size:17px;font-weight:460;background:linear-gradient(98deg,#2c3c65,#273356 48%,#252b4a)}
+.trade .price-head.seal{--ink:var(--violet);--shade:#61548e;background:linear-gradient(98deg,#423963,#332f56 48%,#2b2848)}
+.trade .price-head h3{font-size:19px;line-height:38px;font-weight:535;color:white;gap:7px}
+.trade .price-head h3 img{width:26px}
+.trade .price-row{min-height:62px;padding-block:8px;color:#cfdef4}
+.trade .price-row+.price-row{border-top:1px solid #a2b7eb2b}
+.trade .price-row>b{font-size:21px;line-height:28px;font-weight:535;color:#fff}
+.trade .price-row>b span{font-size:17px;font-weight:460;color:#ccd8eb}
+.trade .price-row>span{font-size:18px;line-height:28px;font-weight:460}
+.trade .price-row+.price-head{margin-top:14px}
+.trade .trade-item,.trade .trade-pair{display:flex;align-items:center;text-align:left}
+.trade .trade-item{font-size:17px;line-height:24px;gap:9px;overflow-wrap:anywhere}
+.trade .trade-item img{width:66px;object-fit:contain;flex:none}
+.trade .trade-item img.sticker{height:52px;object-fit:cover;object-position:50% 44%}
+.trade .trade-item>span{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:baseline;gap:3px;min-width:0;flex:1;text-wrap:balance;line-break:strict}
+.trade .trade-item b{font-size:17px;color:#acc5e7;letter-spacing:.1px;font-weight:495}
+.trade .trade-pair{gap:12px;justify-content:center;flex-wrap:wrap}
+.trade .trade-pair .frame.member{width:74px}
+.trade .trade-pair .frame.support{width:118px}
+.trade .trade-pair .art-code{font-size:14px;padding:0 7px 2px 4px}
+.trade .trade-end{border-top:1px solid #93a3ce3d;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 3px 0;color:var(--cool);font-size:17px}
+.trade .trade-end time{color:#e6eeff;font-size:18px;font-weight:490}
+.trade .price-head:before{content:'';position:absolute;inset:0 43% 0 0;clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%);background:linear-gradient(104deg,color-mix(in srgb,var(--shade) 85%,transparent),color-mix(in srgb,var(--shade) 35%,transparent));z-index:-1}
+.trade .price-head:after{content:'';position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(var(--ink),color-mix(in srgb,var(--ink) 30%,transparent))}
+.trade .price-head h3{padding-left:11px}
+.trade .price-row:has(.trade-item){padding-block:5px}
+.trade .price-row:nth-child(odd of .price-row){background:#7e9ddd08}
+
+.trade .trade-item img{width:61px}
+.trade .trade-item{gap:7px}
+.trade .trade-pair{gap:14px}
+.trade .trade-item img.sticker{height:46px}
+.trade .price-row:has(.trade-pair) .trade-pair{padding-right:3px}
+.trade .price-row>span,.trade .price-head>span:last-child{text-align:center;margin-left:22px}
+
+/* Centre the visible glyph, allowing for the glow in the original transparent sprite. */
+.grade-art{display:block;position:relative;flex:none;width:1.42em;height:1em;font-size:32px;line-height:0}
+.grade-art img{position:absolute;left:50%;top:50%;max-width:none;width:auto;height:100%;transform:translate(-50%,-50.5%)}
+.grade-R img{height:106.25%;transform:translate(-48.82%,-48.39%)}
+.grade-SR img{transform:translate(-49.57%,-49%)}
+.mix tbody .grade-art{margin-inline:auto}
+.mix .minimum{display:flex;align-items:center;justify-content:center;height:42px}
+.mix .minimum .grade-art{font-size:26px;width:1.17em;margin:0 5px 0 20px}
+.showcase .sub b:has(.grade-art){display:flex;align-items:center;gap:5px}
+.showcase .sub .grade-art{font-size:26px}
+
+
+/* Last row retains the same card size as the full rows above it. */
+.roster .compact{display:flex;flex-wrap:wrap;justify-content:center;gap:10px var(--gutter);--gutter:10px;--across:6}
+.roster .compact.wide{--gutter:12px;--across:4}
+.roster .compact figure{flex:0 0 calc((100% + var(--gutter))/var(--across) - var(--gutter))}
+.roster .compact .frame .art-code{font-size:13px}
+.roster .compact .support .art-code{line-height:15px;padding-top:0}
+.roster .compact .support .art-attr{min-width:13px}
+/* Share the lower edge with the ID at fractional frame heights. */
+.roster .compact .support .art-photo{top:auto;bottom:var(--iy)}
+
+.other-store .compact{padding-block:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;--gutter:13px;--across:5;column-gap:var(--gutter)}
+.other-store .compact figure{flex:0 0 calc((100% + var(--gutter))/var(--across) - var(--gutter))}
+.other-store .compact .frame .art-photo{top:auto;bottom:var(--iy)}
+.other-store .price-head{font-size:18px}
+.other-store .price-head h3{font-size:18px;font-weight:515}
+.other-store .price-head+.compact+.price-head{margin-top:9px}
+.other-store .compact.wide .frame .art-code{font-size:12px;padding:0 5px 2px 3px}
+.other-store .compact.wide .frame .art-attr{min-width:12px}

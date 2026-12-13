@@ -1,0 +1,76 @@
+/* ON difficulty markers. Keep the original 63 x 58 number grid. */
+.list .grades .ez { --start:#69d5e2; --end:#6290ce; --rim:#a4e6ff }
+.list .grades .nm { --start:#6ed089; --end:#62b2ce; --rim:#c8efe3 }
+.list .grades .hd { --start:#e7c771; --end:#e5a965; --rim:#ffe7b9 }
+.list .grades .ex { --start:#dc7463; --end:#c94c53; --rim:#ffc0b6 }
+.list .grades div {
+  /* Match the source paint bounds on half-pixel rows. */
+  clip-path:inset(0);
+  border-radius:22px 1px;
+  background:linear-gradient(128deg,color-mix(in srgb,var(--start) 82%,#102449) 12%,color-mix(in srgb,var(--end) 80%,#111c3a) 82%);
+  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--rim) 86%,var(--end))
+}
+/* Header and jacket share a vertical centre line. */
+.detail header{--jacket-size:252px}
+.detail .sleeve{height:var(--jacket-size)}
+.detail header>.id{position:absolute;right:0;bottom:calc((100% - var(--jacket-size)) / 2)}
+
+/* 720 CSS px at 2x, same text rows and section positions as the original. */
+#print:is(.detail,.supplement) h2{font-size:27px;font-weight:590;letter-spacing:.018em;color:#dfe6f7}
+#print:is(.detail,.supplement) h2::after{display:none}
+#print:is(.detail,.supplement) h2 span{font-weight:510;color:#b1bfdb;letter-spacing:.01em}
+.detail .level b{font-weight:700;font-size:54px}
+.detail .level span{font-weight:510}
+.detail .level::before{opacity:.7}
+.detail .level+.level::after{opacity:.65}
+.detail .credits b{font-size:24px;line-height:33.8px;font-weight:455}
+.detail .stats{
+  background:linear-gradient(95deg,#5b78a51a,#8d94c211);
+  box-shadow:inset 0 1px #afcafa22,inset 0 -1px #afcafa15
+}
+.detail .stats b{font-size:27px;font-weight:590;line-height:34.8px}
+.detail .stats div+div{border-color:#91a5ce24}
+.detail .flow b{font-size:26px}
+.detail .flow b,.detail .windows b,.detail .windows strong{font-weight:575}
+.detail .windows div+div{border-color:#96aec91f}
+.detail .chart{background:linear-gradient(180deg,#11152e8f,#10142c70);border-color:#879ac733}
+
+/* Keep the original score table tint. Centre the three columns as a group. */
+.detail:not([data-fixed]) .scores>div{
+  grid-template-columns:84px 190px 112px;
+  justify-content:center;
+  column-gap:33px;
+  padding-inline:0
+}
+.detail:not([data-fixed]) .scores>div>span{padding-right:0;font-size:27px;font-weight:570}
+.detail .scores>div>span small{font-size:21px}
+.detail .scores .item{font-weight:490}
+.detail .scores>div+div,.detail .combos .row+.row{border-color:#a5bbdd26}
+
+/* 680px available. Reserve 148px for the 133px difficulty asset. */
+.detail .combos{margin-inline:-8px}
+.detail .combos .row{grid-template-columns:148px repeat(4,133px)}
+.detail:not([data-fixed]) .combos .row strong,
+.detail:not([data-fixed]) .combos .row:first-child span:first-child{justify-self:center}
+.detail .combos .row>div{gap:9px;padding-block:9px 11px}
+.detail .combos .row>div+div{box-shadow:none}
+.detail .combos .row b{font-weight:590}
+.detail .combos .row .item{font-weight:465;font-size:22px;gap:4px;height:33px}
+.detail .combos .row .item img{width:30px;height:30px}
+
+/* 先行曲 belongs to this song and event pair, including when multiple events are shown. */
+.relation-heading span .early-song{
+  color:var(--glint);font-weight:570;font-size:23px;margin-inline-end:10px
+}
+.relation-data.has-normal:not(:has(.relation-track)){font-size:23px;gap:10px}
+.relation-data.has-normal:not(:has(.relation-track)) time{line-height:32px}
+
+/* The transparent left edge is 184px of the 4000px canvas. */
+.detail .band-logo.crychic{width:232px;margin-left:-11px;transform:translateY(4px)}
+
+#print.reply{font:500 17px/1.55 "Noto Sans SC Variable",sans-serif;padding:10px 16px;margin:32px auto;width:max-content;border-radius:3px 14px 14px 14px;background:#252c46}
+
+/* Use the same date column across events even when one has a third timestamp. */
+.related:has(.relation + .relation) .relation-data>div:not(.relation-track){
+  display:grid;grid-template-columns:125px minmax(0,1fr);gap:10px
+}

@@ -381,7 +381,8 @@ def _draw_block(c, block, y, load, *, left=LEFT, right=RIGHT):
 
 
 @reclaim_after_render
-def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False, load_profile=None) -> tuple[InfoPage, ...]:
+def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False, load_profile=None,
+                capture=None, art=None, locale='zh') -> tuple[InfoPage, ...]:
     """Render captured views; loader returns owned images and no source is imported."""
     if not answer.views:
         return ()
@@ -392,9 +393,17 @@ def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False, load_
         if view.characters:
             from .character_layout import render_character
             commands = tuple(row.command for row in view.rows if row.command)
+            if capture:
+                from .profile_html import build_character
+                sheet = build_character(view, locale)
+                return (InfoPage(answer.text, capture(sheet), commands),) if sheet else ()
             return (InfoPage(answer.text, render_character(view, load), commands),)
         if view.activity_sheet or view.gacha_sheet:
             from .event_gacha_layout import render_sheet
+            if capture:
+                from .event_gacha_html import build_event_gacha
+                sheet = build_event_gacha(view, art, locale)
+                return (InfoPage(answer.text, capture(sheet)),) if sheet else ()
             return (InfoPage(answer.text, render_sheet(view, load)),)
     if answer.status != "success":
         view = answer.views[0]
@@ -403,6 +412,15 @@ def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False, load_
                 answer.status == 'data_unavailable' and any(row.plot for row in view.rows)):
             return ()
     if len(answer.views) == 1 and answer.views[0].arena is not None:
+        if capture:
+            view = answer.views[0]
+            if view.arena.standings is None:
+                from .profile_html import build_stage
+                sheet = build_stage(view.arena)
+            else:
+                from .arena_rank_html import build_arena_rank
+                sheet = build_arena_rank(view, art, load_profile)
+            return (InfoPage(answer.text, capture(sheet)),) if sheet else ()
         from .arena_layout import render_arena
         return (InfoPage(answer.text, render_arena(answer.views[0], load, load_profile)),)
     assets = {}

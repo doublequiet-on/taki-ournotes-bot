@@ -19,6 +19,7 @@ from ..commands import (CommandResult, handle_command, locale_for, page_notice,
                        page_slice, resolve_command, split_commands, split_joined_info_head)
 from ..config import QQ_PASSIVE_REPLY_LIMIT, REPLY_ORDER_TIMEOUT_SECONDS
 from ..data import SongRepository
+from ..rendering import html_sheet
 from ..i18n import tr
 from ..sources.haneoka.song_traits import describe as describe_song_traits
 from ..structured_query import QueryResult, query_page_notice
@@ -731,6 +732,18 @@ def visual_asset(url,size):
     return load_visual_asset(url,size)
 
 
+def _art_bytes(url, size=None):
+    """The HTML templates choose dimensions. Keep the source bytes and the request's policy."""
+    from ..visuals import encoded_visual_asset
+    from ..sources.moenotes_events import is_event_artwork_url, download_event_artwork
+    fetch = download_event_artwork if url and is_event_artwork_url(url) else None
+    return encoded_visual_asset(url, fetch=fetch)
+
+
+def _capture(sheet):
+    return html_sheet.render_html(sheet, private=PRIVATE_IMAGE_OUTPUT.get())
+
+
 def _game_levels(result):
     return isinstance(result, CommandResult) and result.game_levels
 
@@ -764,11 +777,27 @@ def complete_list_reply(result,repository,locale,candidate):
         from ..rendering.catalog_layout import render_list
         characters=result.catalog.request.filters.character if result.catalog else ()
         bands=result.catalog.request.filters.band if result.catalog else ()
-        parts,records,ranges=render_list(cards,label,locale,load=visual_asset,characters=characters,bands=bands,
-                                        notice=notice,live_details=bool(result.catalog and result.catalog.request.has_live_details))
+        options = dict(characters=characters, bands=bands, notice=notice,
+                       live_details=bool(result.catalog and result.catalog.request.has_live_details))
+        if html_sheet.enabled():
+            from ..rendering.card_list_html import build_card_list
+            from ..rendering.card_rows import rows
+            from ..rendering.readable_pages import ImagePart
+            records = tuple(c for g in rows(cards, characters=characters, bands=bands) for c in g.cards)
+            sheet = build_card_list(cards, locale, load=_art_bytes, full_catalog=not label, **options)
+            parts, ranges = (ImagePart(_capture(sheet), 0, len(records)),), ((0, len(records)),)
+        else:
+            parts, records, ranges = render_list(cards, label, locale, load=visual_asset, **options)
     elif songs:
         from ..rendering.song_layout import render_list
-        parts,ranges=render_list(songs,label,locale,load=visual_asset,notice=notice);records=tuple(songs)
+        records = tuple(songs)
+        if html_sheet.enabled():
+            from ..rendering.song_html import build_song_list
+            from ..rendering.readable_pages import ImagePart
+            sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice)
+            parts, ranges = (ImagePart(_capture(sheet), 0, len(records)),), ((0, len(records)),)
+        else:
+            parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice)
     else:return None
     if candidate is not None and not candidate.complete:
         candidate=capture_context(result,repository,catalog_before=candidate.version[0],complete=True)
@@ -827,6 +856,19 @@ def complete_detail_reply(result,repository,locale,candidate):
     from .reply_preparation import captured_catalog_notice
     notice=captured_catalog_notice(result,locale)
     text = detail_text(card, locale)+('\n'+notice if notice else '')
+    if html_sheet.enabled():
+        from ..data import SupportCard
+        catalog = repository.capture_catalog()
+        if isinstance(card, SupportCard):
+            from ..rendering.support_detail_html import build_support_detail
+            sheet = build_support_detail(card, _art_bytes, locale, activities=catalog.activities)
+        else:
+            from .member_html import build_member_detail
+            # Keep freshness metadata in the text fallback. Only a real cache warning
+            # belongs on the artwork, consistent with the two list templates.
+            warning = notice if result.catalog and result.catalog.cache_notice.strip() else ""
+            sheet = build_member_detail(card, catalog.source_snapshot, locale, load=_art_bytes, notice=warning)
+        return PreparedReply(text, _capture(sheet) if sheet else None, context=candidate)
     parts = render(card, locale, load=visual_asset,notice=notice)
     pages = tuple(PreparedReply(text, p.image, context=candidate) for p in parts)
     return pages[0] if len(pages) == 1 else PreparedReply(text, pages=pages, context=candidate)
@@ -879,8 +921,14 @@ def complete_chart_reply(result, repository, locale, candidate):
             reason = ui_label("此谱面有 {count} 个技能点位，无法应用五段覆盖时间。", locale).format(count=count)
             return PreparedReply(text + "\n" + reason, context=candidate)
     try:
-        pages = render(prepared.song, prepared.charts, prepared.score, prepared.preview, prepared.locale,
-                       load=visual_asset, notice=prepared.notice, mirror=mirror, skill_durations=coverage)
+        args = prepared.song, prepared.charts, prepared.score, prepared.preview, prepared.locale
+        options = dict(notice=prepared.notice, mirror=mirror, skill_durations=coverage)
+        if html_sheet.enabled():
+            from ..rendering.song_html import build_chart
+            sheet = build_chart(*args, load=_art_bytes, **options)
+            pages = (_capture(sheet),) if sheet else ()
+        else:
+            pages = render(*args, load=visual_asset, **options)
     except Exception as exc:
         logger.warning("谱面图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         key = "chart_image_budget" if isinstance(exc, ImageBudgetError) else "chart_image_failed"
@@ -902,8 +950,14 @@ def song_detail_reply(result,repository,locale,candidate):
     from ..rendering.song_detail_layout import render
     prepared=prepare_song_reply(song,repository.chart_source,locale,game_levels=_game_levels(result),
                                 load_score=load_chart_score,load_data=load_chart_data)
-    image = render(prepared.song,prepared.score,prepared.locale,load=visual_asset,
-                   band_logos=prepared.band_logos,notice=prepared.notice)
+    args = prepared.song, prepared.score, prepared.locale
+    options = dict(band_logos=prepared.band_logos, notice=prepared.notice)
+    if html_sheet.enabled():
+        from ..rendering.song_html import build_song_detail
+        sheet = build_song_detail(*args, load=_art_bytes, **options)
+        image = _capture(sheet) if sheet else None
+    else:
+        image = render(*args, load=visual_asset, **options)
     return PreparedReply(prepared.text if image else '暂无资料',image,context=candidate)
 
 
@@ -989,11 +1043,13 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 related_commands.update(row.command for view in answer.views for row in view.rows
                                         if row.kind == 'links' and row.command.startswith('/查曲 '))
             pages = []
+            options = {}
             if answer.views and answer.views[0].arena:
                 from ..sources.haneoka.arena_profiles import profile_thumbnail
-                rendered = render_info(answer, load=visual_asset, load_profile=profile_thumbnail)
-            else:
-                rendered = render_info(answer, load=visual_asset)
+                options['load_profile'] = profile_thumbnail
+            if html_sheet.enabled():
+                options.update(capture=_capture, art=_art_bytes, locale=locale)
+            rendered = render_info(answer, load=visual_asset, **options)
             for page in rendered:
                 if result.parsed[0] == 'character':
                     commands = page.commands
@@ -1036,9 +1092,14 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             catalogs=tuple({key:cls(**value) for key,value in rows.items()} for cls,rows in zip((Card,SupportCard),records))
             assets=load_artwork(repository.event_cutoffs,answer.event,(answer.event.banner,*(b.song.jacket for b in answer.boards)))
             try:
-                pages=render(answer, assets=assets, load=visual_asset, catalogs=catalogs,
-                             song_bands=bands_for(saved, answer.event.server), display_time=display_time,
-                             server_label=answer.total_region_label, timezone_label=zone_label(answer.event.server))
+                options = dict(assets=assets, catalogs=catalogs, song_bands=bands_for(saved, answer.event.server),
+                               display_time=display_time, server_label=answer.total_region_label,
+                               timezone_label=zone_label(answer.event.server))
+                if html_sheet.enabled():
+                    from ..rendering.cutoff_html import build_cutoff
+                    sheet = build_cutoff(answer, load=_art_bytes, **options)
+                    return PreparedReply(reply, _capture(sheet) if sheet else None, complete_text=True)
+                pages = render(answer, load=visual_asset, **options)
             finally:
                 for asset in assets.values():
                     if asset is not None:asset.close()
@@ -1125,5 +1186,3 @@ def complete_fallback(reply, result, locale, candidate, repository):
     if songs and not cards and kind in {'song', 'songs'}:
         text += '\n'+tr(locale,'song_list_actions')
     return text, candidate
-
-
