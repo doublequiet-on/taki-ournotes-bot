@@ -62,7 +62,18 @@ Lv.5：61队长为蓝色成员表演+102%、夢限大みゅーたいぷ成员表
 
 Noto Sans SC 与 Roboto 字体以 SIL Open Font License 1.1 分发，许可证在 `rendering/assets/*-OFL.txt`。仅字体随包分发；字体来源分别为 Google Fonts 的 ofl/notosanssc 与 ofl/roboto。
 
-游戏稀有度、觉醒图标固定于 Haneoka JP release `r-d9e6e6e773a4bd9e090b`；原 note atlas/config 来自公开 `haneoka-gakuen/cassiopeia-plugin-our-notes` 提交 `cb2b6e470b6e99f30bfa81a88520cbd1c26055dd` 的 `src/assets/note-skins/skin001.*`。该上游代码为 MPL-2.0，不能据此推定游戏素材授权。项目仅保存 URL／校验和，运行时下载，不将游戏图片、atlas 或上游配置加入发行包。本地 note 绘制器为独立实现。
+游戏稀有度、觉醒图标固定于 Haneoka JP release `r-d9e6e6e773a4bd9e090b`；原 note atlas/config 来自公开 `haneoka-gakuen/cassiopeia-plugin-our-notes` 提交 `cb2b6e470b6e99f30bfa81a88520cbd1c26055dd` 的 `src/assets/note-skins/skin001.*`。该上游代码为 MPL-2.0，不能据此推定游戏素材授权。项目仅保存 URL／校验和，运行时下载，不将游戏图片、atlas 或上游配置加入发行包。未设置 HTML 服务时使用的 Pillow 音符绘制器为独立实现。
+
+### HTML 谱面的音符层
+
+[谱面适配文件](deploy/html-renderer/templates/chart/cassiopeia.js) 按 [MPL-2.0](deploy/html-renderer/MPL-2.0.txt) 提供源码。它使用以下公开版本的几何、节点类型、自动补间和长条画法，移除了框架依赖，直接读取 Taki 传入的谱面字段。
+
+- [Cassiopeia](https://github.com/haneoka-gakuen/cassiopeia/tree/cda415ba147285e4cdc320bea1f53258432c3f11/src/core) 的坐标与缓动。
+- [Our Notes 插件](https://github.com/haneoka-gakuen/cassiopeia-plugin-our-notes/tree/5492fc91ae4b8bbbaf067fd307d5a0735ed78d9a/src) 的音符、配色与皮肤描述。
+- [Cassiopeia UI](https://github.com/haneoka-gakuen/cassiopeia-ui-vue/tree/af125332a69001fdb126c7f85714b1c331a8e9f7/src/vue) 的整谱音符映射和长条画法。
+- [Cassiopeia 渲染器](https://github.com/haneoka-gakuen/cassiopeia-renderer-three/tree/407dda7fa00f0597d00a1fe5c9e5c4c92f86cefa/src/render) 的皮肤布局用于离线制备素材。
+
+第一套音符皮肤用上述版本的 `drawFlatNote` 离线生成。仅提交坐标和摘要，图集由部署方另行提供，游戏素材权利仍归原权利方。
 
 `visual_skill_contracts.json` 为本项目确认的中文短摘要及机制指纹，不包含上游 Master 或上游程序实现。机制变化不沿用旧摘要。字体缓存、原创渐变边框及布局由本项目实现。
 ## 可选本地知识嵌入
