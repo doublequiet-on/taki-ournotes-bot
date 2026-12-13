@@ -359,6 +359,74 @@ async function main() {
       }finally{await f.close()}
     }
   })
+  await run('Pasted QQ addressees use the same slash command gate as real mentions',async()=>{
+    const chart='/查谱面 100040'
+    const seen=[],requests=[]
+    const backend=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'fixture','epoch',async(url,options)=>{
+      const {body,trigger}=JSON.parse(options.body)
+      requests.push([body,trigger])
+      return Response.json(httpV2.python_to_ts.terminal)
+    })
+    const f=receiverFixture({
+      async directChat(body){return /^(?:taki|立希)$/iu.test(body)},
+      async recognizes(body){seen.push(body);return !body.startsWith('/unknown')},
+    })
+    try {
+      const cases=[
+        ['@Taki '+chart,chart],
+        ['@Taki\u2060/\u200b查谱面 100040',chart],
+        ['@Taki /\ufeff查谱面 100040',chart],
+        ['＠tAkI\u00a0／\ufeff查曲 A\u200bB','／查曲 A\u200bB'],
+        ['立希，\u200b'+chart+' EX 镜像 5/6.5/8/5/5',chart+' EX 镜像 5/6.5/8/5/5'],
+        ['@立希：\n/查卡 86\n/查留影卡 89','/查卡 86\n/查留影卡 89'],
+        ['@Taki/问 今天有什么活动','/问 今天有什么活动','ask'],
+        ['@Taki /聊 看看 <@peer> 和 @Taki','/聊 看看 <@peer> 和 @Taki'],
+      ]
+      for(const [index,[content,expected,trigger='command']] of cases.entries()){
+        const id='pasted-'+index
+        const session=await f.ordinary(id,{content})
+        f.release(id)
+        assert.equal(await f.receiver.receive(session),true,content)
+        assert.equal(f.submitted.length,index+1,content)
+        const {input,seq}=f.submitted[index]
+        assert.equal(input.userId,'fixture-user')
+        assert.equal(input.messageId,id)
+        await backend.submit(input,seq)
+        assert.deepEqual(requests.at(-1),[expected,trigger])
+      }
+      for(const [id,text] of [['double',' @Taki '],['hidden','\u200b']]){
+        const session=await f.session(id,raw=>{raw.d.content='<@!fixture-self>'+text+chart})
+        f.release(id);await f.receiver.receive(session)
+        assert.equal(f.submitted.at(-1).input.body,chart)
+      }
+      const unknown=await f.ordinary('unknown',{content:'@Taki /unknown'})
+      f.release('unknown');assert.equal(await f.receiver.receive(unknown),false)
+      assert.deepEqual(seen,[...cases.map(([,body])=>body),chart,chart,'/unknown'])
+      assert.equal(f.sent.length,cases.length+2)
+    }finally{await f.close()}
+  })
+  await run('Pasted commands respect disabled name triggers and ignore other targets and quoted text',async()=>{
+    const pasted='@Taki /查谱面 100040'
+    for(const enabled of [false,true]){
+      const observed=[]
+      const f=receiverFixture({
+        async directChat(body){return enabled && /^@?taki\b/iu.test(body)},
+        async chatObservation(input){observed.push(input.body);return {protocol:wire.protocol,observed:false,delay_ms:0}},
+      })
+      try {
+        const messages=['/查谱面 100040','<@peer> /查谱面 100040','@Taki2 /查谱面 100040','看看引用']
+        if(!enabled)messages.push(pasted)
+        for(const [index,content] of messages.entries()){
+          const id='passive-'+index
+          const quoted=content==='看看引用'?{message_type:103,msg_elements:[{content:pasted}]}:{}
+          const session=await f.ordinary(id,{content,...quoted})
+          f.release(id);assert.equal(await f.receiver.receive(session),false)
+        }
+        assert.deepEqual(observed,messages)
+        assert.equal(f.submitted.length,0)
+      }finally{await f.close()}
+    }
+  })
   await run('Chat text and image captions have no mention, keeping markup sanitization',async()=>{
     const e=await setup()
     const delivery=new QQDelivery(e.bot.internal,e.decoded.inbound,'chat','fixture-epoch',e.events,
