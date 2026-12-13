@@ -62,7 +62,8 @@ def _member(card, snapshot, locale, asset):
     stats, cultivation, curve = growth(row, jp["progression"])
     refs = [references(doc["skill-reference"]) for doc in (jp, intl)]
     skills = [_skill(kind, role, row, peer, refs, locale, band, asset) for kind, role in _ROLES]
-    relations = relates(key, row, band, jp, intl, jp.get("gacha-details", {}), asset, locale)
+    relations = relates(key, row, band, jp, intl, jp.get("gacha-details", {}), asset, locale,
+                        snapshot["identities"]["jp"])
     debut = max("2026-09-24", day(row["releasedAt"][0]).date().isoformat())
     category = _CATEGORY[row["type"]]
     if band == 5 and row["type"] == "permanent" and debut == "2026-09-24":
