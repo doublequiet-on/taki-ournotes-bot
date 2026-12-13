@@ -11,7 +11,7 @@ async function fitFolds() {
   const sheet = document.querySelector('main');
   const panels = [...sheet.children];
   const related = !!sheet.querySelector('.relation-page');
-  const width = sheet.clientWidth;
+  let width = sheet.clientWidth;
   const poolCount = sheet.querySelectorAll('.gachas .relation-banner').length;
   if (poolCount >= 3) sheet.classList.add('many-pools');
   const title = sheet.querySelector('h1');
@@ -38,8 +38,8 @@ async function fitFolds() {
   const sleeve = sheet.dataset.bandId === '5';
   const minCover = poolCount >= 3 || (sleeve && !related) ? 240 : related || millsage ? 228 : 200;
   const millsageBonus = millsage && relatedList?.querySelector('.bonus-table');
-  const minExtras = millsageBonus ? 248 : sleeve && related ? 230 : related ? 202 : 0;
-  const maxExtras = millsageBonus ? 268 : sleeve && related ? 282 : related ? 250 : 0;
+  let minExtras = millsageBonus ? 248 : sleeve && related ? 230 : related ? 202 : 0;
+  let maxExtras = millsageBonus ? 268 : sleeve && related ? 282 : related ? 250 : 0;
   // A short label beside the five level percentages needs more measure than
   // a row of numbers using the full fold. Measure its widest actual value.
   let minSkills = 260;
@@ -67,6 +67,20 @@ async function fitFolds() {
     const pane = getComputedStyle(sheet.querySelector('.lyric-page'));
     const inset = parseFloat(pane.paddingLeft) + parseFloat(pane.paddingRight);
     minSkills = Math.max(minSkills, 286, Math.ceil(inset + 58 + 5 * (widest + 5)));
+  }
+  // Decimal bonuses can need more room than the usual clipping. Measure the
+  // actual grid (including paper insets) before ruling out wider right folds.
+  const clippings = sheet.querySelectorAll('main[data-band-id="1"] .events dd:has(.bonus-table)');
+  if (clippings.length) {
+    sheet.style.gridTemplateColumns = `${minCover}px minmax(0,1fr) ${minExtras}px`;
+    const spill = Math.max(0, ...Array.from(clippings, note => note.scrollWidth - note.clientWidth));
+    minExtras += 4 * Math.ceil(spill / 4);
+    maxExtras = Math.max(maxExtras, minExtras);
+    const needed = minCover + minSkills + minExtras;
+    if (needed > width) {
+      width = needed;
+      sheet.style.width = width + 'px';
+    }
   }
   for (let art = minCover; art <= (related ? 282 : 248); art += 4) {
     for (let extras = minExtras; extras <= maxExtras; extras += 4) {

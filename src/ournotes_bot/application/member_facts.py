@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 from math import floor
 from struct import pack, unpack
 from ..sources.haneoka.catalog_text import language
+from ..sources.haneoka.info_catalog import event_banner_path
 from ..sources.haneoka.schedule_notices import notice_period
 from ..rendering.member_html.facts import attributes
 
@@ -94,7 +95,7 @@ def dates(eid, e):
         lo, hi = (note.start_at, note.end_at)
     return {name: datetime.fromtimestamp(ts, JST).isoformat() for name, ts in [('startAt', lo), ('endAt', hi)]}
 
-def relates(k, c, b, j, i, gacha, asset, locale):
+def relates(k, c, b, j, i, gacha, asset, locale, identity):
     ident = int(k)
     events = []
     gachas = []
@@ -120,7 +121,9 @@ def relates(k, c, b, j, i, gacha, asset, locale):
         attrs = sorted({r['_cardType'] for r in rows if r['_cardType']})
         bands = sorted({r['_bandId'] for r in rows if r['_bandId']})
         marks = dict(attributes=[dict(name=attributes[a], image=attr(a)) for a in attrs], bands=[dict(name=band_name(a, i, locale), image=emblem(a)) for a in bands])
-        ev = dict(id=eid, name=localized_name(e, i['events'].get(z), locale), role='加成', cardBonuses=bonuses, banner=asset(f'event-{z}.png', j['event-banners']['entries'][z]), targets=marks, **dates(eid, e))
+        banner = event_banner_path(j, identity, z)
+        ev = dict(id=eid, name=localized_name(e, i['events'].get(z), locale), role='加成', cardBonuses=bonuses,
+                  banner=asset(f'event-{z}.png', banner), targets=marks, **dates(eid, e))
         pt = [r['raw']['_eventPoint'] for r in e['rewards'] if r['resourceType'] == 2 and r['resourceId'] == ident]
         if pt:
             ev.update(isReward=True, rewardLabel=f'累计 {min(pt):,} PT 获得本卡')

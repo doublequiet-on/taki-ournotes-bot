@@ -53,6 +53,20 @@ def _image(path, release):
         return ""
 
 
+def event_banner_path(document, identity, key):
+    """Read a live event image or its same-release, same-event cache projection."""
+    image = document['events'][key].get('image')
+    if image:
+        return image
+    banners = document.get('event-banners')
+    if isinstance(banners, dict) and banners.get('identity') == identity and isinstance(banners.get('entries'), dict):
+        path = banners['entries'].get(key)
+        if isinstance(path, str) and re.fullmatch(
+                rf'/assets/jp/Assets/AddressableResources/Image/Event/0*{key}/Banner/[A-Za-z0-9_-]+\.(?:png|webp)', path):
+            return path
+    return ""
+
+
 def _time(value):
     if value is None or value == []:
         return None
@@ -295,9 +309,6 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
             {field: _text(row, peer, field, matched) for field in text_fields}, born,
             non_playable=flags.get(ident), **common))
 
-    banners = jp.get('event-banners')
-    cached_art = (banners['entries'] if isinstance(banners, dict) and banners.get('identity') == identity_jp
-                  and isinstance(banners.get('entries'), dict) else {})
     for resource, label in (("gacha", "gachas"), ("events", "activities")):
         if resource == "events":
             gachas = with_gacha_details(gachas, jp, identity_jp, _time, lambda path: _image(path, release))
@@ -317,12 +328,7 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
             start_at, end_at = _time(row.get("startAt")), _time(row.get("endAt"))
             if start_at is not None and end_at is not None and start_at >= end_at:
                 raise ValueError("invalid information catalog time interval")
-            image = row.get('image')
-            if not image and resource == 'events':
-                path = cached_art.get(key)
-                if isinstance(path, str) and re.fullmatch(
-                        rf'/assets/jp/Assets/AddressableResources/Image/Event/0*{key}/Banner/[A-Za-z0-9_-]+\.(?:png|webp)', path):
-                    image = path
+            image = event_banner_path(jp, identity_jp, key) if resource == 'events' else row.get('image')
             base = dict(id=ident, title=names["zh"] or f"{ident}", names=names,
                         image_url=_image(image, release), start_at=start_at,
                         end_at=end_at, description=_text(row, peer, "description", matched), **common)
