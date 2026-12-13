@@ -2629,6 +2629,22 @@ async function main() {
       assert.throws(()=>m.groups.update('a',{...enabled,other:true},7),/invalid_group_policy/)
       assert.throws(()=>m.groups.updateMany({a:enabled,b:enabled},7),/invalid_group_batch/)
       m.groups.update('a',enabled,7)
+      const access=path.join(dir,'group-unpublished.v1.json')
+      const restored=path.join(dir,'restored')
+      fs.mkdirSync(restored)
+      fs.copyFileSync(access,path.join(restored,path.basename(access)))
+      const orphan=new Management(restored,identity)
+      assert.equal(orphan.groups.error,'group_policy_unavailable')
+      assert.throws(()=>orphan.groups.update('a',old,0),/group_policy_unavailable/)
+      // Recreating identical content must not reactivate the old grant.
+      const restoredFile=path.join(restored,path.basename(file))
+      fs.copyFileSync(file,restoredFile)
+      assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(restoredFile)).groups.a).sort(),Object.keys(old).sort())
+      const repaired=new Management(restored,identity)
+      assert.equal(repaired.groups.error,null)
+      assert.equal(repaired.policySnapshot(input).haneoka_unpublished,false)
+      repaired.groups.update('a',old,8)
+      assert.equal(new Management(restored,identity).policySnapshot(input).haneoka_unpublished,false)
       const binding={...identity}
       const restarted=new Management(dir,binding)
       binding.appId='another'

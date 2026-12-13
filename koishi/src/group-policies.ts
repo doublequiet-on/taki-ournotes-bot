@@ -1,5 +1,5 @@
 // Instance-bound policy state. No business ledger or platform permission ownership.
-import { readFileSync, writeFileSync, renameSync, openSync, fsyncSync, closeSync, lstatSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, renameSync, openSync, fsyncSync, closeSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
@@ -25,8 +25,11 @@ export function validateGroupPolicy(value: unknown): GroupPolicy {
 }
 interface Document { schema:1; instance:{platform:'qq';app_id:string;instance_id:string};revision:number;groups:Record<string,GroupPolicy> }
 // A pre-upgrade gateway accepts exactly four fields per group. Keep that
-// contract on disk and bind any additional access to the exact policy bytes.
-const policyDigest=(text:string)=>createHash('sha256').update(text).digest('hex')
+// contract on disk. A recreated file can have the same groups and revision,
+// so match the saved file identity as well as its contents.
+function policyDigest(text:string, info:{dev:bigint;ino:bigint;mtimeNs:bigint}) {
+  return createHash('sha256').update(text).update('\0'+[info.dev,info.ino,info.mtimeNs].join(':')).digest('hex')
+}
 function persist(file:string,text:string) {
   const temporary=file+'.'+randomUUID()+'.tmp'
   writeFileSync(temporary,text,{mode:0o600,flag:'wx'})
@@ -51,8 +54,10 @@ export class GroupPolicies {
     catch(error) { if((error as NodeJS.ErrnoException).code!=='ENOENT')this.error='group_policy_unavailable' }
   }
   private read(): Document {
-    const info=lstatSync(this.file)
-    if(!info.isFile()||info.isSymbolicLink()||info.size>131072)throw Error('invalid_group_document')
+    const grants=lstatSync(this.grants,{throwIfNoEntry:false})
+    if(grants && !existsSync(this.file))throw Error('orphan_group_grants')
+    const info=lstatSync(this.file,{bigint:true})
+    if(!info.isFile()||info.isSymbolicLink()||info.size>131072n)throw Error('invalid_group_document')
     const text=readFileSync(this.file,'utf8')
     const p=JSON.parse(text) as Document
     if(!p || Object.keys(p).sort().join()!=='groups,instance,revision,schema' || p.schema!==1
@@ -66,7 +71,6 @@ export class GroupPolicies {
       if(Object.hasOwn(policy,'haneoka_unpublished'))throw Error('invalid_group_document')
       p.groups[id]=checked
     }
-    const grants=lstatSync(this.grants,{throwIfNoEntry:false})
     if(!grants)return p
     if(!grants.isFile()||grants.isSymbolicLink()||grants.size>32768)throw Error('invalid_group_grants')
     const access=JSON.parse(readFileSync(this.grants,'utf8'))
@@ -74,7 +78,7 @@ export class GroupPolicies {
       ||typeof access.policy_sha256!=='string'||!/^[a-f0-9]{64}$/.test(access.policy_sha256)
       ||!Array.isArray(access.groups)||access.groups.length>128||!access.groups.every(gid)
       ||new Set(access.groups).size!==access.groups.length)throw Error('invalid_group_grants')
-    if(access.policy_sha256!==policyDigest(text))return p
+    if(access.policy_sha256!==policyDigest(text,info))return p
     for(const id of access.groups){
       if(!Object.hasOwn(p.groups,id))throw Error('invalid_group_grants')
       p.groups[id].haneoka_unpublished=true
@@ -134,8 +138,9 @@ export class GroupPolicies {
       // Publish the new revision first. An interrupted write or an edit by
       // the old gateway can only leave a mismatch, which grants no access.
       persist(this.file,text)
-      if(allowed.length||Object.values(disk.groups).some(p=>p.haneoka_unpublished)){
-        persist(this.grants,JSON.stringify({schema:1,policy_sha256:policyDigest(text),groups:allowed})+'\n')
+      if(allowed.length||existsSync(this.grants)){
+        const digest=policyDigest(text,lstatSync(this.file,{bigint:true}))
+        persist(this.grants,JSON.stringify({schema:1,policy_sha256:digest,groups:allowed})+'\n')
       }
     } catch {
       // Resolve a lost write result from both files. Never retry a mutation.
