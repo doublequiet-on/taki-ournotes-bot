@@ -33,7 +33,7 @@ def _border(image, draw, x, y, card, width, height):
 
 
 def render_list(cards, query, locale="zh", footer=""):
-    from ..visuals import _asset, _bytes
+    from ..visuals import _asset, _bytes, map_assets
     from .support_summary import entries
     tags, top = tag_layout(query)
     top += 12
@@ -57,8 +57,8 @@ def render_list(cards, query, locale="zh", footer=""):
     urls = list(dict.fromkeys(c.thumbnail_url for c in cards))
     types = list(dict.fromkeys(c.card_type for c in cards if c.card_type in TYPES))
     with ThreadPoolExecutor(max_workers=6) as pool:
-        arts = dict(zip(urls, pool.map(lambda u: _asset(u, (508, 292), contain=True), urls)))
-        icons = dict(zip(types, pool.map(lambda t: _asset(record_attribute_url(next(c for c in cards if c.card_type == t)), (84, 84), contain=True), types)))
+        arts = dict(zip(urls, map_assets(pool, lambda u: _asset(u, (508, 292), contain=True), urls)))
+        icons = dict(zip(types, map_assets(pool, lambda t: _asset(record_attribute_url(next(c for c in cards if c.card_type == t)), (84, 84), contain=True), types)))
     for index, card in enumerate(cards):
         row = index // 3
         x, y = 35 + index % 3 * 318, top + sum(h + 20 for h in row_heights[:row])

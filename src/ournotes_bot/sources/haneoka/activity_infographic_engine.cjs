@@ -42,9 +42,14 @@ async function main() {
       if (response.unknownCards?.length) throw new Error('unknown cards in engine input');
       const row = response.results?.[0];
       const hit = response.overall?.[0] ?? row?.hits?.[0];
-      if (!hit || hit.score?.orders?.length !== 120) throw new Error('challenge result unavailable');
-      return { songId: chart.song.songId, score: hit.score.max, order: hit.score.bestOrder,
-        members: hit.members, snaps: hit.snaps, proven: row?.proven === true };
+      if (response.results?.length !== 1 || typeof row?.proven !== 'boolean' ||
+          [row.song, hit?.song].some(song => song?.songId !== chart.song.songId || song.difficulty !== chart.song.difficulty) ||
+          !Array.isArray(hit.score?.orders) || hit.score.orders.length !== 120 ||
+          !hit.score.orders.every(Number.isSafeInteger) || Math.max(...hit.score.orders) !== hit.score.max) {
+        throw new Error('inconsistent activity score result');
+      }
+      return { songId: hit.song.songId, score: hit.score.max, order: hit.score.bestOrder,
+        members: hit.members, snaps: hit.snaps, proven: row.proven };
     });
     process.stdout.write(JSON.stringify(scores));
   } finally {

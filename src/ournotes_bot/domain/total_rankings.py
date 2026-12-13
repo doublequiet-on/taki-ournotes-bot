@@ -26,6 +26,7 @@ class TotalRankingSnapshot:
     snapshot_id: str | None = field(default=None, kw_only=True)
     source_read_ms: int | None = field(default=None, kw_only=True)
     player_details: tuple[dict | None, ...] = ()
+    display_ranks: tuple[int | None, ...] = ()
 
     def score(self, rank):
         return self.scores[rank-1] if 1 <= rank <= len(self.scores) else None

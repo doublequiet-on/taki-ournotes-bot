@@ -53,7 +53,7 @@ class QueryRuntime:
 
     async def current_repository(self):
         try:
-            view = await self.backend.gate.run(self.backend.repository.current_query_view)
+            view = await self.backend.gate.run(self.backend.query_repository().current_query_view)
             require(not isinstance(view, replies.PreparedReply), 'query_busy')
             return view
         except (DataError, OSError, ValueError, KeyError, TypeError):

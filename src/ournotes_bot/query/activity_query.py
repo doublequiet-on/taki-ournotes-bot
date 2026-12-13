@@ -2,7 +2,7 @@
 # Input: Explicit region/current request or JP static event name/ID/history.
 # Output: Current/recent activity and static event facts shared by text and images.
 # Pos: Query / Deterministic activity information; see L2-2.md.
-# Effects: Activity detail may read its independent total board; no model or QQ calls.
+# Effects: Reads event metadata and local history identities only. No score, model or QQ calls.
 import time
 import math
 import re
@@ -11,34 +11,35 @@ from datetime import datetime, timezone, timedelta
 from dataclasses import replace
 
 from ..data import normalize
-from ..domain.info_catalog import ACTIVITY_ATTRIBUTES
+from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
-from ..domain.query_cancellation import thread_cancel_event
 from .contracts.info import CalendarTime, InfoAnswer, InfoRow, InfoSchedule, InfoView
-from .event_cutoff_query import NODES, SERVER_ALIASES
+from .event_cutoff_query import SERVER_ALIASES
+from .gacha_query import CATEGORY_NAMES
 from .info_query import (answer, available, card_rows, footer, named_matches,
-                         list_view, period, schedule, state, text_value, unavailable)
-from ..sources.moenotes_events import EventSnapshot, SERVERS, SourceError, display_time, event_ranking_format, zone_label
+                         list_view, moment, period, schedule, state, text_value, unavailable)
+from ..sources.moenotes_events import SERVERS, SourceError, display_time, event_ranking_format, zone_label
 
 HELP = (
     '/查活动：日服活动列表；可直接加 ID 2到5、MyGO、红,蓝 等条件\n'
     '/查活动 ID或名称：日服活动详情\n'
-    '/查活动 [jp/hk/kr/en] 当前或最近：实时活动\n'
-    '/查活动 [jp/intl] 日程/日程开始/下期'
+    '/查活动 [jp/hk/kr/en] 当前或最近：实时活动'
 )
 RETIRED_SECTIONS = {'加成', '奖励', '任务', '卡池'}
-ACTIVITY_TYPE_NAMES = {1: '挑战演出活动'}
+ACTIVITY_TYPE_NAMES = {CHALLENGE_EVENT: '挑战演出活动', TRIAL_EVENT: '演出试炼'}
 ACTIVITY_TYPE_ALIASES = {
-    normalize(name): 1 for name in ('挑战演出', '挑战演出活动', '挑戰演出', '挑戰演出活動', '挑战Live', '挑戰Live',
-                                   'Challenge Live', 'Challenge Live event',
-                                   'チャレンジライブ', 'チャレンジライブイベント')
+    normalize(name): ident for ident, names in (
+        (CHALLENGE_EVENT, ('挑战演出', '挑战演出活动', '挑戰演出', '挑戰演出活動', '挑战Live', '挑戰Live',
+                           'Challenge Live', 'Challenge Live event', 'チャレンジライブ', 'チャレンジライブイベント')),
+        (TRIAL_EVENT, ('演出试炼', '试炼演出', '演出試煉', '試煉演出', '演出试炼活动', '演出試煉活動')),
+    ) for name in names
 }
 FILTER_SEPARATOR = re.compile(r'[,，、/／]')
 POSITIVE_ID = re.compile(r'[1-9][0-9]{0,15}')
 FILTER_MARKER = re.compile(
     r'(?<!\S)(乐队|角色|属性|颜色|类型(?:\s*id)?)(?:\s*[=＝]\s*|\s+|(?=[\d+\-−])|$)'
     r'|(?<!\S)([^\s=＝]+)\s*[=＝]\s*', re.I)
-DETAIL_HINT = '加成、奖励、任务和关联卡池已合入活动详情。请用 /查活动 2 或 /查活动 当前。'
+DETAIL_HINT = '加成、奖励卡和关联卡池已合入活动详情。请用 /查活动 2 或 /查活动 当前。'
 NUMERIC_EXPRESSION = re.compile(r'[+\-−]?\s*\d+(?:\s*[-−–—~～至到]\s*[+\-−]?\d+|\.\d+)?')
 _ID_FIELD = r'(?:活动\s*)?id'
 _ID_NUMBER = r'[+\-−]?[0-9]+(?:\.[0-9]+)?'
@@ -52,6 +53,10 @@ ID_OPERATORS = {'>=': '>=', '≥': '>=', '以上': '>=', '至少': '>=', '<=': '
                 '以下': '<=', '至多': '<=', '>': '>', '大于': '>', '<': '<', '小于': '<'}
 
 
+def _end_reminder(record):
+    return '记得及时清 CP，别留到活动结束啦。' if record.event_type_id == CHALLENGE_EVENT else ''
+
+
 def _type_label(event_type_id):
     name = ACTIVITY_TYPE_NAMES.get(event_type_id)
     if name:
@@ -59,43 +64,64 @@ def _type_label(event_type_id):
     return '活动类型未获取' if event_type_id is None else f'活动类型 ID {event_type_id}（类型名称未确认）'
 
 
+def _ranking_label(modes):
+    if modes is None:
+        return '开放榜制未获取'
+    return '开放：' + '、'.join(modes) if modes else '本期不设排行榜'
+
+
 def detail_rows(record, section='', *, gacha_ids=(), preview_only=False):
     result = []
     if not section and hasattr(record, 'event_type_id'):
-        result.append(InfoRow('活动类型与榜制', (
-            _type_label(record.event_type_id),
-            '开放：' + '、'.join(record.ranking_modes) if record.ranking_modes else '开放榜制未获取')))
+        modes = () if record.ranking_modes == () else (_ranking_label(record.ranking_modes),)
+        result.append(InfoRow('活动类型与榜制', (_type_label(record.event_type_id), *modes)))
     for group in record.details:
         if section and group.name != section:
             continue
         facts = tuple(f for f in group.facts if f.preview) if preview_only else group.facts
+        grouped = {}
         for fact in facts:
             command = f'/查卡池 {fact.gacha_id}' if fact.gacha_id and fact.gacha_id in gacha_ids else ''
-            result.append(InfoRow(f'{group.name} · {fact.title}', fact.lines, image_url=fact.image_url,
+            body = fact.lines
+            if fact.gacha_category:
+                body += (CATEGORY_NAMES.get(fact.gacha_category, fact.gacha_category),)
+            if fact.gacha_start_at or fact.gacha_end_at:
+                body += (f'{moment(fact.gacha_start_at)} 至 {moment(fact.gacha_end_at)}（UTC+9）',)
+            refs = ()
+            if (fact.card_only and fact.reference and fact.table
+                    and all(len(line) == 6 and line[0] != '加成效果未确认' for line in fact.table)):
+                key = fact.reference[0], fact.table
+                if key in grouped:
+                    index = grouped[key]
+                    row = result[index]
+                    refs = (*row.bonus_refs, fact.reference)
+                    title = fact.group + ' ' + '、'.join(f'#{ident}' for _, ident in refs)
+                    result[index] = replace(row, title='加成 · ' + title, bonus_refs=refs, reference=None,
+                                            icons=(*row.icons, fact.image_url))
+                    continue
+                grouped[key] = len(result)
+                refs = (fact.reference,)
+            result.append(InfoRow(f'{group.name} · {fact.title}', body, image_url=fact.image_url,
                                   command=command, kind='bonus' if group.name == '加成' else 'row',
                                   table=fact.table, image_kind=fact.image_kind, group=fact.group,
-                                  reference=fact.reference))
-        if not group.complete:
+                                  reference=fact.reference, bonus_refs=refs, label=fact.reward_label, icons=(fact.image_url,) if refs else ()))
+        if group.name == '任务' and record.event_type_id == TRIAL_EVENT and not group.facts:
+            result.append(InfoRow('试炼目标', ('逐项条件与达成奖励暂未收录，请在活动页查看。',)))
+        elif not group.complete:
             result.append(InfoRow(group.name, ('关联资料不完整，缺失部分尚未获取。',)))
-        elif not group.facts:
+        elif not group.facts and group.name not in ('奖励', '卡池'):
             result.append(InfoRow(group.name, ('没有已收录条目。',)))
     if not record.details or section and not any(group.name == section for group in record.details):
         result.append(InfoRow('详情资料', ('当前缓存尚未收录该项明细。',)))
     return tuple(result)
 
 
-def overview_rows(record, related, *, gacha_ids=()):
+def overview_rows(record, related, *, gacha_ids=(), total_command=''):
     def card_id(row):
         return (('成员卡' if row.reference[0]==2 else '留影卡')+f' ID {row.reference[1]}',) if row.reference else ()
-    details = detail_rows(record, gacha_ids=gacha_ids)
-    def section_rows(rows, title):
-        return tuple(row for row in rows if row.title.startswith(title + ' · ') or row.title == title)
-    bonus_rows = section_rows(details, '加成')
-    reward_rows = section_rows(details, '奖励')
-    previews = section_rows(detail_rows(record, '奖励', preview_only=True), '奖励')
-    pool_rows = section_rows(details, '卡池')
-    grouped_ids = {id(row) for row in (*bonus_rows, *reward_rows, *pool_rows)}
-    preview_rows = set(previews)
+    bonus_rows = detail_rows(record, '加成')
+    previews = detail_rows(record, '奖励', preview_only=True)
+    pool_rows = detail_rows(record, '卡池', gacha_ids=gacha_ids)
     bonus_groups={}
     for section in record.details:
         if section.name!='加成':continue
@@ -108,74 +134,146 @@ def overview_rows(record, related, *, gacha_ids=()):
         for fact in facts:
             for label,low,high in fact.bonus_ranges:
                 old=values.get(label,(low,high));values[label]=(min(old[0],low),max(old[1],high))
-        labels={'成员卡参数加成':'成员参数','留影卡参数加成':'留影参数','活动道具加成':'活动道具'}
+        labels = {'活动 PT 加成': 'PT', '徽章加成': '徽章', '活动道具加成': '活动道具', '战力加成': '战力'}
+        targets = ()
+        if record.event_type_id == TRIAL_EVENT:
+            if '活动 PT 加成' in values or '徽章加成' in values:
+                values = {name: bounds for name, bounds in values.items() if name in ('活动 PT 加成', '徽章加成')}
+            if role == '指定乐队':
+                targets = tuple(dict.fromkeys(f.bonus_band_names[0] for f in facts if f.bonus_band_names))
+            elif role == '指定属性':
+                targets = tuple(dict.fromkeys(ACTIVITY_ATTRIBUTES[f.bonus_attribute] for f in facts if f.bonus_attribute))
         body=' · '.join(labels.get(label,label)+' '+(f'+{low:g}%' if low==high else f'+{low:g}～{high:g}%')
                         for label,(low,high) in values.items()) or '数值未确认'
+        if targets:
+            body = '、'.join(targets) + ' · ' + body
         if values and any(len(f.bonus_ranges)<len(f.table) for f in facts):body+='（部分数值未获取）'
         pictures=tuple(dict.fromkeys(f.image_url for f in facts if f.image_url and not f.reference))
         summaries.append(InfoRow(role,(body,),icons=pictures,
             children=tuple(InfoRow(f.title) for f in facts)))
     bonus_notes = tuple(value for row in bonus_rows if row.kind != 'bonus' for value in row.body)
-    bonuses = (InfoRow('活动加成', ('完整档位见下方。', *bonus_notes), kind='bonus-summary',
+    bonus_hint = ('成员卡加成计入 PT，留影卡加成计入徽章。各档数值见下方明细。'
+                  if record.event_type_id == TRIAL_EVENT else '完整档位见下方。')
+    bonuses = (InfoRow('活动加成', (bonus_hint, *bonus_notes), kind='bonus-summary',
                        group='加成', children=tuple(summaries)),) if summaries else bonus_rows
     full_bonuses = tuple(row for row in bonus_rows if row.kind == 'bonus') if summaries else ()
-    reward_groups={}
+    shown = {r.reference for r in related if r.kind == 'card' and r.reference}
+    reward_groups = {}
+    rewards = []
     for row in previews:
-        if row.group:
-            reward_groups.setdefault((row.group,row.image_kind),[]).append(row)
-    rewards=[replace(row, title='活动奖励') for row in previews if not row.group]
-    for (label,_),entries in reward_groups.items():
-        unique={}
-        for row in entries:
-            key=(row.reference,row.title,row.image_url,row.body[:2])
-            conditions=('；'.join(row.body[2:]),) if row.body[2:] else ()
-            if key in unique:unique[key]=replace(unique[key],body=tuple(dict.fromkeys((*unique[key].body,*conditions))))
-            else:unique[key]=replace(row,body=(*row.body[:2],*conditions))
-        shown={r.reference for r in related if r.kind=='card' and r.reference}
-        cards=[r for r in unique.values() if r.reference in shown]
-        other=[r for r in unique.values() if r.reference not in shown]
-        if cards:rewards.append(InfoRow(label or '活动奖励',tuple(' · '.join((*card_id(r),*r.body)) for r in cards)))
-        if other:rewards.append(InfoRow(label or '活动奖励',kind='gallery',
-            children=tuple(replace(r,body=(*r.body,*card_id(r))) for r in other)))
-    pools=[]
-    for row in pool_rows:
-        if row.group=='关联卡池':pools.append(replace(row,kind='recruitment'))
-        elif row.group=='卡池UP卡':
-            row=replace(row,body=(*row.body,*card_id(row)))
-            if pools and pools[-1].kind=='gallery':pools[-1]=replace(pools[-1],children=(*pools[-1].children,row))
-            else:pools.append(InfoRow('卡池UP卡',kind='gallery',children=(row,)))
-        else:pools.append(row)
-    return (*tuple(row for row in details if row.title == '活动类型与榜制'), *bonuses,
+        if not row.group:
+            if row.title == '奖励':
+                rewards.append(replace(row, title='活动奖励'))
+            continue
+        if row.reference and row.reference in shown:
+            continue
+        key = row.reference or (row.title, row.image_url)
+        reward_groups.setdefault(row.group, {})[key] = replace(row, body=card_id(row))
+    for label, entries in reward_groups.items():
+        rewards.append(InfoRow(label, kind='gallery', children=tuple(entries.values())))
+    boards = []
+    modes = record.ranking_modes
+    if total_command and '挑战歌曲总榜' not in (modes or ()):
+        modes = (*(modes or ()), '挑战歌曲总榜')
+    if modes != ():
+        boards.append(InfoRow('开放榜', (_ranking_label(modes),), command=total_command, group='榜单'))
+    pools = tuple(replace(row, kind='recruitment') if row.group == '关联卡池' else row
+                  for row in pool_rows if row.group == '关联卡池' or row.title == '卡池')
+    return (InfoRow('活动类型', (_type_label(record.event_type_id),)), *bonuses, *full_bonuses,
             *tuple(row for row in related if row.kind != 'song'), *rewards,
-            *tuple(row for row in related if row.kind == 'song'), *pools, *full_bonuses,
-            *tuple(row for row in reward_rows if row not in preview_rows),
-            *tuple(row for row in details if id(row) not in grouped_ids and row.title != '活动类型与榜制'))
+            *tuple(row for row in related if row.kind == 'song'), *boards, *pools)
 
 
 def _related_rows(record, catalog, *, challenge_song_ids=(), include_songs=True):
     cards = {}
     notes = []
-    for field, label in (('bonus_cards', '指定加成卡'), ('reward_cards', '卡牌奖励'), ('pickup_cards', '活动展示卡')):
+    roles = (('bonus_cards', '指定加成卡'), ('reward_cards', '卡牌奖励'), ('pickup_cards', '活动展示卡'))
+    if not include_songs and 'reward_cards' not in record.available_relations:
+        notes.append('卡牌奖励关联不完整；这里只列已确认的卡牌。')
+    for field, label in roles if include_songs else ():
         for ref in getattr(record, field):
+            if field == 'reward_cards' and ref in record.pt_cards:
+                continue
             labels=cards.setdefault(ref,[])
             if label not in labels:labels.append(label)
         if field not in record.available_relations:
             notes.append(label+'关联不完整；这里只列已确认的卡牌。')
-    tags={'指定加成卡':'加成','卡牌奖励':'奖励','活动展示卡':'展示'}
-    rows=[replace(card_rows((ref,),catalog,'')[0],label=' · '.join(labels),
-                  tags=tuple(tags[label] for label in labels),reference=(ref.resource_type,ref.id)) for ref,labels in sorted(cards.items())]
+    for refs, label in ((record.pt_cards, 'PT'), (record.exchange_cards, '兑换')):
+        for ref in refs:
+            cards.setdefault(ref, []).append(label)
+    tags={'指定加成卡':'加成','卡牌奖励':'奖励','活动展示卡':'展示','PT':'PT','兑换':'兑换'}
+    rows = [replace(row, label=' · '.join(cards[ref]), tags=tuple(tags[label] for label in cards[ref]),
+                    reference=(ref.resource_type, ref.id))
+            for ref, row in zip(sorted(cards), card_rows(cards, catalog, ''), strict=True)]
     if notes:rows.append(InfoRow('关联资料说明',tuple(notes)))
     if not include_songs:
         return tuple(rows)
     songs = {song.id: song for song in catalog.songs}
     for ident in dict.fromkeys(record.song_ids):
-        if str(ident) in challenge_song_ids:
+        if str(ident) in challenge_song_ids or any(song.id == ident for song in (*record.trial_songs, *record.challenge_songs)):
             continue
         song = songs.get(ident)
         rows.append(InfoRow(song.title if song else f'歌曲 ID {ident}',
                             (f'歌曲 ID {ident}',),
                             song.jacket_url if song else '', f'/查曲 {ident}', '关联歌曲',kind='song'))
     return tuple(rows)
+
+
+def _list_facts(record):
+    rows = []
+    if record.event_type_id is not None:
+        rows.append(InfoRow('活动类型', (_type_label(record.event_type_id),), kind='fact'))
+    effects = next((group.facts for group in record.details if group.name == '加成'), ())
+    for label, field in (('加成乐队', 'bonus_band_names'), ('加成属性', 'bonus_attribute')):
+        targets = {}
+        for fact in effects:
+            value = getattr(fact, field)
+            if value:
+                title = value[0] if field == 'bonus_band_names' else ACTIVITY_ATTRIBUTES[value]
+                targets[title] = fact.image_url
+        if targets:
+            rows.append(InfoRow(label, (label + ' · ' + '、'.join(targets),), kind='fact',
+                                icons=tuple(icon for icon in targets.values() if icon)))
+    return tuple(rows)
+
+
+def _track_row(song, record, server, live=None):
+    trial = record.event_type_id == TRIAL_EVENT
+    label = '试炼曲' if trial else '挑战歌曲'
+    body = list(live.body) if live else [f'歌曲 ID {song.id}']
+    body.append(('试炼' if trial else '活动') + ' · ' + ACTIVITY_ATTRIBUTES.get(song.attribute, '属性未确认'))
+    if song.regular_attribute and song.regular_attribute != song.attribute:
+        body.append('常规 · ' + ACTIVITY_ATTRIBUTES[song.regular_attribute])
+    if song.levels:
+        body.append(' · '.join(f'{name} {level:g}' for name, level in song.levels))
+    if song.published_at and record.start_at is not None and song.published_at > record.start_at:
+        opened = display_time(round(song.published_at * 1000), server)[:-3]
+        body.append(f'常规开放 {opened}（{zone_label(server)}）')
+    return InfoRow(song.title, tuple(body), song.image_url or (live.image_url if live else ''),
+                   f'/查曲 {song.id}' if server == 'jp' else '', label, kind='links', song_id=song.id)
+
+
+def _activity_answer(view, record, server):
+    if record is None:
+        return answer((view,))
+    tracks = record.trial_songs or record.challenge_songs
+    if not tracks and record.event_type_id != TRIAL_EVENT:
+        return answer((view,))
+    rows = list(view.rows)
+    index = next((i for i, row in enumerate(rows) if row.kind in ('song', 'recruitment') or row.group == '榜单'), len(rows))
+    music = []
+    if record.event_type_id == TRIAL_EVENT:
+        music.append(InfoRow('试炼曲', ('消耗 LIVE BOOST', '全部目标达 Lv.10 解锁 EX',
+                                        '个人总分为三曲各自最高分之和' if len(tracks) == 3 else '个人总分按各试炼曲最高分之和计算')))
+        if not tracks:
+            music.append(InfoRow('试炼曲资料未获取'))
+    for song in tracks:
+        live = next((row for row in rows if row.kind == 'song' and row.song_id == song.id), None)
+        music.append(_track_row(song, record, server, live))
+        if live:
+            rows.remove(live)
+    rows[index:index] = music
+    return answer((replace(view, rows=tuple(rows)),))
 
 
 def _target_filter(values, kind, variants):
@@ -340,83 +438,35 @@ def _invalid_id_term(term):
     return not literal.isdecimal() and (normalize(term).isdecimal() or NUMERIC_EXPRESSION.fullmatch(literal))
 
 
-def _total_row(event, board, *, historical=False, saved=False, unavailable=''):
-    selector = f'id{event.event_id}' if historical else f'锁定活动{event.event_id}'
-    command = f"/查榜线 {'hk' if event.server == 'tw' else event.server} {selector} 总榜"
-    if historical and not saved:
-        command = ''
-    if board is None or not any(board.score(rank) is not None for rank in NODES):
-        return InfoRow('挑战综合分数榜', (unavailable or '暂无可信的五档榜线快照。',), command=command)
-    values = tuple(f'T{rank}  {score:,}' if (score := board.score(rank)) is not None
-                   else f'T{rank}  暂无数据' for rank in NODES)
-    source = 'Haneoka · 官方快照' if board.source == 'haneoka' else board.source
-    stamp = display_time(board.fetched_ms, event.server)
-    status = '最后可读观测 · 非确认终榜' if historical else board.status
-    return InfoRow('挑战综合分数榜', (*values, f'{stamp} · {zone_label(event.server)}',
-                   f'{source} · {status}'), command=command)
-
-
-def _current_total_row(source, event, deadline):
+def _total_command(event):
     if event_ranking_format(event).total_enabled is not True:
-        return None
-    totals = getattr(source, 'total_rankings', None)
-    if totals is None or not totals.connected:
-        return _total_row(event, None, unavailable='当前来源暂未接入综合榜。')
-    try:
-        board = totals.capture(event, deadline)
-        reason = board.status if board is not None else totals.unavailable_status(event)
-    except SourceError:
-        board, reason = None, '综合榜快照暂不可用。'
-    return _total_row(event, board, unavailable=reason)
+        return ''
+    server = 'hk' if event.server == 'tw' else event.server
+    return f'/查榜线 {server} 锁定活动{event.event_id} 总榜'
 
 
-def _record_total_row(record, repository, now):
-    if ('挑战歌曲总榜' not in record.ranking_modes or record.start_at is None
-            or record.end_at is None or record.start_at > now):
-        return None
+def _record_total_command(record, repository, now):
+    if ('挑战歌曲总榜' not in (record.ranking_modes or ()) or record.start_at is None
+            or record.end_at is None or (record.notice or record).start_at > now):
+        return ''
     source = getattr(repository, 'event_cutoffs', None)
     totals = getattr(source, 'total_rankings', None)
     if totals is None:
-        return None
+        return ''
     start, end = round(record.start_at * 1000), round(record.end_at * 1000)
-    with source.foreground():
-        deadline = source.deadline()
-        if record.end_at > now:
-            try:
-                event = source.event('jp', deadline)
-            except SourceError:
-                return None
+    try:
+        if (record.notice or record).end_at > now:
+            with source.foreground():
+                event = source.event('jp', source.deadline())
             if (event.event_id, event.start_ms, event.end_ms) == (str(record.id), start, end):
-                return _current_total_row(source, event, deadline)
-            return None
-
-        event = EventSnapshot('jp', str(record.id), record.title, 'end', start, end, (),
-                              source=totals.history.source, total_ranking_enabled=True)
-        stop = thread_cancel_event.get()
-
-        def should_stop():
-            return (stop is not None and stop.is_set()) or source.monotonic() >= deadline
-
-        try:
-            candidates = [candidate for candidate in totals.history.events('jp') if candidate.event_id == event.event_id]
-            matched = [candidate for candidate in candidates if (candidate.start_ms, candidate.end_ms) == (start, end)]
-            if len(matched) == 1:
-                captured = matched[0]
-                board = totals.history.latest(captured, should_stop=should_stop)
-                if board is not None:
-                    return _total_row(captured, board, historical=True, saved=len(candidates) == 1)
-            elif len(matched) > 1:
-                return _total_row(event, None, historical=True, unavailable='同一活动时间有多份综合榜档案，无法确定对应记录。')
-        except SourceError:
-            pass  # A bad local history does not invalidate independent official evidence.
-        # A positive catalog declaration is required; "pending" does not prove a board exists.
-        if totals.history.source == 'haneoka' and totals.connected and not (stop and stop.is_set()):
-            try:
-                board = totals.archived(event, deadline)
-                return _total_row(event, board, historical=True)
-            except SourceError:
-                pass
-    return _total_row(event, None, historical=True, unavailable='往期综合榜快照暂不可用。')
+                return _total_command(event)
+        else:
+            candidates = [e for e in totals.history.events('jp') if e.event_id == str(record.id)]
+            if len(candidates) == 1 and (candidates[0].start_ms, candidates[0].end_ms) == (start, end):
+                return f'/查榜线 jp id{record.id} 总榜'
+    except SourceError:
+        return ''
+    return ''
 
 
 def _static(query, repository, now):
@@ -463,7 +513,7 @@ def _static(query, repository, now):
         literal = unicodedata.normalize('NFKC', value)
         type_id = int(literal) if POSITIVE_ID.fullmatch(literal) else ACTIVITY_TYPE_ALIASES.get(normalize(value))
         if type_id is None:
-            return InfoAnswer('未知活动类型，可用「挑战演出」或活动类型 ID，例如 类型2。', 'invalid_arguments')
+            return InfoAnswer('未知活动类型，可用「挑战演出」「演出试炼」或活动类型 ID，例如 类型2。', 'invalid_arguments')
         type_ids.add(type_id)
     if type_ids:
         filters['类型'] = tuple(ACTIVITY_TYPE_NAMES.get(ident, f'ID {ident}') for ident in sorted(type_ids))
@@ -471,7 +521,7 @@ def _static(query, repository, now):
     character_names = _target_filter(filters.get('角色', ()), 'character', character_name_variants)
     records = catalog.activities
     if mode == 'history':
-        records = tuple(r for r in records if r.end_at is not None and r.end_at <= now)
+        records = tuple(r for r in records if state(r, now) == '已结束')
     if id_filter:
         lower, upper, label = id_filter
         records = tuple(record for record in records
@@ -498,13 +548,10 @@ def _static(query, repository, now):
             if unmatched or (type_ids and record.event_type_id is None):
                 incomplete += 1
                 continue
-            matches[record.id] = tuple(filter(None, (
-                '加成乐队 · ' + '、'.join(bands) if bands else '',
-                '加成角色 · ' + '、'.join(characters) if characters else '',
-                '加成属性 · ' + '、'.join(ACTIVITY_ATTRIBUTES[color] for color in sorted(matched_colors)) if matched_colors else '',
-            )))
+            matches[record.id] = ('加成角色 · ' + '、'.join(characters),) if characters else ()
         records = tuple(record for record in records if record.id in matches)
-    records = tuple(sorted(records, key=lambda r: (r.start_at is not None, r.start_at or 0, r.id), reverse=True))
+    records = tuple(sorted(records, key=lambda r: (r.start_at is not None, (r.notice or r).start_at or 0, r.id),
+                           reverse=True))
     notes = footer(catalog)
     filter_labels = [f'{key} {"、".join(values)}' for key, values in filters.items()]
     if id_filter:
@@ -524,29 +571,24 @@ def _static(query, repository, now):
         if description:
             rows.append(InfoRow('活动说明', (description,)))
         rows.extend(_related_rows(record, catalog))
-        rows = (rows[0], *overview_rows(record, rows[1:], gacha_ids=_jp_gacha_ids(catalog)))
-        total_row = _record_total_row(record, repository, now)
-        if total_row is not None:
-            rows = (rows[0], total_row, *rows[1:])
-        return answer((InfoView(record.title, '日服 · 活动详情', record.image_url or record.detail_image_url,
-                                rows, notes, 'activity-summary', presentation='activity',
-                                visual_footer=footer(catalog, diagnostics=False), hero_logo_url=record.logo_url),))
+        rows = (rows[0], *overview_rows(record, rows[1:], gacha_ids=_jp_gacha_ids(catalog),
+                                        total_command=_record_total_command(record, repository, now)))
+        view = InfoView(record.title, '日服 · 活动详情', record.image_url or record.detail_image_url,
+                        rows, notes, 'activity-summary', presentation='activity',
+                        visual_footer=footer(catalog, diagnostics=False), hero_logo_url=record.logo_url)
+        return _activity_answer(view, record, 'jp')
     rows = (InfoRow(r.title, (f'活动 ID {r.id}', *period(r), f'资料状态：{state(r, now)}'),
                     r.image_url, f'/查活动 {r.id}',
                     image_kind='wide', kind='banner', schedule=schedule(r, now, '活动'),
-                    children=((InfoRow('活动类型', (_type_label(r.event_type_id) if r.event_type_id in ACTIVITY_TYPE_NAMES
-                                                    else f'活动类型 ID {r.event_type_id}',), kind='fact'),)
-                              if r.event_type_id is not None else ())
+                    children=_list_facts(r)
                     + ((InfoRow('命中的加成', matches[r.id], kind='fact'),) if matches.get(r.id) else ())
                     + _related_rows(r, catalog, include_songs=False)) for r in records)
     title = '日服 · 历史活动' if mode == 'history' else '日服 · 活动列表' if mode == 'list' else '日服 · 活动候选'
     count = f'匹配 {len(records)} 期' if filter_text else f'共 {len(records)} 个'
     subtitle = count + ' · 日本时间 UTC+9'
     visual_notes = footer(catalog, diagnostics=False)
-    if filter_text:
-        subtitle += '\n' + filter_text
-        if coverage:
-            subtitle += '\n' + coverage
+    if coverage:
+        subtitle += '\n' + coverage
     return answer((list_view(title, rows, subtitle=subtitle, notes=notes,
                             presentation='activity', visual_footer=visual_notes),))
 
@@ -555,14 +597,13 @@ def _jp_gacha_ids(catalog):
     return {str(gacha.id) for gacha in catalog.gachas} if available(catalog, 'gachas') else set()
 
 
-def _current(server, repository):
+def _current(server, repository, now):
     source = repository.event_cutoffs
-    total_row = None
     try:
         with source.foreground():
             deadline = source.deadline()
             event = source.event(server, deadline)
-            total_row = _current_total_row(source, event, deadline)
+            total_command = _total_command(event)
     except SourceError as exc:
         return InfoAnswer({'not_found': '当前没有可用活动资料。', 'pending': '活动资料尚未就绪，请稍后重试。',
                            'rate_limited': '来源限流，请稍后重试。'}.get(exc.code, '活动资料暂不可用，请稍后重试。'),
@@ -580,15 +621,14 @@ def _current(server, repository):
             event_command = f"/查榜线 {'hk' if server == 'tw' else server} 锁定活动{event.event_id}"
         else:
             body += ('单曲榜未开放或尚未采集。',)
-        rows.append(InfoRow(song.title, body, song.jacket, '', '挑战歌曲', kind='song'))
+        rows.append(InfoRow(song.title, body, song.jacket, '', '挑战歌曲', kind='song',
+                            song_id=int(song.music_id) if song.music_id.isdecimal() else None))
     if event_command:
         rows[0] = replace(rows[0], command=event_command)
-    if not event.songs:
-        rows.append(InfoRow('挑战歌曲', ('当前资料没有挑战歌曲榜。',)))
     notes = list(event.notes)
     visual_notes = list(event.notes)
     hero = event.banner
-    matched = False
+    match = None
     if hasattr(repository, 'capture_catalog'):
         catalog = repository.capture_catalog()
         calendar = getattr(catalog, 'activity_calendars', {}).get('jp' if server == 'jp' else 'intl')
@@ -598,10 +638,26 @@ def _current(server, repository):
                           and record.start_at is not None and record.end_at is not None
                           and round(record.start_at * 1000) == event.start_ms
                           and round(record.end_at * 1000) == event.end_ms), None)
+            if match and match.ranking_modes == () and (event_command or total_command):
+                match = None
+            if match and event.source == 'haneoka' and event.metadata_version not in ('', 'unknown', match.release):
+                match = None
+            if match and match.event_type_id == TRIAL_EVENT and (event.songs or total_command):
+                match = None
             if match:
-                matched = True
+                if match.notice:
+                    start = display_time(round(match.notice.start_at * 1000), server)
+                    end = display_time(round(match.notice.end_at * 1000), server)
+                    label = state(match, now)
+                    if label == '时间窗内':
+                        label = '进行中'
+                    rows[0] = replace(rows[0], body=(f'活动状态：{label}', f'开始：{start}', f'结束：{end}',
+                                                    f'时间按{zone_label(server)}显示。'),
+                                      schedule=replace(rows[0].schedule, status=label, start=start, end=end))
+                if catalog.cache_state == 'fresh':
+                    rows[0] = replace(rows[0], schedule=replace(rows[0].schedule, end_reminder=_end_reminder(match)))
+                hero = match.image_url or event.banner
                 if server == 'jp':
-                    hero = match.image_url or event.banner
                     local_songs={str(song.id):song for song in catalog.songs}
                     for index,song in enumerate(event.songs,1):
                         local=local_songs.get(song.music_id)
@@ -619,16 +675,19 @@ def _current(server, repository):
                         notes.append(note)
                         visual_notes.append(note)
                 gacha_ids = _jp_gacha_ids(catalog) if server == 'jp' else ()
-                rows = (rows[0], *overview_rows(match, rows[1:], gacha_ids=gacha_ids))
-    if not matched:
+                rows = (rows[0], *overview_rows(match, rows[1:], gacha_ids=gacha_ids, total_command=total_command))
+    if not event.songs and (not match or (match.event_type_id != TRIAL_EVENT and not match.challenge_songs)):
+        rows = [rows[0], InfoRow('挑战歌曲', ('当前资料没有挑战歌曲榜。',)), *rows[1:]]
+    if not match:
         rows.append(InfoRow('补充资料', ('尚未取得与该服本期活动身份及时间一致的详情资料。',)))
-    if total_row is not None:
-        rows = (rows[0], total_row, *rows[1:])
+        if total_command:
+            rows.append(InfoRow('挑战歌曲总榜', command=total_command))
     notes.append('资料来源：' + ('Haneoka Game Records' if event.source == 'haneoka' else event.source))
     visual_notes.append(notes[-1])
-    return answer((InfoView(event.title, subtitle=f'{SERVERS[server][0]} · 实时活动（当前／最近）', hero_url=hero,
-                            rows=tuple(rows), footer=tuple(notes), layout='activity-summary', presentation='activity',
-                            visual_footer=tuple(visual_notes)),))
+    view = InfoView(event.title, subtitle=f'{SERVERS[server][0]} · 实时活动（当前／最近）', hero_url=hero,
+                    rows=tuple(rows), footer=tuple(notes), layout='activity-summary', presentation='activity',
+                    visual_footer=tuple(visual_notes))
+    return _activity_answer(view, match, server)
 
 
 # Calendar resource identity is deliberately separate from the four ranking regions.
@@ -647,6 +706,8 @@ def _calendar(server, mode, repository, now):
         records = catalog.activities
     else:
         records = calendar.records
+    records = tuple(replace(r, start_at=r.notice.start_at, end_at=r.notice.end_at)
+                    if r.notice else r for r in records)
     zone = timezone(timedelta(hours=8))
     def stamp(value):
         return datetime.fromtimestamp(value, zone).strftime('%Y-%m-%d %H:%M:%S') + '（北京时间 UTC+8）'
@@ -687,8 +748,8 @@ def _calendar(server, mode, repository, now):
             lines.append(f'《{current.title}》已于 {stamp(current.start_at)} 开始，目前进行中。')
         else:
             lines.append(f'《{current.title}》正在进行，将于 {stamp(current.end_at)} 结束。')
-            if catalog.cache_state == 'fresh' and not unknown:
-                lines.append('记得及时清 CP，别留到活动结束啦。')
+            if catalog.cache_state == 'fresh' and not unknown and (reminder := _end_reminder(current)):
+                lines.append(reminder)
     else:
         if recent_tie:
             lines.append('多期活动同时结束，暂不能唯一确定最近一期。')
@@ -749,7 +810,7 @@ def execute_activity(query, repository, *, now=None):
             tokens[1] in SERVER_ALIASES or tokens[1] in CALENDAR_SERVERS):
         return InfoAnswer('请把区服放在最前面。\n' + HELP, 'invalid_arguments')
     if tokens == ['intl']:
-        return InfoAnswer('intl 是静态日程资料区，请用 /查活动 intl 日程。\n' + HELP, 'invalid_arguments')
+        return InfoAnswer(HELP, 'invalid_arguments')
     if tokens and tokens[-1] in {'日程', '日程开始', '下期'}:
         if len(tokens) == 1 or len(tokens) == 2 and tokens[0] in CALENDAR_SERVERS:
             resource = CALENDAR_SERVERS[tokens[0]] if len(tokens) == 2 else 'jp'
@@ -761,7 +822,7 @@ def execute_activity(query, repository, *, now=None):
     if query and not normalize(query):
         return InfoAnswer(HELP, 'invalid_arguments')
     if not query or query in {'当前', '最近'}:
-        return _current(server, repository)
+        return _current(server, repository, time.time() if now is None else now)
     if server != 'jp':
         return InfoAnswer('其他服务器目前只支持当前／最近活动。' + HELP, 'invalid_arguments')
     if not hasattr(repository, 'capture_catalog'):

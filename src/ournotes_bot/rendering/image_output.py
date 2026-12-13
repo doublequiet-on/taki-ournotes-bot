@@ -1,6 +1,6 @@
 # L3
 # Input: 内部 Pillow Image.Image、可选视图尺寸／质量档；close_input 明确是否接管画布，字节上限共享。
-# Output: encode_image 返回预算内 JPEG bytes；无法满足预算时抛 ValueError；接管的画布在成功／失败后关闭。
+# Output: encode_query_image 保留合规的本地 PNG/JPEG，超限返回整图 JPEG 副本；encode_image 接管的画布在成功／失败后关闭。
 # Pos: Rendering / Core 的统一整图编码器；见 L2-2-Core.md。
 # Effects/Dependencies: CPU／内存缩放与编码；临时图像及时关闭，Linux 大图在绘图作用域结束后尝试归还空闲页；不可用时降级；不落盘或上传图片。
 
@@ -20,9 +20,10 @@ from dataclasses import dataclass
 
 from PIL import Image
 
-MAX_IMAGE_BYTES = 3_000_000  # base64 <= 4 MB before small JSON envelope
-MAX_IMAGE_EDGE = 8192
-MAX_IMAGE_PIXELS = 12_000_000
+from ..domain.query_images import MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS, PRIVATE_IMAGE_BYTES
+
+MAX_MASTER_BYTES = 128_000_000
+_master_lock = threading.Lock()
 RECLAIM_MIN_PIXELS = 2_000_000
 logger = logging.getLogger("ournotes_bot.image_output")
 _render_state = threading.local()
@@ -99,6 +100,24 @@ def check_geometry(size, *, max_pixels=None, max_edge=None):
         raise ImageBudgetError("Readable canvas exceeds the dimension budget")
 
 
+def encode_query_image(master: bytes, *, private: bool = False) -> bytes:
+    """Turn a single local PNG/JPEG master into a send copy without modifying the master."""
+    if not 0 < len(master) <= MAX_MASTER_BYTES:
+        raise ImageBudgetError("Query master exceeds the file budget")
+    limit = PRIVATE_IMAGE_BYTES if private else MAX_IMAGE_BYTES
+    try:
+        with _master_lock, io.BytesIO(master) as source, Image.open(source, formats=("PNG", "JPEG")) as image:
+            check_geometry(image.size)
+            if getattr(image, "is_animated", False):
+                raise ImageBudgetError("A query master must contain one still image")
+            if len(master) <= limit:
+                image.verify()
+                return master
+            return encode_image(image, close_input=True, strategy="private" if private else "legacy")
+    except Image.DecompressionBombError as exc:
+        raise ImageBudgetError("Query master exceeds the pixel budget") from exc
+
+
 def encode_image(image: Image.Image, *, close_input: bool = False,
                  preserve_size: bool = False, max_pixels: int | None = None,
                  max_edge: int | None = None, quality_steps: tuple[int, ...] = (95, 90, 88),
@@ -120,8 +139,11 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
     def result(blob, format, size):
         return EncodedImage(blob, format, "image/png" if format == "PNG" else "image/jpeg", size, tuple(attempts))
     try:
-        if strategy not in {"legacy", "png-first"}:
+        if strategy not in {"legacy", "png-first", "art", "private"}:
             raise ValueError("Unknown encoding strategy")
+        if strategy == "art":
+            max_edge, max_pixels = 8192, 12_000_000
+        byte_limit = {"art": 3_000_000, "private": PRIVATE_IMAGE_BYTES}.get(strategy, MAX_IMAGE_BYTES)
         if strategy == "png-first" and not preserve_size:
             raise ValueError("PNG-first requires a native-size canvas")
         if preserve_size:
@@ -134,8 +156,8 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
                     attempts.append(EncodingAttempt("PNG", (), None, type(exc).__name__))
                     raise
                 blob = out.getvalue()
-            attempts.append(EncodingAttempt("PNG", (), len(blob), "byte_budget" if len(blob) > MAX_IMAGE_BYTES else None))
-            if len(blob) <= MAX_IMAGE_BYTES:
+            attempts.append(EncodingAttempt("PNG", (), len(blob), "byte_budget" if len(blob) > byte_limit else None))
+            if len(blob) <= byte_limit:
                 return result(blob, "PNG", original)
             del blob
         if image.mode != "RGB":
@@ -154,8 +176,14 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
             if working is not image:
                 working.close()
             working = resized
+        if preserve_size:
+            profiles = tuple((q, 0) for q in quality_steps)
+        elif strategy == "art":
+            profiles = ((95, 0), (88, 0), (82, 1), (76, 1))
+        else:
+            profiles = ((95, 0), (92, 0), (90, 0), (88, 0), (92, 2), (90, 2), (88, 2))
         for attempt in range(8):
-            for quality, subsampling in (tuple((q, 0) for q in quality_steps) if preserve_size else ((95, 0), (88, 0), (82, 1), (76, 1))):
+            for quality, subsampling in profiles:
                 with io.BytesIO() as out:
                     optimized = True
                     try:
@@ -172,8 +200,8 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
                             attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",False)), None, type(retry_exc).__name__))
                             raise
                     blob = out.getvalue()
-                attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), len(blob), "byte_budget" if len(blob) > MAX_IMAGE_BYTES else None))
-                if len(blob) <= MAX_IMAGE_BYTES:
+                attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), len(blob), "byte_budget" if len(blob) > byte_limit else None))
+                if len(blob) <= byte_limit:
                     logger.debug("图片编码 %sx%s -> %sx%s quality=%d bytes=%d", *original, *working.size, quality, len(blob))
                     return result(blob, "JPEG", working.size)
                 last_size = len(blob)
@@ -181,7 +209,7 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
             if preserve_size:
                 raise ImageBudgetError("Readable canvas exceeds the byte budget")
             # Scaling is uniform; never crop content, drop rows or split sends.
-            ratio = min(.85, math.sqrt(MAX_IMAGE_BYTES / last_size) * .95)
+            ratio = min(.85, math.sqrt(byte_limit / last_size) * .95)
             resized = working.resize((max(1, int(working.width * ratio)), max(1, int(working.height * ratio))), Image.Resampling.LANCZOS)
             if working is not image:
                 working.close()

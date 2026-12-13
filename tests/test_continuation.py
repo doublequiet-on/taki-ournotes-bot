@@ -423,6 +423,48 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(plan.get('processing_hint',False))
         return plan
 
+    async def test_group_catalog_access_requires_a_boolean_and_preserves_public_retries(self):
+        from ournotes_bot.application.backend_protocol import ProtocolError, Request, digest
+        old = self.request('public', 1)
+        public = {**old, 'policy': {**old['policy'], 'haneoka_unpublished': False}}
+        for value in (1, 0, None, 'false', 'true', {}):
+            with self.subTest(value=value), self.assertRaisesRegex(ProtocolError, 'policy_value'):
+                await self.backend.submit({**old, 'policy': {**old['policy'], 'haneoka_unpublished': value}})
+        with self.assertRaisesRegex(ProtocolError, 'policy_shape'):
+            await self.backend.submit({**old, 'policy': {**old['policy'], 'unknown': True}})
+        plan = await self.prepare(old)
+        self.assertEqual((await self.backend.submit(public))['delivery_id'], plan['delivery_id'])
+        private = {**old, 'policy': {**old['policy'], 'haneoka_unpublished': True}}
+        with self.assertRaisesRegex(ProtocolError, 'request_conflict'):
+            await self.backend.submit(private)
+        self.assertTrue(Request.parse(private, 'fixture', 'app', self.now).policy.haneoka_unpublished)
+        c2c = {**private, 'kind':'c2c', 'conversation_id':'u1',
+               'request_id':digest(['fixture','app','qq','c2c','u1','u1','public'])}
+        for request in (c2c, {**private, 'trigger':'observation'}):
+            self.assertFalse(Request.parse(request, 'fixture', 'app', self.now).policy.haneoka_unpublished)
+
+    async def test_group_revocation_stops_pending_images_and_previously_confirmed_pages(self):
+        from ournotes_bot.application.backend_protocol import ProtocolError
+        private = self.request('restricted', 1)
+        private['policy']['haneoka_unpublished'] = True
+        image = b'\x89PNG\r\n\x1a\nfixture'
+        pages = tuple(PreparedReply('page', image=image, context=self.context()) for _ in range(6))
+        self.backend.gate.prepare.return_value = PreparedReply('', pages=pages, context=self.context())
+        plan = await self.prepare(private)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        second = plan['parts'][1]['id']
+        self.assertEqual(self.backend.image(plan['delivery_id'], second, 'e1'), image)
+        followup = self.quote('restricted-followup', 2, plan, body='/继续', user='u2')
+        followup['policy'].update(haneoka_unpublished=False, group_revision=1)
+        blocked = await self.prepare(followup)
+        self.assertFalse(blocked['send_allowed'])
+        self.assertEqual(blocked['parts'], [])
+        self.assertFalse((await self.backend.submit(private))['send_allowed'])
+        with self.assertRaisesRegex(ProtocolError, 'inactive_delivery'):
+            self.backend.image(plan['delivery_id'], second, 'e1')
+        self.assertTrue(self.event(plan, 'ack')['duplicate'])
+
     async def test_group_images_use_five_slots_without_synthetic_intro_or_page_loss(self):
         pages=tuple(PreparedReply('page-'+str(i),image=b'fixture',context=self.context()) for i in range(6))
         self.backend.gate.prepare.return_value=PreparedReply('',pages=pages,context=self.context())

@@ -18,7 +18,7 @@ PRIVATE_NAMES = {
     ".env", "ournotes-cache.json", "ai-quota.json", "ai-metrics.json",
     "update-notices.sqlite3",
 }
-BUNDLED_MEDIA = ("ournotes_bot", "platforms", "qq", "assets", "card-947.jpg")
+BUNDLED_MEDIA = ("ournotes_bot", "platforms", "qq", "assets", "card-947.png")
 BUNDLED_JSON = {
     ("ournotes_bot", "sources", "haneoka", "visual_skill_contracts.json"),
     ("ournotes_bot", "sources", "haneoka", "game_assets.json"),

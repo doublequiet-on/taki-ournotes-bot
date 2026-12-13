@@ -22,8 +22,8 @@ MENU_ITEMS = [
     {"type": "send_message", "name": "帮助", "send_message": "/帮助"},
 ]
 PANEL_ITEMS = [
-    {"type": "command", "name": "查激奏舞台", "desc": "赛季规则、排期、乐曲与奖励"},
-    {"type": "command", "name": "查激奏榜线", "desc": "四服舞台积分、榜单与段位人数"},
+    {"type": "command", "name": "查激奏舞台", "desc": "五队或单队概览与轮换"},
+    {"type": "command", "name": "查激奏榜线", "desc": "榜单、积分走势与前十竞速"},
     # QQ stores the command name without '/', then adds the slash in the client UI.
     {"type": "command", "name": "查谱面", "desc": "查完整谱面、颜色与激奏"},
     {"type": "command", "name": "查曲", "desc": "按颜色、激奏、乐队查歌曲"},
@@ -43,8 +43,8 @@ PANEL_ITEMS = [
     {"type": "command", "name": "介绍", "desc": "了解Taki与资料来源"},
 ]
 GROUP_PANEL_ITEMS = [
-    {"type": "command", "name": "查激奏舞台", "desc": "赛季规则、排期、乐曲与奖励"},
-    {"type": "command", "name": "查激奏榜线", "desc": "四服舞台积分、榜单与段位人数"},
+    {"type": "command", "name": "查激奏舞台", "desc": "五队或单队概览与轮换"},
+    {"type": "command", "name": "查激奏榜线", "desc": "榜单、积分走势与前十竞速"},
     # Follow the Chinese /帮助 order; QQ inserts '/' before the command name.
     {"type": "command", "name": "查曲", "desc": "歌名、颜色、激奏、等级筛选"},
     {"type": "command", "name": "查谱面", "desc": "歌名或ID，可选难度"},

@@ -92,7 +92,9 @@ class OutputGalleryTests(unittest.TestCase):
                         with Image.open(output / item["image_file"]) as image:
                             self.assertEqual(list(image.size), item["encoded_size"])
             egg_file = output / rows["easter-947-normal"]["files"][0]["image_file"]
-            self.assertEqual(egg_file.read_bytes(), (ROOT / "src/ournotes_bot/platforms/qq/assets/card-947.jpg").read_bytes())
+            self.assertEqual(egg_file.suffix, ".png")
+            self.assertEqual(rows["easter-947-normal"]["files"][0]["mime"], "image/png")
+            self.assertEqual(egg_file.read_bytes(), (ROOT / "src/ournotes_bot/platforms/qq/assets/card-947.png").read_bytes())
             page = (output / "index.html").read_text(encoding="utf-8")
             self.assertIn("合成测试数据，不代表游戏实况", page)
             self.assertNotIn("<script src=", page)

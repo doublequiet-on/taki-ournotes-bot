@@ -15,7 +15,12 @@ export interface ReceiverConfig extends Identity {
   materialStateDir?: string
   notifications?: boolean; backendUrl: string; tokenEnv: string; permissions: string[]; maxPending: number
 }
-interface Raw { raw: unknown; seq: number; backendSeq:number; at: number; fingerprint: string; bytes:number; conflict?: boolean }
+interface QuoteSource { messageId:string|null; at:number; seq:number; text?:string; images?:string }
+function quoteFingerprint(text:string):string { return createHash('sha256').update(text).digest('hex') }
+function imageFingerprint(attachments:Inbound['attachments']):string|undefined {
+  if(attachments?.length)return quoteFingerprint(JSON.stringify(attachments.map(a=>[a.content_type,a.url])))
+}
+interface Raw { unpublishedGrant?:()=>boolean; raw: unknown; seq: number; backendSeq:number; at: number; fingerprint: string; bytes:number; conflict?: boolean }
 interface Observation {
   key:string; input:Inbound; session:Session; seq:number; backendSeq:number; fingerprint:string; bytes:number; attempt:number
   policyVersion:string; continuation:boolean
@@ -26,7 +31,7 @@ interface Observation {
 interface ObservationDiagnostic {
   at: number; correlation: string; event_type: 'GROUP_MESSAGE_CREATE'; trigger: 'observation'; stage: 'decoded' | 'backend_response' | 'backend_error'; observed: boolean | null
 }
-interface Job { input: Inbound; promise: Promise<void>; delivery?: QQDelivery; plan?: Plan; session:Session; permissionAttempts:Set<string>; proactive?:Observation }
+interface Job { unpublishedGrant?:()=>boolean; input: Inbound; promise: Promise<void>; delivery?: QQDelivery; plan?: Plan; session:Session; permissionAttempts:Set<string>; proactive?:Observation }
 interface Flight { source: Raw; promise: Promise<boolean>; accepted: boolean }
 
 // QQ can paste an @ as plain text and leave invisible separators next to the
@@ -101,7 +106,7 @@ export class Receiver {
   private flights = new Map<string, Flight>()
   private observations = new Map<string, Observation>()
   private observedIds = new Map<string,number>()
-  private quoteSources = new Map<string,{messageId: string | null; at: number; seq: number}>()
+  private quoteSources = new Map<string,QuoteSource>()
   private observationTasks = new Set<Observation>()
   private groupArrivals = new Map<string,{seq:number;backendSeq:number;at:number;addressedSeq:number}>()
   private speakerArrivals = new Map<string,{seq:number;at:number}>()
@@ -143,23 +148,27 @@ export class Receiver {
   }
   private speakerKey(group:string,user:string):string { return JSON.stringify([this.groupKey(group),user]) }
   private quoteReference(input: Inbound, source: Raw): Inbound['reference'] | undefined {
-    if (input.kind !== 'group' || !this.client.readiness?.reference_profiles?.includes(quoteReferenceProfile)) return
-    const key = (index: string) => JSON.stringify([input.conversationId,index])
+    const key = (index: string) => JSON.stringify([input.kind,input.conversationId,index])
     const quoted = input.quotedIndex ? this.quoteSources.get(key(input.quotedIndex)) : undefined
     if (input.ownQuoteIndex) {
       const ownKey = key(input.ownQuoteIndex)
       const previous = this.quoteSources.get(ownKey)
       if (!previous || source.at-previous.at>=298000) {
-        this.quoteSources.set(ownKey, { messageId:input.messageId, at:source.at, seq:source.seq })
+        this.quoteSources.set(ownKey, { messageId:input.messageId, at:source.at, seq:source.seq,
+          text:quoteFingerprint(input.body),images:imageFingerprint(input.attachments) })
       } else if (previous.messageId!==input.messageId) {
         this.quoteSources.set(ownKey, { messageId:null, at:source.at, seq:source.seq })
       }
       while (this.quoteSources.size>2048) this.quoteSources.delete(this.quoteSources.keys().next().value!)
     }
-    if (quoted?.messageId && quoted.messageId!==input.messageId && input.ownQuoteIndex!==input.quotedIndex
-        && quoted.seq<source.seq && source.at-quoted.at<298000) {
-      return {message_id:quoted.messageId, adapter_profile_version:quoteReferenceProfile}
-    }
+    const matched=quoted?.messageId && quoted.messageId!==input.messageId && input.ownQuoteIndex!==input.quotedIndex
+      && quoted.seq<source.seq && source.at-quoted.at<298000 ? quoted : undefined
+    if(input.quotedText && matched?.text!==quoteFingerprint(input.quotedText))delete input.quotedText
+    if(input.quotedAttachments && matched?.images!==imageFingerprint(input.quotedAttachments))delete input.quotedAttachments
+    if(!matched?.messageId)return
+    if(input.quotedText || input.quotedAttachments)input.verifiedQuoteSourceId=matched.messageId
+    if(input.kind==='group' && this.client.readiness?.reference_profiles?.includes(quoteReferenceProfile))
+      return {message_id:matched.messageId, adapter_profile_version:quoteReferenceProfile}
   }
   private latestObservation(input:Inbound,seq:number,continuation:boolean):boolean {
     return (continuation?this.speakerArrivals.get(this.speakerKey(input.conversationId,input.userId))
@@ -225,7 +234,7 @@ export class Receiver {
   }
   private policy(input:Inbound) {
     return this.config.management?.policySnapshot(input)
-      ?? {natural_query:'model' as const,epoch:this.epoch,global_revision:0,group_revision:0}
+      ?? {natural_query:'model' as const,haneoka_unpublished:false,epoch:this.epoch,global_revision:0,group_revision:0}
   }
   private policyVersion(input:Inbound):string {
     const policy=this.policy(input)
@@ -350,7 +359,9 @@ export class Receiver {
     const bytes=Buffer.byteLength(JSON.stringify(data))+Buffer.byteLength(fingerprint)
     if(this.raw.size>=512 || this.observationBytes()+bytes>8*1024*1024)return
     // Assigned at raw arrival, before adapter async work, permissions or HTTP can reorder.
-    this.raw.set(data.id, { raw: { t: type, d: structuredClone(data) }, seq, backendSeq, at: now, fingerprint,bytes })
+    const unpublishedGrant=type!=='C2C_MESSAGE_CREATE' && typeof group==='string' && group.length<=128
+      ? this.config.management?.unpublishedGrant?.(group) : undefined
+    this.raw.set(data.id, { unpublishedGrant, raw: { t: type, d: structuredClone(data) }, seq, backendSeq, at: now, fingerprint,bytes })
   }
   private async permitted(session: Session): Promise<boolean> {
     if (!this.ctx.filter(session)) return false
@@ -424,8 +435,13 @@ export class Receiver {
       if (pasted && (addressed || named)) {
         input = { ...input, body: pasted.command, trigger: undefined }
       }
-      if (input.trigger!=='observation' && (!input.attachments?.length || /^[/／]/u.test(input.body))
-          && !await this.client.recognizes(input.body)) { this.observed('unrecognized'); return false }
+      let query=false
+      if (input.trigger!=='observation' && (!input.attachments?.length || /^[/／]/u.test(input.body))) {
+        const result=source.unpublishedGrant ? await this.client.classify(input.body)
+          : {recognized:await this.client.recognizes(input.body),query:false}
+        if(!result.recognized){this.observed('unrecognized');return false}
+        query=result.query
+      }
       const directChat = named && !pasted
       if(directChat) input={...input,trigger:'command'}
       if (!this.active) { this.observed('disposed'); return true }
@@ -481,8 +497,12 @@ export class Receiver {
         await existing.promise
         return true
       }
-      const plan = await this.client.submit(input, source.backendSeq, this.config.management?.policySnapshot(input))
-      const job: Job = { input, plan, promise: Promise.resolve(), session:canonical, permissionAttempts:new Set() }
+      const current=this.policy(input)
+      const unpublishedGrant=query && current.haneoka_unpublished && source.unpublishedGrant?.()
+        ? source.unpublishedGrant : undefined
+      const policy=Object.freeze({...current,haneoka_unpublished:!!unpublishedGrant})
+      const plan = await this.client.submit(input, source.backendSeq, policy, unpublishedGrant)
+      const job: Job = { input, plan, unpublishedGrant, promise: Promise.resolve(), session:canonical, permissionAttempts:new Set() }
       this.jobs.set(input.requestId, job)
       flight.accepted = true
       this.observed('accepted')
@@ -519,6 +539,7 @@ export class Receiver {
     let stopReason:AbortReason = 'delivery_incomplete'
     let hint: Promise<boolean> | undefined
     const alive = () => this.active && Date.now() < job.input.timestampMs + 298000
+      && (!job.unpublishedGrant || job.unpublishedGrant())
       && (!job.proactive || this.observationAlive(job.proactive))
     try {
       if (!job.plan) throw new BackendError('missing_admitted_plan')
@@ -533,6 +554,7 @@ export class Receiver {
           (method, path, data) => materialRequest(()=>bot.http(path, { method, data, timeout: 15000 })))
       }
       const proactive=job.proactive
+      let platformAllowed=true
       const events=proactive ? {
         intent:async(attempt:Parameters<BackendClient['intent']>[0])=> {
           if(proactive.reviewedSeq===undefined || proactive.continuation)await this.admission
@@ -548,14 +570,22 @@ export class Receiver {
             &&(this.config.management?.sendsAllowed(job.input)??true))
         },observe:this.client.observe?.bind(this.client),
       }:{
-        intent:async(attempt:Parameters<BackendClient['intent']>[0])=>
-          alive() && await this.currentDeliveryPermission(job) && alive()?this.client.intent(attempt):'denied' as const,
+        intent:async(attempt:Parameters<BackendClient['intent']>[0])=>{
+          if(!alive() || !await this.currentDeliveryPermission(job) || !alive())return 'denied' as const
+          const permission=await this.client.intent(attempt)
+          if(permission==='granted' && job.unpublishedGrant){
+            try{platformAllowed=await this.currentDeliveryPermission(job)}catch{platformAllowed=false}
+          }
+          return permission
+        },
+        current:()=>platformAllowed && (this.config.management?.sendsAllowed(job.input)??true),
+        unpublishedGrant:job.unpublishedGrant,
         acknowledge:async(attempt:Parameters<BackendClient['acknowledge']>[0], result:Parameters<BackendClient['acknowledge']>[1])=> {
           let permitted=false
           try{permitted=await this.currentDeliveryPermission(job)}catch{ /* ACK facts must still be stored. */ }
           return this.client.acknowledge(attempt,result,job.input.kind==='group' && result.status==='success'
             ? this.groupArrivals.get(this.groupKey(job.input.conversationId))?.backendSeq : undefined,
-            ()=>permitted&&this.active&&(this.config.management?.sendsAllowed(job.input)??true))
+            ()=>permitted&&this.active&&(!job.unpublishedGrant || job.unpublishedGrant())&&(this.config.management?.sendsAllowed(job.input)??true))
         },
         observe:this.client.observe?.bind(this.client),
       }
@@ -577,12 +607,12 @@ export class Receiver {
           })()
         }
         await new Promise(resolve => setTimeout(resolve, 100))
-        job.plan = await this.client.lookup(job.input.requestId)
+        job.plan = await this.client.lookup(job.input.requestId,job.unpublishedGrant)
         this.validate(job.plan, job.input)
       }
       if(hint) {
         if(!await hint) return
-        job.plan=await this.client.lookup(job.input.requestId)
+        job.plan=await this.client.lookup(job.input.requestId,job.unpublishedGrant)
         this.validate(job.plan,job.input)
       }
       if(job.proactive && job.plan.status==='finished' && !job.plan.parts.length) {completed=true;return}
@@ -611,9 +641,9 @@ export class Receiver {
         }
         if (part.kind === 'image' && !bytes) result = {status:'upload_failed',reason:'image_acquisition'}
         else result = await job.delivery.deliver(part.id, index, part.kind === 'text'
-          ? {kind:'text',text:part.text} : {kind:'image',bytes:bytes!,caption:part.text})
-        if (result.status === 'upload_failed') {
-          const fallback: Plan = await this.client.event(job.plan, 'upload_failed', part.id)
+          ? {kind:'text',text:part.text} : {kind:'image',bytes:bytes!,caption:part.text,box:part.image_box})
+        if (result.status === 'upload_failed' && alive()) {
+          const fallback: Plan = await this.client.event(job.plan, 'upload_failed', part.id, 'none', undefined, job.unpublishedGrant)
           this.validate(fallback, job.input)
           job.plan = fallback
           if (!fallback.send_allowed) return
@@ -622,13 +652,14 @@ export class Receiver {
           result = await job.delivery.deliver(part.id, index, { kind: 'text', text: part.text })
         }
         if (job.delivery.acknowledgementPending && !await job.delivery.retryAcknowledgement()) return
-        if (result.status !== 'success') return
-        job.plan = await this.client.lookup(job.input.requestId)
+        if (result.status !== 'success' || job.unpublishedGrant && !alive()) return
+        job.plan = await this.client.lookup(job.input.requestId,job.unpublishedGrant)
         this.validate(job.plan, job.input)
         if (!job.plan.send_allowed) { completed = job.plan.status === 'finished'; return }
       }
       completed = true
     } catch(error) {
+      if(error instanceof BackendError && error.code==='policy_changed'){stopReason='policy_changed';return}
       stopReason='gateway_error'
       throw error
     } finally {
@@ -638,6 +669,7 @@ export class Receiver {
         if(job.proactive?.cancelReason)stopReason=job.proactive.cancelReason
         else if(!this.active)stopReason='gateway_stopped'
         else if(Date.now()>=job.input.timestampMs+298000)stopReason='candidate_expired'
+        else if(job.unpublishedGrant && !job.unpublishedGrant())stopReason='policy_changed'
         try { await this.client.event(job.plan, 'aborted','batch','none',stopReason) }
         catch { this.log.warn('delivery close unconfirmed; backend expiry retains unresolved intent') }
       }
@@ -686,8 +718,8 @@ export class Receiver {
       : this.active && await this.permitted(this.ctx.reflect.trace(job.session.bot.session({...job.session.event})))
     if(performance.now()>=expires)return
     const management=this.config.management
-    const policy=management?.policySnapshot(input) ?? {natural_query:'model' as const,epoch:this.epoch,global_revision:0,group_revision:0}
-    const allowed=permitted && this.active && (!job.proactive || this.observationCurrent(job.proactive))
+    const policy=this.policy(input)
+    const allowed=permitted && this.active && (!job.unpublishedGrant || job.unpublishedGrant()) && (!job.proactive || this.observationCurrent(job.proactive))
       && (management?.accepts(input) ?? true) && policy.natural_query==='model'
     await this.client.modelPermission(challenge,policy,allowed)
   }

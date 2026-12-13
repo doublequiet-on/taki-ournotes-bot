@@ -298,7 +298,7 @@ class HaneokaEventCutoffRepository(EventCutoffRepository):
             return body, {}
         entry = self._cached(f"current:{server}", 30, 600, load, deadline)
         event = decode_current(entry.payload, server)
-        notes = ["挑战原序号尚未核实；请使用歌曲ID，歌曲N暂不可用。"]
+        notes = ["挑战原序号尚未核实；请使用歌曲ID，歌曲N暂不可用。"] if event.songs else []
         if entry.fallback or entry.payload["stale"]:
             notes.append(ACTIVITY_STALE_NOTE)
         with self._guard:

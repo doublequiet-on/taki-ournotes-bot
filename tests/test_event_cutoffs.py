@@ -114,7 +114,7 @@ class CutoffTests(unittest.TestCase):
     def test_overview_single_rank_and_integer_output(self):  # A01/A04/A13
         answer = self.ask()
         self.assertEqual(answer.request.server, "jp")
-        self.assertEqual(answer.ranks, (1, 2, 3, 10, 100))
+        self.assertEqual(answer.ranks, (1, 2, 3, 10, 50, 100))
         self.assertEqual(len(answer.boards), 3)
         for value in (1, 37, 100):
             precise = self.ask(f"/查榜线 T{value}")
@@ -156,7 +156,7 @@ class CutoffTests(unittest.TestCase):
         self.assertNotIn("/榜线 ", help_text)
 
     def test_servers_aliases_and_no_fallback(self):  # A02/A03
-        for alias, expected in (("hk", "tw"), ("HK", "tw"), ("国服", "tw"), ("國服", "tw"), ("TW", "tw"), ("台服", "tw"), ("KR", "kr"), ("韩服", "kr"), ("en", "en"), ("英服", "en"), ("国际服", "en"), ("JP", "jp"), ("日服", "jp")):
+        for alias, expected in (("hk", "tw"), ("HK", "tw"), ("国服", "tw"), ("國服", "tw"), ("TW", "tw"), ("台服", "tw"), ("KR", "kr"), ("韩服", "kr"), ("en", "en"), ("英服", "en"), ("国际服", "tw"), ("intl", "tw"), ("港澳台服", "tw"), ("JP", "jp"), ("日服", "jp")):
             answer = self.ask("/查榜线 " + alias)
             self.assertEqual(answer.event.server, expected)
             self.assertTrue(answer.event.title.startswith(expected))
@@ -165,12 +165,12 @@ class CutoffTests(unittest.TestCase):
         self.advance(301)
         self.http.errors["/tw/events/current"] = SourceError("not_found")
         before = len(self.http.calls)
-        self.assertIn("国服", self.ask("/查榜线 hk").text)
+        self.assertIn("港澳台服", self.ask("/查榜线 hk").text)
         self.assertFalse(any("/jp/" in u for u in self.http.calls[before:]))
 
     def test_public_server_names_and_codes_preserve_source_identity(self):
         from ournotes_bot.structured_query import QuerySpec
-        for code, name in (("jp", "日服"), ("hk", "国服"), ("kr", "韩服"), ("en", "英服")):
+        for code, name in (("jp", "日服"), ("hk", "港澳台服"), ("kr", "韩服"), ("en", "英服")):
             direct = self.ask(f"/查榜线 {code} T50")
             self.assertTrue(direct.text.startswith(name + " · "))
             natural = execute_cutoff(parse_natural_cutoff(name + "前50现在多少分"), self.repo)
@@ -187,7 +187,7 @@ class CutoffTests(unittest.TestCase):
         self.assertFalse(any("/hk/" in url for url in self.http.calls))
         self.assertIn("/tw/zh-Hant/", current.boards[0].song.jacket)
         for message in (self.ask("/查榜线 server=us").text, parse_natural_cutoff("美服榜线多少").error):
-            self.assertIn("日服（jp）、国服（hk）、韩服（kr）、英服（en）", message)
+            self.assertIn("日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）", message)
 
     def test_invalid_conditions_and_removed_song_selection(self):
         for token in ("0", "-1", "1.5", "T0", "T101", "123", "cn", "美服",

@@ -3,13 +3,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
+import { imageLimits, outputLimits } from './wire'
 
 export interface MaterialLease { url: string; width: number; height: number; release(): void }
-export interface MaterialWait { signal?: AbortSignal; deadline?: number }
+export interface MaterialWait { signal?: AbortSignal; deadline?: number; current?(): boolean }
 export interface ImageMaterials { acquire(bytes: Uint8Array, wait?: MaterialWait): Promise<MaterialLease> }
 export type MaterialAPI = (method: 'POST' | 'DELETE', path: string, data?: unknown) => Promise<any>
 type Entry = { key: string; created: number; used: number; state: 'owned' | 'completion_unknown' | 'deletion_unknown'; imageId?: string; url?: string; uploadId?: string }
-type Cold = { bytes: Uint8Array; shape: ReturnType<typeof imageShape>; key: string; valid(): boolean;
+type Cold = { bytes: Uint8Array; shape: ReturnType<typeof imageShape>; key: string; valid(): boolean; current?(): boolean;
   resolve(value: MaterialLease): void; reject(error: unknown): void }
 type StateWork = { run(): Promise<void> }
 // Compatibility release A preserves v1 writers; release B changes only this floor.
@@ -37,7 +38,8 @@ function validId(value: unknown): value is string {
 const lifetime = 89 * 86400000
 
 export function imageShape(bytes: Uint8Array): { width: number; height: number; type: string; ext: string } {
-  const b = Buffer.from(bytes)
+  if (!bytes.length || bytes.length > outputLimits.maxImageBytes) throw Error('invalid material image')
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let width = 0, height = 0, type = '', ext = ''
   if (b.length >= 24 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) && b.toString('ascii',12,16) === 'IHDR') {
     width=b.readUInt32BE(16); height=b.readUInt32BE(20); type='image/png'; ext='png'
@@ -56,7 +58,7 @@ export function imageShape(bytes: Uint8Array): { width: number; height: number; 
       i+=size
     }
   }
-  if (!width || !height || width>16384 || height>16384 || width*height>40000000 || !bytes.length || bytes.length>3000000)
+  if (!width || !height || width>imageLimits.edge || height>imageLimits.edge || width*height>imageLimits.pixels)
     throw Error('invalid material image')
   return {width,height,type,ext}
 }
@@ -203,7 +205,7 @@ export class MaterialStore implements ImageMaterials {
   }
   acquire(bytes: Uint8Array, wait: MaterialWait = {}): Promise<MaterialLease> {
     const {signal,deadline}=wait
-    const valid=()=>!this.closing && !signal?.aborted && (deadline===undefined || this.now()<deadline)
+    const valid=()=>!this.closing && wait.current?.()!==false && !signal?.aborted && (deadline===undefined || this.now()<deadline)
     if(deadline!==undefined && !Number.isFinite(deadline)) return Promise.reject(Error('invalid material deadline'))
     if(!valid()) return Promise.reject(new MaterialAborted())
     if(this.pending>=this.limits.maxPending || bytes.length>this.limits.maxBytes-this.pendingBytes)
@@ -244,7 +246,7 @@ export class MaterialStore implements ImageMaterials {
       // its own lease after rechecking the published entry.
       if(!valid()) throw new MaterialAborted()
       return new Promise<MaterialLease>((resolve,reject)=>{
-        queued={bytes:captured,shape,key,valid,resolve,reject}
+        queued={bytes:captured,shape,key,valid,current:wait.current,resolve,reject}
         this.queue.push(queued);this.pump()
       })
     })()
@@ -262,7 +264,7 @@ export class MaterialStore implements ImageMaterials {
     if(this.running || this.closing) return
     const item=this.queue.shift()
     if(!item) return
-    this.running=this.upload(item.bytes,item.shape,item.key,item.valid).then(lease=>{
+    this.running=this.upload(item).then(lease=>{
       if(!item.valid()) { lease.release();throw new MaterialAborted() }
       return lease
     }).then(item.resolve,item.reject).finally(()=>{this.running=undefined;this.pump()})
@@ -280,7 +282,7 @@ export class MaterialStore implements ImageMaterials {
     }
     return this.closed
   }
-  private async upload(bytes:Uint8Array, shape:{width:number;height:number;type:string;ext:string}, key:string, valid:()=>boolean): Promise<MaterialLease> {
+  private async upload({bytes,shape,key,valid,current}:Cold): Promise<MaterialLease> {
     let reserved=false
     this.uploading=key
     this.coldPhase='checking'
@@ -316,6 +318,7 @@ export class MaterialStore implements ImageMaterials {
         file_size:bytes.length,content_type:shape.type,md5,sha1:createHash('sha1').update(bytes).digest('hex')})
       if(!validId(prepared?.upload_id) || typeof prepared.presigned_url!=='string') throw Error('invalid material prepare')
       this.available()
+      if(current?.()===false)throw new MaterialAborted()
       this.coldPhase='put'
       const etag=await this.put(prepared.presigned_url,bytes,shape.type)
       if(etag!==md5) throw Error('material ETag mismatch')

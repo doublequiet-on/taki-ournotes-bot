@@ -2,6 +2,8 @@
 
 `backend_bootstrap.build_backend` 保持个人入口；`build_query_backend` 是显式开发验证组合根，使用 `natural_query.parser.LocalQueryParser` 和 [query_runtime.py](ournotes_bot/application/query_runtime.py)，不初始化聊天、模型用量账、知识服务或公告。它不是已批准的定制发行入口。个人初始化移至 [personal_runtime.py](ournotes_bot/application/personal_runtime.py)；ModelRuntime 委托同一 QueryRuntime 完成当前目录详情与双重有效性检查。共享 `ReadOnlyContext` 位于 [domain/query_context.py](ournotes_bot/domain/query_context.py)，conversation_state 保留兼容导出。新组合证据及物理裁剪剩余项见 [任务08集成](../docs/TASK08_INTEGRATION.md)。
 
+[主服解析](ournotes_bot/domain/regions.py) 仅用于个人设置、直接查榜线和激奏舞台。网关可给群命令及首行是问句的多行群消息附加 `policy.group_region`。后端只给实际分发的榜线、舞台直查行应用主服。单发、有效的主服查看、设置或重置在 `/v1/classify` 返回 `region_preference: true`，网关无需未公开资料授权即可发送回执。后端在受理时以消息的实例、应用、平台、会话类型、会话 ID 和发送者 ID 摘要为键，在投递账本的 `personal_regions` 表中读写个人主服。变更和首次受理同事务，重试不重复写。榜线和舞台续查按发起人隔离，翻页沿用确认过的快照。
+
 原生模型的 transport 阶段、耗时和受限上游请求 ID 由 model_runtime 按 request／attempt 关联到既有诊断库及运行日志；不保存请求/响应正文，不更改模型调用次数与费用收口。字段及阶段边界见[运行说明](../docs/CHAT_AGENT_RUNBOOK.md#模型传输诊断)。
 
 [chat_recovery.py](ournotes_bot/application/chat_recovery.py) 协调最终候选暂存、首回执后的幂等历史投影及撤权清理；不恢复发送或接续资格。存储升级与回退门见 [运行说明](../docs/CHAT_AGENT_RUNBOOK.md#a0-回执恢复与批准代际)。
@@ -37,7 +39,7 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 
 - [application/reply_preparation.py](ournotes_bot/application/reply_preparation.py)：捕获同次歌曲／谱面资料与原回退文字；结果仅含领域对象、绘图输入及文案，不含 QQ 身份或交付状态。测试见 [test_reply_preparation.py](../tests/test_reply_preparation.py)。
 - [application/replies.py](ournotes_bot/application/replies.py)：共享只读命令识别、完整回复准备、QueryGate、分页和 DeliveryCursor；旧 QQ 导出兼容名称，后端直接调用公开入口，不导入 botpy。图文与备用文字复用同次结果；日志在后端模式隐藏正文。
-- [application/backend.py](ournotes_bot/application/backend.py)、[backend_bootstrap.py](ournotes_bot/application/backend_bootstrap.py)：M2/M3 常驻实例、loopback HTTP、代次撤销与卸载 ACK 门禁、接纳高水位、准备到 ACK 的续查租约；[backend_protocol.py](ournotes_bot/application/backend_protocol.py) 校验线协议，[delivery_ledger.py](ournotes_bot/application/delivery_ledger.py) 负责独占 SQLite 意图/回执事实。详见 [后端协议与阶段边界](../docs/KOISHI_BACKEND_V1.md)。
+- [application/backend.py](ournotes_bot/application/backend.py)、[backend_bootstrap.py](ournotes_bot/application/backend_bootstrap.py)：M2/M3 常驻实例、loopback HTTP、代次撤销与卸载 ACK 门禁、接纳高水位、准备到 ACK 的续查租约；[backend_protocol.py](ournotes_bot/application/backend_protocol.py) 校验线协议，[delivery_ledger.py](ournotes_bot/application/delivery_ledger.py) 负责独占 SQLite 意图/回执事实。直查按请求作用域选择[激奏历史库](ournotes_bot/sources/arena_store.py)，[默认关闭](../docs/CUTOFF_HISTORY.md#激奏榜线按需记录)。详见 [后端协议与阶段边界](../docs/KOISHI_BACKEND_V1.md)。
 
 
 - [application/notice_deadline.py](ournotes_bot/application/notice_deadline.py)：定位被引用的任务或紧接同一位群友的任务提醒，仅从对应公告小节的期间与时区提取截止时间。`chat_agent.py` 负责查证、缺项反馈和来源时效。

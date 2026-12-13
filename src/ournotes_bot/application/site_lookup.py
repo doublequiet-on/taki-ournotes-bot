@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 
 from ..data import normalize
+from ..domain.info_catalog import character_options
 from ..domain.model_calls import ModelError, require
 from ..sources.errors import ChartDataError
 from ..sources.haneoka.notices import Notices, verify_catalog
@@ -124,6 +125,8 @@ class SiteLookup:
             if resource in ('characters','events','gachas'):
                 require(view.metadata.get('info_catalog_available',{}).get(RESOURCES[resource]) is True,'source_unavailable')
             rows=getattr(view,RESOURCES[resource])
+            if resource=='characters':
+                rows=character_options(rows)
         needle=normalize(query)
         def matches(row):
             if not needle:return True
@@ -182,6 +185,7 @@ class SiteLookup:
                     'rarity','start_at','end_at','birthday','description','fields') if hasattr(row,key)}
         related=[]
         if resource=='characters':
+            require(row in character_options(self.catalog.characters),'query_entity_mismatch')
             for kind in ('cards','support_cards'):
                 for target in getattr(self.catalog,kind):
                     if row.id in target.catalog.get('character_ids',()):

@@ -62,11 +62,13 @@ class ChartDataTests(unittest.TestCase):
     def test_rendered_score_is_an_image_with_note_timeline(self) -> None:
         song = Song(100001, "Test", ("Test",), "MyGO!!!!!", "Composer", "Lyricist", "Arranger",
                     "2026-01-01", "https://example.invalid/jacket.png", (self.chart,))
-        with patch("ournotes_bot.visuals._asset", return_value=None):
+        from ournotes_bot import visuals
+        with patch("ournotes_bot.visuals._asset", return_value=None), patch.object(
+                visuals, "_bytes", wraps=visuals._bytes) as encode:
             result = render_chart(song, (self.chart,), "zh", SCORE["score"], "EXPERT")
         with Image.open(io.BytesIO(result)) as image:
             self.assertLessEqual(image.width, 1800)
-            self.assertLessEqual(image.height, 8192)
+            self.assertEqual(image.size, encode.call_args.args[0].size)
             self.assertGreater(image.height, 4000)
             self.assertNotEqual(image.getpixel((200, 2000)), image.getpixel((200, 1200)))
 

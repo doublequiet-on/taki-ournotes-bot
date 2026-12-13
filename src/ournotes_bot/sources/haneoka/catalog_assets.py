@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import os
 import re
 
+from ...domain.query_policy import CURRENT_POLICY
 from .transport import ORIGIN, public_get
 
 PREFIX = "/assets/jp/Assets/AddressableResources/"
@@ -72,6 +73,8 @@ def download_asset(url, *, timeout=12, token_file=None):
     if token_file is None:
         raw, headers = public_get(url, 6_000_000, timeout)
     else:
+        if getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is not True:
+            raise PermissionError('Resource authorization is disabled for this query')
         from .catalog_access import read_token
         from .transport import authorized_get
         raw, headers = authorized_get(url, 6_000_000, timeout, read_token(token_file))

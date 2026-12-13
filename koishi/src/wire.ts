@@ -1,12 +1,15 @@
 // L3: untrusted HTTP JSON -> validated protocol 2.2 values; no IO or authorization.
-import type { PolicySnapshot } from './group-policies'
+import type { PolicyVersion } from './group-policies'
 
 export const protocol = { major: 2, minor: 2 } as const
 export const capability = 'qq-query-chat-v6'
 // Official passive ceilings: group 5/300s, C2C 5/3600s (2026-11-03).
 // Taki deliberately keeps a shorter, common 298s admission lifetime.
 export const outputLimits = Object.freeze({maxSends:5, replyWindowMs:298_000,
-  maxImageBytes:3_000_000, maxTextChars:1800})
+  maxImageBytes:10_000_000, maxTextChars:1800})
+export const privateImageBytes = 4_000_000
+export const imageLimits = Object.freeze({ edge: 49_152, pixels: 128_000_000 })
+export type ImageBox = readonly [number, number]
 export class BackendError extends Error {
   constructor(public readonly code: string, public readonly status = 0) { super(code) }
 }
@@ -97,7 +100,7 @@ export function decodeDirectChat(value: unknown, addressed = false): boolean {
 export interface ModelPermission {
   request_id: string; attempt_id: string; nonce: string; user_id: string
   backend_epoch: string; gateway_epoch: string; scope: Record<string,string>
-  admission_policy_version: Omit<PolicySnapshot,'natural_query'>; remaining_ms: number
+  admission_policy_version: PolicyVersion; remaining_ms: number
 }
 export function decodeModelPermission(value: unknown): ModelPermission {
   const v = object(value,'model_permission_shape'), scope = object(v.scope,'model_permission_shape')
@@ -125,7 +128,7 @@ interface PartFacts {
 }
 export interface FactPart extends PartFacts { kind?: never; text?: never; image?: never; mime?: never; business_status?: never }
 export interface TextPart extends PartFacts { kind: 'text'; text: string; business_status: string; image?: never; mime?: never }
-export interface ImagePart extends PartFacts { kind: 'image'; mode: 'primary'; text: string; business_status: string; image: string; mime: 'image/png' | 'image/jpeg' }
+export interface ImagePart extends PartFacts { kind: 'image'; image_box?: ImageBox; mode: 'primary'; text: string; business_status: string; image: string; mime: 'image/png' | 'image/jpeg' }
 export type WirePart = FactPart | TextPart | ImagePart
 interface PlanBase {
   protocol: typeof protocol; request_id: string; delivery_id: string; plan_version: 1; expires_at: number
@@ -147,11 +150,17 @@ function partFacts(value: unknown, position: number): PartFacts {
 function payloadPart(value: unknown, position: number): TextPart | ImagePart {
   const p=object(value,'part_shape'), facts=partFacts(value,position), body=text(p.text,'part_shape'), business_status=text(p.business_status,'part_shape')
   if(p.kind==='text') {
-    requireWire(p.image===undefined && p.mime===undefined,'part_shape')
+    requireWire(p.image===undefined && p.mime===undefined && p.image_box===undefined,'part_shape')
     return {...facts,kind:'text',text:body,business_status}
   }
   requireWire(p.kind==='image' && facts.mode==='primary','part_shape')
+  let image_box: ImageBox | undefined
+  if (p.image_box !== undefined) {
+    requireWire(Array.isArray(p.image_box) && p.image_box.length === 2, 'part_shape')
+    image_box = [integer(p.image_box[0],1,imageLimits.edge,'part_shape'), integer(p.image_box[1],1,imageLimits.edge,'part_shape')]
+  }
   return {...facts,mode:'primary',kind:'image',text:body,business_status,image:text(p.image,'part_shape'),
+    ...(image_box ? {image_box} : {}),
     mime:choice(p.mime,['image/png','image/jpeg'],'part_shape')}
 }
 export function decodePlan(value: unknown): Plan {
@@ -167,7 +176,7 @@ export function decodePlan(value: unknown): Plan {
     // an unsuccessful terminal save. Never expose optional payload as sendable.
     return {...base,status,send_allowed:false,parts:v.parts.map((value,index)=>{
       const p=object(value,'part_shape')
-      requireWire(['kind','text','image','mime','business_status'].every(key=>p[key]===undefined),'part_shape')
+      requireWire(['kind','text','image','mime','image_box','business_status'].every(key=>p[key]===undefined),'part_shape')
       return partFacts(value,index)
     })}
   }

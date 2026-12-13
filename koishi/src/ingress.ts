@@ -28,6 +28,7 @@ export interface Inbound {
   body: string
   ownQuoteIndex?: string
   quotedIndex?: string
+  verifiedQuoteSourceId?: string
   quotedText?: string
   quoteHint?: 'image' | 'unknown'
   quotedAttachments?: ImageAttachment[]
@@ -212,7 +213,7 @@ export async function decodeIncoming(
       kind, conversationId, userId, messageId: data.id, timestampMs, body,
       ...(!addressed ? {trigger:'observation' as const} : {}),
       ...quote,
-      ...(kind === 'group' ? quoteIndices(data) : {}),
+      ...quoteIndices(data),
       ...(id(author.username) ? {senderName:author.username} : {}),
       ...(attachments.length ? {attachments} : {}) },
   }

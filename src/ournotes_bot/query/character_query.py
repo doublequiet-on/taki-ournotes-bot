@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 from ..data import CHARACTER_GROUPS, character_identity, normalize, resolve_character_alias
+from ..domain.info_catalog import character_options
 from .contracts.info import InfoAnswer, InfoRow, InfoView
 from .entity_lexicon import (information_alias_targets, information_character_aliases,
                              character_name_variants, band_name_variants)
@@ -86,13 +87,13 @@ def _card_count(records, ident):
     return f'{len(matches)} 张' if complete else f'至少 {len(matches)} 张（部分卡牌角色关联未确认）'
 
 
-def _detail(person, catalog):
+def _detail(person, catalog, people):
     display = _display_name(person)
     rows = [InfoRow('基本资料', (f'角色 ID {person.id}', f'乐队：{person.band}'),kind='fact')]
     prose=[]
     if display != person.name:
         rows.append(InfoRow('艺名', (person.name.rsplit(' / ', 1)[0],),kind='fact'))
-    aliases = _common_aliases(person, catalog.characters)
+    aliases = _common_aliases(person, people)
     if aliases:
         rows.append(InfoRow('常用查名', (' / '.join(aliases),), kind='fact'))
     if person.birthday:
@@ -216,7 +217,7 @@ def execute_character(query, repository):
     catalog = repository.capture_catalog()
     if not available(catalog, 'characters'):
         return unavailable('角色')
-    people = catalog.characters
+    people = character_options(catalog.characters)
     if not people:
         return answer((InfoView('角色目录', '当前资料没有角色记录。', footer=footer(catalog)),), 'no_results')
     if not query:
@@ -233,5 +234,5 @@ def execute_character(query, repository):
     if not found:
         return _no_results(catalog, '没有找到符合条件的角色。')
     if len(found) == 1 and kind == 'character':
-        return _detail(found[0], catalog)
+        return _detail(found[0], catalog, people)
     return _directory(found, catalog, candidate=kind != 'band')

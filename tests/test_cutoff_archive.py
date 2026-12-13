@@ -49,7 +49,7 @@ class ArchiveTests(unittest.TestCase):
     def test_id_and_name_read_last_observation_without_live_calls(self):
         self.record(self.history, self.event, self.event.songs[0], (90, None, 0), STAMP + 1000)
         with patch.object(self.source, 'event', side_effect=self.no_network), patch.object(self.source, 'boards', side_effect=self.no_network):
-            for selector in ('活动ID=12', '活动="星の 約束"', '活动名称=約束'):
+            for selector in ('活动ID=12', '活动="星の 約束"', '活动名称="星の 約束"'):
                 answer = self.ask(selector)
                 self.assertEqual(answer.status, 'success', answer.text)
                 self.assertEqual(len(answer.boards), 2)
@@ -103,7 +103,8 @@ class ArchiveTests(unittest.TestCase):
             stamp = STAMP + shift
             total = TotalRankingSnapshot(event_key(event), 'tracker', (score,), stamp, stamp, received_ms=stamp)
             self.assertEqual(store.record(event, total), 'valid')
-        for term in ('id12', '活动=记录'):
+        self.assertEqual(self.ask('活动=记录').status, 'empty')
+        for term in ('id12',):
             self.assertEqual(self.ask(term).status, 'ambiguous', term)
         by_catalog_name = self.ask('活动=同一别名 1-1')
         self.assertEqual((by_catalog_name.total.score(1), by_catalog_name.event.title), (7000, '共通名称'))
@@ -281,7 +282,10 @@ class ArchiveTests(unittest.TestCase):
     def test_ambiguous_names_and_id_name_conflicts(self):
         other = replace(self.event, event_id='13', title='星の 約束 再演')
         self.record(self.history, other, other.songs[0], (10,))
-        ambiguous = self.ask('活动=星の')
+        self.assertEqual(self.ask('活动=星の').status, 'empty')
+        same = replace(self.event, event_id='14', title='星の 約束 再演')
+        self.record(self.history, same, same.songs[0], (20,))
+        ambiguous = self.ask('活动="星の 約束 再演"')
         self.assertEqual(ambiguous.status, 'ambiguous')
         self.assertIn('id13', ambiguous.text)
         self.assertEqual(self.ask('活动="星の 約束"').event.event_id, '12')
@@ -306,7 +310,7 @@ class ArchiveTests(unittest.TestCase):
 
     def test_new_metadata_is_restart_safe_and_contains_no_players(self):
         self.source.history = CutoffHistory(self.history.path, min_free_mb=0)
-        self.assertEqual(self.ask('活动=約束').status, 'success')
+        self.assertEqual(self.ask('活动="星の 約束"').status, 'success')
         with closing(sqlite3.connect(self.history.path)) as db:
             saved = json.loads(db.execute('SELECT payload FROM event_metadata').fetchone()[0])
         self.assertNotIn('player_ids', str(saved))
@@ -341,7 +345,7 @@ class ArchiveTests(unittest.TestCase):
         for store, region, value in ((formal, 'tw', 456), (haneoka, 'kr', 789), (haneoka, 'en', 1011)):
             event = replace(self.event, server=region, source=store.source)
             self.record(store, event, event.songs[0], (value,))
-            answer = self.ask(f'{"hk" if region == "tw" else region} 活动=約束 1-1')
+            answer = self.ask(f'{"hk" if region == "tw" else region} 活动="星の 約束" 1-1')
             self.assertEqual(answer.boards[0].score(1), value)
         self.record(haneoka, self.event, self.event.songs[0], (10,), STAMP + 1000)
         self.assertEqual(self.ask().boards[0].score(1), 10)
@@ -362,6 +366,9 @@ class ArchiveTests(unittest.TestCase):
         with closing(sqlite3.connect(self.history.path)) as db, db:
             db.execute("UPDATE observations SET scores=?", ('[true,"100"]',))
         self.assertEqual(self.ask().status, 'data_unavailable')
+        view = self.history.read(self.event, self.event.songs[0], (1, 2))
+        self.assertTrue(view.points)
+        self.assertTrue(all(p.scores == (None, None) and p.quality != 'valid' for p in view.points))
 
     def test_cross_source_challenge_identity_conflict_is_reported(self):
         formal = OpenCutoffHistory(self.root / 'open.sqlite3', min_free_mb=0)

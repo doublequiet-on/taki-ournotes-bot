@@ -6,13 +6,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
+import logging
 import re
 
-from ...domain.info_catalog import ActivityCalendar, ActivityInfo, CardRef, CharacterInfo, GachaInfo, InfoCatalog
+from ...domain.info_catalog import (ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT, ActivityCalendar, ActivityFact, ActivityInfo, CardRef,
+                                    CharacterInfo, GachaInfo, InfoCatalog, TrialSong, activity_ranking_modes)
 from .catalog_assets import asset_url, attribute_url
 from .catalog_text import LANGUAGES, localized, original, translated
 from .activity_details import project_details
+from .gacha_details import with_gacha_details
+from .schedule_notices import notice_period
+
+logger = logging.getLogger(__name__)
 
 
 def _integer(value, minimum=0, maximum=2**53 - 1):
@@ -93,12 +100,150 @@ def _card_refs(rows):
     return tuple(sorted(refs))
 
 
+def _levels(song):
+    names = ('EASY', 'NORMAL', 'HARD', 'EXPERT')
+    levels = {}
+    for row in song.get('difficulty') or ():
+        if not isinstance(row, dict):
+            continue
+        index = row.get('difficulty')
+        value = row.get('playLevel')
+        if (type(index) is int and 0 <= index < len(names)
+                and row.get('difficultyName', names[index]) == names[index].lower()
+                and type(value) is int and 0 < value < 100):
+            levels[index] = value if index not in levels else None
+    return tuple((names[i], value) for i, value in sorted(levels.items()) if value is not None)
+
+
+def _event_songs(document, event, start, release):
+    if event.get('eventType') not in (CHALLENGE_EVENT, TRIAL_EVENT) or start is None:
+        return ()
+
+    def color(value):
+        return value if type(value) is int and value in ACTIVITY_ATTRIBUTES else None
+
+    result = []
+    start_ms = round(start * 1000)
+    songs, _ = _rows(document, 'songs')
+    for key, song in songs.items():
+        try:
+            links, _ = _sequence(song, 'challengeEvents')
+        except ValueError:
+            logger.warning('歌曲 %s 活动关联资料无效，跳过活动曲关联', key)
+            continue
+        matches = [link for link in links if link.get('id') == str(event['id'])
+                   and link.get('startAt') == start_ms]
+        if not matches:
+            continue
+        ident = _identity(key, song, 'musicId')
+        attributes = {color(link.get('musicType')) for link in matches}
+        title = _text(song, {}, 'musicTitle', False)['zh'] or f'歌曲 ID {ident}'
+        result.append(TrialSong(ident, title, _image(song.get('jacketUrl'), release),
+                                attributes.pop() if len(attributes) == 1 else None,
+                                color(song.get('musicType')), _time(song.get('publishedAt')), _levels(song)))
+    return tuple(sorted(result, key=lambda song: (song.id != event.get('musicId'), song.id)))
+
+
+def character_flags(roster, identity):
+    pinned = roster.get("identity") if isinstance(roster, dict) else None
+    if (not isinstance(pinned, dict) or pinned.get("server") != "jp"
+            or any(pinned.get(k) != identity.get(k) for k in ("server", "releaseId", "sourceId"))
+            or roster.get("status") != "complete" or roster.get("sourceTable") != "MasterCharacter"):
+        raise ValueError("unverified character roster")
+    rows, present = _sequence(roster, "rows")
+    if not present or not rows:
+        raise ValueError("empty character roster")
+    flags = {}
+    for row in rows:
+        ident = _integer(row.get("id"), 1)
+        flag = row.get("isNonPlayable")
+        if ident in flags or type(flag) is not bool:
+            logger.warning("角色 %s 可用标志缺失或冲突", ident)
+            flag = None
+        flags[ident] = flag
+    return {cid: flag for cid, flag in flags.items() if flag is not None}
+
+
+def _event_details(server, document, identity, row, start, end, *, jp_notices=None):
+    release = identity['releaseId']
+    event_type = _integer(row['eventType']) if row.get('eventType') is not None else None
+    notice = notice_period(server, event_type, int(row['id']), _text(row, {}, 'title', False)['ja'], start, end)
+    tracks = _event_songs(document, row, start, release)
+    recruitments, ready = _sequence(row, 'recruitments')
+    complete = ready
+    confirmed = []
+    for link in recruitments:
+        pool = document.get('gacha', {}).get(str(link.get('id')))
+        if pool and any(field in link and link[field] != pool.get(field)
+                        for field in ('startAt', 'endAt', 'title')):
+            complete = False
+            continue
+        confirmed.append(link)
+    if ready:
+        row = {**row, 'recruitments': confirmed}
+    sections = project_details(row, lambda path: _image(path, release),
+                               lambda value: attribute_url(document.get('ui-marks', {}), value, release, server))
+    recruitment = next(group for group in sections if group.name == '卡池')
+    linked = []
+    for fact in recruitment.facts:
+        if fact.group != '关联卡池':
+            continue
+        pool = document.get('gacha', {}).get(fact.gacha_id)
+        if pool and str(pool.get('id')) == fact.gacha_id:
+            category = pool.get('category', '')
+            first, last = _time(pool.get('startAt')), _time(pool.get('endAt'))
+            if server == 'jp':
+                corrected = jp_notices.get(fact.gacha_id)
+            else:
+                corrected = notice_period(server, category, int(fact.gacha_id), _text(pool, {}, 'title', False)['ja'],
+                                          first, last)
+            fact = replace(fact, gacha_category=category, gacha_start_at=corrected.start_at if corrected else first,
+                           gacha_end_at=corrected.end_at if corrected else last)
+        linked.append(fact)
+    sections = tuple(replace(s, facts=tuple(linked), complete=complete) if s is recruitment else s for s in sections)
+    pt = _card_refs([entry for entry in row.get('rewards') or ()
+                     if entry.get('sourceTable') == 'MasterEventAchievementReward'
+                     and type(entry.get('raw', {}).get('_eventPoint')) is int and entry['raw']['_eventPoint'] >= 0
+                     and not entry.get('unresolvedRewardId') and entry.get('resourceType') == 2])
+    shops = document.get('event-shops', {})
+    badge = row.get('eventItem') or {}
+    matches = []
+    if (start and isinstance(badge, dict) and badge.get('resourceType') == 1
+            and isinstance(shops, dict) and shops.get('identity') == identity):
+        matches = [shop for shop in shops.get('entries', ())
+                   if shop['start'] == round(start * 1000) and shop['currency'] == badge.get('resourceId')]
+    exchange = ()
+    if len(matches) == 1:
+        exchange = tuple(CardRef(3, _integer(key, 1)) for key in matches[0]['cards']
+                         if str(key) in document.get('support-cards', {}))
+    if server == 'intl' and exchange:
+        extras = []
+        for ref in exchange:
+            card = document['support-cards'][str(ref.id)]
+            _identity(str(ref.id), card, 'supportCardId')
+            name = _text(card, {}, 'prefix', False)['zh'] or f'留影卡 #{ref.id}'
+            art = _image(card.get('images', {}).get('thumbnail'), release)
+            extras.append(ActivityFact(name, image_url=art, image_kind='wide', preview=True, group='奖励卡牌',
+                                       reference=(3, ref.id), reward_label='兑换'))
+        sections = tuple(replace(s, facts=(*s.facts, *extras)) if s.name == '奖励' else s for s in sections)
+    return dict(details=sections, notice=notice, event_type_id=event_type, ranking_modes=activity_ranking_modes(row),
+                trial_songs=tracks if event_type == TRIAL_EVENT else (),
+                challenge_songs=tracks if event_type == CHALLENGE_EVENT else (),
+                pt_cards=pt, exchange_cards=exchange)
+
+
 def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
     jp, other = documents["jp"], documents["intl"]
     release = identity_jp["releaseId"]
     common = dict(release=release, source_id=identity_jp["sourceId"], fetched_at=fetched_at)
     characters, gachas, activities, available = [], [], [], set()
     people, ready = _rows(jp, "characters")
+    flags = {}
+    if jp.get("masterCharacterRoster") is not None:
+        try:
+            flags = character_flags(jp["masterCharacterRoster"], identity_jp)
+        except ValueError:
+            logger.warning("角色可用标志未通过同版校验，保留原人物资料")
     if ready:
         available.add("characters")
     bands, _ = _rows(jp, "bands")
@@ -135,9 +280,13 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
             _integer(row.get("displayOrder", 0)),
             _image(row.get("profileImage") or row.get("thumbnailImage"), release),
             _image(row.get("faceImage"), release), color,
-            {field: _text(row, peer, field, matched) for field in text_fields}, born, **common))
+            {field: _text(row, peer, field, matched) for field in text_fields}, born,
+            non_playable=flags.get(ident), **common))
 
     for resource, label in (("gacha", "gachas"), ("events", "activities")):
+        if resource == "events":
+            gachas = with_gacha_details(gachas, jp, identity_jp, _time, lambda path: _image(path, release))
+            jp_notices = {str(pool.id): pool.notice for pool in gachas if pool.notice}
         rows, ready = _rows(jp, resource)
         if ready:
             available.add(label)
@@ -172,7 +321,9 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
                 limited = row.get("limited")
                 if limited is not None and type(limited) is not bool:
                     raise ValueError("invalid gacha limited flag")
+                notice = notice_period('jp', category, ident, names['ja'], start_at, end_at)
                 gachas.append(GachaInfo(**base, display_condition=condition, category=category, limited=limited,
+                    notice=notice,
                     pickup_cards=_card_refs([r for r in featured if r.get("pickup") is True]),
                     featured_cards=_card_refs(featured), available_relations=frozenset(relations)))
             else:
@@ -199,11 +350,7 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
                 if music_id is not None:
                     music_id = _integer(music_id)
                 activities.append(ActivityInfo(**base, display_end_at=_time(row.get("displayEndAt")),
-                    details=project_details(row, lambda path: _image(path, release),
-                        lambda value:attribute_url(jp.get('ui-marks',{}),value,release)),
-                    event_type_id=_integer(row['eventType']) if row.get('eventType') is not None else None,
-                    ranking_modes=tuple(label for field, label in (('rankingDisabled','活动排名'),
-                        ('musicRankingDisabled','挑战歌曲单曲榜'),('totalMusicRankingDisabled','挑战歌曲总榜')) if row.get(field) is False),
+                    **_event_details('jp', jp, identity_jp, row, start_at, end_at, jp_notices=jp_notices),
                     detail_image_url=_image(row.get('backgroundImage'),release),logo_url=_image(row.get('logo'),release),
                     bonus_cards=_card_refs(targets), reward_cards=_card_refs(rewards),
                     pickup_cards=_card_refs(pickups), song_ids=(music_id,) if music_id else (),
@@ -225,11 +372,8 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
                 raise ValueError('invalid international activity interval')
             names = _text(row, {}, 'title', False)
             intl_records.append(ActivityInfo(ident, names['zh'] or str(ident), names,
-                details=project_details(row, lambda path: _image(path, identity_intl['releaseId']),
-                    lambda value:attribute_url(other.get('ui-marks',{}),value,identity_intl['releaseId'],'intl')),
-                event_type_id=_integer(row['eventType']) if row.get('eventType') is not None else None,
-                ranking_modes=tuple(label for field,label in (('rankingDisabled','活动排名'),
-                    ('musicRankingDisabled','挑战歌曲单曲榜'),('totalMusicRankingDisabled','挑战歌曲总榜')) if row.get(field) is False),
+                **_event_details('intl', other, identity_intl, row, start, end),
+                image_url=_image(row.get('image'), identity_intl['releaseId']),
                 start_at=start, end_at=end, release=identity_intl['releaseId'],
                 source_id=identity_intl['sourceId'], fetched_at=fetched_at))
         calendars['intl'] = ActivityCalendar(tuple(intl_records), identity_intl['releaseId'],

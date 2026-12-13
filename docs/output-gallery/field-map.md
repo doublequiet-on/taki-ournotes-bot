@@ -22,6 +22,6 @@
 |趋势|HistoryView.points[].time_ms/scores/source_ms、warning/断线|排名1/2/3/10/100；整数分数与真实时间轴|0/1点不制造曲线；缺口保留；曲间纵轴独立|
 |排名表|request.ranks/mode、BoardSnapshot.scores/player_ids/player_names|附近/区间/离散/单名，同一行身份与分数|缺榜/身份明确；长ID/名/分数按现有测量分页|
 |榜线来源|fetched_ms/server_ms/received_ms/status/warnings|源采集/源时间/本地接收/延迟，时间ms|生成时间不代替刷新时间；警告换行|
-|彩蛋|包内JPEG|直接字节输出，无字段布局|缺文件文字回退|
+|彩蛋|包内 PNG|直接字节输出，无字段布局|缺文件文字回退|
 
 新增字段尚未批准。草图注明名称、可靠来源、适用模板及优先级；来源无法确认保持待定。单图容量、@、缓存与优化后续讨论。

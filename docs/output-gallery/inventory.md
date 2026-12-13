@@ -15,7 +15,7 @@
 |snap-art|查支援卡面 ID|card_visuals.art|匹配缓存原比例；缺图文字|
 |cutoff-trend|查榜线无排名；result.cutoff|qq._render_prepared → render_cutoff → cutoff_trends.render_trends|三曲/单曲/双曲、0/1点、缺口/重叠/混合缺数据、四服时间|
 |cutoff-ranks|查榜线带排名；result.cutoff|render_cutoff → _tables|附近50/100、区间/离散/单名、单/三曲1–100所有页、长ID/用户名/大整数|
-|easter-947|完整单命令查卡947，普通查询前拦截|qq._easter_egg_reply → assets/card-947.jpg|原JPEG；缺文件文字回退，非游戏卡图|
+|easter-947|完整单命令查卡947，普通查询前拦截|qq._easter_egg_reply → assets/card-947.png|原始 PNG，缺文件时回退文字，独立于游戏卡图|
 
 一般路径：_prepare_reply → resolve_command / AIQueryParser.answer_with_plan → _render_prepared → _image_from_result。续查：_prepare_followup → execute_followup → _render_prepared。榜线返回有序CutoffPage，经_expand_replies核算整批预算；画廊保留全部渲染页，另演示预算文字终态。
 

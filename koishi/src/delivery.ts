@@ -4,12 +4,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { QQBot } from '@satorijs/adapter-qq'
 import type { Inbound } from './ingress'
 import { imageShape, MaterialAborted, type ImageMaterials, type MaterialLease } from './materials'
-import { outputLimits } from './wire'
+import { outputLimits, privateImageBytes, type ImageBox } from './wire'
 
 export type QQInternal = Pick<QQBot['internal'], 'sendFileGuild' | 'sendFilePrivate' | 'sendMessage' | 'sendPrivateMessage'>
 export type Part =
   | { kind: 'text'; text: string }
-  | { kind: 'image'; bytes: Uint8Array; caption: string }
+  | { kind: 'image'; bytes: Uint8Array; caption: string; box?: ImageBox }
 export type Outcome = { status: 'success' | 'failure' | 'uncertain' | 'aborted' | 'upload_failed'; reason?: string; messageId?: string }
 export interface Attempt {
   requestId: string; deliveryId: string; partId: string; attemptId: string; gatewayEpoch: string
@@ -18,6 +18,7 @@ export interface DeliveryEvents {
   intent(attempt: Attempt): Promise<'granted' | 'existing' | 'denied'>
   acknowledge(attempt: Attempt, result: Outcome): Promise<void>
   current?(): boolean
+  unpublishedGrant?(): boolean
   observe?(span: { request_id: string; delivery_id: string; kind: 'upload' | 'send' | 'receipt_submit';
     position: number; attempt: string | null; duration_ms: number; outcome:'ok'|'error'|'unknown' }): void
 }
@@ -39,8 +40,15 @@ export function classifyReceipt(value: unknown): Outcome {
   if (typeof data?.id === 'string' && data.id.trim()) return { status: 'success', messageId: data.id }
   return { status: 'uncertain', reason: 'missing_receipt' }
 }
+function imageMarkdown(material: MaterialLease, box?: ImageBox): string {
+  const { width, height, url } = material
+  const scale = box ? Math.min(1, box[0] / width, box[1] / height) : 1
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale))
+  return `![查询结果 #${w}px #${h}px](${url})`
+}
+
 function fingerprint(part: Part): string {
-  return createHash('sha256').update(JSON.stringify([part.kind, part.kind === 'text' ? part.text : part.caption]))
+  return createHash('sha256').update(JSON.stringify([part.kind, part.kind === 'text' ? part.text : [part.caption, part.box]]))
     .update(part.kind === 'image' ? part.bytes : '').digest('hex')
 }
 
@@ -96,6 +104,7 @@ export class QQDelivery {
     if (!partId || !Number.isInteger(index) || index < 0) return Promise.reject(new Error('invalid part identity'))
     if ([...this.content(part)].length > this.limits.maxTextChars || (part.kind === 'image'
       ? !part.bytes.length || part.bytes.length > this.limits.maxImageBytes
+        || (this.inbound.kind !== 'group' && part.bytes.length > privateImageBytes)
       : !part.text)) {
       return Promise.resolve({ status: part.kind === 'image' ? 'upload_failed' : 'aborted', reason: 'part_size' })
     }
@@ -110,7 +119,7 @@ export class QQDelivery {
     }
     if (this.parts.size >= this.limits.maxSends * 2) return Promise.resolve({ status: 'aborted', reason: 'part_capacity' })
     // Capture bytes now; queued callers cannot alter the payload after its digest.
-    const captured: Part = part.kind === 'image' ? { ...part, bytes: Uint8Array.from(part.bytes) } : { ...part }
+    const captured: Part = part.kind === 'image' ? { ...part, bytes: Uint8Array.from(part.bytes), box: part.box && [...part.box] } : { ...part }
     const promise = this.tail.then(() => this.send(partId, index, captured)).then(result => {
       // No upload/intent/send occurred: a caller may retry after the prerequisite ACK.
       if (result.reason === 'previous_part_unresolved' || result.reason === 'out_of_order') this.parts.delete(partId)
@@ -166,7 +175,7 @@ export class QQDelivery {
       try {
         if (this.inbound.kind === 'group') {
           if (!this.materials) throw Error('material store unavailable')
-          material = await this.materials.acquire(part.bytes,{signal:this.materialWait.signal,
+          material = await this.materials.acquire(part.bytes,{signal:this.materialWait.signal,current:this.events.unpublishedGrant,
             deadline:this.inbound.timestampMs+this.limits.replyWindowMs})
         } else {
         const payload = { file_type: 1, srv_send_msg: false, file_data: Buffer.from(part.bytes).toString('base64') }
@@ -185,7 +194,7 @@ export class QQDelivery {
     }
     if (!this.valid()) return { status: 'aborted', reason: 'inactive_or_expired' }
     const markdown = this.inbound.kind === 'group'
-    const body = material ? `![查询结果 #${material.width}px #${material.height}px](${material.url})` + (this.mentionSender ? `\n<qqbot-at-user id="${this.inbound.userId}" />` : '')
+    const body = material ? imageMarkdown(material, part.kind === 'image' ? part.box : undefined) + (this.mentionSender ? `\n<qqbot-at-user id="${this.inbound.userId}" />` : '')
       + (part.kind === 'image' && part.caption ? '\n' + this.content(part) : '') : this.content(part)
     if ([...body].length > this.limits.maxTextChars) return { status: 'upload_failed', reason: 'material_caption_size' }
     const attempt: Attempt = { requestId: this.inbound.requestId, deliveryId: this.deliveryId, partId,

@@ -1,9 +1,9 @@
 # L3
-# Input: Captured activity, gacha and character facts prepared by query modules.
+# Input: Captured activity, gacha, character and ranking facts prepared by query modules.
 # Output: Pure immutable views shared by complete text and image replies.
 # Pos: Query / Contracts; no source, rendering or platform dependencies.
 # Effects: None.
-"""Small display contract for the three information queries."""
+"""Captured text, tables and time series for information replies."""
 from dataclasses import dataclass
 from typing import Literal
 
@@ -16,6 +16,24 @@ class InfoSchedule:
     end: str
     zone: str = '日本时间 UTC+9'
     stale: bool = False
+    end_reminder: str = ''
+
+
+@dataclass(frozen=True)
+class RankingLine:
+    label: str
+    points: tuple[tuple[int, int, bool], ...]  # Time in ms, score, break before.
+    highlight: bool = False
+
+
+@dataclass(frozen=True)
+class RankingPlot:
+    title: str
+    region: str
+    lines: tuple[RankingLine, ...]
+    start_ms: int | None
+    end_ms: int | None
+    elapsed: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,6 +58,11 @@ class InfoRow:
     reference: tuple[int, int] | None = None
     position: int | None = None
     point_state: str | None = None
+    song_id: int | None = None
+    bonus_refs: tuple[tuple[int, int], ...] = ()
+    prize_rate: float | None = None
+    plot: RankingPlot | None = None
+    highlight: bool = False
 
 
 @dataclass(frozen=True)

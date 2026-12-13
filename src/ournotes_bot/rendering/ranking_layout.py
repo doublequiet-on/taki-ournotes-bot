@@ -1,15 +1,16 @@
 # L3
 # Input: Captured ranking answer, source-scoped card catalogue and validated artwork.
 # Output: Readable complete rank/trend parts with real score history and card markers.
-# Pos: Rendering / Song rankings; approved overview and range geometry.
+# Pos: Rendering / Activity rankings and shared time-series drawing.
 # Effects: Pillow rendering; no ranking/history queries or platform operations.
 from dataclasses import replace
-from datetime import datetime, timezone
-import math
-from .haneoka_theme import Canvas,MUTED,ACCENT,SOFT,SURFACE,lines,font,icon,prepare_assets
+from datetime import datetime
+from ..domain.regions import REGIONS
+from .haneoka_theme import Canvas, MUTED, ACCENT, SOFT, SURFACE, lines, font, prepare_assets
 from .catalog_layout import card_face, card_level as level
 from .readable_pages import render_parts
-from .cutoff_trends import segments,coordinates,COLORS
+from .image_output import ImageBudgetError
+from .cutoff_trends import coordinates, COLORS
 from .event_cutoff_visuals import CutoffPage
 
 
@@ -24,7 +25,11 @@ def position_detail(board, position):
 
 
 def quality_notes(answer, board):
-    stamp=lambda value: datetime.fromtimestamp(value/1000,timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC') if value is not None else '未知'
+    region = REGIONS[answer.event.server]
+    def stamp(value):
+        if value is None:
+            return '未知'
+        return datetime.fromtimestamp(value / 1000, region.tz).strftime('%Y-%m-%d %H:%M:%S ') + region.zone_label
     notes=[f'{board.song.title} · 服务 {board.source} · 提供者 {board.provider or "未声明"} · 游戏区 {board.game_region or "未知"}',
            '新鲜度：'+{'fresh':'新鲜','stale':'旧快照','unknown':'未知'}.get(board.freshness,'未知')+f' · 质量：{board.quality}',
            '来源观测：'+stamp(board.observed_ms)+' · 来源获取：'+stamp(board.fetched_ms),
@@ -38,335 +43,274 @@ def quality_notes(answer, board):
 
 def captured_text(answer):
     """Full fallback uses the identical captured boards, even without an image."""
-    if answer.event is None or not answer.boards or answer.request.numeric_only:return answer.text
+    if answer.event is None or answer.message or answer.request.numeric_only:
+        return answer.text
+    boards = ((answer.total,) if answer.total else ()) + answer.boards
+    if not boards:
+        return answer.text
     notes=['Tn 按响应位置；显示名次可并列或跳号。Top100 最多100行，边界并列未保证收齐。']
+    if not answer.trend:
+        for board in boards:
+            title = '综合分数榜' if board is answer.total else answer.song_label(board)
+            notes.append(title + ' · ' + ' '.join(answer.metrics_text(board)))
     for board in answer.boards:
         notes.extend(quality_notes(answer,board))
         notes.extend(f'位置 T{position} · '+position_detail(board,position) for position in answer.ranks)
     return answer.text+'\n'+'\n'.join(notes)
 
 
-def rank_marker(c,rank,x,y,size,color=ACCENT):
-    c.text(x,y,f'T{rank}',30 if size<70 else 40,color,align='center')
-
-
-def chart_ranks(answer):
-    values=answer.history_ranks or answer.ranks
-    return tuple(dict.fromkeys(values[round(i*(len(values)-1)/4)] for i in range(5)))
-
-
-def chart(c,answer,board,box,display_time,heading=True):
-    x,y,w,h=box;view=answer.history_for(board)
-    if heading:c.text(x,y+22,'分数走势',38 if w>1500 else 26,bold=True)
-    c.text(x+w,y+(22 if heading else 53),'分数（百万）',32 if w>1500 else 24,MUTED,align='right')
-    values=[v for p in view.points for v in p.scores if v is not None]
+def draw_plot(c, plot, box):
+    x, y, width, height = box
+    c.text(x, y+22, plot.title, 29, bold=True)
+    values = [p for curve in plot.lines for p in curve.points]
     if not values:
-        message=lines('无可绘制有效观测',w-24,26)
-        c.paragraph(x+12,y+max(72,(h-len(message)*36)/2),'无可绘制有效观测',w-24,26,36,color=MUTED)
         return
-    first,last=view.points[0].time_ms,view.points[-1].time_ms
-    archive = tuple(point for point in view.points if point.source == 'haneoka_archive')
-    if archive:
-        first = min(first, board.song.effective_start_ms or answer.event.start_ms or first)
-        view = replace(view, points=tuple(point for point in view.points if point.source != 'haneoka_archive'))
-        legend_y = y + (22 if w > 1500 and heading else 53)
-        legend_x = x + (w / 2 if w > 1500 else 8)
-        c.draw.ellipse((legend_x - 7, legend_y - 7, legend_x + 7, legend_y + 7), outline=MUTED, width=3)
-        c.text(legend_x + 17, legend_y, 'Haneoka 补录', 30 if w > 1500 else 24, MUTED)
-    low,high=min(values),max(values);pad=max(1,(high-low)//8);low=max(0,low-pad);high+=pad
-    precision=min(6,max(2,math.ceil(-math.log10(max(1,high-low)/1000000))+1))
-    ticks=[low+(high-low)*i//3 for i in range(4)]
-    labels=[f'{value/1000000:.{precision}f}' for value in ticks]
-    tick_size=34 if w>1500 else 24
-    gutter=math.ceil(max(font(tick_size,False,True).getlength(label) for label in labels))+24
-    plot=(x+gutter,y+(58 if w>1500 else 76),w-gutter-10,h-(158 if w>1500 else 204));bounds=(first,last,low,high)
-    for value,label in zip(ticks,labels):
-        py=plot[1]+plot[3]-(value-low)*plot[3]//max(1,high-low)
-        c.line(plot[0],py,plot[0]+plot[2],color='#e5e0e9');c.text(plot[0]-18,py,label,tick_size,MUTED,align='right')
-    for i,rank in enumerate(chart_ranks(answer)):
-        color=COLORS[i%len(COLORS)]
-        for point in archive:
-            if point.scores[i] is not None:
-                px, py = coordinates(point.time_ms, point.scores[i], bounds, plot)
-                radius = 6 if w > 1500 else 4
-                c.draw.ellipse((px-radius,py-radius,px+radius,py+radius),outline=color,width=2)
-        if not view.points or i>=len(view.points[0].scores):continue
-        for group in segments(view,i):
-            pts=[coordinates(t,s,bounds,plot) for t,s in group]
-            if len(pts)>1:c.draw.line(pts,fill=color,width=5 if w>1500 else 3)
-            if pts:
-                px,py=pts[-1];c.draw.ellipse((px-3,py-3,px+3,py+3),fill=color)
-    for stamp,px,align in ((first,plot[0],'left'),((first+last)//2,plot[0]+plot[2]/2,'center'),(last,plot[0]+plot[2],'right')):
-        label=display_time(stamp,answer.event.server)
-        c.text(px,y+h-77,label[5:10],34 if w>1500 else 22,MUTED,align=align)
-        c.text(px,y+h-48,label[11:16],32 if w>1500 else 22,MUTED,align=align)
-    if len(view.points)==1:c.text(x,y+h-12,'仅 1 个历史点，尚未形成曲线',22,MUTED)
-    elif any(len([v for v in p.scores if v is not None]) != len(set(v for v in p.scores if v is not None)) for p in view.points):
-        c.text(x,y+h-12,'同分观测的曲线可能重合',22,MUTED)
+    first = plot.start_ms if plot.start_ms is not None else min(p[0] for p in values)
+    last = plot.end_ms if plot.end_ms is not None else max(p[0] for p in values)
+    low, high = min(p[1] for p in values), max(p[1] for p in values)
+    pad = max(1, (high-low)//8)
+    low, high = max(0, low-pad), high+pad
+    gutter = int(font(24, False, True).getlength(str(high))) + 24
+    label_width = min(width//3, max(int(font(24).getlength(line.label)) + 24 for line in plot.lines))
+    area = (x+gutter, y+64, width-gutter-label_width-22, height-128)
+    bounds = first, last, low, high
+    for tick in dict.fromkeys(low+(high-low)*i//3 for i in range(4)):
+        px, py = coordinates(first, tick, bounds, area)
+        c.line(px, py, px+area[2], '#e5e0e9')
+        c.text(px-12, py, str(tick), 24, MUTED, align='right')
+    ends = []
+    for i, curve in enumerate(plot.lines):
+        color = COLORS[i % len(COLORS)]
+        prev = None
+        for t, score, broken in curve.points:
+            point = coordinates(t, score, bounds, area)
+            if prev is not None and not broken:
+                c.draw.line((prev, point), fill=color, width=6 if curve.highlight else 3)
+            px, py = point
+            c.draw.ellipse((px-3, py-3, px+3, py+3), fill=color)
+            prev = point
+        if prev:
+            ends.append((prev[1], i, prev[0], color))
+    top = area[1]
+    for index, (py, i, px, color) in enumerate(sorted(ends)):
+        curve = plot.lines[i]
+        ty = min(max(top, py), area[1]+area[3]-32*(len(ends)-index-1))
+        tx = min(x+width-label_width, px+18)
+        if ty != py:
+            c.draw.line((px, py, tx-4, ty), fill=color, width=1)
+        label = lines(curve.label, label_width, 24, curve.highlight)
+        text = label[0] if len(label) == 1 else label[0][:-1] + '…'
+        c.text(tx, ty, text, 24, color, curve.highlight)
+        top = ty+32
+    for stamp, px, align in ((first, area[0], 'left'), (last, area[0]+area[2], 'right')):
+        if plot.elapsed:
+            label = f'+{stamp//3600000}小时{stamp//60000%60}分'
+        else:
+            label = datetime.fromtimestamp(stamp/1000, REGIONS[plot.region].tz).strftime('%m-%d %H:%M')
+        c.text(px, y+height-28, label, 24, MUTED, align=align)
 
 
-def render(answer,*,assets,load,display_time,server_label,timezone_label,catalogs=({},{}),bonus_marks=(),song_bands=None):
-    if answer.event is None or answer.message or answer.request.numeric_only or not (answer.boards or answer.total):return ()
-    total_pages=()
-    if answer.total is not None:
-        from .total_rankings import render_total
-        total_pages=render_total(replace(answer,boards=()),assets,catalogs=catalogs,load=load)
-        if not answer.boards:return total_pages
-        answer=replace(answer,total=None,total_status='综合榜单独展示。')
-    trend=answer.request.mode=='trend';boards=answer.boards;historical=answer.historical
-    width=2600 if trend else (1080 if len(boards)==1 else 1800)
-    member,support=catalogs;cache={};song_bands=song_bands or {}
-    def song_title(board):return board.song.title if answer.event.challenge_order_verified else answer.song_label(board)
-    def art(url,size):
-        if not url:return None
-        key=(url,size)
-        if key not in cache:cache[key]=load(url,size)
-        return cache[key]
-    header_offset=max(0,146+len(lines('/'+answer.request.command_label(),width-108,24))*34-170)
-    event=answer.event;title=lines(event.title,width-1010 if trend else (760 if width==1800 else width-580),64 if trend else 42,True)
-    banner_width,banner_height=(840,360) if trend else (420,180)
-    text_x=108+banner_width
-    period=(display_time(event.start_ms,event.server)[5:16]+' — '+display_time(event.end_ms,event.server)[5:16]
-            if event.start_ms is not None and event.end_ms is not None else '活动时间未记录')+('\n' if width==1080 else '  ')+'('+timezone_label+')'
-    period_top=182+header_offset+len(title)*(78 if trend else 58)+(76 if trend else 58)
-    period_height=len(lines(period,width-text_x-54,42 if trend else 30))*(54 if trend else 38)
-    bonus_top=period_top+period_height+46
-    bonus_rows=1 if width-text_x-54>=570 else len(bonus_marks)
-    head=max((632 if trend else 368)+header_offset,bonus_top+bonus_rows*78+40)
-    if not trend and width==1800:head=max(368+header_offset,period_top+period_height+28)
-    if not trend and width==1080:head=max(480+header_offset,182+len(title)*58+260)
-    event_head=head
-    footer=[' · '.join((b.song.title,b.status,display_time(b.fetched_ms,event.server)+' '+timezone_label)) for b in boards]
-    footer += [n for b in boards for n in b.notes]+list(event.notes)
-    footer += [*answer.ranking_notes]
-    footer += [note for board in boards for note in quality_notes(answer,board)]
-    footer += ['Tn 按响应位置；显示名次可并列/跳号。Top100 最多100行，边界并列未保证收齐。']
-    footer += [answer.history_for(b).warning for b in boards if answer.history_for(b).warning]
-    if any(b.score(r) is not None and b.score(r)>answer.score_display_limit for b in boards for r in answer.ranks):
-        footer.append('* 表示当前异常分数，完整原值和来源排名保留。')
-    footer=list(dict.fromkeys(footer))
-    footer += [answer.source_label+' · 挑战歌曲 Top 100 · 非确认终榜']
-    footlines=tuple(l for v in footer for l in lines(v,width-108,24));footheight=len(footlines)*32+38
-    def score_text(board,rank):
-        value=board.score(rank)
-        return '暂无数据' if value is None else f'{value:,}'+('*' if value>answer.score_display_limit else '')
-    def trend_name_width(board,rank):
-        return min(450,max(90,1030-(148 if historical else 274)-24-font(50,True,True).getlength(score_text(board,rank))))
-    def player_info(board,rank):
-        detail=board.player_detail(rank) or {};exp=detail.get('rankExp')
-        table=next(iter(member.values())).catalog.get('player_levels',[]) if member else ()
-        ranks=[r['rank'] for r in table if type(exp) is int and r['exp']<=exp]
-        values=([f'等级 {max(ranks)}'] if ranks else [])
-        if detail.get('totalPower') is not None:values.append(f'综合力 {detail["totalPower"]:,}')
-        return ' · '.join(values)
-    def player_info_lines(board,rank,max_width):
-        info=player_info(board,rank)
-        if not info:return ()
-        values=info.split(' · ')
-        if len(values)>1 and font(22).getlength(info)>max_width:
-            return tuple(line for value in values for line in lines(value,max_width,22))
-        return tuple(lines(info,max_width,22))
-    def avatar(c,board,rank,x,y,size):
-        detail=board.player_detail(rank) or {};card=member.get(detail.get('favoriteMemberCardId'))
-        if card:
-            card_face(c,card,x,y,size,size,art,
-                      level=level(card,detail.get('favoriteMemberExp'),detail.get('favoriteMemberAwakeCount')),
-                      rank=detail.get('favoriteMemberRank'),growth=True)
-        else:c.box((x,y,x+size,y+size));c.text(x+size/2,y+size/2,'?',28,MUTED,align='center')
-    def header(c):
-        c.header('歌曲榜线总览' if trend else '歌曲榜线','/'+answer.request.command_label())
-        bw,bh=(840,360) if trend else (420,180)
-        c.paste(assets.get(event.banner),54,160+header_offset,bw,bh,False,radius=16)
-        tx=54+bw+54;ty=182+header_offset
-        for line in title:c.text(tx,ty+24,line,64 if trend else 42,bold=True);ty+=78 if trend else 58
-        c.text(tx,ty+24,f'{server_label} · 活动 {event.event_id}',44 if trend else 30,ACCENT);ty+=76 if trend else 58
-        c.paragraph(tx,ty,period,width-tx-54,42 if trend else 30,54 if trend else 38,color=MUTED)
-        bx=tx if trend else 54 if width<1800 else 1350;by=max(466+header_offset,182+header_offset+len(title)*78+76+period_height+46) if trend else 204+header_offset if width==1800 else event_head-78
-        for label,url in bonus_marks:
-            c.text(bx,by,label,44 if trend else 36,MUTED)
-            bw=(102 if trend else 64) if label=='加成属性' else (420 if trend else 300 if width==1080 else 210)
-            bh=114 if trend else 72;c.paste(art(url,(bw,bh)),round(bx+(210 if trend else 180)),round(by-bh/2),bw,bh,True,trim=True)
-            if not trend and width==1800:by+=86
-            elif trend and bonus_rows>1:by+=86
-            else:bx+=380 if trend else 310
-        c.line(54,event_head-(12 if width==1800 else 48),width-54)
-        for i,rank in enumerate(chart_ranks(answer) if trend else ()):
-            x=1690+i*170;c.draw.line((x,head-20,x+35,head-20),fill=COLORS[i%5],width=4);c.text(x+44,head-20,f'T{rank}',34,MUTED)
-    blocks=[]
-    if trend:
-        for board in boards:
-            th=max(148,len(lines(song_title(board),width-270,54,True))*64+76)
-            blocks.append(('song',th,board))
-            for rank in answer.ranks:
-                name=lines(answer.name_label(board,rank),trend_name_width(board,rank),42,True)
-                identity=lines('ID '+answer.id_label(board,rank),650,32)
-                meta=lines(position_detail(board,rank),850,24)
-                blocks.append(('rank',max(156,24+len(name)*50+len(identity)*38)+len(meta)*34, (board,rank)))
-            blocks.append(('chart',780 if answer.history_for(board).points else 180,board))
-    else:
-        cw=(width-200)/len(boards)
-        title_heights={b.song.music_id:len(lines(song_title(b),int(cw)-110,30,True))*40 for b in boards}
-        columns=max(max(title_heights.values())+(122 if historical else 60),188 if historical else 126)
-        def name_width(board,rank):
-            score_width=font(42 if width==1080 else 32,True,True).getlength(score_text(board,rank))
-            return max(90,int(cw)-(40 if historical else 166 if width==1080 else 144)-int(score_width))
-        def row_height(board,rank):
-            name_size = 36 if width==1080 else 28
-            id_size = 28 if width==1080 else 24
-            height = (8 if width==1080 and not historical else 14)
-            height += len(lines(answer.name_label(board,rank),name_width(board,rank),name_size,True))*40
-            height += len(lines('ID '+answer.id_label(board,rank),int(cw)-124,id_size))*32
-            info = player_info(board,rank) if not historical else ''
-            if info:
-                height += 40 if width==1080 else len(player_info_lines(board,rank,int(cw)-124))*30
-            return height+12
-        for rank in answer.ranks:
-            rh=72 if historical and not any(answer.has_players(b) for b in boards) else max(max(row_height(b,rank) for b in boards),112)
-            rh+=max(len(lines(position_detail(b,rank),int(cw)-40,22)) for b in boards)*32
-            blocks.append(('table',rh,rank))
-        head += columns + 88
-    def paint(start,stop,height):
-        c=Canvas(width,height);header(c);y=head
-        if not trend:
-            for i,b in enumerate(boards):
-                x=156+i*cw
-                if width!=1080:c.box((x-8,event_head-8,x+cw-18,head-74),'white',18)
-                c.paste(assets.get(b.song.jacket),round(x),event_head+8,72,72,radius=10)
-                c.paragraph(x+86,event_head+8,song_title(b),int(cw)-110,30,40,bold=True)
-                band=song_bands.get(str(b.song.music_id),'')
-                if band:c.text(x+86,event_head+title_heights[b.song.music_id]+32,band,26,MUTED)
-                if historical:
-                    c.text(x+8,event_head+title_heights[b.song.music_id]+66,'最近一次有效观测',24,ACCENT)
-                    c.text(x+8,event_head+title_heights[b.song.music_id]+98,
-                           display_time(b.fetched_ms,event.server),24,MUTED)
-            c.text(100,head-18,'位置',26,MUTED,align='center')
-            for i in range(len(boards)):
-                if answer.has_players(boards[i]):c.text(156+i*cw,head-18,'玩家',26,MUTED)
-                c.text(156+(i+1)*cw-24,head-18,'分数',26,MUTED,align='right')
-        elif start and blocks[start][0] not in ('song',):
-            board=blocks[start][2][0] if blocks[start][0]=='rank' else blocks[start][2]
-            c.text(54,head-20,answer.song_label(board)+'（续）',26,MUTED)
-        for kind,bh,data in blocks[start:stop]:
-            if kind=='song':
-                c.box((54,y,width-54,y+bh-14),SURFACE,16);c.paste(assets.get(data.song.jacket),66,y+8,112,112,radius=12)
-                c.paragraph(206,y+6,song_title(data),width-270,54,64,bold=True)
-                band=song_bands.get(str(data.song.music_id),'')
-                if band:c.text(206,y+92+max(0,len(lines(song_title(data),width-270,54,True))-1)*64,band,38,MUTED)
-            elif kind=='chart':chart(c,answer,data,(148,y,width-216,bh-24),display_time)
-            elif kind=='rank':
-                board,rank=data;detail=board.player_detail(rank) or {};color=COLORS[answer.ranks.index(rank)%5]
-                meta=lines(position_detail(board,rank),850,24)
-                for n,line in enumerate(meta):c.text(148,y+bh-len(meta)*34+n*34+16,line,24,MUTED)
-                if historical:
-                    if answer.has_players(board):
-                        c.paragraph(148,y+23,answer.name_label(board,rank),trend_name_width(board,rank),42,50,bold=True)
-                        c.paragraph(148,y+23+len(lines(answer.name_label(board,rank),trend_name_width(board,rank),42,True))*50,'ID '+answer.id_label(board,rank),650,32,38,color=MUTED)
-                    c.text(94,y+48,f'T{rank}',32,color,align='center')
-                    c.text(1030,y+48,score_text(board,rank),50,bold=True,align='right')
-                    c.text(1120,y+48,'观测 '+display_time(board.fetched_ms,event.server),32,MUTED)
-                    y+=bh
-                    continue
-                c.draw.line((40,y+18,40,y+bh-18),fill=color,width=5);rank_marker(c,rank,94,y+78,72,color)
-                avatar(c,board,rank,148,y+28,96)
-                c.paragraph(274,y+23,answer.name_label(board,rank),trend_name_width(board,rank),42,50,bold=True)
-                c.paragraph(274,y+23+len(lines(answer.name_label(board,rank),trend_name_width(board,rank),42,True))*50,'ID '+answer.id_label(board,rank),650,32,38,color=MUTED)
-                c.text(1030,y+48,score_text(board,rank),50,bold=True,align='right')
-                if player_info(board,rank):c.text(1030,y+103,player_info(board,rank),32,MUTED,align='right')
-                for i,slot in enumerate(detail.get('cards',[])):
-                    mc=member.get(slot.get('memberCardId'));sc=support.get(slot.get('supportCardId'))
-                    if mc:card_face(c,mc,1070+i*100,y+20,90,120,art,level=level(mc,slot.get('memberExp'),slot.get('memberAwakeCount')),rank=slot.get('memberRank'),growth=True)
-                    if sc:card_face(c,sc,1604+i*188,y+31,176,99,art,level=level(sc,slot.get('supportExp'),slot.get('supportRank')),rank=slot.get('supportRank'))
-                if not detail.get('cards'):c.text(1070,y+74,'卡组未获取',28,MUTED)
-            else:
-                rank=data
-                if rank!=answer.request.target_rank and answer.ranks.index(rank)%2==0:c.box((48,y,width-48,y+bh),'#f7f4f9',0)
-                if rank==answer.request.target_rank:c.box((48,y,width-48,y+bh),SOFT,8)
-                if historical:c.text(100,y+34,f'T{rank}',26,ACCENT,align='center')
-                else:rank_marker(c,rank,100,y+42,64)
-                for i,b in enumerate(boards):
-                    meta=lines(position_detail(b,rank),int(cw)-40,22)
-                    for n,line in enumerate(meta):c.text(156+i*cw,y+bh-len(meta)*32+n*32+16,line,22,MUTED)
-                    if historical:
-                        if answer.has_players(b):
-                            tx=156+i*cw
-                            ty=c.paragraph(tx,y+14,answer.name_label(b,rank),name_width(b,rank),36 if width==1080 else 28,40,bold=True)
-                            c.paragraph(tx,ty,'ID '+answer.id_label(b,rank),int(cw)-40,28 if width==1080 else 24,32,color=MUTED)
-                        c.text(156+(i+1)*cw-24,y+34,score_text(b,rank),42 if width==1080 else 32,bold=True,align='right')
-                        continue
-                    x=156+i*cw;avatar(c,b,rank,round(x),y+14,84 if width==1080 else 76)
-                    ty=c.paragraph(x+(118 if width==1080 else 92),y+(8 if width==1080 else 14),answer.name_label(b,rank),name_width(b,rank),36 if width==1080 else 28,40,bold=True)
-                    ty=c.paragraph(x+(118 if width==1080 else 92),ty,'ID '+answer.id_label(b,rank),int(cw)-124,28 if width==1080 else 24,32,color=MUTED)
-                    info=player_info(b,rank)
-                    if info:
-                        if width==1080:
-                            left_info,*right_info=info.split(' · ',1)
-                            c.text(x+118,ty+16,left_info,26,MUTED)
-                            if right_info:c.text(x+cw-24,ty+16,right_info[0],28,MUTED,align='right')
-                        else:
-                            for line in player_info_lines(b,rank,int(cw)-124):
-                                ty=c.paragraph(x+92,ty,line,int(cw)-124,22,30,color=MUTED)
-                    c.text(x+cw-24,y+(28 if width==1080 else 34),score_text(b,rank),42 if width==1080 else 32,bold=True,align='right')
-                c.line(54,y+bh,width-54,'#e5e0e9')
-            y+=bh
-        c.line(54,y+10,width-54)
-        for i,line in enumerate(footlines):c.text(54,y+34+i*32,line,24,MUTED)
-        return c.image
-    requests=set();badges=set() if historical else {'ImageRanking1st.png','ImageRanking2ng.png','ImageRanking3rd.png'}
-    def request_card(card,w,h):
-        requests.add((card.full_url if w<h else card.thumbnail_url,(w,h)))
-        attr=card.catalog.get('attribute_icon')
-        if attr:
-            side=max(18,min(40,w//4));requests.add((attr,(side,side)))
+def render(answer, *, assets, load, display_time, server_label, timezone_label, catalogs=({}, {}),
+           bonus_marks=(), song_bands=None):
+    if answer.event is None or answer.message or answer.request.numeric_only or not (answer.boards or answer.total):
+        return ()
+    event = answer.event
+    boards = ((answer.total,) if answer.total is not None else ()) + answer.boards
+    trend = answer.trend
+    parallel = not trend and len(boards) > 1 and len(answer.ranks) > 24
+    columns = len(boards) if parallel else 1
+    width = max(1320, columns * 650 + 84)
+    cw = (width - 84) // columns
+    member, support = catalogs
+    title = lines(event.title, width-456, 42, True)
+    head = 172 + len(title)*54
+    footer = [*answer.ranking_notes, *event.notes]
     for board in boards:
-        for rank in answer.ranks:
-            detail=board.player_detail(rank) or {}
-            favorite=member.get(detail.get('favoriteMemberCardId'))
-            side=96 if trend else 84 if width==1080 else 76
-            if favorite:request_card(favorite,side,side)
-            favorite_rank=detail.get('favoriteMemberRank')
-            if type(favorite_rank) is int and 0<=favorite_rank<=5:
-                badges.add(f'CardRank{favorite_rank}.png')
-            if trend:
-                for slot in detail.get('cards',[]):
-                    mc=member.get(slot.get('memberCardId'));sc=support.get(slot.get('supportCardId'))
-                    if mc:request_card(mc,90,120)
-                    if sc:request_card(sc,176,99)
-            for slot in detail.get('cards',[]):
-                for prefix,key in (('CardRank','memberRank'),('snaplimit_','supportRank')):
-                    value=slot.get(key)
-                    if type(value) is int and 0<=value<=5:badges.add(f'{prefix}{value}.png')
-    for label,url in bonus_marks:
-        bw=(102 if trend else 64) if label=='加成属性' else (420 if trend else 300 if width==1080 else 210)
-        requests.add((url,(bw,114 if trend else 72)))
-    try:
-        cache.update(prepare_assets(requests,load,badges))
-        groups=[i for i,b in enumerate(blocks) if b[0]=='song']+[len(blocks)] if trend else []
-        from .image_output import MAX_IMAGE_EDGE,MAX_IMAGE_PIXELS
+        footer.extend(board.notes)
         if trend:
-            # Recover vertical space from plots before splitting complete song groups.
-            # Player rows, card art, text and every history point keep their size/data.
-            excess=max(0,head+footheight+sum(b[1] for b in blocks)-min(MAX_IMAGE_EDGE,MAX_IMAGE_PIXELS//width))
-            plots=[i for i,b in enumerate(blocks) if b[0]=='chart' and b[1]>320]
-            for n,i in enumerate(plots):
-                kind,bh,data=blocks[i];cut=min(bh-320,math.ceil(excess/(len(plots)-n)))
-                blocks[i]=(kind,bh-cut,data);excess-=cut
-        sizes=tuple(sum(b[1] for b in blocks[a:z]) for a,z in zip(groups,groups[1:]))
-        if sizes and max(sizes)+head+footheight<=min(MAX_IMAGE_EDGE,MAX_IMAGE_PIXELS//width):
-            parts=render_parts(sizes,width,head+footheight,lambda a,z,h:paint(groups[a],groups[z],h))
-            return total_pages + tuple(CutoffPage(part.image, captured_text(replace(
-                answer, boards=boards[part.start:part.stop]))) for part in parts)
-        parts=render_parts(tuple(b[1] for b in blocks),width,head+footheight,paint)
-        pages = []
-        for part in parts:
-            selected = blocks[part.start:part.stop]
-            if trend:
-                challenge_ids = {((data[0] if kind == 'rank' else data).song.challenge_id)
-                                 for kind, _, data in selected}
-                page_answer = replace(answer, boards=tuple(b for b in boards if b.song.challenge_id in challenge_ids))
+            history = answer.total_history if board is answer.total else answer.history_for(board)
+            if history.warning:
+                footer.append(history.warning)
+    footer.append('按响应位置展示，实际名次采用来源显示名次，可能并列或跳号。末次观测非确认终榜。')
+    foot = [line for value in dict.fromkeys(footer) for line in lines(value, width-84, 24)]
+    groups = []
+    blocks = []
+    requests = set()
+    cache = {}
+
+    def header(board):
+        total = board is answer.total
+        song = '综合分数榜' if total else answer.song_label(board)
+        if not total and song_bands:
+            song += ' ' + song_bands.get(str(board.song.music_id), '')
+        when = board.fetched_ms if total else board.observed_ms or board.fetched_ms
+        status = board.status + ' · ' + display_time(when, event.server) + ' ' + timezone_label
+        if not total:
+            if 'source_zero' in board.value_states:
+                status += ' · 来源零值含义未确认'
+            if board.freshness == 'stale':
+                status += ' · 旧快照'
+        name = lines(song, cw-130, 30, True)
+        info = lines(status, cw-130, 24)
+        return name, info, '' if total else board.song.jacket
+
+    def request_card(card, w, h):
+        requests.add((card.full_url if w < h else card.thumbnail_url, (w, h)))
+        attr = card.catalog.get('attribute_icon')
+        if attr:
+            side = max(18, min(40, w//4))
+            requests.add((attr, (side, side)))
+
+    def row(board, rank, delta):
+        values = answer.table_cells(board, rank, delta)
+        detail = board.player_detail(rank) or {}
+        card = member.get(detail.get('favoriteMemberCardId')) if not parallel else None
+        if card:
+            request_card(card, 60, 60)
+        deck = []
+        if answer.request.mode == 'trend':
+            for slot in detail.get('cards', ()):
+                for book, prefix, w, h in ((member, 'member', 72, 96), (support, 'support', 144, 81)):
+                    item = book.get(slot.get(prefix+'CardId'))
+                    if item:
+                        request_card(item, w, h)
+                        rank_value = slot.get(prefix+'Rank')
+                        awake = slot.get('memberAwakeCount') if prefix == 'member' else rank_value
+                        deck.append((item, w, h, level(item, slot.get(prefix+'Exp'), awake), rank_value))
+        return values, detail, card, board.player_id(rank), deck
+
+    headers = (('档位', '当前分', '近1小时', '近24小时', '实际名次', '昵称') if trend else
+               ('位置', '实际名次', '昵称', '当前分', answer.gap_label))
+    ratios = (9, 21, 15, 15, 12, 28) if trend else (12, 16, 28, 24, 20)
+    widths = tuple(cw*n//100 for n in ratios)
+    size = 24 if parallel else 28
+    step = size+8
+    name_col = 5 if trend else 2
+
+    def cells(values, card=None):
+        return tuple(lines(v, w-10-(70 if i == name_col and card else 0), size)
+                     for i, (v, w) in enumerate(zip(values, widths)))
+
+    for group in ((boards,) if parallel else ((b,) for b in boards)):
+        groups.append(len(blocks))
+        labels = tuple(header(b) for b in group)
+        bh = max(124, max(len(name)*40+len(info)*34+26 for name, info, _ in labels))
+        blocks.append(('heading', bh, labels, group))
+        blocks.append(('columns', max(map(len, cells(headers)))*step+10, None, group))
+        changes, plots = answer.timeline(group[0]) if trend else ({}, ())
+        for rank in answer.ranks:
+            items = []
+            height = 0
+            for board in group:
+                values, detail, card, ident, deck = row(board, rank, changes)
+                wrapped = cells(values, card)
+                ids = lines('ID '+ident, widths[name_col]-(80 if card else 10), 24) if ident and not parallel else ()
+                h = max(max(map(len, wrapped))*step, len(wrapped[name_col])*step+len(ids)*30, 64 if card else 0)
+                height = max(height, h + (108 if deck else 0))
+                items.append((wrapped, detail, card, ids, deck))
+            blocks.append(('row', height+(4 if parallel else 12), (rank, items), group))
+        for plot in plots:
+            blocks.append(('plot', 430, plot, group))
+
+    def paint(rows, height):
+        c = Canvas(width, height)
+        c.paste(assets.get(event.banner), 42, 30, 340, 146, radius=12)
+        for i, value in enumerate(title):
+            c.text(412, 50+i*54, value, 42, bold=True)
+        y = 50+len(title)*54
+        c.text(412, y, f'{server_label} · 活动 {event.event_id} · {answer.event_status_label}', 30, ACCENT)
+        c.text(412, y+44, f'{display_time(event.start_ms,event.server)} 至 {display_time(event.end_ms,event.server)} {timezone_label}', 26, MUTED)
+        c.text(42, head-26, answer.rank_label, 27, ACCENT, True)
+        y = head
+        for kind, bh, data, group in rows:
+            if kind == 'heading':
+                for j, (name, info, jacket) in enumerate(data):
+                    x = 42+j*cw
+                    c.box((x,y,x+cw-6,y+bh-6), SURFACE, 12)
+                    if group[j] is not answer.total:
+                        c.paste(assets.get(jacket), x+8, y+10, 94, 94, radius=10)
+                    tx = x+(114 if group[j] is not answer.total else 20)
+                    for i, v in enumerate(name):
+                        c.text(tx,y+28+i*40,v,30,bold=True)
+                    for i, v in enumerate(info):
+                        c.text(tx,y+24+len(name)*40+i*34,v,24,MUTED)
+            elif kind == 'plot':
+                draw_plot(c, data, (52,y,width-104,bh))
             else:
-                page_answer = replace(answer, display_ranks=tuple(b[2] for b in selected))
-            pages.append(CutoffPage(part.image, captured_text(page_answer)))
-        return total_pages + tuple(pages)
+                if kind == 'row':
+                    rank, items = data
+                    if rank == answer.request.target_rank:
+                        c.draw.rounded_rectangle((40,y,width-40,y+bh-1), 6, fill=SOFT, outline='#139ca8', width=3)
+                else:
+                    items = [(cells(headers), {}, None, (), ())] * columns
+                for j, (wrapped, detail, card, ids, deck) in enumerate(items):
+                    x = 42+j*cw
+                    for i, (w, cell) in enumerate(zip(widths, wrapped)):
+                        pad = 0
+                        if i == name_col and card:
+                            card_face(c, card, x+4, y+4, 60, 60, lambda url, wh:cache.get((url, wh)),
+                                      level=level(card,detail.get('favoriteMemberExp'),detail.get('favoriteMemberAwakeCount')),
+                                      rank=detail.get('favoriteMemberRank'), growth=True)
+                            pad = 70
+                        tx = x+(w+pad)/2
+                        for index, v in enumerate(cell):
+                            c.text(tx, y+step/2+index*step, v, size, ACCENT if kind=='columns' else '#38334a', align='center')
+                        if i == name_col:
+                            for index, v in enumerate(ids):
+                                c.text(tx, y+len(cell)*step+14+index*30, v, 24, MUTED, align='center')
+                        x += w
+                    tx = 46
+                    for item, w, h, lvl, mastery in deck:
+                        card_face(c, item, tx, y+bh-60-h//2, w, h, lambda url, wh: cache.get((url, wh)),
+                                  level=lvl, rank=mastery, growth=w < h)
+                        tx += w + 8
+                    if j:
+                        c.draw.line((42+j*cw,y,42+j*cw,y+bh), fill='#e5e0e9')
+                c.line(42,y+bh-1,width-42,'#e5e0e9')
+            y += bh
+        for i, value in enumerate(foot):
+            c.text(42,y+26+i*32,value,24,MUTED)
+        return c.image
+
+    try:
+        cache.update(prepare_assets(requests, load, ()))
+        fixed = head + 32*len(foot) + 26
+
+        def whole(start, stop, height):
+            return paint(blocks[groups[start]:groups[stop]], height)
+
+        # Keep each heading, table and plots together. Very long lists may
+        # span images, with their board and column labels repeated.
+        groups.append(len(blocks))
+        heights = tuple(sum(b[1] for b in blocks[start:stop]) for start, stop in zip(groups, groups[1:]))
+        try:
+            parts = render_parts(heights, width, fixed, whole)
+        except ImageBudgetError:
+            if trend:
+                raise
+            parts = None
+        if parts and len(parts) == 1:
+            return (CutoffPage(parts[0].image, captured_text(answer)),)
+
+        def page(part, selected, ranks=()):
+            subset = replace(answer, total=answer.total if any(b is answer.total for b in selected) else None,
+                             boards=tuple(b for b in selected if b is not answer.total), display_ranks=ranks)
+            return CutoffPage(part.image, captured_text(subset))
+
+        if parts:
+            return tuple(page(part, boards[part.start:part.stop]) for part in parts)
+        pages = []
+        for first, last in zip(groups, groups[1:]):
+            labels = blocks[first:first+2]
+            rows = blocks[first+2:last]
+
+            def table(start, stop, height):
+                return paint(labels + rows[start:stop], height)
+
+            chunks = render_parts(tuple(b[1] for b in rows), width, fixed+sum(b[1] for b in labels), table)
+            pages.extend(page(part, labels[0][3], answer.ranks[part.start:part.stop]) for part in chunks)
+        return tuple(pages)
     finally:
         for image in cache.values():
-            if image is not None:image.close()
+            if image is not None:
+                image.close()

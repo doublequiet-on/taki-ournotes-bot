@@ -51,7 +51,7 @@ def main():
     from ournotes_bot.platforms.qq.qq import _prepare_reply
     import hashlib
     reply = _prepare_reply("/查卡 947", None, None)
-    assert hashlib.sha256(reply.image).hexdigest() == "ed23f7f33a54c01b5b636cb312f606662d177cfb3d74cdb459d0b6c1315aa81c"
+    assert hashlib.sha256(reply.image).hexdigest() == "4f0d407c54f31f9ed3c590b221ab7aabd91ea9aee6f739cb8416c7603be8b9bd"
     assert reply.context is None
     distribution = importlib.metadata.distribution("taki-ournotes-bot")
     from ournotes_bot.query.entity_lexicon import _default_alias_file

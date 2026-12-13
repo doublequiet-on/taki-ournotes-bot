@@ -35,6 +35,10 @@
 
 ## 接口契约
 
+群管理的「查询策略」中，群默认服单独保存。网关可选配置 `TAKI_CONSOLE_OWNER_PASSWORD`，用 20 至 256 个字符的独立口令，不能复用管理员密码、QQ 密钥或后端令牌。未配置时禁用群默认服写入。登录时同时输入管理员密码和所有者口令，才可用当前连接调用 `taki/groups/region`。口令不写入草稿。只有持有两份凭据的会话可写，现有站点没有可核实真人或指定账号的用户目录。共用两份口令将无法区分操作者。
+
+`taki/groups/list` 返回 `regions` 和 `region_editable`。单群保存只接收 `group_id`、`region` 和该群的 `revision`。首次版本为 0，区服为 jp、tw、kr、en 或 null（恢复跟随系统）。版本冲突时刷新核对。状态在控制台目录的 `group-regions.v1.sqlite3`，与未公开资料策略分开。旧网关不读此文件。回退时网关与后端应配套切换。
+
 V1 初版的九个 Console RPC 如下。现行方法和会话测试见[本机 WebSocket 探针](../../koishi/scripts/console-rpc-probe.cjs)。
 
 `taki/overview`、`taki/requests/list`、`taki/requests/detail`、`taki/sources`、`taki/notices/list`、`taki/query-metrics`、`taki/groups/list`、`taki/groups/update`、`taki/settings/update`。所有读取和写入要求独立管理员会话及 authority 5；浏览器不获得后端 token。原 `taki/settings` 只返回 `upgrade_required`。
@@ -63,7 +67,21 @@ Python 对应 `/v1/admin/{overview,requests,requests/{id},sources,notices,groups
 
 queries/notifications支持inherit、allow、pause；allow仍受全局范围与平台许可约束。natural_query支持inherit、off、local、model；继承维持既有后端能力，model仍受配置及额度约束。有效规则只有一个入口，供页面、查询接纳和通知范围使用。1.1网关即使关闭网页入口也必须加载管理目录，网页开关不影响策略执行。
 
-新请求使用接纳时不可变快照，网络重试不重新取策略；相同请求快照冲突拒绝而不替换已受理请求。通知all/selected/none在领取前过滤、发送前复查当前规则；selected不能为空，零个可发群为none，不能转成all。暂停新请求不取消在途查询，撤权及在途ACK继续处理。
+### 按群开放未公开资料
+
+新群和缺少 `haneoka_unpublished` 的旧群默认仅查公开资料。站点管理员在 **群管理** 中选择一个群，打开 **查询策略**，勾选 **允许本群查询未公开资料** 并保存。确认列表和详情的当前范围显示 **可查未公开**。开启后，返回的资料全群可见，成员可能转发。取消勾选并保存即可关闭。已经送达的消息无法收回。
+
+只有单群保存能新增授权。QQ 群主、消息正文和批量设置不能开启。开关只在群查询有效时生效，仍受 Haneoka 的资源权限限制。暂停查询不会清除已保存的开关，恢复前请核对。聊天、点名、主动接话、通知和私聊保持公开。/问、/查 的本地查询可使用群授权，模型阶段只使用公开资料。
+
+「可查未公开」表示本群策略允许查询。后端重启会先使用公开资料，配置了 Haneoka 授权时会立即安排后台刷新。只读本地目录的查询要等授权目录刷新成功才有新增内容。需要实时核对版本的请求也可以在当次查询中更新目录。授权目录只存于内存，上游未授权、目录过期或刷新失败时，公开资料仍按原有可用范围提供。
+
+群文件沿用 schema 1。只接受布尔开关，未知字段和错误类型会触发原有的配置保护。群身份或持久配置无法核实时不授予未公开权限。旧版网关无法读取带新字段的群文件，回退需使用对应版本的兼容配置并重新核对服务范围。
+
+网关按请求发送严格布尔值 `policy.haneoka_unpublished`。模型许可的版本仍只含 `epoch`、`global_revision` 和 `group_revision`。新授权不追溯排队中的消息。已获授权的请求在重试、取图、上传和发送前复核原群授权。同群策略重存或全局策略更新会终止仍在处理的授权结果。已经开始的发送仍记录回执，失权后的回执不能更新上下文。公开请求保留原来的暂停规则。
+
+引用预览仅在网关近期收到同一会话的源消息，索引唯一且对应的正文或图片地址与类型匹配时传给后端。缺失、过期、冲突或不匹配时丢弃相应预览。用户本次直接发送的正文和附件按原规则处理。
+
+通知 all/selected/none 在领取前过滤，发送前复查当前规则。selected 不能为空，零个可发群为 none。
 
 /问使用每请求ContextVar，off受控拒绝，local仅本地解析且不调用模型、修复或额度预留；local不复用model/unknown来源缓存。结果、上下文、混合续查携带实际解析来源，权限收紧后不扩大旧续查的许可；直接指令继续按原顺序执行且不调用模型。group-policies不是业务账本，页面不管理密钥或任意插件。
 

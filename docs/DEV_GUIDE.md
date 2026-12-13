@@ -98,7 +98,7 @@ Linux 受管更新器在安装／离线验证结束、停止旧服务之前自�
 | 卡牌/技能查询 | 已实现两类卡条件网格、精确ID详情、独立卡面及多维分类筛选；成员 BD 映射已核实，渐变框由项目绘制，属性／稀有度使用游戏原生图标；独立卡面保持来源原始尺寸。见 `structured_query.py::cards_for`、`support_cards_for` 与数据索引。 |
 | 谱面 | 已实现静态完整音符绘图和缺失回退；局部放大、播放模拟未实现。见 `render_chart`。 |
 | 直接查询与 AI 分工 | 已实现直接查询不调用模型、本地优先的受限 `/问`；不是自由问答。见 `_prepare_reply`、`QueryAgent.run`。 |
-| 活动歌曲榜线、活动/卡池 | `/查榜线` 已实现四服当前／最近活动挑战歌曲 Top 100 观测及按活动 ID／名称查询本地历史；`/查活动` 支持四服当前信息及日服列表／历史，`/查卡池` 提供日服资料；不提供积分档线、预测、概率或保底。入口见 `activity_query.py`、`gacha_query.py`；榜线约束见 [专题](EVENT_CUTOFFS.md)。 |
+| 活动歌曲榜线、活动/卡池 | `/查榜线` 已实现四服当前／最近活动挑战歌曲 Top 100 观测及按活动 ID／名称查询本地历史；`/查活动` 支持四服当前信息及日服列表／历史，`/查卡池` 提供日服资料；卡池详情按同服资料给出已核实的抽法、概率和保底条件。入口见 `activity_query.py`、`gacha_query.py`；榜线约束见 [专题](EVENT_CUTOFFS.md)。 |
 | 攻略资料与知识库 | 审核后入库是产品约束；正式审核库、采集和审核流程未实现，见 README 长期方向。未来回答须用可靠数据及审核资料，不能把规划写成已落地。 |
 
 ## 开发与验证命令
@@ -156,7 +156,7 @@ python scripts/check_release_artifact.py dist
 
 - `rendering/support_summary.py` 从现有Lv.5中文技能效果做完整模板匹配，仅输出基础效果及触发/上限，条件加成留详情；新措辞必须先核实。`member_detail_visuals._panel` 是两类详情共用的白底/标题带绘制，不影响列表或数据逻辑。
 
-- 渲染器统一使用 `image_output.encode_image`（旧入口经 `visuals._bytes`） 统一编码预算（3,000,000字节/8192边长/1200万像素）；`_bytes` 接管并关闭最终画布，编码器关闭自建临时图像。字节输出绘图入口使用 `reclaim_after_render`，等绘图句柄退出后才尝试归还 Linux 大图空闲内存；缺少接口时降级，新增入口须保留此作用域。`qq._upload_image` 单次上传30秒，HTTP临时副本必须解除共享会话引用；测试 `test_image_output.py`（含生命周期、并发和失败）、`test_media.py`、`test_reply_pipeline.py`。发布依据与可溯源说明见 [2026-09-28报告](RELEASE_2026-09-28.md)。
+- 渲染器统一使用 `image_output.encode_image`（旧入口经 `visuals._bytes`），整份 PNG/JPEG 原稿经 `encode_query_image` 生成发送副本。群图最多 10,000,000 字节，私聊最多 4,000,000 字节，画布限制见[出图规则](IMAGE_OUTPUT.md#完整性与发送规则)；`_bytes` 接管并关闭最终画布，编码器关闭自建临时图像。字节输出绘图入口使用 `reclaim_after_render`，等绘图句柄退出后才尝试归还 Linux 大图空闲内存；缺少接口时降级，新增入口须保留此作用域。`qq._upload_image` 单次上传30秒，HTTP临时副本必须解除共享会话引用；测试 `test_image_output.py`（含生命周期、并发和失败）、`test_media.py`、`test_reply_pipeline.py`。发布依据与可溯源说明见 [2026-09-28报告](RELEASE_2026-09-28.md)。
 
 
 Linux 离线发布／更新任务：从 [部署协议](../deploy/LINUX_OFFLINE.md) 进入 `deploy/linux_backend.py`、`linux_updater.py`、`offline_bundle.py` 和 `scripts/*offline_release.py`，目标测试 `test_linux_backend.py`、`test_linux_updater.py`、`test_offline_bundle.py`；涉及部署契约时执行完整回归与 Linux 断网安装 CI。

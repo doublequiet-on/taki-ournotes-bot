@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from copy import copy, deepcopy
 import json
 import re
 import time
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .sources.haneoka.song_traits import SongTraits, SongTraitsRepository
+from .domain.query_policy import CURRENT_POLICY
 from .domain.info_catalog import ActivityInfo, CharacterInfo, GachaInfo
 
 
@@ -303,6 +305,8 @@ class SongRepository:
         self._records_publication = None
         self._source_publication = None
         self._captured_catalog = None
+        self._allow_unpublished = False
+        self._query_owner = None
         if chart_source not in {"moenotes", "haneoka"}:
             raise ValueError("unsupported chart source")
         self.chart_source = chart_source
@@ -473,9 +477,18 @@ class SongRepository:
             self._detail_cards.clear()
             self._detail_support_cards.clear()
 
+    def _set_publication(self, publication, records, metadata, info, state):
+        self._captured_catalog = None
+        self.songs, self.cards, self.support_cards = records
+        self._records_publication = records
+        self._source_publication = publication
+        self.characters, self.gachas, self.activities = info.characters, info.gachas, info.activities
+        self.activity_calendars = info.activity_calendars
+        self.metadata, self.cache_state = metadata, state
+        self.last_successful_sync_at = metadata["last_successful_sync_at"]
+        self._detail_cards, self._detail_support_cards = {}, {}
+
     def _load_haneoka(self, refresh=False, *, prefer_public_cache=False):
-        # Serialize preparation AND publication, so a delayed earlier load cannot
-        # publish after a newer one. Readers never take this slow refresh lock.
         with self._catalog_refresh_lock:
             source = self._haneoka_catalog()
             try:
@@ -484,20 +497,10 @@ class SongRepository:
                 if self.haneoka_token_file is not None:
                     self._clear_catalog()
                 raise
-            state = self._catalog_repository.state
-            # Conversion returns new records/mappings; never update a published
-            # view in place. HTTP, validation and persistence have already ended.
             with self._song_lock:
-                self.songs, self.cards, self.support_cards = records
-                self._records_publication = records
-                self._source_publication = self._catalog_repository.saved_publication
-                self.characters, self.gachas, self.activities = info.characters, info.gachas, info.activities
-                self.activity_calendars = info.activity_calendars
-                self.metadata = metadata
-                self.cache_state = state
-                self.last_successful_sync_at = metadata["last_successful_sync_at"]
-                self._detail_cards.clear()
-                self._detail_support_cards.clear()
+                self._set_publication(source.saved_publication, records, metadata, info, source.state)
+            if refresh and self._query_owner is None and self.haneoka_token_file is not None:
+                source.refresh_authorized()
 
     @property
     def song_name_index(self):
@@ -547,7 +550,6 @@ class SongRepository:
         """
         if self.data_source != 'haneoka' or self._captured_catalog is not None:
             return self
-        from copy import copy, deepcopy
         with self._song_lock:
             captured = self.capture_catalog()
             captured = replace(captured, metadata=deepcopy(captured.metadata))
@@ -561,24 +563,36 @@ class SongRepository:
             view._detail_cards, view._detail_support_cards = {}, {}
             return view
 
+    def for_query_access(self, allow_unpublished: bool):
+        """Select an already published catalog without waiting for source I/O."""
+        if self.data_source != 'haneoka':
+            return self
+        owner = self._query_owner or self
+        allowed = (allow_unpublished is True
+                   and getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is True)
+        with owner._song_lock:
+            view = copy(owner)
+            view._query_owner = owner
+            view._allow_unpublished = allowed
+            source = owner._catalog_repository
+            if allowed and source is not None and source.token_file == owner.haneoka_token_file:
+                catalog = source.authorized_catalog()
+                if catalog is not None:
+                    view._set_publication(catalog.publication, *catalog.result, catalog.result.info, 'fresh')
+            return view.capture_query_view()
+
     def current_query_view(self):
-        """A verified per-request view; does not switch legacy refresh/fallback policy."""
-        from copy import copy
+        """Verify the release and any resource permission off the request loop."""
         if self.data_source != 'haneoka':
             raise DataError('Current natural queries require the verified Haneoka catalog adapter')
         with self._catalog_refresh_lock:
-            publication, result = self._haneoka_catalog().current_query_publication()
-            records, metadata = result
-            info = result.info
+            source = self._haneoka_catalog()
+            allowed = (self._allow_unpublished and source.token_file == self.haneoka_token_file
+                       and getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is True)
+            publication, result = source.current_query_publication(allow_unpublished=allowed)
             view = copy(self)
-            view._captured_catalog = None
-            view.songs, view.cards, view.support_cards = records
-            view._records_publication = records
-            view.metadata, view.cache_state = metadata, 'fresh'
-            view.characters, view.gachas, view.activities = info.characters, info.gachas, info.activities
-            view.activity_calendars = info.activity_calendars
-            view._source_publication = publication
-            view._detail_cards, view._detail_support_cards = {}, {}
+            view._allow_unpublished = allowed
+            view._set_publication(publication, *result, result.info, 'fresh')
             return view
 
     def check_catalog_upstream(self):
@@ -604,19 +618,13 @@ class SongRepository:
         with self._catalog_refresh_lock:
             if expected is not None and any(self.metadata.get(k) != v for k,v in expected.items()):
                 return {'code':'snapshot_changed','published':False,'persisted':None}
-            self._haneoka_catalog()
-            records, metadata, info, report = self._catalog_repository.synchronize_with_info(force)
+            source = self._haneoka_catalog()
+            records, metadata, info, report = source.synchronize_with_info(force)
             if records is not None:
                 with self._song_lock:
-                    self.songs, self.cards, self.support_cards = records
-                    self._records_publication = records
-                    self._source_publication = self._catalog_repository.saved_publication
-                    self.characters, self.gachas, self.activities = info.characters, info.gachas, info.activities
-                    self.activity_calendars = info.activity_calendars
-                    self.metadata, self.cache_state = metadata, self._catalog_repository.state
-                    self.last_successful_sync_at = metadata['last_successful_sync_at']
-                    self._detail_cards.clear()
-                    self._detail_support_cards.clear()
+                    self._set_publication(source.saved_publication, records, metadata, info, source.state)
+                if self._query_owner is None and self.haneoka_token_file is not None:
+                    source.refresh_authorized()
             elif self.haneoka_token_file is not None:
                 self._clear_catalog()
             return report

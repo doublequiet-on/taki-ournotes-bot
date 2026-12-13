@@ -150,6 +150,8 @@ from ...application.replies import (
     QueryGate,
     ReplySequencer,
     prepare_commands,
+    private_image_copy,
+    PRIVATE_IMAGE_OUTPUT,
     image_from_result as _image_from_result,
     easter_egg_reply as _easter_egg_reply,
     prepare_reply as _prepare_reply,
@@ -167,8 +169,8 @@ from ...application.replies import (
 
 
 async def _upload_image(api, target_id: str, image: bytes, group: bool):
-    from ...rendering.image_output import MAX_IMAGE_BYTES
-    if len(image) > MAX_IMAGE_BYTES:
+    from ...domain.query_images import MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
+    if len(image) > (MAX_IMAGE_BYTES if group else PRIVATE_IMAGE_BYTES):
         raise ValueError("Image exceeds the upload budget")
     path = "/v2/groups/{target_id}/files" if group else "/v2/users/{target_id}/files"
     http = api._http
@@ -230,6 +232,8 @@ async def _deliver_reply(message, target_id: str, group: bool, reply: PreparedRe
     channel = "群聊" if group else "单聊"
     # msg_id binds the passive reply to its sender; QQ displays the native @.
     # Explicit mention markup is displayed literally by the reported client.
+    if not group:
+        reply = await private_image_copy(reply)
     if reply.image:
         try:
             media = await _upload_image(message._api, target_id, reply.image, group)
@@ -280,6 +284,7 @@ async def reply_commands(message, target_id, group, commands, *, gate, repositor
     arrival_lineage = contexts.lineage(key) if key is not None and operation is not None else None
     lease = contexts.begin(key) if key is not None and operation is None else None
     ticket = await sequencer.issue()
+    image_token = PRIVATE_IMAGE_OUTPUT.set(not group)
     try:
         if operation is not None:
             async def followup():
@@ -329,6 +334,7 @@ async def reply_commands(message, target_id, group, commands, *, gate, repositor
             await _deliver_reply(message, target_id, group, notice, msg_seq=seq)
         contexts.commit(lease, confirmed_candidate, confirmed=confirmed_candidate is not None)
     finally:
+        PRIVATE_IMAGE_OUTPUT.reset(image_token)
         await sequencer.release(ticket)
 
 

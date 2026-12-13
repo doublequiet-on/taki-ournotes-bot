@@ -126,6 +126,8 @@ def category(kind, skill):
     # Explicit effect IDs, not Japanese prefixes or artwork; unknown mechanics stay unknown.
     score_types = {2000, 2004}
     if kind == "supportSkill":
+        if kinds == {3003}:
+            return "life_guard"
         # SNAP #76 applies score increases at cumulative PERFECT thresholds.
         score_types.add(2001)
     if kinds and kinds <= score_types:
