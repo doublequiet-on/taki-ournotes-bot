@@ -1,0 +1,676 @@
+body {
+  background: #fafaf6;
+}
+
+.ikka-wall.live-wall {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: max-content;
+  margin: auto;
+  padding: 11px 9px;
+  background: #fafaf6;
+}
+
+.ikka-wall canvas[data-material] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+
+main[data-band-id="5"] {
+  --ink: #292623;
+  --ink-deep: #24201c;
+  --secondary: #57524c;
+  --orange: #c9582a;
+  --orange-deep: #b34d19;
+  --jade: #165e45;
+  --ledger-line: #8d82724d;
+  --ledger-red: #b2685168;
+  --cal-paper: #fff9e9;
+  --cal-green: #224638;
+  --cal-red: #b64f30;
+  --cal-rule: #af9b7666;
+  color: var(--ink);
+}
+
+main[data-band-id="5"] .leaf.left {
+  padding: 6px 11px 8px 6px;
+  gap: 11px;
+}
+
+main[data-band-id="5"] .leaf.right {
+  padding: 6px 6px 8px 11px;
+  gap: 13px;
+}
+
+/* Header: wordmark + subtle ink hairline + LXGW WenKai members resting cleanly on diagonal studio tiles */
+main[data-band-id="5"] .identity-head {
+  padding: 2px 0 4px 0;
+  column-gap: 10px;
+}
+
+main[data-band-id="5"] .band-wordmark {
+  height: 31px;
+  max-width: 102px;
+}
+
+main[data-band-id="5"] .members-line {
+  font-family: "IkkaKai", "Noto Sans SC Variable", sans-serif;
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: 0.015em;
+  color: #292623;
+  padding-left: 11px;
+  border-left: 1.5px solid #8c7e6766;
+}
+
+main[data-band-id="5"] .hero-mount {
+  position: relative;
+  padding: 4px;
+  background:
+    linear-gradient(#db7945 0 0) top left / 18px 1.8px,
+    linear-gradient(#db7945 0 0) bottom right / 28px 2px,
+    #fff5e2;
+  background-repeat: no-repeat;
+  box-shadow: 0 1px 1px #61442938, 1px 3px 5px #52331e2c;
+}
+
+main[data-band-id="5"] .title-block {
+  padding: 0;
+}
+
+main[data-band-id="5"] .title-block h1 {
+  font-family: "IkkaDisplay", "Noto Sans SC Variable", sans-serif;
+  font-weight: 400;
+  font-size: 31.5px;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  color: #2c2927;
+}
+
+main[data-band-id="5"] .jp-title {
+  font-family: "IkkaKai", "Noto Sans JP Variable", sans-serif;
+  font-size: 14.5px;
+  color: #575452;
+}
+
+main[data-band-id="5"] .meta-row {
+  color: #575452;
+}
+
+main[data-band-id="5"] .card-id {
+  color: #575452;
+  font-weight: 560;
+}
+
+main[data-band-id="5"] .category-badge {
+  border: 0;
+  background: transparent;
+  color: #575452;
+  font-size: inherit;
+  font-weight: 540;
+}
+
+main[data-band-id="5"] .category-badge.is-limited {
+  color: #a44519;
+  font-weight: 600;
+}
+
+main[data-band-id="5"] .left-tables {
+  position: relative;
+  isolation: isolate;
+  padding: 13px 16px 16px 30px;
+  gap: 13px;
+}
+
+main[data-band-id="5"] .left-tables::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/themes/ikka-ledger-wide.svg") center / 100% 100% no-repeat;
+  filter: drop-shadow(0.5px 1.2px 1px #443d3042);
+}
+
+main[data-band-id="5"] .left-tables h2 {
+  font-family: "IkkaSection", "Noto Sans SC Variable", sans-serif;
+  font-weight: 400;
+  font-size: 17px;
+  color: #28362e;
+  margin-bottom: 5px;
+}
+
+main[data-band-id="5"] .stats-table thead th,
+main[data-band-id="5"] .growth-table thead th {
+  font-size: 14.2px;
+  font-weight: 620;
+  color: #524b44;
+  box-shadow: inset 0 0.85px #877b6980, inset 0 -0.85px #877b6966;
+  background-color: #756b580e;
+  padding: 4px 4px;
+}
+
+main[data-band-id="5"] .stats-table thead th:nth-child(2) {
+  color: #993e36;
+  box-shadow: inset 0 0.85px #877b6980, inset 0 -1.8px #d46b6088;
+}
+
+main[data-band-id="5"] .stats-table thead th:nth-child(3) {
+  color: #216176;
+  box-shadow: inset 0 0.85px #877b6980, inset 0 -1.8px #509db888;
+}
+
+main[data-band-id="5"] .stats-table thead th:nth-child(4) {
+  color: #945d1f;
+  box-shadow: inset 0 0.85px #877b6980, inset 0 -1.8px #d9954688;
+}
+
+main[data-band-id="5"] .stats-table th:first-child,
+main[data-band-id="5"] .growth-table th:first-child {
+  padding-left: 3px;
+}
+
+main[data-band-id="5"] .stats-table tbody th,
+main[data-band-id="5"] .stats-table tbody td {
+  font-size: 15.5px;
+  padding: 6.5px 4px;
+  color: #36312c;
+  box-shadow: inset 0 -0.75px var(--ledger-line);
+}
+
+main[data-band-id="5"] .stats-table tbody th {
+  color: #464039;
+  font-weight: 560;
+}
+
+main[data-band-id="5"] .stats-table .is-max-row {
+  background: linear-gradient(90deg, #f3e4cd75, #f8efe03a);
+}
+
+main[data-band-id="5"] .stats-table .is-max-row th {
+  font-weight: 700;
+  color: #24201c;
+}
+
+main[data-band-id="5"] .stats-table .is-max-row td {
+  font-weight: 720;
+  color: var(--jade);
+}
+
+main[data-band-id="5"] .growth-table tbody th {
+  font-size: 14.2px;
+  font-weight: 560;
+  color: #464039;
+  box-shadow: inset 0 -0.75px var(--ledger-line);
+}
+
+main[data-band-id="5"] .growth-table tbody td {
+  font-size: 14.5px;
+  color: #322d28;
+  padding: 6px 4px;
+  box-shadow: inset 0 -0.75px var(--ledger-line);
+}
+
+main[data-band-id="5"] .growth-table :is(th, td).is-max {
+  position: relative;
+  background:
+    linear-gradient(to right, var(--ledger-red) 0 0.85px, transparent 0.85px),
+    #f3e1ca78;
+  color: var(--orange-deep);
+  font-weight: 740;
+}
+
+main[data-band-id="5"] .growth-table tbody tr:last-child td.is-max {
+  padding-bottom: 8px;
+}
+
+main[data-band-id="5"] .growth-table tbody tr:last-child td.is-max::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2.5px;
+  height: 2px;
+  border-block: 1px solid #eb7b3b;
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .ikka-setlist {
+  position: relative;
+  isolation: isolate;
+  padding: 9px 13px 10px;
+}
+
+main[data-band-id="5"] .ikka-setlist::before,
+main[data-band-id="5"] .ikka-setlist::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .ikka-setlist::before {
+  z-index: -1;
+  inset: 0;
+  transform: rotate(-0.18deg);
+  background:
+    linear-gradient(135deg, transparent 45%, #d7c9a9 50%, #f0e7ce 57%, #fffaf0 83%) bottom right / 10px 10px no-repeat,
+    url("/ikka/setlist-transfer.svg") left -4px top -10px / 132px auto no-repeat,
+    url("/ikka/setlist-stock.svg") left top / 100% 100% no-repeat,
+    #fffaee;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+  border: 0.7px solid #a1947158;
+  box-shadow: inset 0 1px #fffdf6, 0.7px 1.4px 0.9px #756a4942, 1.5px 3px 4.5px #453e2b26;
+}
+
+/* Top-right masking tape */
+main[data-band-id="5"] .ikka-setlist::after {
+  z-index: 2;
+  width: 52px;
+  height: 14px;
+  top: -7px;
+  right: 8px;
+  transform: rotate(9deg);
+  background: url("/ikka/setlist-tape.svg") center / 100% 100% no-repeat;
+  filter: saturate(0.84) brightness(1.02) drop-shadow(0.3px 0.9px 0.6px #2e392b40);
+}
+
+main[data-band-id="5"] .ikka-setlist .lower-corner-tape {
+  position: absolute;
+  z-index: 2;
+  left: -6px;
+  bottom: -3px;
+  width: 42px;
+  height: 11.5px;
+  transform: rotate(10deg);
+  background: url("/ikka/setlist-tape.svg") center / 100% 100% no-repeat;
+  filter: saturate(0.84) brightness(1.02) drop-shadow(0.3px 0.8px 0.55px #2e392b3d);
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .section-head {
+  margin-bottom: 5px;
+}
+
+main[data-band-id="5"] .section-head h2 {
+  font-family: "IkkaSection", "Noto Sans SC Variable", sans-serif;
+  font-weight: 400;
+  font-size: 19px;
+  color: #292623;
+}
+
+main[data-band-id="5"] .range-tag {
+  color: #5c544b;
+  font-weight: 600;
+  font-size: 14.2px;
+}
+
+main[data-band-id="5"] .skills-list {
+  gap: 6px;
+}
+
+main[data-band-id="5"] .skill-card + .skill-card {
+  position: relative;
+  padding-top: 7px;
+}
+
+main[data-band-id="5"] .skill-card + .skill-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 56%;
+  height: 2px;
+  background: linear-gradient(90deg, #6b6156 0 14%, #918475 56%, #b8ab98 84%, transparent);
+  clip-path: polygon(0 44%, 9% 25%, 26% 36%, 41% 20%, 62% 33%, 84% 16%, 100% 30%, 96% 52%, 77% 58%, 54% 72%, 31% 64%, 14% 86%, 0 84%);
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .skill-role {
+  background: #ede3cc;
+  border: 0.8px solid #8a7c6466;
+  color: #3c342b;
+  border-radius: 2px;
+  font-size: 14.2px;
+  font-weight: 640;
+}
+
+main[data-band-id="5"] .skill-title-wrap h3 {
+  font-family: "IkkaKai", "Noto Sans SC Variable", sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  color: #292623;
+}
+
+main[data-band-id="5"] .skill-suffix {
+  color: #5c544b;
+}
+
+main[data-band-id="5"] .skill-copy {
+  font-family: "IkkaKai", "Noto Sans SC Variable", sans-serif;
+  color: #38332e;
+}
+
+main[data-band-id="5"] .skill-copy b {
+  font-family: var(--nums);
+  color: var(--orange-deep);
+}
+
+/* Rehearsal bracket on band-member condition — compact inline clause wraps cleanly on long text */
+main[data-band-id="5"] .member-cond {
+  position: relative;
+  padding: 3.5px 8px 3.5px 15px;
+  background: #f4ecda6e;
+  color: #2e2a26;
+}
+
+main[data-band-id="5"] .member-cond::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 3px;
+  width: 9px;
+  background: url("/ikka/rehearsal-bracket.svg") center / 100% 100% no-repeat;
+}
+
+main[data-band-id="5"] .member-cond .copy-line {
+  display: inline;
+}
+
+main[data-band-id="5"] .member-cond .copy-line + .copy-line {
+  margin-left: 7px;
+}
+
+main[data-band-id="5"] .cond-tag {
+  color: #185b42;
+}
+
+main[data-band-id="5"] .tier-table {
+  margin-top: 4px;
+}
+
+main[data-band-id="5"] .tier-table col.col-tier-val.is-max {
+  width: 76px;
+}
+
+main[data-band-id="5"] .tier-table:not([data-tier-cols="1"]):not([data-tier-cols="2"]):not([data-tier-cols="3"]):not([data-tier-cols="4"]):not([data-tier-cols="5"]) col.col-tier-val.is-max {
+  width: 66px;
+}
+
+main[data-band-id="5"] .tier-table thead th {
+  color: #5c544b;
+  font-size: 14.2px;
+  border-bottom: 1px solid #998b7658;
+}
+
+main[data-band-id="5"] .tier-table thead th.is-max {
+  color: var(--orange-deep);
+  font-weight: 740;
+}
+
+main[data-band-id="5"] .tier-table tbody th {
+  color: #3c3732;
+  font-size: 14.2px;
+  padding: 4px 6px 4px 2px;
+}
+
+main[data-band-id="5"] .tier-table tbody td {
+  position: relative;
+  color: #36312c;
+  padding: 4px 2.5px;
+}
+
+main[data-band-id="5"] .tier-table tbody td + td:not(.is-max)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 28%;
+  height: 44%;
+  border-left: 0.9px solid #998b7644;
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .tier-table tbody tr + tr :is(th, td) {
+  border-top: 0.75px solid #9d907b42;
+}
+
+main[data-band-id="5"] .tier-table tbody td.is-max {
+  color: var(--orange-deep);
+  padding: 3.5px 1px;
+}
+
+main[data-band-id="5"] .tier-table tbody td.is-max > span {
+  position: relative;
+  display: inline-block;
+  padding: 2px 8px 3px;
+  font-weight: 760;
+}
+
+main[data-band-id="5"] .tier-table:not([data-tier-cols="1"]):not([data-tier-cols="2"]):not([data-tier-cols="3"]):not([data-tier-cols="4"]):not([data-tier-cols="5"]) tbody td.is-max > span {
+  padding: 2px 5px 2.5px;
+}
+
+main[data-band-id="5"] .tier-table tbody td.is-max > span::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px -3.5px;
+  background: var(--setlist-loop, url("/ikka/setlist-circle.svg")) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .skill-card:nth-child(1) .tier-table tbody tr:nth-child(1) td.is-max > span {
+  --setlist-loop: url("/ikka/setlist-marks.svg#duration");
+}
+
+main[data-band-id="5"] .skill-card:nth-child(1) .tier-table tbody tr:nth-child(2) td.is-max > span {
+  --setlist-loop: url("/ikka/setlist-marks.svg#live");
+}
+
+main[data-band-id="5"] .skill-card:nth-child(2) .tier-table tbody tr:nth-child(1) td.is-max > span {
+  --setlist-loop: url("/ikka/setlist-marks.svg#leader");
+}
+
+main[data-band-id="5"] .skill-card:nth-child(2) .tier-table tbody tr:nth-child(2) td.is-max > span {
+  --setlist-loop: url("/ikka/setlist-circle.svg");
+}
+
+main[data-band-id="5"] .ikka-memo {
+  position: relative;
+  margin-top: 0;
+  padding: 13px 13px 10px;
+  background: url("/ikka/flyer-grain.svg") repeat, var(--cal-paper);
+  border: 0.75px solid #a9977366;
+  border-top: 0;
+  box-shadow: 1.5px 2px 3.5px #5a503230;
+}
+
+main[data-band-id="5"] .ikka-memo::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: 0;
+  height: 4.5px;
+  background: linear-gradient(#58715d, #2e5140 33%, #365642 78%, #1d3b30);
+  border-radius: 1.2px 1.2px 0 0;
+  box-shadow: 0 1px 1px #6c614450;
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .ikka-memo::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 1px;
+  top: 100%;
+  height: 4px;
+  background: linear-gradient(#b6a98a 0 1px, #f8efd7 1px 2.3px, #c7b99b 2.3px 3px, #f5ead2 3px);
+  transform: skewX(-12deg);
+  box-shadow: 0.8px 2px 2px #574c362b;
+  pointer-events: none;
+}
+
+main[data-band-id="5"] .relations-list {
+  gap: 8px;
+}
+
+main[data-band-id="5"] .rel-heading {
+  font-family: "IkkaSection", "Noto Sans SC Variable", sans-serif;
+  font-weight: 400;
+  font-size: 16.5px;
+  color: #2b2825;
+  margin-bottom: 5px;
+}
+
+main[data-band-id="5"] .events-group > .rel-heading {
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #af9f8388;
+}
+
+main[data-band-id="5"] .rel-heading.has-cal-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1.5px solid var(--cal-red);
+}
+
+main[data-band-id="5"] .ikka-cal-inline {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-family: var(--sans);
+}
+
+main[data-band-id="5"] .cal-strip-label {
+  font-size: 14.2px;
+  font-weight: 660;
+  color: #2b2825;
+}
+
+main[data-band-id="5"] .cal-strip-range {
+  font-family: var(--nums);
+  font-size: 18.5px;
+  font-weight: 820;
+  letter-spacing: -0.025em;
+  color: var(--orange-deep);
+}
+
+main[data-band-id="5"] .cal-strip-year {
+  font-size: 14.2px;
+  font-weight: 560;
+  color: #5c5752;
+}
+
+main[data-band-id="5"] .event-entry + .event-entry {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.75px solid var(--cal-rule);
+}
+
+main[data-band-id="5"] .event-dates {
+  font-size: 14.2px;
+  font-weight: 640;
+  color: var(--orange-deep);
+}
+
+main[data-band-id="5"] .event-info h3 {
+  font-family: "IkkaKai", "Noto Sans SC Variable", sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  color: #2b2825;
+}
+
+main[data-band-id="5"] .rel-id {
+  color: #5c5752;
+  font-size: 14.2px;
+  font-weight: 600;
+}
+
+main[data-band-id="5"] .event-targets {
+  font-size: 14.2px;
+  color: #5c5752;
+}
+
+main[data-band-id="5"] .event-scope {
+  margin-top: 5px;
+  margin-bottom: 2px;
+  font-size: 14.2px;
+  color: #34302b;
+}
+
+main[data-band-id="5"] .bonus-table thead {
+  color: #524d46;
+  background: #f1ebdc;
+  border-block: 0.8px solid #bcb1a0;
+}
+
+main[data-band-id="5"] .bonus-table thead th {
+  font-size: 14.2px;
+  padding: 2.5px 3px;
+}
+
+main[data-band-id="5"] .bonus-table tbody tr.bonus-total {
+  background: #efe5cf78;
+}
+
+main[data-band-id="5"] .bonus-table tbody tr.bonus-total :is(th, td) {
+  font-weight: 660;
+  color: #24201c;
+}
+
+main[data-band-id="5"] .bonus-table tbody tr.bonus-total td.is-max {
+  color: #a44519;
+  font-weight: 760;
+}
+
+main[data-band-id="5"] .bonus-table tbody tr.bonus-sub {
+  border-top: 0.75px solid var(--cal-rule);
+  color: #5c5752;
+}
+
+main[data-band-id="5"] .bonus-table tbody td {
+  font-size: 14.2px;
+  padding: 3px 3px;
+  border-left: 0.75px solid #c9c3b466;
+}
+
+main[data-band-id="5"] .bonus-table tbody th {
+  font-size: 14.2px;
+  padding: 3px 3px;
+}
+
+main[data-band-id="5"] .gachas-group {
+  padding-top: 6px;
+  border-top: 1px dashed #a4947a88;
+}
+
+main[data-band-id="5"] .gacha-entry + .gacha-entry {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.75px solid var(--cal-rule);
+}
+
+main[data-band-id="5"] .gacha-caption h3 {
+  font-family: "IkkaKai", "Noto Sans SC Variable", sans-serif;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #2b2825;
+}
+
+main[data-band-id="5"] .gacha-meta {
+  font-size: 14.2px;
+}
+
+main[data-band-id="5"] .gacha-role {
+  background: transparent;
+  border: 0;
+  color: #5c5752;
+  font-size: 14.2px;
+  font-weight: 580;
+}

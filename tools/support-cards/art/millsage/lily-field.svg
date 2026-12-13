@@ -1,0 +1,528 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -64 814 178">
+  <defs>
+    <linearGradient id="petal" x1=".2" y1=".9" x2=".78" y2=".05">
+      <stop stop-color="#9db6b3"/><stop offset=".22" stop-color="#e1e8e4"/>
+      <stop offset=".52" stop-color="#fffefd"/><stop offset=".85" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d3dfeb"/>
+    </linearGradient>
+    <linearGradient id="turned" x1="0" y1="1" x2=".93" y2=".06">
+      <stop stop-color="#8eaaa6"/><stop offset=".29" stop-color="#c9d6e5"/>
+      <stop offset=".56" stop-color="#ece2ed"/><stop offset=".8" stop-color="#fffdfb"/><stop offset="1" stop-color="#b6c7db"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="1" x2=".8" y2="0">
+      <stop stop-color="#4d8765"/><stop offset=".56" stop-color="#8cb978"/><stop offset=".83" stop-color="#bfdc98"/><stop offset="1" stop-color="#e2edb1"/>
+    </linearGradient>
+    <radialGradient id="funnel" gradientUnits="userSpaceOnUse" cx="0" cy="3" r="46"
+                    gradientTransform="rotate(-18 0 3)">
+      <stop stop-color="#70887a"/><stop offset=".15" stop-color="#b5bc8b"/>
+      <stop offset=".34" stop-color="#e4dfb7"/><stop offset=".56" stop-color="#faf3dd"/>
+      <stop offset=".78" stop-color="#fffefd"/><stop offset="1" stop-color="#ecedf6"/>
+    </radialGradient>
+    <linearGradient id="silk" x1=".05" y1=".94" x2=".9" y2=".04">
+      <stop stop-color="#9fabbf"/><stop offset=".24" stop-color="#c6c9df"/>
+      <stop offset=".52" stop-color="#eee2eb"/><stop offset=".76" stop-color="#fff7ef"/><stop offset="1" stop-color="#fffef8"/>
+    </linearGradient>
+    <linearGradient id="pollen" x1=".14" y1="0" x2=".87" y2=".94">
+      <stop stop-color="#f1d58d"/><stop offset=".42" stop-color="#d4a04a"/><stop offset="1" stop-color="#906438"/>
+    </linearGradient>
+    <linearGradient id="leaf-back" x1="0" y1="1" x2=".83" y2=".15">
+      <stop stop-color="#508474"/><stop offset=".45" stop-color="#77a89a"/>
+      <stop offset=".78" stop-color="#b9ceae"/><stop offset="1" stop-color="#e6deb6"/>
+    </linearGradient>
+    <g id="blade">
+      <path d="M0 0C1-18 11-43 32-56 21-38 18-12 0 0Z" fill="url(#leaf)"/>
+      <path d="M0 0C8-15 19-38 32-56 19-39 19-13 0 0Z" fill="url(#leaf-back)"/>
+      <path d="M1-1Q14-24 30-53" fill="none" stroke="#e1e5b7" stroke-width=".8"/>
+    </g>
+    <g id="leaf-spray">
+      <path d="M0 1Q-2-20 6-45" fill="none" stroke="#86a894" stroke-width="1.1"/>
+      <path d="M-1-6C-15-10-22-24-39-26-28-31-7-25-1-6Z" fill="url(#leaf-back)"/>
+      <path d="M0-14C9-24 19-26 36-25 28-16 15-16 0-14Z" fill="url(#leaf)"/>
+      <path d="M1-25C-6-34-11-47-23-51-10-52 2-43 1-25Z" fill="url(#leaf-back)"/>
+      <path d="M4-35C13-49 17-57 18-65 23-51 17-40 4-35Z" fill="url(#leaf)"/>
+      <path d="M-2-8Q-17-23-34-26M1-15Q18-22 30-23M1-27Q-6-42-18-48" fill="none" stroke="#d4dfb2" stroke-width=".65"/>
+    </g>
+    <!-- Short pollen marks follow the creases radiating out of the throat. -->
+    <g id="throat-marks" fill="#b89564">
+      <ellipse cx="9" cy="-11" rx=".75" ry="1.4" transform="rotate(34 9 -11)"/>
+      <ellipse cx="13" cy="-13" rx=".62" ry="1.25" transform="rotate(33 13 -13)"/>
+      <ellipse cx="12.3" cy="-18.3" rx=".65" ry="1.1" transform="rotate(26 12.3 -18.3)"/>
+      <ellipse cx="16.6" cy="-19" rx=".54" ry="1.1" transform="rotate(35 16.6 -19)"/>
+      <circle cx="17" cy="-24" r=".52"/><circle cx="20" cy="-22" r=".46"/>
+    </g>
+    <mask id="petal-surface" maskUnits="userSpaceOnUse" x="-69" y="-68" width="147" height="133" style="mask-type:alpha">
+      <use href="#open-tepals"/>
+    </mask>
+    <g id="bud">
+      <path d="M0 0C-1-15 4-27 10-37 15-39 18-36 17-30 18-16 10-5 0 0Z" fill="url(#petal)" stroke="#8d9c88" stroke-width=".8"/>
+      <path d="M1-1Q11-15 13-32" stroke="#a6b19b" stroke-width=".7" fill="none"/>
+    </g>
+    <g id="parted-bud">
+      <path d="M0 0C-2-9-1-19 4-28 7-35 12-41 17-45 14-37 17-31 15-22 13-13 6-5 0 0Z" fill="url(#turned)" stroke="#a5b6b5" stroke-width=".72"/>
+      <path d="M1-1C4-14 9-24 16-31 22-36 26-38 31-38 26-34 25-26 21-20 14-9 7-5 1-1Z" fill="url(#petal)" stroke="#acbdbb" stroke-width=".7"/>
+      <path d="M3-4q8-22 15-29l4-3q-3 9-9 17Z" fill="#e8d9ab"/>
+      <path d="M0 0q0-11 4-18 0 9-1 12 4-4 7-5-4 9-10 11Z" fill="#8daa87"/>
+      <path d="M6-10q7-14 17-21" fill="none" stroke="#c8c3c4" stroke-width=".65"/>
+    </g>
+    <g id="stem">
+      <path d="M0 74Q6 37 0 0M4 42Q-7 24-13 19" fill="none" stroke="#658373" stroke-width="2"/>
+      <use href="#blade" transform="translate(2 61) rotate(14) scale(.7)"/>
+      <use href="#blade" transform="translate(4 46) scale(-.57 .57)"/>
+      <use href="#bud" transform="translate(-12 20) rotate(-59) scale(.58)"/>
+      <use href="#open-lily" transform="scale(.57) rotate(-8)"/>
+    </g>
+    <!-- Open trumpets overlap in the close shot. Each petal has a broad shoulder and a short rolled tip. -->
+    <g id="open-lily" stroke-linejoin="round">
+      <g id="open-corolla">
+        <g id="open-tepals" fill="var(--cup-paint,url(#funnel))" stroke="#acbcc0" style="stroke-width:var(--lily-outline,.72)">
+          <path id="face-upper-left" d="M1 4C-12-1-30-11-41-25-48-33-52-35-59-31-54-47-36-47-24-39-10-30-4-12 1 4Z"/>
+          <path id="face-upright" d="M0 4C-10-8-16-27-16-45-16-56-20-62-23-65-8-65 8-51 12-38 18-23 5-4 0 4Z"/>
+          <path id="face-upper-right" d="M0 4C4-15 16-40 32-47 40-51 50-47 57-54 59-39 50-24 39-15 25-3 13-3 0 4Z"/>
+          <path id="face-side" d="M1 3C18-10 36-14 50-9 57-6 59-1 64-1 68 0 70-2 74-4 74 2 70 9 63 11 54 17 44 14 37 16 22 18 9 9 1 3Z"/>
+          <path id="face-turned-front" d="M1 3C18 6 36 20 39 34 42 42 38 49 42 50 45 51 48 48 50 45 51 54 45 61 37 60 21 59 11 46 7 31 4 21 3 11 1 3Z"/>
+          <path id="face-lower-left" d="M1 3C-4 22-24 36-41 36-50 36-57 40-58 46-62 45-64 42-64 37-66 28-51 12-35 7-21 2-9 5 1 3Z"/>
+        </g>
+        <g mask="url(#petal-surface)">
+          <g fill="url(#silk)">
+            <path d="M-59-31C-52-43-40-43-29-34-39-38-44-31-51-33-54-34-57-32-59-31Z"/>
+            <path d="M-23-65C-14-60-7-48-5-36-12-46-14-55-20-56Z"/>
+            <path d="M57-54C54-41 45-34 35-30 43-30 51-33 55-40Z"/>
+            <path d="M74-4C70 8 61 12 51 12 57 10 60 8 62 5 66 1 70 1 74-4Z"/>
+            <path d="M50 45C48 55 43 59 37 58 30 57 26 53 22 46 31 53 34 50 37 51 42 54 47 51 50 45Z"/>
+            <path d="M-64 37C-62 32-58 27-50 24-54 31-56 32-56 37L-58 46Q-63 44-64 37Z"/>
+          </g>
+          <g fill="none" stroke="#b7b2c5" style="opacity:var(--lily-vein-opacity,.73);stroke-width:var(--lily-vein-width,.55)" stroke-linecap="round">
+            <path d="M-7-8Q-25-31-40-37M-7-10Q-16-26-29-36M2-12Q1-37-12-53M4-12Q7-30-1-44M9-8Q24-24 42-36M13 0Q36-7 54-2M13 3Q30 1 43 4M7 12Q18 32 32 43M4 13Q10 38 23 48M-8 11Q-26 27-46 30"/>
+          </g>
+          <g opacity=".77">
+            <use href="#throat-marks"/><use href="#throat-marks" transform="rotate(56) scale(.85)"/>
+            <use href="#throat-marks" transform="rotate(128) scale(.9)"/><use href="#throat-marks" transform="rotate(217) scale(.8)"/>
+            <use href="#throat-marks" transform="rotate(-71) scale(.84)"/>
+          </g>
+          <g fill="none" stroke="#b9c6be" style="stroke-width:var(--lily-rib-width,.68);opacity:var(--lily-rib-opacity,.75)">
+            <path d="M-4-2q-15-21-34-32m39 28q2-24-12-45M9-7q14-23 34-33M11 2q24-5 44 4M8 13q10 9 19 28M-5 10q-20 12-38 18"/>
+          </g>
+        </g>
+      </g>
+      <g id="open-stamens">
+        <g fill="none" stroke="#9c976c" stroke-width="1.05" stroke-linecap="round">
+          <path d="M0 5q2-10-5-19M1 4q7-12 5-23M1 4q12-6 17-16M2 4q14-2 18-7M0 5q-4-7-14-11"/>
+        </g>
+        <g fill="url(#pollen)" stroke="#a57f48" stroke-width=".28">
+          <ellipse cx="-5" cy="-14" rx="1.6" ry="3" transform="rotate(-28 -5 -14)"/>
+          <ellipse cx="6" cy="-19" rx="1.6" ry="3.2" transform="rotate(12 6 -19)"/>
+          <ellipse cx="18" cy="-12" rx="3.1" ry="1.5" transform="rotate(-40 18 -12)"/>
+          <ellipse cx="20" cy="-3" rx="2.8" ry="1.4" transform="rotate(-15 20 -3)"/>
+          <ellipse cx="-14" cy="-6" rx="2.7" ry="1.5" transform="rotate(30 -14 -6)"/>
+        </g>
+        <path d="M0 5Q5-5 12-23" fill="none" stroke="#9fa570" stroke-width="1"/>
+        <path d="M10.4-23q-.6-2 1.4-2.6 1.7-1 2.5.9.4 1.6-1.4 2.7z" fill="#b2b879"/>
+      </g>
+    </g>
+    <!-- Single painted tepals for the enlarged glass specimen. -->
+    <radialGradient id="porcelain-cup" gradientUnits="userSpaceOnUse" cx="0" cy="3" r="46">
+      <stop stop-color="#5f626b"/><stop offset=".115" stop-color="#84828a"/>
+      <stop offset=".23" stop-color="#d6cbbb"/><stop offset=".38" stop-color="#eeeae2"/>
+      <stop offset=".65" stop-color="#fffefa"/><stop offset="1" stop-color="#f8f8f5"/>
+    </radialGradient>
+    <g id="specimen-corolla" style="--cup-paint:url(#porcelain-cup);--lily-outline:.46;--lily-vein-opacity:.48;--lily-vein-width:.35;--lily-rib-width:.4;--lily-rib-opacity:.43">
+      <use href="#open-corolla"/>
+    </g>
+    <clipPath id="clip-upper-left"><use href="#face-upper-left"/></clipPath>
+    <g id="paint-upper-left" clip-path="url(#clip-upper-left)"><use href="#specimen-corolla"/></g>
+    <clipPath id="clip-upright"><use href="#face-upright"/></clipPath>
+    <g id="paint-upright" clip-path="url(#clip-upright)"><use href="#specimen-corolla"/></g>
+    <clipPath id="clip-upper-right"><use href="#face-upper-right"/></clipPath>
+    <g id="paint-upper-right" clip-path="url(#clip-upper-right)"><use href="#specimen-corolla"/></g>
+    <clipPath id="clip-side"><use href="#face-side"/></clipPath>
+    <g id="paint-side" clip-path="url(#clip-side)"><use href="#specimen-corolla"/></g>
+    <clipPath id="clip-turned-front"><use href="#face-turned-front"/></clipPath>
+    <linearGradient id="front-petal-relief" x1=".04" y1=".82" x2=".94" y2=".22">
+      <stop stop-color="#a5a1b5" stop-opacity=".35"/>
+      <stop offset=".27" stop-color="#fffdf8" stop-opacity=".4"/>
+      <stop offset=".48" stop-color="#fffdf8" stop-opacity=".05"/>
+      <stop offset=".71" stop-color="#838398" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#fffdf8" stop-opacity=".35"/>
+    </linearGradient>
+    <g id="paint-turned-front" clip-path="url(#clip-turned-front)">
+      <use href="#specimen-corolla"/>
+      <use href="#face-turned-front" fill="url(#front-petal-relief)"/>
+    </g>
+    <clipPath id="clip-lower-left"><use href="#face-lower-left"/></clipPath>
+    <g id="paint-lower-left" clip-path="url(#clip-lower-left)"><use href="#specimen-corolla"/></g>
+    <!-- For the close view the two distal tips turn away; the shoulders retain the meadow painting. -->
+    <filter id="soft-fold" x="-10%" y="-30%" width="120%" height="160%">
+      <feGaussianBlur stdDeviation=".72"/>
+    </filter>
+    <linearGradient id="turned-lip-shadow" x1=".4" y1=".15" x2=".48" y2=".89">
+      <stop stop-color="#786c84" stop-opacity=".45"/><stop offset=".5" stop-color="#afa2b6" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#d4c7cf" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="raised-lip" x1=".35" y1="0" x2=".53" y2="1">
+      <stop stop-color="#fffefa"/><stop offset=".27" stop-color="#f8f5f2"/>
+      <stop offset=".78" stop-color="#e1dfe6"/><stop offset="1" stop-color="#a7a7c0"/>
+    </linearGradient>
+    <linearGradient id="hanging-lip" x1=".18" y1=".18" x2=".85" y2=".92">
+      <stop stop-color="#fdf9f2"/><stop offset=".39" stop-color="#e6dce6"/>
+      <stop offset=".72" stop-color="#aaa8bf"/><stop offset="1" stop-color="#81859b"/>
+    </linearGradient>
+    <path id="face-upright-turned" d="M0 4C-10-8-16-27-16-45C-16-53-21-58-29-55C-25-64-14-65-6-59C2-53 9-46 12-38C18-23 5-4 0 4Z"/>
+    <clipPath id="clip-upright-turned"><use href="#face-upright-turned"/></clipPath>
+    <g id="paint-upright-turned" clip-path="url(#clip-upright-turned)">
+      <use href="#face-upright-turned" fill="url(#porcelain-cup)"/>
+      <use href="#paint-upright"/>
+      <path d="M-28-55C-22-57-19-54-16-55C-7-58-1-54 5-47L7-41C1-47-7-51-15-50Q-21-50-28-55Z" fill="url(#turned-lip-shadow)" filter="url(#soft-fold)"/>
+      <path d="M-29-55C-25-64-14-65-6-59Q0-54 5-47C-4-55-11-57-18-54C-22-53-25-56-29-55Z" fill="url(#raised-lip)"/>
+    </g>
+    <path id="face-side-falling" d="M1 3C18-10 36-14 50-9C58-7 61-2 66 0C72 1 74 5 74 12C69 9 65 12 59 14C52 17 45 14 37 16C22 18 9 9 1 3Z"/>
+    <clipPath id="clip-side-falling"><use href="#face-side-falling"/></clipPath>
+    <g id="paint-side-falling" clip-path="url(#clip-side-falling)">
+      <use href="#face-side-falling" fill="url(#porcelain-cup)"/>
+      <use href="#paint-side"/>
+      <path d="M51-8C58-7 61-2 66 0C72 1 74 5 74 12C69 9 65 12 59 14Q54 16 49 15C57 13 62 9 62 6C62 2 56-5 51-8Z" fill="url(#hanging-lip)"/>
+    </g>
+    <!-- Three-quarter view. The stalk meets the back of the cup at (0,0).
+         The near tepal curls across the mouth, hiding part of the throat. -->
+    <g id="turning-lily" stroke-linejoin="round">
+      <path d="M-3 8C-8-3-16-17-18-29Q-12-24 0-22L18-12Q10-2 0 9Z"
+            fill="url(#turned)" stroke="#a7b7b4" stroke-width=".72"/>
+      <use href="#open-lily" transform="translate(12 -12) rotate(25) skewX(5) scale(.66 .90)"/>
+      <path d="M-2 6C-5-5-13-15-23-22Q-32-29-29-37C-22-32-14-33-7-29C1-25 5-17 10-13Q15-9 20-11C16-5 9-3 5 0Q0 3-2 6Z"
+            fill="url(#petal)" stroke="#a4b5b3" stroke-width=".72"/>
+      <path d="M-29-37Q-24-31-14-31C-11-31-7-30-5-27Q-14-29-19-27C-24-27-28-31-29-37Z" fill="url(#silk)"/>
+      <path d="M-1 1Q-9-15-21-24" fill="none" stroke="#b2bdb8" stroke-width=".75"/>
+    </g>
+    <!-- Side view: the long tube opens into curled lips, with the yellow anthers seen in profile. -->
+    <g id="trumpet">
+      <path d="M-20 29Q-19 15-11 5" fill="none" stroke="#749582" stroke-width="2.2"/>
+      <path d="M-18 20C-15 5-14-7-21-19-26-26-33-28-39-22-38-36-20-41-9-29-3-24 0-15 2-10 12-24 23-25 34-21 39-20 44-24 45-28 50-16 41-5 27-1 14 4 0 5-18 20Z" fill="url(#turned)" stroke="#a7bab9" stroke-width=".85"/>
+      <path d="M-17 19C-7 5-2-4 3-18 7-32 5-43-3-48 12-50 24-40 23-26 23-8 5 7-17 19Z" fill="url(#petal)" stroke="#b4c2c1" stroke-width=".72"/>
+      <path d="M-18 20C-6 6 6-6 21-8 34-10 43-6 50 1 40-2 39 3 29 5 10 7-3 10-18 20Z" fill="url(#petal)" stroke="#abbdb9" stroke-width=".8"/>
+      <path d="M-39-22q3-14 14-12c6 1 11 6 14 14-8-8-17-13-28-2ZM45-28q-1 13-11 19c9-1 16-10 11-19ZM50 1q-9-8-21-6 4 0 8 3 5 2 13 3Z" fill="url(#silk)"/>
+      <g style="display:var(--near-trumpet-fold,none)">
+        <path d="M-16 18C-2 5 9-1 23-4Q35-6 43-2C32-5 24-1 17 2Q-2 6-16 18Z" fill="#898394" opacity=".38" filter="url(#soft-fold)"/>
+        <path d="M-3-48C3-48.8 8.5-47.6 12.9-44.6M34-21C39-20 44-24 45-28" fill="none" stroke="#fffdf5" stroke-width="1.3" stroke-linecap="round"/>
+      </g>
+      <path d="M-13 15Q3 1 17-14M-5 5Q7-10 11-27M-9 12Q13 2 27 1" fill="none" stroke="#bac0bd" stroke-width=".62"/>
+      <path d="M-7 10Q7-1 19-18m-21 23Q13 0 27-11" fill="none" stroke="#a2a07a" stroke-width=".95"/>
+      <g fill="url(#pollen)"><ellipse cx="19" cy="-18" rx="3.3" ry="1.45" transform="rotate(-53 19 -18)"/><ellipse cx="27" cy="-11" rx="3" ry="1.35" transform="rotate(-28 27 -11)"/></g>
+    </g>
+    <!-- A nodding bloom shows the cool backs of the tepals, and only a sliver of its warm interior. -->
+    <g id="nodding-lily" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-23-30C-16-45 0-32 2-14" fill="none" stroke="#739184" stroke-width="1.8"/>
+      <path d="M1-20C-6-19-12-12-14-5-20 5-31 9-37 7-34 20-20 22-8 12-4 8-1 4 3-1Z" fill="url(#turned)" stroke="#9faebb" stroke-width=".65"/>
+      <path d="M1-19C9-17 21-11 25-1 29 10 42 12 47 8 43 20 27 24 15 16 5 8 3-5 1-19Z" fill="url(#silk)" stroke="#b2bdc8" stroke-width=".65"/>
+      <path d="M-10 8Q3-5 15 6L20 16Q4 25-13 18Z" fill="#c6bb96"/>
+      <g fill="none" stroke="#aa956c" stroke-width="1">
+        <path d="M0 7q-2 14 3 25M2 7q4 13 13 20M0 7q-6 17-4 21"/>
+      </g>
+      <path d="M1-19C-5-14-11 0-12 11-13 19-20 27-28 25-23 32-12 32-6 27 2 21 7 7 7-3L7-12Z" fill="url(#petal)" stroke="#a8b6be" stroke-width=".65"/>
+      <path d="M1-19C9-17 17-6 18 5 20 15 25 22 33 19 28 28 17 29 12 23 6 16 6 7 7 0 7-8 3-14 1-19Z" fill="url(#petal)" stroke="#a8b6be" stroke-width=".65"/>
+      <path d="M-28 25q11 2 16-7-2 12-10 11ZM33 19q-8 6-15-3 5 12 12 8Z" fill="url(#silk)"/>
+      <path d="M1-16Q-6-2-7 8T-16 24M4-14Q13-3 13 8t7 13" fill="none" stroke="#c8c9c3" stroke-width=".7"/>
+      <g fill="url(#pollen)"><ellipse cx="3.4" cy="32" rx="2" ry="3.7" transform="rotate(-14 3.4 32)"/><ellipse cx="15.5" cy="27.2" rx="3.1" ry="1.5" transform="rotate(48 15.5 27.2)"/><ellipse cx="-4" cy="28.5" rx="1.4" ry="2.8"/></g>
+      <path d="M-2-18q2-4 5-1l4 6-5-2-4 1z" fill="#9ead8d"/>
+    </g>
+    <style>
+      @media (min-width: 681px) { .lit-trifold { --sun-rim: .94 } }
+      @media (max-width: 680px) { .lit-bifold { --sun-rim: .94 } }
+    </style>
+    <g id="flower-spray">
+      <path d="M0 40Q-1 21 4 4M-1 31Q-8 14-18 12M1 23Q11 13 23 11" fill="none" stroke="#86a791" stroke-width="1.7"/>
+      <use href="#blade" transform="translate(-1 36) rotate(-23) scale(-.39 .47)"/>
+      <use href="#trumpet" transform="translate(-17 10) scale(-.36 .41)"/>
+      <use href="#open-lily" transform="translate(3) rotate(14) scale(.34)"/>
+      <use href="#open-lily" transform="translate(24 11) rotate(-24) scale(.26)"/>
+      <g style="opacity:var(--sun-rim,0)" fill="none" stroke="#fff4d3" stroke-width="2.9" stroke-linecap="round">
+        <path transform="translate(3) rotate(14) scale(.34)" d="M-21-64Q-8-63 2-52M37-48Q50-47 56-53"/>
+        <path transform="translate(24 11) rotate(-24) scale(.26)" d="M-55-38Q-43-49-25-39"/>
+      </g>
+    </g>
+    <!-- An upright stalk and a spreading one give neighbouring lilies different crowns. -->
+    <g id="upright-stalk">
+      <path d="M3 6C1-16-6-34-7-56S-10-84-18-94M-6-48Q-11-63-28-66M-6-42Q-1-61 15-67"
+            fill="none" stroke="#849e89" stroke-width="1.65" stroke-linecap="round"/>
+      <use href="#blade" transform="translate(-1 -11) rotate(-12) scale(-.58 .59)"/>
+      <use href="#blade" transform="translate(-5 -33) rotate(18) scale(.54 .52)"/>
+      <use href="#blade" transform="translate(-8 -57) rotate(-14) scale(-.30 .39)"/>
+      <use href="#parted-bud" transform="translate(-28 -66) rotate(-73) scale(.46)"/>
+      <use href="#trumpet" transform="translate(21 -75) rotate(-8) scale(.35 .39)"/>
+      <use href="#open-lily" transform="translate(-17 -94) rotate(-17) scale(.37 .34)"/>
+    </g>
+    <g id="arching-stalk">
+      <path d="M-4 6C1-17 6-30 18-47S34-60 37-72M7-31C4-47-9-53-14-59M19-48Q24-60 16-68"
+            fill="none" stroke="#8aa28b" stroke-width="1.55" stroke-linecap="round"/>
+      <use href="#blade" transform="translate(0 -6) rotate(22) scale(.74 .65)"/>
+      <use href="#blade" transform="translate(8 -33) rotate(-16) scale(-.46 .50)"/>
+      <use href="#open-lily" transform="translate(-14 -59) rotate(26) scale(.24 .20)"/>
+      <use href="#bud" transform="translate(16 -68) rotate(-52) scale(.36)"/>
+      <use href="#trumpet" transform="translate(45 -84) rotate(10) scale(.48)"/>
+    </g>
+    <use id="floret" href="#field-crown" transform="scale(.56)"/>
+    <g id="floret-spray" stroke-linecap="round">
+      <path d="M0 0Q-1-18 7-37M0-8Q-7-16-14-18M0-13Q9-17 16-24M2-22Q-4-30-7-32M4-28Q11-31 14-36"
+            fill="none" stroke="#81a38e" stroke-width=".95"/>
+      <use href="#floret" transform="translate(-13 -18) rotate(-22) scale(.77)"/>
+      <use href="#floret" transform="translate(-7 -32) rotate(17) scale(.66)"/>
+      <use href="#floret" transform="translate(7 -37) rotate(-10) scale(.68)"/>
+      <use href="#floret" transform="translate(14 -36) scale(.48)"/>
+      <use href="#floret" transform="translate(16 -24) rotate(33) scale(.78)"/>
+      <path d="M-1-6q-6-6-9-5 3 4 9 5Zm4-18q6-6 9-6-2 4-9 6Z" fill="#94b69f"/>
+    </g>
+    <g id="shadow-leaves">
+      <path d="M0 2C-8-18-21-31-40-40-30-39-24-40-16-36-6-31-3-14 0 2Z" fill="url(#leaf-back)"/>
+      <path d="M-1 0C1-18 10-32 26-45 37-53 39-60 40-68 47-57 39-42 28-32 18-22 8-13-1 0Z" fill="url(#leaf-back)"/>
+      <path d="M-1-1Q11-25 30-44M-2-3Q-14-29-32-36" fill="none" stroke="#cee1be" stroke-width=".8"/>
+      <path d="M2-2Q22-16 39-15q9 0 14-4-6 9-17 12C21-4 14-7 2-2Z" fill="url(#leaf)"/>
+    </g>
+    <linearGradient id="stalk" x1="0" y1="0" x2="1" y2=".2">
+      <stop stop-color="#70927f"/><stop offset=".48" stop-color="#99b79a"/><stop offset="1" stop-color="#cad6a8"/>
+    </linearGradient>
+    <filter id="far-petals" x="-5%" y="-8%" width="110%" height="116%">
+      <feColorMatrix type="saturate" values=".7"/>
+      <feGaussianBlur stdDeviation=".6"/>
+    </filter>
+    <filter id="petal-contact" filterUnits="userSpaceOnUse" x="618" y="-58" width="218" height="172">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1.9"/>
+      <feOffset dx="-1.5" dy="3.4" result="contact"/>
+      <feFlood flood-color="#675f77" flood-opacity=".52"/>
+      <feComposite in2="contact" operator="in"/>
+    </filter>
+    <mask id="adjacent-blooms" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="618" y="-58" width="218" height="172">
+      <use href="#raised-trumpets"/><use href="#forward-trumpet"/>
+    </mask>
+    <filter id="petal-shadow" x="-12%" y="-12%" width="124%" height="127%">
+      <feDropShadow dx=".3" dy="1.2" stdDeviation="1" flood-color="#4f786a" flood-opacity=".22"/>
+    </filter>
+    <!-- Distant crowns reuse the foreground silhouette with only the visible anthers. -->
+    <g id="field-crown">
+      <use href="#open-tepals" transform="scale(.17 .16)"/>
+      <path d="M0 .6Q1-1.4 2.5-3.2M0 .6Q-.5-1.2-1.7-2.1" fill="none" stroke="#ad9f72" stroke-width=".4"/>
+      <g fill="#b6a98a" opacity=".58">
+        <ellipse cx="2.5" cy="-3.2" rx=".65" ry=".48"/>
+        <ellipse cx="-1.7" cy="-2.1" rx=".48" ry=".59"/>
+      </g>
+    </g>
+    <g id="field-clump">
+      <path d="M0 5q-8-5-14-4 4 3 14 4-4 2-8 6 7-1 10-5 9 0 16-6-9 1-17 5ZM19-2q-6-6-11-6 2 4 10 7Z"
+            fill="#afc6b3" opacity=".85"/>
+      <use href="#field-crown" transform="translate(-9 -3) rotate(-20) scale(.71 .68)"/>
+      <use href="#field-crown" transform="translate(14 -5) rotate(22) scale(.62 .75)"/>
+      <use href="#field-crown" transform="translate(1 3) rotate(9) scale(.87)"/>
+    </g>
+    <pattern id="flower-scatter" width="137" height="48" patternUnits="userSpaceOnUse">
+      <use href="#field-clump" transform="translate(15 13) rotate(-9) scale(.89)"/>
+      <use href="#field-crown" transform="translate(38 35) rotate(33) scale(.85)"/>
+      <use href="#field-clump" transform="translate(65 24) rotate(13) scale(-1.07 .95)"/>
+      <use href="#field-crown" transform="translate(91 8) rotate(-8) scale(.77)"/>
+      <use href="#field-clump" transform="translate(113 36) rotate(-7) scale(.9)"/>
+      <use href="#field-crown" transform="translate(127 10) rotate(24) scale(.70)"/>
+      <use href="#field-crown" transform="translate(15 40) rotate(-31) scale(.60)"/>
+      <use href="#field-crown" transform="translate(81 43) rotate(-12) scale(.56)"/>
+    </pattern>
+    <pattern id="far-crowns" href="#flower-scatter" patternTransform="translate(29 7) scale(.35 .19) rotate(7)"/>
+    <pattern id="middle-crowns" href="#flower-scatter" patternTransform="translate(-13 18) scale(.83 .60) rotate(-9)"/>
+    <linearGradient id="field-air" x2="0" y2="1">
+      <stop stop-color="#dce1d7" stop-opacity="0"/><stop offset=".18" stop-color="#e4e7df" stop-opacity=".58"/>
+      <stop offset=".46" stop-color="#d6dfd0"/><stop offset=".75" stop-color="#c3d3bb"/><stop offset="1" stop-color="#b9cbb1"/>
+    </linearGradient>
+    <linearGradient id="far-fade" x2="0" y2="1">
+      <stop stop-color="black"/><stop offset=".20" stop-color="#ddd"/><stop offset=".46" stop-color="white"/>
+      <stop offset=".84" stop-color="#333"/><stop offset="1" stop-color="black"/>
+    </linearGradient>
+    <linearGradient id="middle-fade" x2="0" y2="1">
+      <stop offset=".17" stop-color="black"/><stop offset=".55" stop-color="#ccc"/><stop offset=".86" stop-color="white"/>
+    </linearGradient>
+    <mask id="far-falloff"><rect y="6" width="814" height="108" fill="url(#far-fade)"/></mask>
+    <mask id="middle-falloff"><rect y="6" width="814" height="108" fill="url(#middle-fade)"/></mask>
+  </defs>
+  <!-- From a slightly higher viewpoint the field recedes as overlapping flower heads.
+       Both scales run continuously across the folds and dissolve into the light. -->
+  <rect y="6" width="814" height="108" fill="url(#field-air)"/>
+  <rect y="6" width="814" height="108" fill="url(#far-crowns)" opacity=".72" mask="url(#far-falloff)"/>
+  <rect y="6" width="814" height="108" fill="url(#middle-crowns)" mask="url(#middle-falloff)"/>
+  <!-- Individual upward-facing lilies break up the drifts in the middle distance. -->
+  <g opacity=".89">
+    <use href="#open-lily" transform="translate(77 60) rotate(-17) scale(.14 .10)"/>
+    <use href="#open-lily" transform="translate(114 72) rotate(12) scale(.26 .21)"/>
+    <use href="#open-lily" transform="translate(159 79) rotate(35) scale(.16 .14)"/>
+    <use href="#open-lily" transform="translate(218 64) rotate(22) scale(-.13 .11)"/>
+    <use href="#open-lily" transform="translate(250 80) rotate(-11) scale(.33 .25)"/>
+    <use href="#open-lily" transform="translate(269 72) rotate(-24) scale(.15 .12)"/>
+    <use href="#open-lily" transform="translate(318 62) rotate(18) scale(.22 .17)"/>
+    <use href="#open-lily" transform="translate(347 86) rotate(32) scale(.20 .17)"/>
+    <use href="#open-lily" transform="translate(368 94) rotate(-13) scale(.39 .32)"/>
+    <use href="#open-lily" transform="translate(388 74) rotate(16) scale(-.16 .13)"/>
+    <use href="#open-lily" transform="translate(438 63) rotate(-30) scale(.19 .16)"/>
+    <use href="#open-lily" transform="translate(480 82) rotate(-22) scale(.18 .14)"/>
+    <use href="#open-lily" transform="translate(500 91) rotate(25) scale(.31 .27)"/>
+    <use href="#open-lily" transform="translate(546 68) rotate(19) scale(-.15 .13)"/>
+    <use href="#open-lily" transform="translate(580 65) rotate(-9) scale(.24 .19)"/>
+    <use href="#open-lily" transform="translate(639 72) rotate(31) scale(.18 .15)"/>
+  </g>
+  <!-- Close-set middle-distance heads overlap the fine scatter below them. -->
+  <g opacity=".88">
+    <use href="#flower-spray" transform="translate(52 57) rotate(-11) scale(.33 .26)"/>
+    <use href="#flower-spray" transform="translate(169 68) rotate(8) scale(-.48 .39)"/>
+    <use href="#open-lily" transform="translate(189 73) rotate(-28) scale(.14 .12)"/>
+    <use href="#flower-spray" transform="translate(267 57) rotate(8) scale(.36 .25)"/>
+    <use href="#flower-spray" transform="translate(292 77) rotate(-8) scale(-.54 .43)"/>
+    <use href="#open-lily" transform="translate(310 83) rotate(14) scale(.19 .14)"/>
+    <use class="lit-trifold" href="#flower-spray" transform="translate(384 58) rotate(-11) scale(.39 .29)"/>
+    <use href="#flower-spray" transform="translate(417 79) rotate(17) scale(.55 .48)"/>
+    <use href="#open-lily" transform="translate(432 82) rotate(-29) scale(.14 .12)"/>
+    <use href="#flower-spray" transform="translate(503 55) rotate(9) scale(-.37 .28)"/>
+    <use class="lit-bifold" href="#flower-spray" transform="translate(543 87) rotate(-10) scale(-.65 .53)"/>
+    <use href="#flower-spray" transform="translate(692 62) rotate(14) scale(.43 .32)"/>
+  </g>
+  <g>
+    <use href="#shadow-leaves" transform="translate(75 118) rotate(-10) scale(1.16 1.04)"/>
+    <use href="#shadow-leaves" transform="translate(171 121) rotate(-14) scale(-.75 .88)"/>
+    <use href="#shadow-leaves" transform="translate(541 126) rotate(10) scale(.83 .65)"/>
+    <use href="#shadow-leaves" transform="translate(691 115) rotate(16) scale(-1.12 1.1)"/>
+    <use href="#shadow-leaves" transform="translate(767 71) rotate(17) scale(1.06 .97)"/>
+    <use href="#leaf-spray" transform="translate(47 115) rotate(-8) scale(1.06 .97)"/>
+    <use href="#leaf-spray" transform="translate(126 119) rotate(16) scale(.7 .78)"/>
+    <use href="#leaf-spray" transform="translate(210 122) rotate(-21) scale(.61 .63)"/>
+    <use href="#leaf-spray" transform="translate(389 122) rotate(19) scale(-.48 .52)"/>
+    <use href="#leaf-spray" transform="translate(561 122) rotate(-9) scale(.6 .74)"/>
+    <use href="#leaf-spray" transform="translate(668 122) rotate(13) scale(-.99 1.04)"/>
+    <use href="#leaf-spray" transform="translate(720 94) rotate(-17) scale(.9 1.04)"/>
+    <use href="#leaf-spray" transform="translate(789 82) rotate(18) scale(1.03 1.17)"/>
+  </g>
+  <g>
+    <use href="#flower-spray" transform="translate(18 76) rotate(-14) scale(.62)"/>
+    <use href="#flower-spray" transform="translate(62 77) scale(-.66 .59)"/>
+    <use href="#stem" transform="translate(95 83) rotate(12) scale(.44)"/>
+    <use href="#flower-spray" transform="translate(137 91) rotate(5) scale(.8)"/>
+    <use href="#flower-spray" transform="translate(181 89) scale(-.58 .57)"/>
+    <use href="#flower-spray" transform="translate(230 99) rotate(7) scale(.75)"/>
+    <use href="#stem" transform="translate(265 96) rotate(-22) scale(.43)"/>
+    <use href="#flower-spray" transform="translate(294 101) scale(-.61 .55)"/>
+    <use class="lit-trifold" href="#flower-spray" transform="translate(337 105) rotate(-9) scale(.37)"/>
+    <use href="#flower-spray" transform="translate(408 108) rotate(-18) scale(.61)"/>
+    <use href="#stem" transform="translate(434 101) rotate(8) scale(.44)"/>
+    <use href="#flower-spray" transform="translate(476 105) scale(-.55 .53)"/>
+    <use href="#flower-spray" transform="translate(556 99) rotate(14) scale(.68)"/>
+    <use href="#flower-spray" transform="translate(596 88) scale(-.68 .67)"/>
+    <use href="#stem" transform="translate(630 86) rotate(-12) scale(.61)"/>
+    <use href="#flower-spray" transform="translate(674 82) rotate(-8) scale(.75)"/>
+    <use href="#flower-spray" transform="translate(732 70) scale(-.78 .75)"/>
+    <use href="#flower-spray" transform="translate(796 61) rotate(-12) scale(.86)"/>
+  </g>
+  <!-- Overlapping drifts of taller and shorter stems across the whole sheet. -->
+  <g opacity=".88">
+    <use href="#arching-stalk" transform="translate(26 109) rotate(-9) scale(.76 .76)"/>
+    <use href="#upright-stalk" transform="translate(104 110) rotate(-13) scale(-.79 .83)"/>
+    <use href="#flower-spray" transform="translate(163 57) rotate(9) scale(.81 .67)"/>
+    <use href="#arching-stalk" transform="translate(185 112) rotate(16) scale(.77 .91)"/>
+    <use href="#flower-spray" transform="translate(259 66) rotate(-15) scale(.92 .79)"/>
+    <use href="#upright-stalk" transform="translate(298 118) rotate(7) scale(.81 .76)"/>
+    <use href="#arching-stalk" transform="translate(365 120) rotate(-9) scale(-.87 .86)"/>
+    <use href="#flower-spray" transform="translate(425 60) rotate(12) scale(.94 .82)"/>
+    <use href="#upright-stalk" transform="translate(484 117) rotate(-16) scale(-.73 .70)"/>
+    <use class="lit-bifold" href="#flower-spray" transform="translate(555 45) rotate(-11) scale(-.88 .80)"/>
+    <use href="#arching-stalk" transform="translate(597 110) rotate(-4) scale(.84 .94)"/>
+    <use href="#upright-stalk" transform="translate(726 104) rotate(6) scale(-.88 .98)"/>
+  </g>
+  <g>
+    <use href="#upright-stalk" transform="translate(56 116) rotate(7) scale(1.10 1.02)"/>
+    <use href="#arching-stalk" transform="translate(145 120) rotate(-10) scale(-.94 .86)"/>
+    <use href="#stem" transform="translate(212 54) rotate(10) scale(.72 .88)"/>
+    <use href="#arching-stalk" transform="translate(248 122) rotate(7) scale(-.70 .74)"/>
+    <use href="#stem" transform="translate(320 81) rotate(23) scale(.62 .66)"/>
+    <use href="#upright-stalk" transform="translate(394 127) rotate(-10) scale(.92 .86)"/>
+    <use href="#arching-stalk" transform="translate(447 124) rotate(13) scale(.97 .82)"/>
+    <use href="#stem" transform="translate(527 76) rotate(-25) scale(-.78 .81)"/>
+    <use href="#upright-stalk" transform="translate(592 121) rotate(14) scale(-.99 .99)"/>
+    <use href="#arching-stalk" transform="translate(670 110) rotate(-8) scale(1.02 1.09)"/>
+  </g>
+  <!-- The closest group still rises highest at the outside edge. -->
+  <g>
+    <use href="#floret-spray" transform="translate(53 75) rotate(-16) scale(1.18)"/>
+    <use href="#floret-spray" transform="translate(150 99) rotate(22) scale(.8)"/>
+    <use href="#floret-spray" transform="translate(224 108) rotate(-4) scale(.72)"/>
+    <use href="#floret-spray" transform="translate(366 111) rotate(30) scale(.52)"/>
+    <use href="#floret-spray" transform="translate(530 111) rotate(-18) scale(.72)"/>
+    <use href="#floret-spray" transform="translate(590 93) rotate(-25) scale(.83)"/>
+    <use href="#blade" transform="translate(60 123) rotate(-17) scale(-1.05 1.28)"/>
+    <use href="#blade" transform="translate(137 121) rotate(9) scale(.9)"/>
+    <use href="#blade" transform="translate(254 125) rotate(28) scale(.78)"/>
+    <use href="#blade" transform="translate(453 124) rotate(-18) scale(.77)"/>
+    <g fill="none" stroke="#839e8a" stroke-width="1.6" stroke-linecap="round">
+      <path d="M90 120q4-35 11-52l6-12M101 71q-10-9-17-13"/>
+      <path d="M372 123q-2-19 5-35M571 121q11-25 13-33"/>
+    </g>
+    <use href="#parted-bud" transform="translate(84 58) rotate(-48) scale(.68)"/>
+    <use href="#nodding-lily" transform="translate(126 72) rotate(-14) scale(.66)"/>
+    <use href="#nodding-lily" transform="translate(388 103) scale(.48)"/>
+    <use href="#parted-bud" transform="translate(584 89) rotate(-10) scale(.57)"/>
+    <use href="#trumpet" transform="translate(69 82) rotate(14) scale(.89)"/>
+    <use href="#stem" transform="translate(109 108) rotate(-12) scale(.82)"/>
+    <use href="#open-lily" transform="translate(12 92) rotate(-10) scale(1.14)"/>
+    <use href="#open-lily" transform="translate(189 109) rotate(18) scale(.56)"/>
+    <use href="#trumpet" transform="translate(253 114) rotate(-9) scale(.66)"/>
+    <use href="#open-lily" transform="translate(302 125) rotate(26) scale(.49)"/>
+    <use href="#trumpet" transform="translate(443 114) rotate(7) scale(-.78 .7)"/>
+    <use href="#trumpet" transform="translate(588 104) rotate(-12) scale(.69)"/>
+  </g>
+  <!-- Backlit buds and turned trumpets rise behind the nearest flowering stalk. -->
+  <g filter="url(#far-petals)">
+    <g fill="none" stroke="#90ad98" stroke-width="2.2" stroke-linecap="round">
+      <path d="M804 121C792 90 790 57 789 32S786 7 781-10M787 24Q801 9 808 4"/>
+      <path d="M756 122C746 95 743 59 745 37Q743 19 732 8"/>
+    </g>
+    <use href="#blade" transform="translate(790 48) rotate(-68) scale(.60 .74)"/>
+    <use href="#blade" transform="translate(746 60) rotate(6) scale(.57 .73)"/>
+    <use href="#bud" transform="translate(781 -9) rotate(25) scale(.69 .86)"/>
+    <use href="#trumpet" transform="translate(816 -13) rotate(-4) scale(.48 .57)"/>
+    <use href="#trumpet" transform="translate(715 -2) rotate(-27) scale(-.55 .57)"/>
+  </g>
+  <!-- Connected branches meet the hidden bases of the flower tubes. -->
+  <g>
+    <path d="M653 120C644 98 630 83 622 61 616 49 615 39 620 29M620 56Q611 47 604 48" fill="none" stroke="#86a18d" stroke-width="2" stroke-linecap="round"/>
+    <use href="#leaf-spray" transform="translate(634 87) rotate(-9) scale(-.53 .65)"/>
+    <use href="#floret-spray" transform="translate(650 64) rotate(-32) scale(1.08)"/>
+    <use href="#floret-spray" transform="translate(716 24) rotate(-9) scale(.88)"/>
+    <use href="#parted-bud" transform="translate(604 48) rotate(-56) scale(.53)"/>
+    <use href="#nodding-lily" transform="translate(631 54) rotate(14) scale(.73)"/>
+    <path d="M772 125C767 99 753 78 751 56 749 36 757 19 762 5L760 4C753 21 746 38 748 59 749 80 764 105 764 125Z" fill="url(#stalk)"/>
+    <path d="M749 64C745 45 727 37 716 24M750 52Q765 37 770 23M760 99Q747 84 732 81" fill="none" stroke="#8da790" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M705 123C700 95 681 78 675 59 672 49 674 44 676 37L673 36C667 48 672 62 678 72 688 90 696 107 699 123Z" fill="url(#stalk)"/>
+    <use href="#blade" transform="translate(759 87) rotate(18) scale(.77 1.05)"/>
+    <use href="#blade" transform="translate(750 62) rotate(-39) scale(-.66 .95)"/>
+    <use href="#blade" transform="translate(693 96) rotate(-19) scale(-.71 .99)"/>
+    <use href="#bud" transform="translate(716 25) rotate(-65) scale(.66 .83)"/>
+    <g id="raised-trumpets" style="--near-trumpet-fold:inline">
+      <use href="#trumpet" transform="translate(733 3) rotate(-19) scale(-1.04 1.03)"/>
+      <use href="#trumpet" transform="translate(788 16) rotate(4) scale(1.28 1.28)"/>
+    </g>
+    <use href="#turning-lily" transform="translate(677 53) rotate(-14) scale(.86 .76)"/>
+  </g>
+  <!-- The nearest face cuts across the side-facing lily and leaves part of its turned lip visible. -->
+  <g>
+    <path d="M811 124Q797 94 792 63L788 62Q788 92 803 124Z" fill="url(#stalk)"/>
+    <use href="#blade" transform="translate(800 108) rotate(-69) scale(1.05 1.19)"/>
+    <use href="#blade" transform="translate(765 121) rotate(-7) scale(1.05 1.17)"/>
+    <path d="M512 122Q495 110 477 94M507 121Q498 112 502 98M620 119Q606 98 596 76"
+          fill="none" stroke="#809780" stroke-width="2.4"/>
+    <use href="#shadow-leaves" transform="translate(515 122) rotate(16) scale(.74 .83)"/>
+    <use href="#trumpet" transform="translate(518 86) rotate(17) scale(.68 .60)"/>
+    <use href="#nodding-lily" transform="translate(614 91) rotate(-24) scale(.78 .68)"/>
+    <use href="#turning-lily" transform="translate(477 97) rotate(9) scale(-1.04 .92)" filter="url(#petal-shadow)"/>
+    <!-- Cast silhouettes fall on the neighbouring petals only. -->
+    <g mask="url(#adjacent-blooms)"><use href="#forward-trumpet" filter="url(#petal-contact)"/></g>
+    <use id="forward-trumpet" style="--near-trumpet-fold:inline" href="#trumpet" transform="translate(720 49) rotate(27) scale(-1.08 .97)"/>
+    <g mask="url(#adjacent-blooms)"><use href="#forward-face" filter="url(#petal-contact)"/></g>
+    <g id="forward-face" transform="translate(811 66) rotate(-22) scale(1.49 1.33)">
+      <use href="#open-lily" filter="url(#petal-shadow)"/>
+      <path d="M-58-32Q-52-40-41-39Q-31-39-23-31C-34-37-40-34-47-33Q-52-34-58-32Z"
+            fill="#817c91" opacity=".32" filter="url(#soft-fold)"/>
+      <path d="M-23-65C-17-65-10.8-62.8-5.2-59.2M32-47C40-51 50-47 57-54" fill="none" stroke="#fffefa" stroke-width=".95" stroke-linecap="round"/>
+    </g>
+    <use href="#open-lily" transform="translate(648 115) rotate(18) scale(.51 .59)"/>
+    <use href="#blade" transform="translate(717 128) rotate(-98) scale(1.12 .93)"/>
+    <use href="#turning-lily" transform="translate(723 130) rotate(24) scale(.95 .79)"/>
+    <use href="#trumpet" transform="translate(824 125) rotate(-6) scale(-.75 .80)"/>
+  </g>
+</svg>
