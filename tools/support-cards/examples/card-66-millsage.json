@@ -1,0 +1,152 @@
+{
+  "id": 66,
+  "bandId": 4,
+  "bandName": "millsage",
+  "slug": "millsage",
+  "wordmark": "wordmark-4.png",
+  "emblem": "band-4-emblem.png",
+  "art": "card-66-full.png",
+  "members": [
+    "滨崎茉幌",
+    "琴平凪"
+  ],
+  "title": "为了你",
+  "originalTitle": "きみのため",
+  "category": "常驻",
+  "startDate": "2026.10.09",
+  "attribute": {
+    "name": "红赤",
+    "image": "attr-Red.png"
+  },
+  "stats": [
+    [
+      "Lv.1",
+      "12.20%",
+      "16.67%",
+      "12.60%"
+    ],
+    [
+      "Lv.90",
+      "30%",
+      "41%",
+      "31%"
+    ]
+  ],
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "growth": [
+    [
+      "等级上限",
+      "50",
+      "60",
+      "70",
+      "80",
+      "90"
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "判定辅助（millsage加成）",
+      "icon": "icon_skill_judgement.png",
+      "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多10次）\n若为「millsage」成员，对GOOD也生效",
+      "rows": [
+        {
+          "label": "最多",
+          "values": [
+            "5次",
+            "6次",
+            "7次",
+            "8次",
+            "10次"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "COMBO激奏时机辅助（millsage加成）",
+      "icon": "icon_skill_judgement.png",
+      "description": "COMBO激奏期间，将GREAT转化为PERFECT（最多10次）\n若为「millsage」成员\n对GOOD也生效",
+      "rows": [
+        {
+          "label": "最多",
+          "values": [
+            "4次",
+            "5次",
+            "6次",
+            "7次",
+            "10次"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": 2,
+      "name": "拜托了，倾心一掷",
+      "banner": "event-2.png",
+      "targets": [
+        {
+          "label": "属性",
+          "icons": [
+            {
+              "name": "红赤",
+              "image": "attr-Red.png"
+            }
+          ]
+        },
+        {
+          "label": "乐队",
+          "icons": [
+            {
+              "name": "millsage",
+              "image": "band-4-emblem.png"
+            }
+          ]
+        }
+      ],
+      "scope": "活动道具掉落、本卡活动综合力",
+      "bonuses": [
+        [
+          "合计",
+          "+60%",
+          "+70%",
+          "+80%",
+          "+90%",
+          "+100%"
+        ],
+        [
+          "其中专属",
+          "+30%",
+          "+35%",
+          "+40%",
+          "+45%",
+          "+50%"
+        ]
+      ]
+    }
+  ],
+  "gachas": [
+    {
+      "id": 12,
+      "name": "光之所至，伊始之时招募",
+      "banner": "gacha-12.png",
+      "role": "当期精选"
+    }
+  ]
+}

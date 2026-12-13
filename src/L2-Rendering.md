@@ -10,7 +10,7 @@
 
 ## Core Contracts
 
-QQ 新卡牌／歌曲入口接收完整捕获结果；旧兼容入口仍接受已分页列表。`visuals._bytes → image_output.encode_image` 汇总编码预算。预算常量是项目保守策略，不宣称是 QQ 官方硬限制。
+QQ 入口接收完整捕获结果。启用 `OURNOTES_HTML_SOCKET` 时，`application.replies` 通过 [html_sheet](ournotes_bot/rendering/html_sheet.py) 将类型化数据与按本次权限加载的素材交给[本地浏览器](../deploy/html-renderer/README.md)。截图在相同设备像素坐标下拼接，失败按查询文字回退。旧兼容入口仍接受已分页列表。`visuals._bytes → image_output.encode_image` 汇总编码预算。预算常量是项目保守策略，不宣称是 QQ 官方硬限制。
 
 ## Dependencies
 

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 32" preserveAspectRatio="none">
+  <!-- A length of braided cotton through two eyelets, over a brass picture pin. -->
+  <path d="M30 29Q78 15 118 3.7q1.2-.6 2.6 0Q159 17 210 29" stroke="#71593e" stroke-width="2" opacity=".21" transform="translate(.5 .9)" fill="none"/>
+  <path d="M30 28.1Q78 14.8 118 3.2q1.2-.6 2.6 0Q159 16 210 28.1" stroke="#806843" stroke-width="1.65" fill="none"/>
+  <path d="M30 27.8Q78 14.5 118 2.9q1.2-.6 2.6 0Q159 15.7 210 27.8" stroke="#e4c99b" stroke-width=".85" stroke-dasharray="1.8 1.15" fill="none"/>
+  <ellipse cx="119.7" cy="4.7" rx="2.7" ry="2.2" fill="#654e3b"/>
+  <ellipse cx="119.2" cy="3.2" rx="2.7" ry="2.4" fill="#b18451"/>
+  <path d="M117.6 2.7q.4-1 1.6-1" stroke="#fcecbb" stroke-width=".75" stroke-linecap="round" fill="none"/>
+  <g stroke="#b8ad87" stroke-width=".8" fill="#293f33"><ellipse cx="30" cy="28.2" rx="2.2" ry="1.7"/><ellipse cx="210" cy="28.2" rx="2.2" ry="1.7"/></g>
+  <path d="m31.4 27.5-1.4 1.2m178.5-1 1.5 1" stroke="#d1ba90" stroke-width="1" stroke-linecap="round"/>
+</svg>

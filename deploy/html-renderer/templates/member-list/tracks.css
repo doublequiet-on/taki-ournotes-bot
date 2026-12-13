@@ -1,0 +1,12 @@
+/* The coloured edge starts 2 CSS pixels inside the frame texture.
+   The remaining 162 px fit three equal 54 px tracks. */
+[data-flush] .skill-strip {margin:0 2px; grid-template-columns:repeat(3,54px);column-gap:0}
+[data-flush] .skill + .skill::before {
+  left:-1px;width:2px;top:0;bottom:0;
+  transform:scaleX(calc(1 / 3));background:#59668f;
+}
+[data-flush] .effect {margin-inline:2px}
+/* Optical correction for the left side bearing of a tabular 1.
+   Long signed percentages keep the same baseline and cap height. */
+[data-flush] .three-digits .number {transform:translateX(calc(-1px / 3))}
+[data-flush] .wide-value .number {transform:scaleX(.90)}

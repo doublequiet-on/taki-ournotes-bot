@@ -1,0 +1,136 @@
+@font-face{font-family:Roboto;src:url(assets/Roboto.ttf);font-weight:100 900}
+@font-face{font-family:Noto;src:url(assets/NotoSansSC.ttf);font-weight:100 900}
+:root{--ink:#fcfcfd;--muted:#d0d7ee;--night:#1c1a32;--panel:#304177;--violet:#44365e;--line:#93a3ce;--cold:#c3eef7;--deep:#0d111e;background:var(--night);color:var(--ink);font:500 50px/1.45 Roboto,Noto,sans-serif;font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}body,h1,h2,p,figure,dl,dd,blockquote{margin:0}
+img{display:block}
+#sheet{width:1440px;overflow:hidden;background:var(--night);margin:auto}
+article,.ensemble{--ice:color-mix(in srgb,var(--color) 55%,white);--wash:color-mix(in srgb,var(--color) 42%,var(--panel))}
+.team2{--wash:#674664;--ice:#e3c4d9}
+.team3{--wash:#69549f}
+.team5{--wash:#506596}
+/* 档案。左侧放署名与引语，人物原画不变形。 */
+.cover{height:1250px;overflow:hidden;isolation:isolate;position:relative;
+ background:radial-gradient(ellipse 680px 790px at 76% 40%,var(--ice),var(--wash) 57%,transparent 100%),linear-gradient(130deg,var(--deep),var(--panel) 75%,var(--night))}
+.cover:before{position:absolute;content:'';inset:0;clip-path:polygon(56% 0,100% 0,100% 100%,28% 100%);background:linear-gradient(149deg,color-mix(in srgb,var(--color) 45%,#889abd) 8%,var(--wash) 85%);opacity:.84}
+.motif{position:absolute;width:1310px;top:-80px;left:410px;color:var(--ice)}
+.cover .motif{opacity:.40;filter:drop-shadow(0 0 11px var(--color));mask-image:linear-gradient(90deg,transparent 1%,#000 35%)}
+.beam{position:absolute;inset:0;mix-blend-mode:screen;background:linear-gradient(108deg,transparent 46%,#d4f2ff24 46.1%,#cbe6ff0a 57%,transparent 75%)}
+.solo{position:absolute;width:1780px;left:165px;top:-73px;filter:drop-shadow(-12px 9px 12px #09112f53)}
+.cover:after{position:absolute;content:"";inset:0;background:linear-gradient(0deg,#171a34f0 7%,transparent 30%),radial-gradient(ellipse 960px 565px at 10% 67%,#141831 12%,#151a35ba 48%,transparent 79%);pointer-events:none}
+.cover .logo,.signature,blockquote,.lineup{position:absolute;z-index:1;left:78px}
+.cover .logo{top:49px;width:329px;filter:drop-shadow(0 6px 14px #07112dcc)}
+.signature{top:293px}
+.signature .name{font-weight:580;font-size:130px;letter-spacing:.042em;line-height:1.22;text-shadow:0 8px 28px #0c112966}
+.english{font-size:54px;letter-spacing:.028em;font-weight:410;color:color-mix(in srgb,var(--color) 35%,#edf3ff);margin-top:6px}
+.label{font-size:48px;font-weight:470;color:var(--muted)}
+.lineup{display:flex;align-items:center;bottom:0;height:153px;left:0;right:0;padding:0 78px;gap:58px;font-size:54px;font-weight:515;line-height:1.3;
+ background:linear-gradient(101deg,color-mix(in srgb,var(--color) 27%,#252946) 0%,color-mix(in srgb,var(--color) 13%,#242844) 38%,#1e203b 70%);border-top:2px solid #c5d8f842}
+.lineup>div{white-space:nowrap}
+.lineup .part{color:color-mix(in srgb,var(--color) 42%,#f5f7ff)}
+.lineup .id{margin-left:auto;display:flex;gap:4px;align-items:baseline;color:#d4def3;order:4}
+.lineup .id .label{font-size:42px;font-weight:420;color:#c9d3ed}
+.lineup .id b{font-weight:455;font-size:51px}
+.lineup .voice .label{margin-right:7px;letter-spacing:.02em;color:#ccd5ea;font-size:44px;font-weight:435}
+blockquote{bottom:259px;width:692px;font-size:56px;line-height:1.53;font-weight:490;white-space:pre-line;text-wrap:balance;line-break:strict;letter-spacing:.015em;text-shadow:0 3px 12px #0d1228b5;text-indent:-.5em}
+blockquote:before{position:absolute;content:"";left:0;top:-26px;width:109px;height:6px;background:var(--color);transform:skew(-17deg)}
+/* 乐器和举手与署名留白。 */
+.team2 .solo{left:242px;width:1710px;top:-60px}
+.team5 .solo{top:-8px}
+[data-id="14"] .solo{top:-38px;left:201px}
+[data-id="13"] .solo{left:194px}
+[data-id="21"] .solo{left:218px}
+.signature .name.long{font-size:112px;letter-spacing:.009em}
+[data-id="11"] .solo{width:1540px;left:367px;top:33px}
+[data-id="12"] .solo{width:1650px;left:310px;top:-31px}
+[data-id="24"] .solo{left:255px}
+
+/* 基本资料、生活资料和原文简介。 */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:37px 58px 35px;background:linear-gradient(110deg,#252b4a,#20223e)}
+.stats .fact{display:flex;flex-direction:column;gap:4px;align-items:center;position:relative}
+.stats .fact+.fact:before{content:'';position:absolute;left:0;top:18px;bottom:17px;width:2px;transform:skewX(-17deg);background:#96a6cf76}
+.stats .label{font-size:44px;font-weight:425;color:color-mix(in srgb,var(--color) 39%,#ebf2ff)}
+.stats dd{font-weight:555;font-size:60px;line-height:1.24}
+.life{padding:16px 0 10px;margin:0 78px}
+.life .fact{display:grid;grid-template-columns:278px minmax(0,1fr);padding:24px 0;align-items:baseline}
+.life .fact+.fact{border-top:2px solid #9aaede2b}
+.life .label{font-weight:425;font-size:45px;color:#bdc9e5}
+.life dd{white-space:pre-line;font-size:52px;line-height:1.5;font-weight:460;line-break:strict;text-wrap:pretty}
+p{padding:42px 78px 60px;position:relative;white-space:pre-line;font-size:51px;font-weight:425;color:#e0e6f8;line-height:1.72;line-break:strict;text-wrap:pretty;
+ background:linear-gradient(105deg,color-mix(in srgb,var(--color) 9%,#1d203a),var(--base-accent,#1b1d36) 66%)}
+p:before{content:'';position:absolute;top:0;left:78px;height:4px;width:110px;background:var(--color);transform:skewX(-17deg)}
+.edit{position:sticky;top:0;z-index:9;display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px;background:#292c50;font-size:16px}
+.edit a{color:var(--cold)}.edit button{font:inherit;padding:7px 12px;color:white;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+[contenteditable]:focus{outline:3px solid var(--cold)}
+
+
+/* 五人队列。每人 276 px，斜切前画幅 296 px，切后相邻画幅间距恒为 12 px。 */
+header{position:relative;display:flex;height:128px;align-items:baseline;gap:28px;padding:20px 55px;background:linear-gradient(115deg,var(--top-accent,#2b4570),#222947 58%,var(--base-accent,#2c2847))}
+header:after{position:absolute;content:"";inset:auto 0 0;height:2px;background:linear-gradient(90deg,#79c7dcaa,#8ba1c860 65%,transparent)}
+header h1{font-size:62px;line-height:86px;font-weight:585;letter-spacing:.04em}
+header .count{font-size:42px;font-weight:425;color:#cdd9ef}
+header .count b{color:var(--cold);font-size:50px;font-weight:490;margin-right:6px}
+.ensemble{
+ height:928px;position:relative;isolation:isolate;overflow:hidden;
+ --stage:color-mix(in srgb,var(--color) 35%,var(--top-accent,#273658));
+ --backlight:color-mix(in srgb,var(--color) 35%,#cadaff);
+ background:radial-gradient(ellipse 76% 56% at 50% 37%,var(--stage) 8%,#1e254100 96%),linear-gradient(180deg,#12192e,#242440 59%,#17172f 100%)}
+.ensemble{box-shadow:inset 0 2px #b8cdff4f}
+.ensemble:before,.ensemble:after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none}
+.ensemble:before{height:620px;background:radial-gradient(ellipse 59% 69% at 48% 34%,color-mix(in srgb,var(--backlight) 21%,transparent),transparent),linear-gradient(120deg,transparent 16%,#afc4ff0e 30%,transparent 43%)}
+.ensemble:after{background:linear-gradient(180deg,transparent 56%,#171932 86%,#171932)}
+.ensemble .motif{width:1670px;top:-428px;left:-112px;opacity:.26;filter:none;mask-image:linear-gradient(180deg,transparent 19%,#000 33%,#000a 49%,transparent 65%)}
+.ensemble .logo{position:absolute;z-index:5;left:50%;width:358px;top:85px;transform:translate(-50%,-50%);filter:drop-shadow(0 6px 8px #050d2dbd)}
+.ensemble.team1 .logo{width:305px}
+.ensemble.team2 .logo{width:344px}
+.ensemble.team4 .logo{width:364px}
+.cast{position:absolute;display:flex;inset:170px 30px 0;isolation:isolate;z-index:2}
+.cast:after{content:"";position:absolute;z-index:-1;inset:0 -30px;pointer-events:none;background:linear-gradient(0deg,var(--base-accent,#15172f) 7%,var(--base-accent,#171932) 22%,transparent 53%)}
+.cast figure{width:20%;position:relative}
+.cast .pane{position:absolute;isolation:isolate;inset:0 -10px 171px;clip-path:polygon(32px 0,100% 0,calc(100% - 32px) 100%,0 100%);background:linear-gradient(175deg,color-mix(in srgb,var(--color) 39%,#252b47),#394367 68%,#1b1c33)}
+.cast .pane:before,.cast .pane:after{content:"";position:absolute;inset:0;pointer-events:none}
+.cast .pane:before{opacity:.85;background:radial-gradient(ellipse 82% 67% at 55% 36%,color-mix(in srgb,var(--color) 47%,#bcc9ec),transparent),linear-gradient(138deg,transparent 20%,#dee8fe24 20.3%,transparent 52%)}
+.cast .pane:after{z-index:2;background:linear-gradient(0deg,#12132eac,transparent 20%),linear-gradient(141deg,transparent 9%,#ffffff17 9.1%,transparent 23%);box-shadow:inset 0 2px #e9f7ff68,inset 0 -6px color-mix(in srgb,var(--color) 82%,#f5f7ff)}
+.cast .art{position:absolute;inset:0;z-index:1;filter:drop-shadow(1px 9px 12px #0a102954)}
+.portrait{position:absolute}
+.cast figcaption{position:absolute;bottom:32px;left:2px;right:2px;text-align:center}
+.cast .name{font-size:48px;font-weight:570;line-height:66px;letter-spacing:.006em;text-shadow:0 2px 9px #0b1127a8}
+.cast .details{display:flex;gap:17px;justify-content:center;align-items:baseline;font-size:40px;line-height:53px;font-weight:490;margin-top:5px}
+.cast .part{color:color-mix(in srgb,var(--color) 39%,#f4f6ff)}
+.cast .id{font-size:38px;font-weight:450;color:#ccd4ea}
+.cast .id small{font-weight:435;font-size:.84em;padding-right:3px}
+
+/* 贝斯琴头在窄画幅里只剩几枚孤立弦钮，沿琴头与发梢之间的透明区域收口。 */
+.cast [data-id="23"] .portrait{clip-path:polygon(0 0,60% 0,60% 13%,64% 16%,100% 16%,100% 100%,0 100%)}
+
+/* 跨队担当与候选 */
+.entry{
+ position:relative;isolation:isolate;display:grid;
+ grid-template-columns:206px 350px 385px 238px 125px;
+ gap:15px;align-items:center;padding:14px 38px;min-height:200px;
+ font-size:50px;line-height:1.27}
+.entry:before,.entry+.entry:after{content:"";position:absolute;inset:0;z-index:-1}
+.entry:before{background:linear-gradient(117deg,color-mix(in srgb,var(--color) 48%,#262643),color-mix(in srgb,var(--color) 24%,#242948) 17%,transparent 17.1%),linear-gradient(90deg,var(--top-accent,#292d4f),var(--base-accent,#1b1c36) 73%)}
+.entry:nth-of-type(even):before{opacity:.84}
+.entry+.entry:after{height:2px;background:linear-gradient(90deg,transparent,#8ba1c875 26%,#8ba1c84d 90%,transparent)}
+.avatar{width:158px;height:158px;justify-self:center;border-radius:50%;background:var(--panel);box-shadow:0 0 0 4px color-mix(in srgb,var(--color) 82%,#ecf2ff),0 0 0 10px #16182d66}
+.avatar img{width:100%;border-radius:50%}
+.entry .name{font-weight:570;font-size:57px;line-height:1.25;padding-left:21px}
+.entry .band{display:grid;place-items:center}
+.entry .logo{max-height:129px;width:271px;object-fit:contain;filter:drop-shadow(0 5px 5px #070921a8)}
+.entry .part{text-align:center;font-weight:505;color:color-mix(in srgb,var(--color) 36%,white)}
+.entry .id{font-size:47px;text-align:right;white-space:nowrap;font-weight:465;color:#d3ddf2}
+.entry .id small{font-weight:445;margin-right:4px}
+
+.team2 .identity{display:flex;gap:28px;align-items:baseline}
+.team2 .signature .name{font-size:100px;letter-spacing:.015em}
+.team2 .signature .name.long{font-size:90px}
+.team2 .alias{font-size:54px;font-weight:455;color:#fff9fc;letter-spacing:.005em;text-shadow:0 3px 8px #14173180}
+.team2 .english{font-size:50px;margin-top:12px}
+[data-id="8"] .solo{left:427px;width:1580px;top:-19px}
+[data-id="9"] .solo{left:373px;width:1610px;top:-32px}
+[data-id="6"] .solo{left:334px;width:1640px;top:-42px}
+[data-id="10"] .solo{left:289px;width:1668px;top:-49px}
+
+
+#sheet footer{font-size:38px;line-height:1.5;color:var(--muted);margin:8px 60px;overflow-wrap:anywhere}
+.cast{justify-content:center}

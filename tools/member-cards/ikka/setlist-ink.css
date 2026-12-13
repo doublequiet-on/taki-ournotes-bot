@@ -1,0 +1,14 @@
+/* The plate already carries the MV pink at the top and left edges of the slip. */
+.ikka-setlist .skills::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--sheet-edge);
+  transform: var(--sheet-turn) translateY(-.7px);
+  background: url("./setlist-transfer.svg") left top / 141px 38px no-repeat;
+  pointer-events: none;
+}
+.ikka-setlist article[data-skill-role="队长"] { --setlist-loop: url("./setlist-marks.svg#leader"); }
+.ikka-setlist article[data-skill-role="演出"] { --setlist-loop: url("./setlist-marks.svg#live"); }
+.ikka-setlist .sequence .full-duration { --setlist-loop: url("./setlist-marks.svg#duration"); }
+.ikka-setlist .skill-trigger { display: block; }

@@ -1,0 +1,566 @@
+:root {
+  --sans: "Roboto Variable", "Noto Sans SC Variable", "Noto Sans JP Variable", sans-serif;
+  --nums: "Roboto Variable", "Noto Sans SC Variable", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p, figure, dl, dt, dd {
+  margin: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.keep-phrase {
+  white-space: nowrap;
+}
+
+.foldsheet {
+  position: relative;
+  display: grid;
+  grid-template-columns: 436px 514px;
+  align-items: stretch;
+  width: 950px;
+}
+
+main[data-band-id="4"],
+main[data-band-id="5"] {
+  grid-template-columns: 494px 506px;
+  width: 1000px;
+}
+
+.leaf {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Identity header: band wordmark + full multi-member attribution */
+.identity-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  min-width: 0;
+}
+
+.band-wordmark {
+  display: block;
+  height: 29px;
+  width: auto;
+  max-width: 106px;
+  object-fit: contain;
+  flex: none;
+}
+
+.members-line {
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.36;
+  font-weight: 560;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.member-item {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.member-slash {
+  margin: 0 2px;
+  opacity: 0.65;
+}
+
+.member-sep {
+  margin-right: 2px;
+}
+
+/* Support card 16:9 mounted illustration — corner icons cleanly seated inside the SSR rim */
+.hero-mount {
+  position: relative;
+}
+
+.support-art {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.support-art .scene {
+  position: absolute;
+  inset: 1.8% 1.1%;
+  width: 97.8%;
+  height: 96.4%;
+  object-fit: cover;
+  display: block;
+  z-index: 1;
+}
+
+.support-art .card-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  display: block;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.support-art .corner-attr {
+  position: absolute;
+  top: 4.8%;
+  left: 2.9%;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  z-index: 3;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 38%));
+}
+
+.support-art .corner-emblem {
+  position: absolute;
+  top: 4.8%;
+  right: 2.9%;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  z-index: 3;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 38%));
+}
+
+.support-art .corner-rarity {
+  position: absolute;
+  right: 3.1%;
+  bottom: 4.8%;
+  height: 24px;
+  width: auto;
+  object-fit: contain;
+  z-index: 3;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 48%));
+}
+
+/* Title and metadata block */
+.title-block h1 {
+  font-size: 30px;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.jp-title {
+  margin-top: 3px;
+  font-size: 14.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.meta-row {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 14.5px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.meta-traits {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.meta-traits, .release-date, .gacha-meta .rel-id, .ticket-stub {
+  white-space: nowrap;
+}
+
+.card-id {
+  font-weight: 560;
+}
+
+.category-badge {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  font-weight: 540;
+  line-height: inherit;
+  border-radius: 0;
+}
+
+/* Left tables: base stats + growth */
+.left-tables {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.left-tables h2 {
+  font-size: 16.5px;
+  line-height: 1.3;
+  margin-bottom: 5px;
+}
+
+.stats-table,
+.rank-table {
+  table-layout: fixed;
+}
+
+.stats-table col.col-label {
+  width: 24%;
+}
+
+.stats-table col.col-stat {
+  width: 25.3333%;
+}
+
+.growth-table col.col-label {
+  width: 24%;
+}
+
+.bonus-table col.col-label {
+  width: 22%;
+}
+
+.stats-table th,
+.stats-table td,
+.rank-table th,
+.rank-table td {
+  padding: 5px 4px;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.stats-table th:first-child,
+.rank-table th:first-child {
+  text-align: left;
+  padding-left: 3px;
+}
+
+.bonus-table tbody th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.24;
+}
+
+.stats-table th:last-child,
+.stats-table td:last-child,
+.rank-table th:last-child,
+.rank-table td:last-child {
+  padding-right: 4px;
+}
+
+/* Right page: skills section */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.section-head h2 {
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.range-tag {
+  font-size: 14px;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+
+.skills-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.skill-card {
+  min-width: 0;
+}
+
+.skill-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 7px;
+}
+
+.skill-icon {
+  display: block;
+  width: 27px;
+  height: 27px;
+  object-fit: contain;
+}
+
+.skill-title-wrap {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+
+.skill-role {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px 1.5px;
+  font-size: 13.5px;
+  font-weight: 660;
+  line-height: 1.18;
+  white-space: nowrap;
+}
+
+.skill-title-wrap h3 {
+  font-size: 17px;
+  line-height: 1.28;
+  font-weight: 680;
+  overflow-wrap: anywhere;
+}
+
+.skill-suffix {
+  font-size: 0.86em;
+  font-weight: 500;
+}
+
+.skill-copy {
+  margin-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 15px;
+  line-height: 1.44;
+}
+
+.copy-line {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.skill-copy b {
+  font-weight: 720;
+}
+
+.cond-tag {
+  font-style: normal;
+  font-weight: 700;
+}
+
+.tier-table {
+  margin-top: 6px;
+  table-layout: fixed;
+  font-size: 14.5px;
+  line-height: 1.28;
+}
+
+.tier-table col.col-tier-label {
+  width: var(--tier-label-w, 138px);
+}
+
+.tier-table thead th {
+  font-size: 14px;
+  font-weight: 580;
+  padding: 2px 3px 3px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.tier-table thead th.unit-head {
+  text-align: left;
+  padding-left: 2px;
+  font-weight: 640;
+}
+
+.tier-table tbody th {
+  text-align: left;
+  vertical-align: middle;
+  padding: 3.5px 6px 3.5px 2px;
+  font-size: 14px;
+  font-weight: 550;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.24;
+}
+
+.tier-table tbody td {
+  padding: 3.5px 2.5px;
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-family: var(--nums);
+}
+
+.tier-table:not([data-tier-cols="1"]):not([data-tier-cols="2"]):not([data-tier-cols="3"]):not([data-tier-cols="4"]):not([data-tier-cols="5"]) {
+  font-size: 13.5px;
+}
+
+.tier-table:not([data-tier-cols="1"]):not([data-tier-cols="2"]):not([data-tier-cols="3"]):not([data-tier-cols="4"]):not([data-tier-cols="5"]) :is(thead th, tbody td) {
+  padding-inline: 1.5px;
+}
+
+.tier-table tbody td.is-max {
+  font-weight: 720;
+}
+
+/* Relations (events + gachas) */
+.relations-zone {
+  min-width: 0;
+}
+
+.relations-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.rel-heading {
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 660;
+}
+
+/* Unified 148px banner rail aligns Event & Gacha captions on one exact vertical axis (Ave Mujica overrides in its own CSS). */
+.event-top {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+
+.event-top[data-has-banner="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.event-banner-wrap {
+  width: 148px;
+}
+
+.event-banner {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 2px;
+}
+
+.event-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.event-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+}
+
+.event-info h3 {
+  font-size: 16px;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+.event-targets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 14px;
+}
+
+.target-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.target-icon {
+  width: 19px;
+  height: 19px;
+  object-fit: contain;
+  display: block;
+}
+
+.event-scope {
+  font-size: 13.5px;
+  line-height: 1.34;
+  margin-bottom: 3px;
+}
+
+.gacha-entry {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+}
+
+.gacha-entry[data-has-banner="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gacha-banner-wrap {
+  width: 148px;
+}
+
+.gacha-banner {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 2px;
+}
+
+.gacha-caption {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gacha-caption h3 {
+  font-size: 15.5px;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+.gacha-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 14px;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Bare member-card qualifier typography (no pill/box around 当期精选; never wraps mid-phrase) */
+.gacha-role {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  font-weight: 580;
+  line-height: inherit;
+  border-radius: 0;
+}

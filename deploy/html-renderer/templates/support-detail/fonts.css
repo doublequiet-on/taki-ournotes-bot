@@ -1,0 +1,52 @@
+@import url("fontsource/roboto/wght.css");
+@import url("fontsource/noto-sans-sc/wght.css");
+@import url("fontsource/noto-sans-jp/wght.css");
+
+@font-face {
+  font-family: "Ave Incised";
+  src: url("fonts/Cinzel.ttf") format("truetype");
+  font-weight: 400 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Ave Serif SC";
+  src: url("fonts/NotoSerifSC.ttf") format("truetype");
+  font-weight: 200 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Ave Mincho";
+  src: url("fonts/ShipporiMincho-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Millsage Serif";
+  src: url("fonts/NotoSerifSC.ttf") format("truetype");
+  font-weight: 200 900;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IkkaDisplay";
+  src: url("fonts/SheHuiTi.otf") format("opentype");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IkkaSection";
+  src: url("fonts/KuaikanWorld-1.4.ttf") format("truetype");
+  font-weight: 400;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IkkaKai";
+  src: url("fonts/LXGWWenKai-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: block;
+}

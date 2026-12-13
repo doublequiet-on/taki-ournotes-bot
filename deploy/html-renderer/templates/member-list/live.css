@@ -1,0 +1,12 @@
+.missing { display:grid; place-items:center; color:var(--muted) }
+.art .missing { position:absolute }
+.label .missing { width:20px; height:20px; font-size:14px }
+#sheet footer {
+  grid-column:1/-1;
+  width:0;
+  min-width:100%;
+  margin-top:15px;
+  font-size:15px;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}

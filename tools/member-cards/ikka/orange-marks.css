@@ -1,0 +1,8 @@
+/* Full-strength MV orange for pen strokes, denser orange for small figures. */
+.wall-study[data-edition][data-floor] main[data-band-id="5"] {
+  & .growth-total strong { color: #b34d19; }
+  & .growth-total strong::after { border-color: #eb7b3b; }
+  & .ikka-setlist .sequence .level:last-child { color: #9c421b; }
+  & .period-limits b { color: #ac491d; }
+  & .week-date:is(.opens,.closes) { background: #b34d19; color: #fffaf0; }
+}

@@ -1,0 +1,24 @@
+/* Charcoal handwriting on the rehearsal sheet; orange pencil marks the last level. */
+.wall-study[data-edition][data-floor] main[data-band-id="5"] .ikka-setlist {
+  & .section, & .skillhead h3 { color: #292623; }
+  & .condition, & .skill-trigger { color: #38332e; }
+  & .levels-label, & .duration-label { color: #5c544b; }
+  & .skillhead .kind {
+    display: inline-block;
+    padding: 0 4.5px;
+    margin-right: 4px;
+    border-radius: 2px;
+    border: .7px solid #8a7c645c;
+    background: #ede3cc;
+    color: #3c342b;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    vertical-align: 1px;
+  }
+  & .sequence .level:not(:last-child) { color: #3c3732; }
+  & .sequence .level + .level::before { border-color: #998b7659; }
+  & .skills article + article::before {
+    background: linear-gradient(90deg,#82776b,#b7aa95 65%,transparent);
+  }
+}

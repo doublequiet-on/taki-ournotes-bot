@@ -375,7 +375,13 @@ def _fixed_icon_bytes(url: str, referer: str) -> bytes:
         return raw
 
 
-def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bool = False, fetch=None) -> Image.Image | None:
+def encoded_visual_asset(url: str, *, fetch=None) -> bytes | None:
+    """Original, decoded-and-checked file for a browser, using the normal artwork cache."""
+    return _asset(url, (0, 0), encoded=True, fetch=fetch) if url else None
+
+
+def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bool = False,
+           encoded: bool = False, fetch=None) -> Image.Image | bytes | None:
     from .sources.haneoka.catalog_assets import is_catalog_asset, download_asset, publish
     catalog_asset = is_catalog_asset(url)
     icons = {f"{BASE}/images/CardType{i}.webp" for i in range(1, 6)}
@@ -389,6 +395,10 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             if image.width * image.height > 20_000_000:
                 raise ValueError("asset pixel limit")
             image.load()  # Decode the full source before it becomes reusable cache.
+            if encoded:
+                if image.format not in {"PNG", "JPEG", "WEBP"} or getattr(image, "is_animated", False):
+                    raise ValueError("unsupported browser image")
+                return raw
             if native:
                 return image.convert("RGBA")
             if contain:
@@ -446,7 +456,8 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             else:
                 os.replace(temporary, path)
         except Exception:
-            decoded.close()
+            if not encoded:
+                decoded.close()
             raise
         finally:
             if temporary is not None:

@@ -1,0 +1,623 @@
+{
+  "release": "r-c7a12eb078c437aee966",
+  "images": {
+    "FormationSupportCardOutline.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/FormationSupportCardOutline--Sprite--3259072604590696245.png",
+      "sha256": "94add57e04d1026ea4d78983cb36f9d7eb74f7c219c466db8f942d502c4f8256"
+    },
+    "FrameSquare_6px.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/FrameSquare_6px--Sprite--7533066405191909566.png",
+      "sha256": "724e70afd1593d8cecf7ebac5bb574d92c0064c200da03a72eac21c24d87370f"
+    },
+    "attr-Blue.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-Blue--Sprite--8570591563865925409.png",
+      "sha256": "e0697d2ac4525e04bce3edba947e9b40a4d9e01212e1f1836430ff00976e8b72"
+    },
+    "attr-Green.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-Green--Sprite-7329247002294972433.png",
+      "sha256": "31201bdac01e3b06ad098452efb9639f1806fc66c513e509d0940c3b567baeb3"
+    },
+    "attr-Purple.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-Purple--Sprite--1133064141626684657.png",
+      "sha256": "e67879f7479d34934ab9d63388bd889f031bf97d950f0fb34e7d2aa4d904dd6a"
+    },
+    "attr-Red.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-Red--Sprite--3078178331931622915.png",
+      "sha256": "fd0a3e108dc4c82ea2e77ef9cdcca3a250a4e79d9a51cf86a80cc596385935d5"
+    },
+    "attr-Yellow.png": {
+      "path": "/runtime/jp/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-Yellow--Sprite-8030429192627967482.png",
+      "sha256": "b6cd3dc41bc4f142e39459d42c0c312a2b415443c3a803faf3c3da46ad43f436"
+    },
+    "a32b80d8c9601fd0b40972b1a85ef609762f47488504a9bca6ee2898d554ed37.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "a32b80d8c9601fd0b40972b1a85ef609762f47488504a9bca6ee2898d554ed37"
+    },
+    "aea8c00ea2978a7ae2fe129b7bd79ff4c8a6f7d75821265a558497ba70e623ae.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "aea8c00ea2978a7ae2fe129b7bd79ff4c8a6f7d75821265a558497ba70e623ae"
+    },
+    "e72611194449dbfbb57e4ab3b5a090cd85fc5b024c13be1f19fa474b491333fc.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "e72611194449dbfbb57e4ab3b5a090cd85fc5b024c13be1f19fa474b491333fc"
+    },
+    "27bb06fbbe6de0527f5cfc24752556091b91fcfc68c3b992ab09d8abbd6c08a8.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "27bb06fbbe6de0527f5cfc24752556091b91fcfc68c3b992ab09d8abbd6c08a8"
+    },
+    "a6ac85ae8c44b048dbe4329a630577a8da3e93ec46c3b904dac8464010e10f07.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "a6ac85ae8c44b048dbe4329a630577a8da3e93ec46c3b904dac8464010e10f07"
+    },
+    "66ef7b05a2756298edf3656325bf375651e32ea1c643546471804f6bb24f8f42.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "66ef7b05a2756298edf3656325bf375651e32ea1c643546471804f6bb24f8f42"
+    },
+    "7f48895bf62bf7af3f21d002901e72eec3eda8d5f4b21f609be4760b43e86abb.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7f48895bf62bf7af3f21d002901e72eec3eda8d5f4b21f609be4760b43e86abb"
+    },
+    "6feba58fe752bcdaf7002d864f00b9ead7825598eb18fc47fd2c7af8bf52df43.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/16/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "6feba58fe752bcdaf7002d864f00b9ead7825598eb18fc47fd2c7af8bf52df43"
+    },
+    "23bffbd4ddb0da33bb3d403bd8d66d31314c188b6e105bf9dfe428452a4f0d9a.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/17/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "23bffbd4ddb0da33bb3d403bd8d66d31314c188b6e105bf9dfe428452a4f0d9a"
+    },
+    "d2926ab223726f207f72b6ac04aa1cbb5d08017cf8456f649e72061bccaf9a7a.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "d2926ab223726f207f72b6ac04aa1cbb5d08017cf8456f649e72061bccaf9a7a"
+    },
+    "04f7887421f96ed8123538d25563bbc480a2cce862ad2b0e722f6d3cfd34b10e.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/19/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "04f7887421f96ed8123538d25563bbc480a2cce862ad2b0e722f6d3cfd34b10e"
+    },
+    "e4e3807f5d277fec8891b69057b63102b5059a493bbd20c61e85c91da82a00f3.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "e4e3807f5d277fec8891b69057b63102b5059a493bbd20c61e85c91da82a00f3"
+    },
+    "35a50ca1820be6c59a63f64b1e9b4448bc49958b30ec339807df9fca1914d941.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/20/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "35a50ca1820be6c59a63f64b1e9b4448bc49958b30ec339807df9fca1914d941"
+    },
+    "777111f75e996e183bd5da92808829703be2386143d2c355d3e5e4a1add46144.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/21/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "777111f75e996e183bd5da92808829703be2386143d2c355d3e5e4a1add46144"
+    },
+    "e67a1b792dda3d303048644eac9d09e103d78ed0eff63fc9b565b0bfc95e3f71.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/22/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "e67a1b792dda3d303048644eac9d09e103d78ed0eff63fc9b565b0bfc95e3f71"
+    },
+    "4f73976475cc53dd7ca8036424036ea6957ae3b04087e7426f824a737d00c778.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/23/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "4f73976475cc53dd7ca8036424036ea6957ae3b04087e7426f824a737d00c778"
+    },
+    "f6b3a72e9d8f6ab858ed75ef14321d282743b02926dccc25f4fa1afd99306cba.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/24/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "f6b3a72e9d8f6ab858ed75ef14321d282743b02926dccc25f4fa1afd99306cba"
+    },
+    "50b1f3c89a136ce474d23a86830b7b2ba81becd1ad50fbacc30f82b6ce1ec386.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/25/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "50b1f3c89a136ce474d23a86830b7b2ba81becd1ad50fbacc30f82b6ce1ec386"
+    },
+    "4cfe54bbf386c5a24a8bad0c0ca17bd65f3f0d63d679a572418288fe828e1b28.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/3/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "4cfe54bbf386c5a24a8bad0c0ca17bd65f3f0d63d679a572418288fe828e1b28"
+    },
+    "695b42431818540ab1c420c23145a3bb4c47607e5a88bcdb142d9b755763d468.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/4/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "695b42431818540ab1c420c23145a3bb4c47607e5a88bcdb142d9b755763d468"
+    },
+    "05a71f77e3ce237d9ba431466ceea658c8ef3ac3d2cb0e564e7d40cf107cba69.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/5/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "05a71f77e3ce237d9ba431466ceea658c8ef3ac3d2cb0e564e7d40cf107cba69"
+    },
+    "496ec52fec2f729d8fcf70779e4ff993c7c62629be3f053e5aff9d2b9a4c2bad.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "496ec52fec2f729d8fcf70779e4ff993c7c62629be3f053e5aff9d2b9a4c2bad"
+    },
+    "04527d5c544aa0afdc91d26dc26864b84e02d64e0f5270653f7196829b462519.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "04527d5c544aa0afdc91d26dc26864b84e02d64e0f5270653f7196829b462519"
+    },
+    "032e6219cdc90b01b1f384b11925db33eb20dd01bae96e92be7026c6b7ab32e2.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "032e6219cdc90b01b1f384b11925db33eb20dd01bae96e92be7026c6b7ab32e2"
+    },
+    "4c16fdb999bb32967dc6c4b9a392c276914cf229ba76a7a92171ca18d40167f2.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "4c16fdb999bb32967dc6c4b9a392c276914cf229ba76a7a92171ca18d40167f2"
+    },
+    "703d3424c2b232b48d6765e7afe8547445e031dae721d47abb37d203aca87161.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "703d3424c2b232b48d6765e7afe8547445e031dae721d47abb37d203aca87161"
+    },
+    "ab858873af551cf79d130d068f54debf7d70f00f037e8be393870a03ad9334e4.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "ab858873af551cf79d130d068f54debf7d70f00f037e8be393870a03ad9334e4"
+    },
+    "7b789481e7c4858f5e8ae2322f6caaaf7367e5898b9c95f67cfa7e373ad97537.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7b789481e7c4858f5e8ae2322f6caaaf7367e5898b9c95f67cfa7e373ad97537"
+    },
+    "bc7b9e0f3d426db72a261656b5eddb30e0847638e3b88c3d7f5d38a3d1395c89.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "bc7b9e0f3d426db72a261656b5eddb30e0847638e3b88c3d7f5d38a3d1395c89"
+    },
+    "379f4555dce201fb1cd41631e974989f330db7015736fb50f93c750b3782a566.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "379f4555dce201fb1cd41631e974989f330db7015736fb50f93c750b3782a566"
+    },
+    "493e316c1916a2aaaf0ebaf3de605c3e098f551f090c02bf6cb79744f23fbedc.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_gauge.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "493e316c1916a2aaaf0ebaf3de605c3e098f551f090c02bf6cb79744f23fbedc"
+    },
+    "9c4d9745e9e3a030d7ef49b43cbeb2fb5bb0f70358e463efec8fecced388f96b.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_lottery.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "9c4d9745e9e3a030d7ef49b43cbeb2fb5bb0f70358e463efec8fecced388f96b"
+    },
+    "b9b3c07c93e0fbd647665acfdb160abbf6d4c131d71b94c10789b9729abab578.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b9b3c07c93e0fbd647665acfdb160abbf6d4c131d71b94c10789b9729abab578"
+    },
+    "24ee6721e267107682ac6e3ea897a790469e45352be68272986d13c13c92e2f2.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/1/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "24ee6721e267107682ac6e3ea897a790469e45352be68272986d13c13c92e2f2"
+    },
+    "74116f9d4787752f32cb10b59b7dce9337d61b719febb479c8c739ff876fa435.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/10/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "74116f9d4787752f32cb10b59b7dce9337d61b719febb479c8c739ff876fa435"
+    },
+    "e38a92c996e6f6139f869203551befc75498b65c01b4a399cd8ff069da1727b6.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/11/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "e38a92c996e6f6139f869203551befc75498b65c01b4a399cd8ff069da1727b6"
+    },
+    "a7bcad70be3ffc218ff43f9d6a002c206dc5a59e17b2f7a8470ead1f6a65f7bb.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/12/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "a7bcad70be3ffc218ff43f9d6a002c206dc5a59e17b2f7a8470ead1f6a65f7bb"
+    },
+    "fbbde9937663c270fc805b2913b202270869d1b0f844a4c455b523d7650e1860.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/13/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "fbbde9937663c270fc805b2913b202270869d1b0f844a4c455b523d7650e1860"
+    },
+    "b90d07d1e91b36822eaa2974d57af2fe6175c7ca1df28592e25fef86fe11d615.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/14/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b90d07d1e91b36822eaa2974d57af2fe6175c7ca1df28592e25fef86fe11d615"
+    },
+    "c6aaccea1fdeaf28147e06cf5afa158abc0ac85b3df39bdb7cb473e3c11d4aa8.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/15/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "c6aaccea1fdeaf28147e06cf5afa158abc0ac85b3df39bdb7cb473e3c11d4aa8"
+    },
+    "a1f7cacbb785bd46ce040724fab6dcfee00170f3f3d604e0ec7b571a06ba1de8.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/16/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "a1f7cacbb785bd46ce040724fab6dcfee00170f3f3d604e0ec7b571a06ba1de8"
+    },
+    "2699975942d943c2f66d3c7b82178b5c569dff32017ee05ad088dada49439c2f.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/17/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "2699975942d943c2f66d3c7b82178b5c569dff32017ee05ad088dada49439c2f"
+    },
+    "429aa60f4f1fac0d8b9de60d18efed17a3254b684f9088808f70b638a17ba270.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/18/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "429aa60f4f1fac0d8b9de60d18efed17a3254b684f9088808f70b638a17ba270"
+    },
+    "7f94fcb0652b695a1bc1fd26ab94ddbc4c07738858df2ac20420656d349e73f6.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/19/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7f94fcb0652b695a1bc1fd26ab94ddbc4c07738858df2ac20420656d349e73f6"
+    },
+    "f461d8ee5a357b76c3f46526b136345733db691d1459a0dadf4177e44f580c00.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/2/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "f461d8ee5a357b76c3f46526b136345733db691d1459a0dadf4177e44f580c00"
+    },
+    "8d1e11b2524bb927b7d0a1455286717d408ba7cb164b662d4e29ce3120698a5b.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/20/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "8d1e11b2524bb927b7d0a1455286717d408ba7cb164b662d4e29ce3120698a5b"
+    },
+    "e678616a3a69d0bfcf99b6aa38131a8b4776c169579fb8b0a0cfc6110652465f.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/21/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "e678616a3a69d0bfcf99b6aa38131a8b4776c169579fb8b0a0cfc6110652465f"
+    },
+    "fc1ba8b5797e239efc8c517cc8c6c71786314e9a76cd6dbc2c367e3376e32845.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/22/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "fc1ba8b5797e239efc8c517cc8c6c71786314e9a76cd6dbc2c367e3376e32845"
+    },
+    "1774f4f7a084cdca01d76de07783666e777e97ae0f259e1340b36cf73d22cf1b.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/23/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "1774f4f7a084cdca01d76de07783666e777e97ae0f259e1340b36cf73d22cf1b"
+    },
+    "964c2706fa97ab483fa00ef07f49c0cbd15166e19708c1dc45dce2c4ae07a0e7.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/24/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "964c2706fa97ab483fa00ef07f49c0cbd15166e19708c1dc45dce2c4ae07a0e7"
+    },
+    "b407d2ea2ca32cf4d07348575578309dfbd3940ea699e93ea15150ad7b22be14.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/25/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b407d2ea2ca32cf4d07348575578309dfbd3940ea699e93ea15150ad7b22be14"
+    },
+    "f42e83b249145a455c3481c064d1bfc95ffd455d2de65522a4ce81a167054a58.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/26/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "f42e83b249145a455c3481c064d1bfc95ffd455d2de65522a4ce81a167054a58"
+    },
+    "5487de39cd1506e4243405f8343660d09879bf1c899bd19d26de689d0c890578.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/27/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "5487de39cd1506e4243405f8343660d09879bf1c899bd19d26de689d0c890578"
+    },
+    "b2b126a83c00e9a1774e7b6c5f550f92c98d3428e45431ab371ae1eb49bebe9b.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/28/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b2b126a83c00e9a1774e7b6c5f550f92c98d3428e45431ab371ae1eb49bebe9b"
+    },
+    "18eb827ae424373515e92f0795a2323f9ed32119916afee1c7a9babd76eb6eb3.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/29/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "18eb827ae424373515e92f0795a2323f9ed32119916afee1c7a9babd76eb6eb3"
+    },
+    "84bb32d07dc70e6a342350a8e2231dc71235de17b2da9ea6e41c9ac7533937eb.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/3/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "84bb32d07dc70e6a342350a8e2231dc71235de17b2da9ea6e41c9ac7533937eb"
+    },
+    "7f05a0c99de087dbaea9d5d346582d26b995cf1ce512c72882b00b2469630f9c.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/30/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7f05a0c99de087dbaea9d5d346582d26b995cf1ce512c72882b00b2469630f9c"
+    },
+    "3296b23d1ac81f5446e66b8ca8c4e29d154508d15f2040f172448e3c55c2c337.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/31/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "3296b23d1ac81f5446e66b8ca8c4e29d154508d15f2040f172448e3c55c2c337"
+    },
+    "34a13128a8fd912f30f8d35f249eff75665dc113d580b3923bcbf621a9e21369.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/32/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "34a13128a8fd912f30f8d35f249eff75665dc113d580b3923bcbf621a9e21369"
+    },
+    "a883c527a5f85350c026847328a3961ac25d0c1e1f2e1c860337b66f8a8a250a.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/33/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "a883c527a5f85350c026847328a3961ac25d0c1e1f2e1c860337b66f8a8a250a"
+    },
+    "f8f50e1574d9800792f87c61ac854e929c77b59ab685e9873a2405b1775fc088.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/34/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "f8f50e1574d9800792f87c61ac854e929c77b59ab685e9873a2405b1775fc088"
+    },
+    "0b13a8f7d1d9d6c0037fc4899e5cbc71d3b0ad9550e6c6f3664cee73ec4845f9.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/35/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "0b13a8f7d1d9d6c0037fc4899e5cbc71d3b0ad9550e6c6f3664cee73ec4845f9"
+    },
+    "b2563fcce5e3615467e1d7ebbb26c6789fd5e7e13ff1805c8c42285ac15ba988.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/36/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b2563fcce5e3615467e1d7ebbb26c6789fd5e7e13ff1805c8c42285ac15ba988"
+    },
+    "2f4eff3a7837021dc6d68ee702bfa198b316e1c38718b5c10466b5f4069c9923.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/37/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "2f4eff3a7837021dc6d68ee702bfa198b316e1c38718b5c10466b5f4069c9923"
+    },
+    "764120b98b186f5f3734608505ea68dfa0e0429aa69ba75bbff4ad9405a0d731.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/38/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "764120b98b186f5f3734608505ea68dfa0e0429aa69ba75bbff4ad9405a0d731"
+    },
+    "5d3f591ac18a7d9f402a9852b986814ce1a1b06c984eb89c487382328eed4822.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/39/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "5d3f591ac18a7d9f402a9852b986814ce1a1b06c984eb89c487382328eed4822"
+    },
+    "21f0de0e4c3e74490b42eb5d2e19af24b0eb4e24740f278d945e251fd8164b46.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/4/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "21f0de0e4c3e74490b42eb5d2e19af24b0eb4e24740f278d945e251fd8164b46"
+    },
+    "6685b334fda12d91c4dd841894fba26b36a1f34afe93f0b581cc0f360bbf991b.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/40/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "6685b334fda12d91c4dd841894fba26b36a1f34afe93f0b581cc0f360bbf991b"
+    },
+    "650f49c6768ccd3bcfa218329dca50b85163193616745e8aec6758438a5a7c10.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/41/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "650f49c6768ccd3bcfa218329dca50b85163193616745e8aec6758438a5a7c10"
+    },
+    "c41cb1a13119b4781ddf0729208b8c509eafc2e39453a57d891ee339e89b546e.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/42/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "c41cb1a13119b4781ddf0729208b8c509eafc2e39453a57d891ee339e89b546e"
+    },
+    "de88e03fca4e6d75c35f637a05501e988deeba697a4a2a7e7d87f16a158469d2.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/43/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "de88e03fca4e6d75c35f637a05501e988deeba697a4a2a7e7d87f16a158469d2"
+    },
+    "fad6e579c68ef747214f64b3b377784cf375f54df8f72dc07d039ddaf3e369e7.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/44/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "fad6e579c68ef747214f64b3b377784cf375f54df8f72dc07d039ddaf3e369e7"
+    },
+    "17f8afe2e76dc735676d88c3669dd08fda04535cb9fc28801111efec52785871.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/45/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "17f8afe2e76dc735676d88c3669dd08fda04535cb9fc28801111efec52785871"
+    },
+    "0509382a60e30e1997ddbf79ebd582c6587ed6d241c454138367df8fb83f3dab.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/46/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "0509382a60e30e1997ddbf79ebd582c6587ed6d241c454138367df8fb83f3dab"
+    },
+    "31367b59451a7885d64f77583348239f4af1e258c898ffe2cb08042291ebdd24.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/47/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "31367b59451a7885d64f77583348239f4af1e258c898ffe2cb08042291ebdd24"
+    },
+    "9fc11d747bdb20c3a25ca153ccf7dec68e664ee75cda2a524726e0a83b724e27.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/48/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "9fc11d747bdb20c3a25ca153ccf7dec68e664ee75cda2a524726e0a83b724e27"
+    },
+    "15d707661b7d36ee2503536ab6ae44656e5c7983cb98347dee6bee0a5ac80129.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/49/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "15d707661b7d36ee2503536ab6ae44656e5c7983cb98347dee6bee0a5ac80129"
+    },
+    "7a155d4580cb3dfd022a0fc71305f5c697c3653bb9756d3a9d02dd0961a2f48d.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/5/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7a155d4580cb3dfd022a0fc71305f5c697c3653bb9756d3a9d02dd0961a2f48d"
+    },
+    "8116940a98533fa0e6ce3718c477fcc01f1c1cf0ed19a59aa6b29bae23af22cd.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/50/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "8116940a98533fa0e6ce3718c477fcc01f1c1cf0ed19a59aa6b29bae23af22cd"
+    },
+    "aa5f49a40700a4a349c35c30230cf00e648862124ecce6d8a9dfd20d98599591.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/51/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "aa5f49a40700a4a349c35c30230cf00e648862124ecce6d8a9dfd20d98599591"
+    },
+    "7af1aa67beb8da8e1a6782ed9f502a3b376509da08698636c51fbfbefaf8b1f2.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/52/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7af1aa67beb8da8e1a6782ed9f502a3b376509da08698636c51fbfbefaf8b1f2"
+    },
+    "f2399112b13e43a6dfbbcb78e7791eb4abc66ea25fef576ee4488bd708135098.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/53/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "f2399112b13e43a6dfbbcb78e7791eb4abc66ea25fef576ee4488bd708135098"
+    },
+    "7722985067c95d92c2fa43a0d4ef74ad2f1b2cf15a26a425dd100b82f7ed68f0.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/54/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "7722985067c95d92c2fa43a0d4ef74ad2f1b2cf15a26a425dd100b82f7ed68f0"
+    },
+    "1808507ebfd0ace733ed0658b7938ae2d5e307b68e4e9f27f8a4990f14c33d3e.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/55/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "1808507ebfd0ace733ed0658b7938ae2d5e307b68e4e9f27f8a4990f14c33d3e"
+    },
+    "22faea8c7479b378916663b0544618f467925551b2aeef2520223a51d5045fab.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/56/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "22faea8c7479b378916663b0544618f467925551b2aeef2520223a51d5045fab"
+    },
+    "c51a97deaf3662a3b7186ee7de9b49888d0f2afaa67456d7ed16e2d736714bb1.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/57/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "c51a97deaf3662a3b7186ee7de9b49888d0f2afaa67456d7ed16e2d736714bb1"
+    },
+    "cebfe6f5831c1c036cf4ea130262f761de7adf443683297cd63efb4c4ed37f6f.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/58/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "cebfe6f5831c1c036cf4ea130262f761de7adf443683297cd63efb4c4ed37f6f"
+    },
+    "0170a1f1cb2f978589b4cd3c495566071404f888bc911678c7cdf20967563d93.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/59/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "0170a1f1cb2f978589b4cd3c495566071404f888bc911678c7cdf20967563d93"
+    },
+    "fc35539282d7e97ae40182cac2b436321017cef2dd8071e29b870c8cf2e52738.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/6/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "fc35539282d7e97ae40182cac2b436321017cef2dd8071e29b870c8cf2e52738"
+    },
+    "8c45cb84f6ee9f49d6044990304e8c67a548e7402df01a27e697a3e62548328d.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/60/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "8c45cb84f6ee9f49d6044990304e8c67a548e7402df01a27e697a3e62548328d"
+    },
+    "2a0688366512890c46339d34b2915e8319a177908e76ff1926e51a80a633d913.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/61/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "2a0688366512890c46339d34b2915e8319a177908e76ff1926e51a80a633d913"
+    },
+    "5930e9102495ba4a67ba39b4fbaeacf7cc784bb31c01a1538082544b6d951372.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/62/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "5930e9102495ba4a67ba39b4fbaeacf7cc784bb31c01a1538082544b6d951372"
+    },
+    "78772fcdcfb5c7fbf4f201d8ae30b853c4e229e0a335d2e2e488505b8ab72727.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/63/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "78772fcdcfb5c7fbf4f201d8ae30b853c4e229e0a335d2e2e488505b8ab72727"
+    },
+    "32a2dd6b8d8c36b5fa70d691d9acdc609836be45406c0c31ecd87e3292237679.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/64/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "32a2dd6b8d8c36b5fa70d691d9acdc609836be45406c0c31ecd87e3292237679"
+    },
+    "215cc2aaca0dc3b143ae53d019a4231aeab985207c9e8ed1b660be33e000f27c.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/65/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "215cc2aaca0dc3b143ae53d019a4231aeab985207c9e8ed1b660be33e000f27c"
+    },
+    "df466f731f501babac0938469f0790479db50845387ba4872fd0f4f997fa3a33.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/66/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "df466f731f501babac0938469f0790479db50845387ba4872fd0f4f997fa3a33"
+    },
+    "650e35f9add7797f1cf1a879e9c0d258c339d50f176c6a019e7f33bf6bf0b786.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/67/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "650e35f9add7797f1cf1a879e9c0d258c339d50f176c6a019e7f33bf6bf0b786"
+    },
+    "71e32c3d009dc96945fd204fe0dfe7495fd5caa34b4bd687885e69da8e11505c.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/68/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "71e32c3d009dc96945fd204fe0dfe7495fd5caa34b4bd687885e69da8e11505c"
+    },
+    "5cb3b82876635c41b81bba50faf767a6d4b97f709656a5c3e2bc784f2b9c602c.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/69/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "5cb3b82876635c41b81bba50faf767a6d4b97f709656a5c3e2bc784f2b9c602c"
+    },
+    "181b82cdcb2ed33b293236eb04c4d769ff535614954af0c21ba0c08e85c94f54.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/7/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "181b82cdcb2ed33b293236eb04c4d769ff535614954af0c21ba0c08e85c94f54"
+    },
+    "35e0c723efbf6addd8b09f60bbe895ffdc681f3391e1f5ac7f26170b842b01aa.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/70/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "35e0c723efbf6addd8b09f60bbe895ffdc681f3391e1f5ac7f26170b842b01aa"
+    },
+    "3c8b374a9db601e04514365558d6a1214209da1d4fb66b68d6f5a2166b878e0b.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/71/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "3c8b374a9db601e04514365558d6a1214209da1d4fb66b68d6f5a2166b878e0b"
+    },
+    "b775a50fd241928cece81cded3c215f60a97e71f2a8a0be935f6c927ed4edc1d.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/72/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b775a50fd241928cece81cded3c215f60a97e71f2a8a0be935f6c927ed4edc1d"
+    },
+    "ecfe4653643ea1559ab828d8783a654207c1614b3bb0852dc021398c590eec3d.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/73/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "ecfe4653643ea1559ab828d8783a654207c1614b3bb0852dc021398c590eec3d"
+    },
+    "4f9045b3ab0f270d14496142195a226eae8e9abb1401af83991e9fc58b2cc517.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/74/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "4f9045b3ab0f270d14496142195a226eae8e9abb1401af83991e9fc58b2cc517"
+    },
+    "043df8f9c58ca8cde9756bc50b415ffabaeab4955d9e66cb7e6d5822cf00ec9d.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/75/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "043df8f9c58ca8cde9756bc50b415ffabaeab4955d9e66cb7e6d5822cf00ec9d"
+    },
+    "57f09e0bc54ec247b9145f0b55b76bf0717660929a758235822368668a7aeb85.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/76/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "57f09e0bc54ec247b9145f0b55b76bf0717660929a758235822368668a7aeb85"
+    },
+    "33d60066cb777ea45e51a13f9c37720d3a4876a0a8cfaacdec221dbb4989c30d.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/77/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "33d60066cb777ea45e51a13f9c37720d3a4876a0a8cfaacdec221dbb4989c30d"
+    },
+    "4f5a3a80ac046c592dc8fd71f60cc4dfa3a4046f774d4ae28eec298200d79533.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/78/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "4f5a3a80ac046c592dc8fd71f60cc4dfa3a4046f774d4ae28eec298200d79533"
+    },
+    "656383654fec73b087f503348a6dea9cacfaf931969ed845b36a6110176834b5.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/79/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "656383654fec73b087f503348a6dea9cacfaf931969ed845b36a6110176834b5"
+    },
+    "6d9589167c3bddf817d09c283380c529f464c5723d450f1113c41dd375105af4.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/8/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "6d9589167c3bddf817d09c283380c529f464c5723d450f1113c41dd375105af4"
+    },
+    "d1bb6691a4edb7f43879dfb06272a5a5cbdd374308abdd12f6e111f59954f124.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/80/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "d1bb6691a4edb7f43879dfb06272a5a5cbdd374308abdd12f6e111f59954f124"
+    },
+    "75c1e0b2b3cabf2c03c8fcb8229712700e0a5678c87e32d45f387500bf5c0fb6.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/81/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "75c1e0b2b3cabf2c03c8fcb8229712700e0a5678c87e32d45f387500bf5c0fb6"
+    },
+    "803351197cd31710626da7de8561119d6c6829c3657ea7333bc3a5cc4a485035.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/82/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "803351197cd31710626da7de8561119d6c6829c3657ea7333bc3a5cc4a485035"
+    },
+    "04726068316f2cb68d1127980d879e074228bee4b06ebe58071d59826fd0d378.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/83/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "04726068316f2cb68d1127980d879e074228bee4b06ebe58071d59826fd0d378"
+    },
+    "457878039e05f633051dbef104a299f45e23b70e00743fa46f85ce4257a09632.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/84/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "457878039e05f633051dbef104a299f45e23b70e00743fa46f85ce4257a09632"
+    },
+    "b6bc304e5c2a773411398a28df6ec50955d235bc925077d035c717f94809df82.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/85/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "b6bc304e5c2a773411398a28df6ec50955d235bc925077d035c717f94809df82"
+    },
+    "a4fef477a1ae50711e17749a8427ef225eb69d4cb7f93b9632353f89cb15c31e.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/86/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "a4fef477a1ae50711e17749a8427ef225eb69d4cb7f93b9632353f89cb15c31e"
+    },
+    "d872c6c9bb5675c8b8cc801f4fc3a2ebef5c19c2ab4b7987382b830df42decea.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/87/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "d872c6c9bb5675c8b8cc801f4fc3a2ebef5c19c2ab4b7987382b830df42decea"
+    },
+    "bdafb20d6bcbe68bcc9a3c74589b623cbc9f0fb385bdf4269bd0033a6992b1bb.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/88/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "bdafb20d6bcbe68bcc9a3c74589b623cbc9f0fb385bdf4269bd0033a6992b1bb"
+    },
+    "0f3daafcf32b5e39e7b5064f6a864492c10e593b9d1f88b530ed7cd0694ef3da.png": {
+      "url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/9/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0",
+      "sha256": "0f3daafcf32b5e39e7b5064f6a864492c10e593b9d1f88b530ed7cd0694ef3da"
+    }
+  },
+  "gradients": {
+    "R": [
+      [
+        0.0,
+        [
+          0.4470588266849518,
+          0.7098039388656616,
+          1.0
+        ]
+      ],
+      [
+        1.0,
+        [
+          0.4470588266849518,
+          0.7098039388656616,
+          1.0
+        ]
+      ]
+    ],
+    "SR": [
+      [
+        0.0,
+        [
+          0.9960784316062927,
+          0.9843137264251709,
+          0.5803921818733215
+        ]
+      ],
+      [
+        1.0,
+        [
+          0.9176470637321472,
+          0.772549033164978,
+          0.3803921639919281
+        ]
+      ]
+    ],
+    "SSR": [
+      [
+        0.2,
+        [
+          0.4470588266849518,
+          0.0,
+          1.0
+        ]
+      ],
+      [
+        0.6,
+        [
+          0.0,
+          1.0,
+          0.9647058844566345
+        ]
+      ],
+      [
+        0.8,
+        [
+          1.0,
+          0.8313725590705872,
+          0.0
+        ]
+      ],
+      [
+        0.9000076295109484,
+        [
+          0.9921568632125854,
+          0.501960813999176,
+          1.0
+        ]
+      ],
+      [
+        1.0,
+        [
+          1.0,
+          0.4000000059604645,
+          0.4000000059604645
+        ]
+      ]
+    ],
+    "BD": [
+      [
+        0.0,
+        [
+          1.0,
+          0.3803921639919281,
+          0.3803921639919281
+        ]
+      ],
+      [
+        0.4,
+        [
+          0.9843137264251709,
+          0.3607843220233917,
+          0.6392157077789307
+        ]
+      ],
+      [
+        1.0,
+        [
+          1.0,
+          0.7411764860153198,
+          0.9725490212440491
+        ]
+      ]
+    ]
+  }
+}

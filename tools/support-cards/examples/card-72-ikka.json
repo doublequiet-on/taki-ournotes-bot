@@ -1,0 +1,175 @@
+{
+  "id": 72,
+  "bandId": 5,
+  "bandName": "一家Dumb Rock!",
+  "slug": "ikka",
+  "wordmark": "wordmark-5.png",
+  "emblem": "band-5-emblem.png",
+  "art": "card-72-full.png",
+  "members": [
+    "矢仓蓬咲",
+    "梅里千樱梨",
+    "四宫宁月"
+  ],
+  "title": "氧气必备！弱不禁风的奇旅",
+  "originalTitle": "酸素必須！よわよわ珍道中",
+  "category": "常驻",
+  "startDate": "2026.10.18",
+  "attribute": {
+    "name": "琉金",
+    "image": "attr-Yellow.png"
+  },
+  "stats": [
+    [
+      "Lv.1",
+      "12.60%",
+      "16.67%",
+      "12.20%"
+    ],
+    [
+      "Lv.90",
+      "31%",
+      "41%",
+      "30%"
+    ]
+  ],
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "growth": [
+    [
+      "等级上限",
+      "50",
+      "60",
+      "70",
+      "80",
+      "90"
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "LIFE回复（一家Dumb Rock!加成）",
+      "icon": "icon_skill_life.png",
+      "unit": "LIFE",
+      "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「一家Dumb Rock!」成员\n则LIFE回复900",
+      "rows": [
+        {
+          "label": "通常",
+          "values": [
+            "200",
+            "250",
+            "300",
+            "350",
+            "450"
+          ]
+        },
+        {
+          "label": "一家Dumb Rock!成员",
+          "values": [
+            "400",
+            "500",
+            "600",
+            "700",
+            "900"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "LUCK抽选条UP（一家Dumb Rock!加成）",
+      "icon": "icon_skill_luck_gauge.png",
+      "description": "触发NO LUCK时，抽选条累积50.0%（最多1次）\n若为「一家Dumb Rock!」成员\n抽选条累积100.0%",
+      "rows": [
+        {
+          "label": "通常",
+          "values": [
+            "20.0%",
+            "25.0%",
+            "30.0%",
+            "35.0%",
+            "50.0%"
+          ]
+        },
+        {
+          "label": "一家Dumb Rock!成员",
+          "values": [
+            "40.0%",
+            "50.0%",
+            "60.0%",
+            "70.0%",
+            "100.0%"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": 3,
+      "name": "Shake Your 魂, Baby!!",
+      "dates": "2026.10.18 – 10.26",
+      "banner": "event-3.png",
+      "targets": [
+        {
+          "label": "属性",
+          "icons": [
+            {
+              "name": "琉金",
+              "image": "attr-Yellow.png"
+            }
+          ]
+        },
+        {
+          "label": "乐队",
+          "icons": [
+            {
+              "name": "一家Dumb Rock!",
+              "image": "band-5-emblem.png"
+            }
+          ]
+        }
+      ],
+      "scope": "活动道具掉落、本卡活动综合力",
+      "bonuses": [
+        [
+          "合计",
+          "+60%",
+          "+70%",
+          "+80%",
+          "+90%",
+          "+100%"
+        ],
+        [
+          "其中专属",
+          "+30%",
+          "+35%",
+          "+40%",
+          "+45%",
+          "+50%"
+        ]
+      ]
+    }
+  ],
+  "gachas": [
+    {
+      "id": 14,
+      "name": "奏响序章的光彩赞歌招募",
+      "banner": "gacha-14.png",
+      "role": "当期精选"
+    }
+  ]
+}

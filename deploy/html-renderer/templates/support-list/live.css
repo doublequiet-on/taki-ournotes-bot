@@ -1,0 +1,13 @@
+.missing { display:grid; place-items:center; color:var(--sub) }
+.art .missing { position:absolute }
+.icon.missing { font-size:14px }
+.skills .skill:only-child { grid-column:1/-1 }
+.skills .skill:nth-child(odd)::before { display:none }
+.notice {
+  width:0;
+  min-width:100%;
+  margin-top:15px;
+  font-size:15px;
+  color:var(--sub);
+  overflow-wrap:anywhere;
+}

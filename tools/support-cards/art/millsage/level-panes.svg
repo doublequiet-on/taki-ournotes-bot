@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 400" preserveAspectRatio="none">
+  <title>由拱脚延伸至窗底的玻璃拼缝</title>
+  <defs>
+    <!-- Start at the two mullions of the crown. Long pieces leave the lettering clear. -->
+    <path id="leads" d="M86 0 69 28 66 112 70 178 66 276 68 400
+      M69 28 114 60 117 152 113 243 117 323 115 400
+      M194 0 212 42 210 135 214 220 210 312 212 400
+      M212 42 170 60 164 86 163 170 167 257 163 333 165 400
+      M12 143 70 178 M117 152 163 170 M214 220 268 188 M66 276 117 323"
+      fill="none" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+  </defs>
+  <g fill="#c6c1da" opacity=".09">
+    <path d="M69 28 114 60 117 152 113 243 117 323 66 276 70 178 66 112Z"/>
+    <path d="M212 42 268 0V188L214 220 210 135Z"/>
+  </g>
+  <use href="#leads" transform="translate(.85)" stroke="#fffcfa" stroke-opacity=".74" stroke-width="1.4"/>
+  <use href="#leads" stroke="#958898" stroke-opacity=".64" stroke-width=".78"/>
+</svg>

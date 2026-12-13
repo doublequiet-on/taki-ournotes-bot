@@ -1,0 +1,661 @@
+body {
+  background: #f4f1eb;
+}
+
+.millsage-stage {
+  display: inline-block;
+  position: relative;
+  isolation: isolate;
+  vertical-align: top;
+  background:
+    url("../millsage/lily-field.svg") center bottom / 100% auto no-repeat,
+    linear-gradient(90deg, transparent, #c4b89f88 15%, #ece8df 48%, #c4b89f88 85%, transparent)
+      center 8px / calc(100% - 36px) 1px no-repeat,
+    url("../millsage/window-light.svg") center / 100% 100% no-repeat,
+    linear-gradient(162deg, #fdfbf8 0%, #faf8f4 46%, #f6f4ef 100%);
+  border: 1px solid #d9d4cc;
+}
+
+main[data-band-id="4"] {
+  --text: #27222c;
+  --secondary: #564f5b;
+  --heading: #2e2436;
+  --display: #1e1824;
+  --accent: #9b8e78;
+  --wisteria: #9e88ae;
+  --wisteria-deep: #5c3e6b;
+  --rule: #ddd8d0;
+  --fold: linear-gradient(90deg, #6e687a1c, #9993a812 3px, #ffffffb8 7px, transparent 13px);
+  --m-serif: "Millsage Serif", "Noto Sans SC Variable", "Roboto Variable", serif;
+  color: var(--text);
+}
+
+main[data-band-id="4"] .leaf.left {
+  padding: 13px 16px 32px 16px;
+  gap: 12px;
+}
+
+main[data-band-id="4"] .leaf.right {
+  padding: 13px 16px 32px 16px;
+  gap: 8px;
+  background: var(--fold);
+}
+
+/* Header: wordmark + Millsage Serif members */
+main[data-band-id="4"] .identity-head {
+  padding-bottom: 5px;
+  border-bottom: 1px solid #d7cfc285;
+}
+
+main[data-band-id="4"] .band-wordmark {
+  height: 27px;
+  max-width: 100px;
+}
+
+main[data-band-id="4"] .members-line {
+  font-family: var(--m-serif);
+  font-size: 17.5px;
+  font-weight: 600;
+  color: var(--heading);
+}
+
+main[data-band-id="4"] .hero-mount {
+  position: relative;
+  padding: 4px;
+  background: linear-gradient(135deg, #fffefb, #f7f4ee 56%, #fffdf9);
+  box-shadow: 0 1px 2px #4e47542a, 0 3px 7px #57505c18;
+}
+
+main[data-band-id="4"] .hero-mount::before {
+  content: "";
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  width: 132px;
+  height: 225px;
+  top: -14px;
+  right: -15px;
+  background: url("../millsage/frame-vines.svg#mount") center / 100% 100% no-repeat;
+}
+
+main[data-band-id="4"] .support-art {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 1px 1px #261c3a62);
+}
+
+main[data-band-id="4"] .support-art .scene {
+  z-index: 1;
+}
+
+main[data-band-id="4"] .support-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  clip-path: inset(2.2%);
+  background: url("../millsage/frame-vines.svg#under-rim") right -19px top -18px / 132px 225px no-repeat;
+}
+
+main[data-band-id="4"] .support-art .card-frame {
+  z-index: 3;
+}
+
+main[data-band-id="4"] .support-art :is(.corner-attr, .corner-emblem, .corner-rarity) {
+  z-index: 4;
+}
+
+main[data-band-id="4"] .title-block h1 {
+  font-family: var(--m-serif);
+  font-weight: 620;
+  font-size: 31px;
+  letter-spacing: -0.014em;
+  color: var(--display);
+}
+
+main[data-band-id="4"] .jp-title {
+  font-family: "Noto Sans JP Variable", "Roboto Variable", sans-serif;
+  font-size: 14.5px;
+  color: var(--secondary);
+}
+
+main[data-band-id="4"] .meta-row {
+  color: var(--secondary);
+  padding-bottom: 1px;
+}
+
+main[data-band-id="4"] .card-id {
+  color: var(--secondary);
+  font-weight: 560;
+}
+
+main[data-band-id="4"] .category-badge {
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-size: inherit;
+  font-weight: 540;
+}
+
+main[data-band-id="4"] .category-badge.is-limited {
+  color: #7a4260;
+  font-weight: 600;
+}
+
+main[data-band-id="4"] .left-tables {
+  position: relative;
+  isolation: isolate;
+  padding: 17px 14px 13px;
+  border-radius: 5px;
+  box-shadow: 0 2px 5px -2px #4c465445;
+  gap: 12px;
+}
+
+main[data-band-id="4"] .left-tables > * {
+  position: relative;
+  z-index: 1;
+}
+
+main[data-band-id="4"] .left-tables::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  width: 196px;
+  height: 68px;
+  top: -7px;
+  left: -6px;
+  background: url("../millsage/frame-vines.svg#stat-vine") center / 100% 100% no-repeat;
+  opacity: 0.96;
+}
+
+main[data-band-id="4"] .left-tables::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0;
+  border: 10px solid transparent;
+  border-image: url("../millsage/stat-frame.svg") 10 / 10px stretch;
+  background:
+    url("../millsage/fractured-glass.svg") center / 100% 100% no-repeat,
+    linear-gradient(122deg, transparent 23%, #ffffff52 23.6%, #ffffff10 29%, transparent 29.6%,
+      transparent 67%, #ffffff30 67.5%, transparent 71%),
+    linear-gradient(140deg, #f3f0ea96, #fffefbcc 36%, #faf7f299 72%, #ede9e296);
+  background-origin: border-box;
+  clip-path: polygon(5px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 5px),
+    calc(100% - 5px) 100%, 4px 100%, 0 calc(100% - 4px), 0 5px);
+}
+
+main[data-band-id="4"] .left-tables h2 {
+  font-family: var(--m-serif);
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--heading);
+  margin-bottom: 5px;
+}
+
+main[data-band-id="4"] .stats-table thead th,
+main[data-band-id="4"] .growth-table thead th,
+main[data-band-id="4"] .bonus-table thead th {
+  font-size: 14px;
+  font-weight: 560;
+  color: var(--secondary);
+  border-bottom: 1px solid #cfc6b999;
+  padding: 3px 4px 4px;
+}
+
+main[data-band-id="4"] .stats-table tbody th,
+main[data-band-id="4"] .stats-table tbody td {
+  font-size: 15.5px;
+  padding: 6px 4px;
+  border-bottom: 1px solid #dfd8cd88;
+}
+
+main[data-band-id="4"] .stats-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+main[data-band-id="4"] .stats-table .is-max-row {
+  background: #f2edf58c;
+}
+
+main[data-band-id="4"] .stats-table .is-max-row th {
+  font-weight: 660;
+  color: var(--display);
+}
+
+main[data-band-id="4"] .stats-table .is-max-row td {
+  font-family: var(--m-serif);
+  font-size: 16.5px;
+  font-weight: 680;
+}
+
+main[data-band-id="4"] .stats-table td.stat-col-0 { color: #873649; }
+main[data-band-id="4"] .stats-table td.stat-col-1 { color: #315a78; }
+main[data-band-id="4"] .stats-table td.stat-col-2 { color: #7d5d28; }
+
+main[data-band-id="4"] .growth-table tbody th {
+  font-size: 14px;
+  font-weight: 550;
+  color: #3f3745;
+  padding: 5.5px 4px 5.5px 3px;
+}
+
+main[data-band-id="4"] .growth-table tbody td {
+  font-size: 14.5px;
+  color: #2a2330;
+  padding: 5.5px 4px;
+}
+
+main[data-band-id="4"] .bonus-table tbody th {
+  font-size: 14px;
+  font-weight: 550;
+  color: #3f3745;
+  padding: 3.5px 4px 3.5px 3px;
+}
+
+main[data-band-id="4"] .bonus-table tbody td {
+  font-size: 14.5px;
+  color: #2a2330;
+  padding: 3.5px 4px;
+}
+
+main[data-band-id="4"] .growth-table :is(th, td).is-max,
+main[data-band-id="4"] .bonus-table :is(th, td).is-max {
+  background: #ede4d499;
+  color: #24192e;
+  font-weight: 700;
+}
+
+main[data-band-id="4"] .growth-table tbody tr + tr :is(th, td),
+main[data-band-id="4"] .bonus-table tbody tr + tr :is(th, td) {
+  border-top: 1px solid #dfd8cd88;
+}
+
+main[data-band-id="4"] .bonus-table tbody tr.bonus-total td {
+  font-weight: 640;
+  color: #241c2c;
+}
+
+main[data-band-id="4"] .bonus-table tbody tr.bonus-total td.is-max {
+  font-weight: 760;
+  color: #191024;
+}
+
+main[data-band-id="4"] .bonus-table tbody tr.bonus-sub :is(th, td) {
+  color: #514858;
+}
+
+main[data-band-id="4"] .millsage-window-zone .section-head {
+  position: relative;
+  z-index: 2;
+  padding: 0 2px;
+  margin-bottom: -14px;
+  align-items: baseline;
+}
+
+main[data-band-id="4"] .section-head h2 {
+  font-family: var(--m-serif);
+  font-size: 18.5px;
+  font-weight: 620;
+  letter-spacing: 0.025em;
+  color: var(--heading);
+}
+
+main[data-band-id="4"] .range-tag {
+  color: var(--secondary);
+  font-size: 14px;
+  font-weight: 560;
+}
+
+main[data-band-id="4"] .church-window {
+  position: relative;
+  isolation: isolate;
+  margin-inline: 0;
+}
+
+/* Subtle cathedral sill-light glow cast beneath the stained-glass window */
+main[data-band-id="4"] .church-window::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: calc(100% - 4px);
+  height: 22px;
+  z-index: -2;
+  pointer-events: none;
+  background: url("../millsage/sill-light.svg") center top / 100% 100% no-repeat;
+  opacity: 0.68;
+}
+
+main[data-band-id="4"] .window-crest {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 94px;
+  margin-bottom: -24px;
+  pointer-events: none;
+}
+
+/* Stained-glass body: tri-lancet cathedral light pools (lavender / champagne / sky-blue) fading seamlessly from the Gothic crown + co-axial 474px jambs */
+main[data-band-id="4"] .window-glass {
+  position: relative;
+  isolation: isolate;
+  padding: 12px 26px 9px;
+  border-bottom: 2px solid #fffdf8;
+  box-shadow: 0 1px 0 #cfc7c090;
+  background:
+    radial-gradient(ellipse 42% 32% at 28% 44%, #fffffd44, transparent 74%),
+    radial-gradient(ellipse 38% 34% at 72% 68%, #ffffff3c, transparent 74%),
+    radial-gradient(ellipse 32% 48% at 16% 34%, #d7cde258, #eae4f026 56%, transparent),
+    radial-gradient(ellipse 28% 50% at 50% 32%, #efe0c16c, #f5ead42e 60%, transparent),
+    radial-gradient(ellipse 32% 48% at 84% 36%, #d3e3ec54, #e5eef22c 56%, transparent),
+    linear-gradient(180deg, transparent 0, #fffdf984 22px, #fcfaf69c 56%, #faf7f28c),
+    url("../themes/millsage-jambs.svg") center top / 100% auto repeat-y;
+}
+
+main[data-band-id="4"] .window-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url("../millsage/level-panes.svg") center top / 100% 100% no-repeat;
+  -webkit-mask-image:
+    radial-gradient(ellipse 74% 66% at 50% 54%, rgb(0 0 0 / 16%) 0%, rgb(0 0 0 / 34%) 52%, rgb(0 0 0 / 88%) 100%),
+    linear-gradient(to bottom, transparent 0, black 22px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(ellipse 74% 66% at 50% 54%, rgb(0 0 0 / 16%) 0%, rgb(0 0 0 / 34%) 52%, rgb(0 0 0 / 88%) 100%),
+    linear-gradient(to bottom, transparent 0, black 22px);
+  mask-composite: intersect;
+}
+
+main[data-band-id="4"] .window-glass::after {
+  content: "";
+  position: absolute;
+  top: -16px;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.92;
+  background:
+    url("../millsage/window-vines.svg#left-vine") left top / 292px auto no-repeat,
+    url("../millsage/window-vines.svg#right-vine") right bottom 8px / 292px auto no-repeat;
+}
+
+main[data-band-id="4"] .skill-card + .skill-card {
+  margin-top: 6px;
+  padding-top: 6px;
+  position: relative;
+}
+
+main[data-band-id="4"] .skill-card + .skill-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #bfb29d99 10%, #bfb29d99 90%, transparent);
+  box-shadow: 0 1px #fffdf5cc;
+}
+
+main[data-band-id="4"] .role-medallion {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 29px;
+}
+
+main[data-band-id="4"] .role-medallion::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("../millsage/skill-quatrefoil.svg") center / contain no-repeat;
+}
+
+main[data-band-id="4"] .skill-icon {
+  width: 19px;
+  height: 19px;
+}
+
+main[data-band-id="4"] .skill-role {
+  background: #f1edf4;
+  border: 1px solid #d4cad9;
+  color: #52455a;
+  border-radius: 2px;
+  font-size: 14px;
+}
+
+main[data-band-id="4"] .skill-title-wrap h3 {
+  font-family: var(--m-serif);
+  color: #211a28;
+}
+
+main[data-band-id="4"] .skill-suffix {
+  color: #5c5163;
+}
+
+main[data-band-id="4"] .skill-copy {
+  color: #36303c;
+}
+
+main[data-band-id="4"] .skill-copy b {
+  color: var(--display);
+}
+
+/* Cathedral wisteria-plum band-member condition callout harmonizing with millsage's violet emblem */
+main[data-band-id="4"] .member-cond {
+  padding: 4px 8px;
+  border-left: 2.5px solid var(--wisteria);
+  background: #f3eef6b5;
+  color: #2c2333;
+}
+
+main[data-band-id="4"] .member-cond .copy-line {
+  display: inline;
+}
+
+main[data-band-id="4"] .member-cond .copy-line + .copy-line {
+  margin-left: 7px;
+}
+
+main[data-band-id="4"] .cond-tag {
+  color: var(--wisteria-deep);
+}
+
+main[data-band-id="4"] .tier-table {
+  margin-top: 4px;
+}
+
+main[data-band-id="4"] .tier-table thead th {
+  color: #5c5463;
+  border-bottom: 1px solid #d2c8ba99;
+}
+
+main[data-band-id="4"] .tier-table thead th.is-max {
+  color: #24192e;
+  font-weight: 700;
+}
+
+main[data-band-id="4"] .tier-table tbody th {
+  color: #423949;
+}
+
+main[data-band-id="4"] .tier-table tbody td {
+  color: #292230;
+}
+
+main[data-band-id="4"] .tier-table tbody tr + tr :is(th, td) {
+  border-top: 1px solid #e2dbd080;
+}
+
+main[data-band-id="4"] .tier-table tbody td.is-max {
+  background: #ede4d499;
+  color: #24192e;
+  border-radius: 3px;
+}
+
+main[data-band-id="4"] .relations-list {
+  gap: 7px;
+}
+
+main[data-band-id="4"] .rel-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 3px;
+  font-family: var(--m-serif);
+  font-size: 16.5px;
+  font-weight: 600;
+  color: #4d424b;
+  letter-spacing: 0.025em;
+}
+
+main[data-band-id="4"] .rel-heading::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, #bda99199, #d9cfc244 60%, transparent);
+}
+
+main[data-band-id="4"] .event-entry.glass-pane {
+  position: relative;
+  isolation: isolate;
+  padding: 8px 14px 8px;
+  border-radius: 5px;
+  box-shadow: 0 2px 5px -2px #4c46543d;
+}
+
+main[data-band-id="4"] .event-entry + .event-entry {
+  margin-top: 8px;
+}
+
+main[data-band-id="4"] .event-entry.glass-pane::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  inset: 0;
+  border: 10px solid transparent;
+  border-image: url("../millsage/stat-frame.svg") 10 / 10px stretch;
+  background:
+    url("../millsage/fractured-glass.svg") center / 100% 100% no-repeat,
+    linear-gradient(138deg, #f4f1eb94, #fffefbd2 42%, #faf7f29e 78%, #eeeae394);
+  background-origin: border-box;
+  clip-path: polygon(5px 0, calc(100% - 4px) 0, 100% 4px, 100% calc(100% - 5px),
+    calc(100% - 5px) 100%, 4px 100%, 0 calc(100% - 4px), 0 5px);
+}
+
+main[data-band-id="4"] .event-entry.glass-pane::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  top: -4px;
+  right: -4px;
+  width: 118px;
+  height: 98px;
+  background: url("../millsage/program-vines.svg#desk") center / contain no-repeat;
+  opacity: 0.95;
+}
+
+main[data-band-id="4"] .event-entry.glass-pane > * {
+  position: relative;
+  z-index: 1;
+}
+
+main[data-band-id="4"] .event-info h3 {
+  font-family: var(--m-serif);
+  font-size: 16px;
+  font-weight: 620;
+  color: #251d2b;
+}
+
+main[data-band-id="4"] .rel-id {
+  color: #73656f;
+  font-size: 14px;
+  font-weight: 560;
+}
+
+main[data-band-id="4"] .event-dates {
+  font-size: 14px;
+  color: var(--secondary);
+}
+
+main[data-band-id="4"] .event-targets {
+  color: var(--secondary);
+}
+
+main[data-band-id="4"] .bonus-wrap {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid #d6ccbe90;
+}
+
+main[data-band-id="4"] .event-scope {
+  font-family: var(--m-serif);
+  font-size: 14px;
+  color: #564b55;
+  margin-bottom: 2px;
+}
+
+main[data-band-id="4"] .gacha-entry {
+  position: relative;
+  isolation: isolate;
+  padding: 7px 13px;
+  border: 1px solid #dcd5cc;
+  border-radius: 4px;
+  background: linear-gradient(145deg, #fffefb 42%, #faf7f2 100%);
+  box-shadow: 0 1px 2.5px #574e5c1e;
+}
+
+main[data-band-id="4"] .gacha-entry > * {
+  position: relative;
+  z-index: 1;
+}
+
+main[data-band-id="4"] .gacha-entry + .gacha-entry {
+  margin-top: 6px;
+}
+
+main[data-band-id="4"] .gacha-entry::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  bottom: -3px;
+  right: -6px;
+  width: 96px;
+  height: 80px;
+  transform: scaleX(-1);
+  background: url("../millsage/program-vines.svg#ticket") center / contain no-repeat;
+  opacity: 0.94;
+}
+
+main[data-band-id="4"] .gacha-caption h3 {
+  font-family: var(--m-serif);
+  font-size: 16px;
+  font-weight: 620;
+  color: #241b2c;
+}
+
+main[data-band-id="4"] .gacha-meta {
+  font-size: 14px;
+}
+
+main[data-band-id="4"] .gacha-role {
+  background: transparent;
+  border: 0;
+  color: #675274;
+  font-size: 14px;
+  font-weight: 580;
+}
