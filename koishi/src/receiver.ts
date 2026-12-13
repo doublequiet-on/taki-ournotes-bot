@@ -28,6 +28,18 @@ interface ObservationDiagnostic {
 }
 interface Job { input: Inbound; promise: Promise<void>; delivery?: QQDelivery; plan?: Plan; session:Session; permissionAttempts:Set<string>; proactive?:Observation }
 interface Flight { source: Raw; promise: Promise<boolean>; accepted: boolean }
+
+// QQ can paste an @ as plain text and leave invisible separators next to the
+// slash. Never rewrite arguments or turn an unaddressed bare slash into a ping.
+function pastedSlashCommand(body: string, addressed: boolean) {
+  const text = body.replace(/^[\s\u200B\u2060]+/u, '')
+  const prefix = /^[@＠]?(taki|立希)[\s\u200B\u2060]*(?:[，,:：][\s\u200B\u2060]*)?/iu.exec(text)
+  if (!addressed && !prefix) return
+  const command = text.slice(prefix?.[0].length ?? 0).replace(/^([/／])[\u200B\u2060\uFEFF]+/u, '$1')
+  if (command === body || !/^[/／][^\s/／]/u.test(command)) return
+  return { name: prefix?.[1], command }
+}
+
 const admissionOutcomes = ['duplicate', 'conflict', 'capacity_rejected_unclassified', 'decode_ignored', 'decode_rejected',
   'scope_denied', 'unrecognized', 'permission_denied', 'management_denied', 'disposed', 'accepted',
   'ledger_capacity', 'context_capacity', 'epoch_capacity', 'plan_capacity', 'byte_capacity',
@@ -404,9 +416,17 @@ export class Receiver {
         if (legacy.status !== 'accepted') { this.observed(legacy.status === 'ignored' ? 'decode_ignored' : 'decode_rejected'); return false }
         input=legacy.inbound
       }
+      const addressed = input.trigger !== 'observation'
+      const pasted = pastedSlashCommand(input.body, addressed)
+      // An ordinary group message still needs the backend's name trigger. Check
+      // the name separately so a second command line cannot mask that trigger.
+      const named = !addressed && await this.client.directChat(pasted?.name ?? input.body)
+      if (pasted && (addressed || named)) {
+        input = { ...input, body: pasted.command, trigger: undefined }
+      }
       if (input.trigger!=='observation' && (!input.attachments?.length || /^[/／]/u.test(input.body))
           && !await this.client.recognizes(input.body)) { this.observed('unrecognized'); return false }
-      const directChat = input.trigger==='observation' && await this.client.directChat(input.body)
+      const directChat = named && !pasted
       if(directChat) input={...input,trigger:'command'}
       if (!this.active) { this.observed('disposed'); return true }
       if (!await this.permitted(canonical)) { this.observed('permission_denied'); return input.trigger!=='observation' }
