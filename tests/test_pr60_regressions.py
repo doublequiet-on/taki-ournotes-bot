@@ -76,12 +76,14 @@ class ReviewRegressionTests(unittest.TestCase):
         card = replace(self.repo.cards[0], catalog={**self.repo.cards[0].catalog, 'detail_stale': True, 'detail_loaded': False})
         answer, result = self.result(card, 'list')
         drawn = []
-        original = Canvas.text
-        def capture(c, x, y, value, *args, **kwargs):
+        from PIL import ImageDraw
+        original = ImageDraw.ImageDraw.text
+        def capture(c, xy, value, *args, **kwargs):
             drawn.append(str(value))
-            return original(c, x, y, value, *args, **kwargs)
-        with patch.object(Canvas, 'text', capture), patch('ournotes_bot.application.replies.visual_asset', return_value=None):
+            return original(c, xy, value, *args, **kwargs)
+        with patch.object(ImageDraw.ImageDraw, 'text', capture), patch('ournotes_bot.application.replies.visual_asset', return_value=None):
             reply = _render_prepared(answer.text(), result, self.repo, 'zh')
+        self.assertIsNotNone(reply.image)
         for phrase in ('上次有效缓存', '资料未获取'):
             self.assertIn(phrase, ''.join(drawn))
             self.assertIn(phrase, reply.text)

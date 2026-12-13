@@ -15,8 +15,9 @@ from urllib.parse import urlsplit
 import aiohttp
 from PIL import Image, UnidentifiedImageError
 
+from ..domain import query_images
 from ..domain.chat_images import (
-    Attachment, ImageError, ImageReference, LoadedImage, IMAGE_MIMES, IMAGE_TTL_SECONDS,
+    Attachment, ImageError, ImageReference, LoadedImage, LoadedQueryImage, IMAGE_MIMES, IMAGE_TTL_SECONDS,
     MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, MAX_TOTAL_BYTES, parse_attachments,
 )
 
@@ -176,6 +177,13 @@ _QUERY_IMAGE = re.compile(
     r'[0-9]{10}/qqbot-media/[a-f0-9]{40}/([a-f0-9]{32})\)(?:\r?\n|$)')
 
 
+def _receipt_key(digest, compact):
+    if not compact:
+        return digest
+    width, height = query_images.GROUP_IMAGE_BOX
+    return f"{digest}@{width}x{height}"
+
+
 class SentQueryImages:
     """Short-lived group query bytes, with exact disk lookup for delivered infographics."""
     def __init__(self, infographics=None):
@@ -191,11 +199,12 @@ class SentQueryImages:
             self.entries.popitem(last=False)
             self.byte_count -= len(data)
 
-    def remember(self, scope, data, infographic_name=None):
-        if not data or len(data) > MAX_IMAGE_BYTES:
+    def remember(self, scope, data, infographic_name=None, *, compact=False):
+        if not data or len(data) > query_images.MAX_IMAGE_BYTES:
             return
         now = time.monotonic()
-        key = (scope, hashlib.md5(data, usedforsecurity=False).hexdigest())
+        digest = hashlib.md5(data, usedforsecurity=False).hexdigest()
+        key = (scope, _receipt_key(digest, compact))
         if infographic_name and self.infographics:
             self.infographics.remember_delivery(scope, key[1], infographic_name, data)
         previous = self.entries.pop(key, None)
@@ -215,20 +224,23 @@ class SentQueryImages:
         if not marker:
             return None
         self.prune(time.monotonic())
-        entry = self.entries.get((scope, marker[3]))
-        data = entry[1] if entry else None
-        if data is None and self.infographics:
-            data = await asyncio.to_thread(self.infographics.delivered_image, scope, marker[3])
-        if data is None:
-            return None
-        try:
-            with Image.open(BytesIO(data)) as image:
-                width, height = image.size
-                if (width, height) != (int(marker[1]), int(marker[2])):
-                    return None
-                return LoadedImage(marker[3], _FORMATS.get(image.format), width, height, data)
-        except (OSError, ImageError, Image.DecompressionBombError):
-            return None
+        declared = int(marker[1]), int(marker[2])
+        for compact in (True, False):
+            key = _receipt_key(marker[3], compact)
+            entry = self.entries.get((scope, key))
+            data = entry[1] if entry else None
+            if data is None and self.infographics:
+                data = await asyncio.to_thread(self.infographics.delivered_image, scope, key)
+            if data is None:
+                continue
+            try:
+                with Image.open(BytesIO(data), formats=("PNG", "JPEG")) as image:
+                    expected = query_images.display_size(*image.size) if compact else image.size
+                    if declared == expected:
+                        return LoadedQueryImage(marker[3], _FORMATS[image.format], *image.size, data)
+            except (OSError, ImageError, Image.DecompressionBombError):
+                continue
+        return None
 
 
 class ImageCache:

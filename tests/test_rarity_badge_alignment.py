@@ -66,7 +66,7 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
         event=EventSnapshot('jp','3','fixture','collecting',1792274400000,1792964940000,(song,))
         # Favorite mastery, member mastery, member training and support rank differ.
         detail={'favoriteMemberCardId':1,'favoriteMemberRank':2,'favoriteMemberAwakeCount':1,
-                'cards':[{'memberCardId':1,'memberRank':5,'memberAwakeCount':3,
+                'cards':[{'slot':3,'memberCardId':1,'memberRank':5,'memberAwakeCount':3,
                           'supportCardId':2,'supportRank':4}]}
         board=BoardSnapshot(song,scores=(123,),player_details=(detail,))
         source=Image.new('RGBA',(24,22),'red')
@@ -88,8 +88,8 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
                                                     server_label='日服',timezone_label='UTC+09:00',
                                                     catalogs=({1:member},{2:support}))
                     self.assertTrue(pages)
-                    self.assertEqual(names,['CardRank2.png']+(['CardRank5.png','snaplimit_4.png'] if mode=='trend' else []))
-                    expected=[] if state=='present' else ['专2']+(['专5','觉4'] if mode=='trend' else [])
+                    self.assertEqual(names,['CardRank2.png','CardRank5.png','snaplimit_4.png'])
+                    expected=[] if state=='present' else ['专2','专5','觉4']
                     self.assertEqual([value for value in labels if value.startswith(('专','觉'))],expected)
 
     def test_each_rarity_anchors_its_cropped_actual_size_not_a_shared_left_edge(self):
@@ -155,12 +155,13 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
         song=EventSong('7','101','fixture')
         event=EventSnapshot('jp','3','fixture','collecting',1792274400000,1792964940000,(song,))
         for favorite in ({'favoriteMemberExp':100,'favoriteMemberAwakeCount':5,'favoriteMemberRank':2},{}):
-            detail={'favoriteMemberCardId':1,'cards':[{'memberCardId':1,'memberExp':0,'memberAwakeCount':1,'memberRank':5}],**favorite}
+            detail={'favoriteMemberCardId':1,'cards':[{'slot':0,'memberCardId':1,'memberExp':0,'memberAwakeCount':1,'memberRank':5}],**favorite}
             board=BoardSnapshot(song,scores=(123,),player_details=(detail,))
             answer=CutoffAnswer(CutoffRequest(ranks=(1,)),event,(board,))
             with patch.object(ranking_layout,'card_face') as face:
                 pages=ranking_layout.render(answer,assets={},load=lambda *a:None,display_time=display_time,
                                             server_label='日服',timezone_label='UTC+09:00',catalogs=({1:card},{}))
                 self.assertTrue(pages)
-                self.assertEqual(face.call_args.kwargs,{'level':50 if favorite else None,
+                avatar, = (call for call in face.call_args_list if call.args[2] == 'avatar')
+                self.assertEqual(avatar.kwargs,{'level':50 if favorite else None,
                                                        'rank':2 if favorite else None,'growth':True})

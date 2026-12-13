@@ -9,6 +9,7 @@ import re
 import time
 from functools import partial
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from importlib.resources import files
 from ..natural_query.parser import LocalQueryParser
@@ -27,12 +28,15 @@ from ..query.entity_lexicon import alias_scope
 from ..query.song_metrics import parse_band_ranking_question
 from ..domain.query_policy import CURRENT_POLICY, continuation_allowed
 from .runtime_tasks import finish_thread
+from ..domain.query_images import MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
+from ..rendering.image_output import encode_query_image
 from ..visuals import (render_card, render_card_list, render_chart, render_song_list,
                       render_support_card, render_support_card_list)
 
 
 
 logger = logging.getLogger("ournotes_bot.replies")
+PRIVATE_IMAGE_OUTPUT = ContextVar("private_image_output", default=False)
 CHAT_TOO_LONG = '这次没能把完整回答精简到一条消息里'
 
 
@@ -90,20 +94,25 @@ def command_kind(content: str) -> str:
             '查活动': 'event', '一图流': 'event'}.get(head, 'other')
 
 
+def catalog_command(text: str) -> bool:
+    from ..commands import ALIASES
+    head = text.split(None, 1)[0].lstrip('/／').casefold()
+    joined = split_joined_info_head(head)
+    return (head in ALIASES or head in {"查角色", "查卡池", "查活动", "查竞技场", "查激奏舞台", "查激奏榜线", "event", "イベント"}
+            or bool(joined and joined[0] == "查角色") or parse_operation(text) is not None or is_ai_request(text))
+
+
 def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> bool:
     """Read-only entry recognition; no repository, model, quota or context access."""
-    from ..commands import ALIASES, UNAVAILABLE_COMMANDS
+    from ..commands import UNAVAILABLE_COMMANDS
+    from ..domain.regions import preference_argument
     specials = {"介绍", "about", "简介", "帮助", "help", "菜单", "指令", "ヘルプ",
                 "语言", "language", "言語", "调试数据", "数据状态", "状态", "版本", "status", "状態"}
     if explicit_chat(content, allow_leading_mentions=allow_leading_mentions):
         return True
     for text in split_commands(content):
         head = text.split(None, 1)[0].casefold()
-        joined = split_joined_info_head(head)
-        if (head in ALIASES or head in UNAVAILABLE_COMMANDS
-                or head in {"查角色", "查卡池", "查活动", "一图流", "查竞技场", "查激奏舞台", "查激奏榜线", "event", "イベント"}
-                or (joined and joined[0] == "查角色")
-                or text.casefold() in specials or parse_operation(text) is not None or is_ai_request(text)):
+        if preference_argument(text) is not None or catalog_command(text) or head in UNAVAILABLE_COMMANDS or head == "一图流" or text.casefold() in specials:
             return True
     return False
 
@@ -157,6 +166,7 @@ class PreparedReply:
     keep_text_lines: bool = False
     image_commands: tuple[str, ...] = ()
     infographic_name: str | None = None
+    original_size: bool = False
 
     @property
     def passive_slots(self):
@@ -547,7 +557,7 @@ def easter_egg_reply(content: str) -> PreparedReply | None:
     if len(commands) != 1 or re.fullmatch(r"查卡\s+947", commands[0]) is None:
         return None
     try:
-        image = files("ournotes_bot").joinpath("platforms/qq/assets/card-947.jpg").read_bytes()
+        image = files("ournotes_bot").joinpath("platforms/qq/assets/card-947.png").read_bytes()
     except OSError as exc:
         logger.warning("彩蛋图片读取失败；错误类型=%s", type(exc).__name__)
         return PreparedReply("彩蛋图片暂时不可用，请稍后重试。")
@@ -595,7 +605,7 @@ def infographic_reply(content):
 def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, catalog_before):
     easter_egg = easter_egg_reply(content)
     if easter_egg is not None:
-        return replace(easter_egg,parse_origin='direct',processing_route='direct')
+        return replace(easter_egg,original_size=True,parse_origin='direct',processing_route='direct')
     if is_ai_request(content) and CURRENT_POLICY.get().natural_query == 'off':
         outcome = ai_parser.answer_with_outcome(content, repository)
         return PreparedReply(outcome.text, business_status=outcome.code.value, parse_origin='policy',processing_route='local')
@@ -655,8 +665,8 @@ def activity_time_reply(answer, field):
         text = f'《{view.title}》的{label}时间暂未提供。'
     else:
         text = f'《{view.title}》的{label}时间是 {value}（{schedule.zone}）。'
-        if field == 'end' and schedule.status == '进行中' and not schedule.stale:
-            text += '\n记得及时清 CP，别留到活动结束啦。'
+        if field == 'end' and schedule.status == '进行中' and not schedule.stale and schedule.end_reminder:
+            text += '\n' + schedule.end_reminder
         elif schedule.status == '已结束':
             text += '\n这期活动已经结束了。'
         elif schedule.status == '尚未开始':
@@ -721,6 +731,10 @@ def visual_asset(url,size):
     return load_visual_asset(url,size)
 
 
+def _game_levels(result):
+    return isinstance(result, CommandResult) and result.game_levels
+
+
 def complete_list_reply(result,repository,locale,candidate):
     if result is None or result.status != 'success':
         return None
@@ -751,7 +765,7 @@ def complete_list_reply(result,repository,locale,candidate):
         characters=result.catalog.request.filters.character if result.catalog else ()
         bands=result.catalog.request.filters.band if result.catalog else ()
         parts,records,ranges=render_list(cards,label,locale,load=visual_asset,characters=characters,bands=bands,
-                                        notice=notice)
+                                        notice=notice,live_details=bool(result.catalog and result.catalog.request.has_live_details))
     elif songs:
         from ..rendering.song_layout import render_list
         parts,ranges=render_list(songs,label,locale,load=visual_asset,notice=notice);records=tuple(songs)
@@ -767,7 +781,7 @@ def complete_list_reply(result,repository,locale,candidate):
     for part,(start,stop) in zip(parts,ranges):
         text='\n'.join(f'{i+1}. ID {r.id} '+localized_text(r,'title',locale)+' · '+
                        (localized_text(r,'character',locale)+'\n'+'\n'.join(localized_text(skill,'description',locale) for skill in r.skills)
-                        if hasattr(r,'skills') else localized_text(r,'band',locale)+' · '+' / '.join(f'{ch.difficulty} {ch.display_level:g} ({ch.notes if ch.notes is not None else "?"} Note)' for ch in r.charts)
+                        if hasattr(r,'skills') else localized_text(r,'band',locale)+' · '+' / '.join(f'{ch.difficulty} {ch.level if _game_levels(result) else ch.display_level:g} ({ch.notes if ch.notes is not None else "?"} Note)' for ch in r.charts)
                         +'\n'+describe_song_traits(r))
                        for i,r in enumerate(records[start:stop],start))
         total=len({r.id for r in records})
@@ -840,7 +854,7 @@ def complete_chart_reply(result, repository, locale, candidate):
     from ..rendering.image_output import ImageBudgetError
     from ..rendering.labels import label as ui_label
 
-    prepared = prepare_chart_reply(song, charts, repository.chart_source, locale,
+    prepared = prepare_chart_reply(song, charts, repository.chart_source, locale, game_levels=_game_levels(result),
                                    load_score=load_chart_score, load_data=load_chart_data)
     text = prepared.text
     if mirror:
@@ -850,8 +864,8 @@ def complete_chart_reply(result, repository, locale, candidate):
 
     if prepared.score is None:
         if prepared.preview:
-            reason = tr(locale, "chart_source_unavailable", difficulty=prepared.preview)
-        elif difficulty and difficulty != "ALL":
+            return PreparedReply("暂无资料", context=candidate)
+        if difficulty and difficulty != "ALL":
             reason = tr(locale, "chart_difficulty_missing", difficulty=difficulty)
         else:
             reason = tr(locale, "chart_catalog_empty")
@@ -871,6 +885,8 @@ def complete_chart_reply(result, repository, locale, candidate):
         logger.warning("谱面图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         key = "chart_image_budget" if isinstance(exc, ImageBudgetError) else "chart_image_failed"
         return PreparedReply(text + "\n" + tr(locale, key, difficulty=prepared.preview), context=candidate)
+    if not pages:
+        return PreparedReply("暂无资料", context=candidate)
     replies = tuple(PreparedReply(text, image, context=candidate) for image in pages)
     return replies[0] if len(replies) == 1 else PreparedReply('', pages=replies, context=candidate)
 
@@ -884,10 +900,11 @@ def song_detail_reply(result,repository,locale,candidate):
     elif result.parsed[0]!='songs' or (result.parsed[1]!=str(song.id) and normalize(result.parsed[1]) not in {normalize(t) for t in song.titles+(song.title,)}):return None
     from ..application.reply_preparation import prepare_song_reply
     from ..rendering.song_detail_layout import render
-    prepared=prepare_song_reply(song,repository.chart_source,locale,
+    prepared=prepare_song_reply(song,repository.chart_source,locale,game_levels=_game_levels(result),
                                 load_score=load_chart_score,load_data=load_chart_data)
-    return PreparedReply(prepared.text,render(prepared.song,prepared.score,prepared.locale,
-                         load=visual_asset,band_logos=prepared.band_logos,notice=prepared.notice),context=candidate)
+    image = render(prepared.song,prepared.score,prepared.locale,load=visual_asset,
+                   band_logos=prepared.band_logos,notice=prepared.notice)
+    return PreparedReply(prepared.text if image else '暂无资料',image,context=candidate)
 
 
 
@@ -902,12 +919,45 @@ def bind_info_expiry(prepared, result):
     return prepared
 
 
+async def private_image_copy(reply: PreparedReply) -> PreparedReply:
+    if reply.original_size or not reply.image or len(reply.image) <= PRIVATE_IMAGE_BYTES:
+        return reply
+    try:
+        data = await finish_thread(partial(encode_query_image, private=True), reply.image)
+        return replace(reply, image=data)
+    except (OSError, ValueError) as exc:
+        logger.warning("私聊整图编码失败，交由上传失败流程处理；错误类型=%s", type(exc).__name__)
+        return reply
+
+
+def _rendered_image_copy(part: PreparedReply, *, private: bool, artwork: bool) -> PreparedReply:
+    if not part.image or part.original_size:
+        return part
+    if artwork:
+        return replace(part, original_size=True)
+    if len(part.image) <= (PRIVATE_IMAGE_BYTES if private else MAX_IMAGE_BYTES):
+        return part
+    try:
+        return replace(part, image=encode_query_image(part.image, private=private))
+    except (OSError, ValueError) as exc:
+        logger.warning("查询整图编码失败，改用文字；错误类型=%s", type(exc).__name__)
+        return replace(part, image=None)
+
+
 def render_prepared(reply, result, repository, locale, candidate=None):
     from ..rendering.haneoka_theme import game_assets
     from ..sources.haneoka.game_assets import asset_bytes
     from ..config import runtime_data_dir
     with game_assets(lambda name: asset_bytes(name, runtime_data_dir() / 'game-assets')):
-        return bind_info_expiry(render_prepared_inner(reply, result, repository, locale, candidate), result)
+        prepared = render_prepared_inner(reply, result, repository, locale, candidate)
+    artwork = result is not None and result.catalog is not None and result.catalog.request.mode == "art"
+    private = PRIVATE_IMAGE_OUTPUT.get()
+    if prepared.pages:
+        pages = tuple(_rendered_image_copy(part, private=private, artwork=artwork) for part in prepared.pages)
+        prepared = replace(prepared, pages=pages)
+    else:
+        prepared = _rendered_image_copy(prepared, private=private, artwork=artwork)
+    return bind_info_expiry(prepared, result)
 
 
 def render_prepared_inner(reply, result, repository, locale, candidate=None):
@@ -928,13 +978,23 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
         if is_info:
             from ..rendering.info_layout import render_info
             answer = result.info if result.info is not None else result.activity
+            if answer.catalog_only:
+                return PreparedReply(answer.public_text, complete_text=True)
             is_activity = result.activity is not None
             prefixes = (('/查活动 ', '/查榜线 ', '/查卡池 ') if is_activity else
                         ('/查卡池 ', '/查活动 ', '/查卡 ', '/查留影卡 ') if result.parsed[0] == 'gacha' else ())
             related_commands = {row.command for view in answer.views for row in view.rows
                                 if row.command.startswith(prefixes)}
+            if is_activity:
+                related_commands.update(row.command for view in answer.views for row in view.rows
+                                        if row.kind == 'links' and row.command.startswith('/查曲 '))
             pages = []
-            for page in render_info(answer, load=visual_asset):
+            if answer.views and answer.views[0].arena:
+                from ..sources.haneoka.arena_profiles import profile_thumbnail
+                rendered = render_info(answer, load=visual_asset, load_profile=profile_thumbnail)
+            else:
+                rendered = render_info(answer, load=visual_asset)
+            for page in rendered:
                 if result.parsed[0] == 'character':
                     commands = page.commands
                 else:
@@ -945,6 +1005,10 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 # Leave room for the platform mention, material URL and continuation count.
                 if len(caption) <= 1000:
                     pages.append(replace(page_reply, image_commands=commands))
+                elif any(v.activity_sheet or v.gacha_sheet for v in answer.views):
+                    # Every ID is on this single sheet. Keep the full command list
+                    # in text fallback without introducing a second reply page.
+                    pages.append(page_reply)
                 else:
                     pages.extend((page_reply, PreparedReply(caption, keep_text_lines=True)))
             if pages:
@@ -959,18 +1023,22 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
         if result is not None and result.cutoff is not None:
             from ..rendering.event_cutoff_visuals import load_artwork
             from ..rendering.ranking_layout import render, captured_text
-            from ..sources.haneoka.ranking_art import cards_for, event_marks, bands_for
+            from ..sources.haneoka.ranking_art import cards_for, bands_for
             answer=result.cutoff
             reply=captured_text(answer)
+            if answer.message or answer.request.numeric_only or not answer.event:
+                return PreparedReply(reply, complete_text=True)
             capture=getattr(repository, 'capture_catalog', None)
             saved=capture().source_snapshot if capture is not None else None
             from ..data import Card, SupportCard
-            from ..sources.moenotes_events import SERVERS, display_time, zone_label
-            records=cards_for(saved,answer.event.server) if answer.event and not answer.request.numeric_only else ({},{})
+            from ..sources.moenotes_events import display_time, zone_label
+            records=cards_for(saved,answer.event.server)
             catalogs=tuple({key:cls(**value) for key,value in rows.items()} for cls,rows in zip((Card,SupportCard),records))
-            assets=load_artwork(repository.event_cutoffs,answer.event,(answer.event.banner,*(b.song.jacket for b in answer.boards))) if answer.event and not answer.request.numeric_only else {}
+            assets=load_artwork(repository.event_cutoffs,answer.event,(answer.event.banner,*(b.song.jacket for b in answer.boards)))
             try:
-                pages=render(answer,assets=assets,load=visual_asset,catalogs=catalogs,song_bands=bands_for(saved,answer.event.server) if answer.event else {},bonus_marks=event_marks(saved,answer.event) if answer.event else (),display_time=display_time,server_label=SERVERS[answer.event.server][0] if answer.event else "",timezone_label=zone_label(answer.event.server) if answer.event else "")
+                pages=render(answer, assets=assets, load=visual_asset, catalogs=catalogs,
+                             song_bands=bands_for(saved, answer.event.server), display_time=display_time,
+                             server_label=answer.total_region_label, timezone_label=zone_label(answer.event.server))
             finally:
                 for asset in assets.values():
                     if asset is not None:asset.close()
@@ -1034,7 +1102,7 @@ def complete_fallback(reply, result, locale, candidate, repository):
         records = songs
         rows = [f'{i}. ID {song.id} '+localized_text(song,'title',locale)+' · '+
                 localized_text(song,'band',locale)+'\n'+' / '.join(
-                    f'{chart.difficulty} {chart.display_level:g} · {chart.notes if chart.notes is not None else "?"} Note'
+                    f'{chart.difficulty} {chart.level if _game_levels(result) else chart.display_level:g} · {chart.notes if chart.notes is not None else "?"} Note'
                     for chart in song.charts)+'\n'+describe_song_traits(song)
                 for i,song in enumerate(records,1)]
     else:

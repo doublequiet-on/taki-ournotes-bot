@@ -2515,7 +2515,8 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
                  patch('ournotes_bot.natural_query.native_tools.resolve_command',return_value=object()) as resolve, \
                  patch('ournotes_bot.natural_query.native_tools.handle_command',return_value='captured'):
                 execute(TOOLS['catalog_info'],dict(kind=kind,query=query),question,self.repo)
-                resolve.assert_called_once_with(command,self.repo)
+                resolve.assert_called_once_with(command,self.repo,calendar_lookup=(
+                    kind == 'event' and command.split()[-1] in {'日程','日程开始','下期','当前'}))
         from ournotes_bot.domain.model_calls import ModelError
         bad=(
             ('event','当前','上期活动什么时候结束'),
@@ -2545,7 +2546,7 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.domain.info_catalog import ActivityInfo
         from ournotes_bot.query.activity_query import execute_activity
         end=datetime(2026,10,30,12,tzinfo=timezone.utc).timestamp()
-        self.repo.activities=(ActivityInfo(1,'夹具活动',{},start_at=end-86400,end_at=end),)
+        self.repo.activities=(ActivityInfo(1,'夹具活动',{},start_at=end-86400,end_at=end,event_type_id=1),)
         self.repo.metadata['info_catalog_available']={'activities':True}
         self.repo.cache_state='fresh'
         self.repo.activity_announcements=Mock()
@@ -4829,6 +4830,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         legacy=Request.parse(raw,'fixture','app',self.now)
         old_shape={k:v for k,v in asdict(legacy).items()
                    if k not in ('gateway_epoch','ingress_seq','quote_hint','quoted_attachments')}
+        old_shape['policy'] = raw['policy']
         self.assertEqual(legacy.content_digest,digest(old_shape))
         image=Request.parse({**raw,'quote_hint':'image'},'fixture','app',self.now)
         self.assertNotEqual(image.content_digest,legacy.content_digest)

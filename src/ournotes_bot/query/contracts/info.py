@@ -1,11 +1,43 @@
 # L3
-# Input: Captured activity, gacha and character facts prepared by query modules.
+# Input: Captured activity, gacha, character and ranking facts prepared by query modules.
 # Output: Pure immutable views shared by complete text and image replies.
 # Pos: Query / Contracts; no source, rendering or platform dependencies.
 # Effects: None.
-"""Small display contract for the three information queries."""
+"""Captured text, tables and time series for information replies."""
 from dataclasses import dataclass
 from typing import Literal
+from ...domain.arena_history import ArenaPlayer, ArenaResult
+from ...domain.info_catalog import ActivityInfo, CharacterInfo, GachaInfo
+
+
+@dataclass(frozen=True)
+class StageRound:
+    start: int
+    end: int
+    attribute: int
+    missions: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class StageBand:
+    band: int
+    name: str
+    current: StageRound | None
+    upcoming: tuple[StageRound, ...]
+    has_rules: bool
+
+
+@dataclass(frozen=True)
+class ArenaView:
+    region: str
+    season: int
+    start: int
+    end: int
+    status: str
+    solo: bool
+    bands: tuple[StageBand, ...]
+    standings: ArenaResult | None
+    players: tuple[tuple[int, ArenaPlayer], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -16,6 +48,24 @@ class InfoSchedule:
     end: str
     zone: str = '日本时间 UTC+9'
     stale: bool = False
+    end_reminder: str = ''
+
+
+@dataclass(frozen=True)
+class RankingLine:
+    label: str
+    points: tuple[tuple[int, int, bool], ...]  # Time in ms, score, break before.
+    highlight: bool = False
+
+
+@dataclass(frozen=True)
+class RankingPlot:
+    title: str
+    region: str
+    lines: tuple[RankingLine, ...]
+    start_ms: int | None
+    end_ms: int | None
+    elapsed: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,6 +90,41 @@ class InfoRow:
     reference: tuple[int, int] | None = None
     position: int | None = None
     point_state: str | None = None
+    song_id: int | None = None
+    bonus_refs: tuple[tuple[int, int], ...] = ()
+    prize_rate: float | None = None
+    plot: RankingPlot | None = None
+    highlight: bool = False
+
+
+@dataclass(frozen=True)
+class CardFace:
+    kind: int
+    id: int
+    title: str
+    image: str
+    rarity: int | None
+    attribute: int | None
+
+
+@dataclass(frozen=True)
+class ActivitySheet:
+    records: tuple[ActivityInfo, ...]
+    server: str
+    offset: int
+    stale: bool
+    has_status: bool = True
+
+
+@dataclass(frozen=True)
+class GachaSheet:
+    records: tuple[GachaInfo, ...]
+    heading: str
+    stale: bool
+    cards: tuple[CardFace, ...] = ()
+    events: tuple[ActivityInfo, ...] = ()
+    tickets: tuple[GachaInfo, ...] = ()
+    show_all: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,6 +139,10 @@ class InfoView:
     visual_footer: tuple[str, ...] | None = None
     hero_kind: Literal['banner', 'event'] = 'banner'
     hero_logo_url: str = ''
+    characters: tuple[CharacterInfo, ...] = ()
+    activity_sheet: ActivitySheet | None = None
+    gacha_sheet: GachaSheet | None = None
+    arena: ArenaView | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +163,17 @@ class InfoAnswer:
     calendar_source_url: str | None = None
     calendar_time_withheld: bool = False
     recent_calendar_end: CalendarTime | None = None
+
+    @property
+    def catalog_only(self) -> bool:
+        if len(self.views) != 1 or self.views[0].layout != 'detail':
+            return False
+        sheet = self.views[0].gacha_sheet
+        return sheet is not None and 'detail' not in sheet.records[0].available_relations
+
+    @property
+    def public_text(self) -> str:
+        return '暂无资料' if self.catalog_only else self.text
 
 
 def row_text(row: InfoRow) -> str:

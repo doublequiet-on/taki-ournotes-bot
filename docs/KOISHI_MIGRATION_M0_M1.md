@@ -38,7 +38,7 @@ M0 留下完整功能样本；M1 只验证运输层固定正文，不宣称这�
 | QQ 凭据/网关 | QQ_APP_ID/SECRET；gateway host 默认 api.bot.qq.com | Koishi；不把 QQ 密钥传给 Python backend。 |
 | 入场与排序 | 查询并发 2、额外等待 4、多命令 4；reply_order 默认开启 | Python 业务准入/代次，Gateway 交付顺序；入场顺序契约待 M2。 |
 | 发送 | 同一原 msg_id，递增 msg_seq；每条原消息最多 5 槽；图片先上传 srv_send_msg=false | Koishi 单原消息 QQDelivery；群/C2C 实际窗口与额度待验。 |
-| 文图 | 文本 1800 字限制、1700 分块；图片 3,000,000 字节、边 8192、像素 12,000,000 | Python 准备/编码；Gateway 再检查字节和文本上限。 |
+| 文图 | 文本 1800 字限制、1700 分块；群图 10,000,000 字节、私聊图 4,000,000 字节、边 49,152、像素 128,000,000 | Python 准备/编码；Gateway 再检查字节和文本上限。 |
 | 上下文 | ContextStore 容量 1024、TTL 600 秒、留存图片合计 128 MB；当前进程内 | 单 Python 后端；不能从高层 send 返回直接判定 commit。 |
 | 数据/刷新 | Haneoka 默认资料/谱面/榜线；主缓存 TTL 0.5h；历史启用、采样默认关闭 | Python 单写者管理；真实生产路径和开关尚未读取，切换前盘点。 |
 | AI 与统计 | key/model/base_url、日限额 100、quota/metrics 路径 | Python 复用既有状态；M2 不重置额度。 |

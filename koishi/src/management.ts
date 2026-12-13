@@ -5,6 +5,7 @@ import { join, isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Inbound } from './ingress'
 import { GroupPolicies, PolicySnapshot } from './group-policies'
+import { GroupRegions } from './group-regions'
 import { ScopeStore } from './scope-authority'
 
 export interface ManagementSettings {
@@ -30,6 +31,7 @@ export function validateSettings(value: unknown): ManagementSettings {
 }
 export class Management {
   readonly groups: GroupPolicies
+  readonly regions?: GroupRegions
   private readonly epoch = randomUUID()
   private settings: ManagementSettings
   private revision = 0
@@ -39,12 +41,15 @@ export class Management {
   private admissionStopped=false
   private sendStopped=false
   private unavailable=false
+  private readonly identity?: { appId:string; instanceId:string }
   constructor(directory: string, identity?: { appId:string; instanceId:string }, readonly scope?:ScopeStore,
     private readonly assertRecoveryCurrent?:()=>void) {
     this.assertRuntimeCurrent()
     if (!isAbsolute(directory)) throw Error('console state directory must be absolute')
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     this.file = join(directory, 'settings.json')
+    if(identity)this.identity={appId:identity.appId,instanceId:identity.instanceId}
+    if(this.identity?.appId && this.identity.instanceId)this.regions = new GroupRegions(directory,this.identity)
     this.groups = new GroupPolicies(directory,{platform:'qq',app_id:identity?.appId||'unconfigured',instance_id:identity?.instanceId||'unconfigured'})
     try { this.settings = validateSettings(JSON.parse(readFileSync(this.file, 'utf8')));this.persisted=true }
     catch (error) {
@@ -176,13 +181,37 @@ export class Management {
   }
   effective(id:string) {
     const result=this.groups.effective(id,this.scope?{...this.settings,groupAllowlist:[]}:this.settings)
-    if(!this.scope)return result
-    const queries=this.accepts({kind:'group',conversationId:id}),notifications=this.noticesAllowed(id)
-    return {...result,queries,notifications,reasons:queries?result.reasons:[...result.reasons,'scope_or_control_denied'],
-      notification_reasons:notifications?result.notification_reasons:[...result.notification_reasons,'scope_or_control_denied']}
+    const queries=this.accepts({kind:'group',conversationId:id})
+    const notifications=this.scope?this.noticesAllowed(id):result.notifications
+    return {...result,queries,notifications,haneoka_unpublished:queries && result.haneoka_unpublished && this.unpublishedCurrent(),
+      reasons:queries || !result.queries?result.reasons:[...result.reasons,'scope_or_control_denied'],
+      notification_reasons:notifications || !result.notifications?result.notification_reasons:[...result.notification_reasons,'scope_or_control_denied']}
+  }
+  private unpublishedCurrent():boolean {
+    if(!this.identity?.appId || !this.identity.instanceId)return false
+    if(this.scope)return true
+    try{this.assertPersistent();this.groups.assertPersistent(true);return true}catch{return false}
+  }
+  unpublishedGrant(id:string):(()=>boolean)|undefined {
+    const original=this.groups.unpublishedPolicy(id), revision=this.revision
+    if(!original)return
+    let revoked=false
+    const current=()=>{
+      if(!revoked)revoked=this.revision!==revision || this.groups.unpublishedPolicy(id)!==original
+        || !this.accepts({kind:'group',conversationId:id}) || !this.unpublishedCurrent()
+      return !revoked
+    }
+    return current()?current:undefined
   }
   policySnapshot(input:Inbound):PolicySnapshot {
-    return Object.freeze({natural_query:input.kind==='group'?this.effective(input.conversationId).natural_query:'model',
+    const group=input.kind==='group'?this.effective(input.conversationId):undefined
+    const groupRegion=group && input.instanceId===this.identity?.instanceId && input.appId===this.identity?.appId
+      && (input.trigger===undefined || input.trigger==='command' || input.trigger==='ask')
+      ? this.regions?.get(input.conversationId) : undefined
+    return Object.freeze({natural_query:group?.natural_query??'model',
+      ...(groupRegion ? {group_region:groupRegion} : {}),
+      haneoka_unpublished:group?.haneoka_unpublished===true && input.instanceId===this.identity?.instanceId
+        && input.appId===this.identity?.appId && (input.trigger===undefined || input.trigger==='command' || input.trigger==='ask'),
       epoch:this.epoch,global_revision:this.revision,group_revision:this.groups.snapshot().revision})
   }
 }

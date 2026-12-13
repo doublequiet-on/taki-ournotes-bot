@@ -6,7 +6,7 @@
 """Information pages use the same typography and palette as card/song pages."""
 from dataclasses import dataclass, replace
 
-from ..query.contracts.info import InfoAnswer, InfoRow, row_text
+from ..query.contracts.info import InfoAnswer, InfoRow, RankingPlot, row_text
 from . import readable_pages, rotating_layout
 from .haneoka_theme import Canvas, ACCENT, INK, MUTED, SOFT, SURFACE, frame, lines, prepare_assets, icon
 from .image_output import ImageBudgetError, reclaim_after_render
@@ -40,6 +40,8 @@ class _Block:
     icons: tuple = ()
     game_icon: str = ''
     hidden_commands: tuple[str, ...] = ()
+    plot: RankingPlot | None = None
+    highlight: bool = False
 
 
 def _picture_size(kind):
@@ -164,7 +166,23 @@ def _blocks(view, limit):
     result = []
     rows=view.rows
     if view.presentation == 'arena':
+        header = None
         for row in rows:
+            if row.plot:
+                height = 524 if any(line.points for line in row.plot.lines) else 84
+                result.append(_Block(height, row_text(row), kind='plot', plot=row.plot))
+                continue
+            if row.kind == 'standing' and len(row.table) == 2:
+                columns, values = row.table
+                widths = {5: (135, 136, 348, 155, 198), 6: (116, 140, 142, 148, 126, 300),
+                          7: (120, 224, 120, 120, 115, 115, 158)}[len(values)]
+                if header != columns:
+                    header = columns
+                    result.append(_Block(64, kind='rank-heading', children=tuple(zip(widths, columns))))
+                cells = tuple((w, lines(v, w-8, 25)) for w, v in zip(widths, values))
+                height = max(len(cell) for _, cell in cells)*32 + 12
+                result.append(_Block(height, row_text(row), kind='rank-row', children=cells, highlight=row.highlight))
+                continue
             if row.kind == 'standing' and row.table:
                 row=_standing_row(row)
                 rank, name = row.table[0]
@@ -260,6 +278,24 @@ def _draw_block(c, block, y, load, *, left=LEFT, right=RIGHT):
                 for j,value in enumerate(values):c.text(left+282+i*130,cy+18+j*36,value,26,INK)
             cy+=child.height
         return
+    if block.kind == 'plot':
+        from .ranking_layout import draw_plot
+        draw_plot(c, block.plot, (left, y, right-left, block.height))
+        return
+    if block.kind in {'rank-row', 'rank-heading'}:
+        heading = block.kind == 'rank-heading'
+        if block.highlight:
+            c.draw.rounded_rectangle((left, y, right, y+block.height-2), radius=8, outline='#139ca8', width=3)
+        else:
+            c.line(left, y+block.height-2, right, '#e5e0e9')
+        x = left
+        for width, cell in block.children:
+            wrapped = lines(cell, width-8, 24, True) if heading else cell
+            for i, value in enumerate(wrapped):
+                c.text(x+width/2, y+block.height/2+(i-(len(wrapped)-1)/2)*30, value,
+                       24 if heading else 25, ACCENT if heading else INK, heading, 'center')
+            x += width
+        return
     if block.kind=='standing':
         c.box((left,y+2,right,y+block.height-8),'#ffffff',14)
         badge=icon(block.game_icon,84,84) if block.game_icon else None
@@ -345,10 +381,30 @@ def _draw_block(c, block, y, load, *, left=LEFT, right=RIGHT):
 
 
 @reclaim_after_render
-def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False) -> tuple[InfoPage, ...]:
+def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False, load_profile=None) -> tuple[InfoPage, ...]:
     """Render captured views; loader returns owned images and no source is imported."""
-    if answer.status != "success" or not answer.views:
+    if not answer.views:
         return ()
+    if answer.catalog_only:
+        return ()
+    if answer.status == 'success' and len(answer.views) == 1:
+        view = answer.views[0]
+        if view.characters:
+            from .character_layout import render_character
+            commands = tuple(row.command for row in view.rows if row.command)
+            return (InfoPage(answer.text, render_character(view, load), commands),)
+        if view.activity_sheet or view.gacha_sheet:
+            from .event_gacha_layout import render_sheet
+            return (InfoPage(answer.text, render_sheet(view, load)),)
+    if answer.status != "success":
+        view = answer.views[0]
+        if view.presentation != 'arena' or not (
+                answer.status in {'partial', 'no_history'} or
+                answer.status == 'data_unavailable' and any(row.plot for row in view.rows)):
+            return ()
+    if len(answer.views) == 1 and answer.views[0].arena is not None:
+        from .arena_layout import render_arena
+        return (InfoPage(answer.text, render_arena(answer.views[0], load, load_profile)),)
     assets = {}
 
     def artwork(url, size):
@@ -362,12 +418,15 @@ def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False) -> tu
         for view in answer.views:
             # Public snapshots must keep their captured quality on every continuation image.
             quality_rows=tuple(row for row in view.rows if row.title == '观测时间') if view.presentation == 'arena' else ()
-            quality_text=tuple(value for row in quality_rows for value in (row.title,*row.body))
-            if view.presentation == 'arena':quality_text+=view.footer
-            quality_lines=tuple(line for value in quality_text for line in lines(value,972,24))
+            timestamps=tuple(value for row in quality_rows for value in (row.title,*row.body))
+            quality_text=timestamps
+            if view.presentation == 'arena':
+                quality_text += view.footer
+            quality_lines=tuple(line for value in view.footer for line in lines(value,972,24)) if quality_text else ()
             content_view=replace(view,rows=tuple(row for row in view.rows if row not in quality_rows),footer=()) if quality_text else view
             title = lines(view.title, 820, 44, True)
             subtitle = lines(view.subtitle, 972, 24) if view.subtitle else ()
+            subtitle += tuple(line for value in timestamps for line in lines(value, 972, 24))
             head = 52 + len(title) * 56 + len(subtitle) * 34 + 28
             quality_height=len(quality_lines)*34+(24 if quality_lines else 0)
             fixed = head + 46+quality_height
@@ -444,7 +503,7 @@ def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False) -> tu
                     parts = (readable_pages.ImagePart(raw, 0, len(blocks)),)
             if not parts:
                 parts = readable_pages.render_parts(heights, WIDTH, fixed, paint,
-                                                    max_height=None if view.layout=='activity-summary' else 2400 if view.presentation == 'arena' else 2800 if view.presentation in {'activity','gacha'} else None)
+                                                    max_height=None if view.layout=='activity-summary' else 2800 if view.presentation in {'activity','gacha'} else None)
             for part in parts:
                 page_blocks = blocks[part.start:part.stop]
                 text = '\n'.join(v for v in (view.title, view.subtitle,

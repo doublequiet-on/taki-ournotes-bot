@@ -223,6 +223,7 @@ def parse_local_query(query: str, repository: SongRepository) -> QuerySpec | str
 def local_card_catalog(query: str, repository: SongRepository) -> QuerySpec | str | None:
     """Explicit catalog dimensions use the same parser as direct commands, without AI."""
     from ..query.card_catalog import parse_card_request
+    from .on_query import LIVE_LABELS
     text = unicodedata.normalize("NFKC", query).strip()
     generic_id = re.fullmatch(r"(?:查一下|查询|查看|查)?\s*(?:卡牌?\s*)?(?:ID\s*[:=]?\s*)?(\d+)(?:号卡(?:牌)?|卡(?:牌)?(?:详情)?)?", text, re.I)
     if generic_id:
@@ -232,7 +233,7 @@ def local_card_catalog(query: str, repository: SongRepository) -> QuerySpec | st
         if member and support_id:
             return f"ID {number} 同时存在于角色卡与 SNAP，请指定 /查卡 {number} 或 /查留影卡 {number}。"
     obj = re.search(r"SNAP|留影卡|支援卡|角色卡|成员卡|卡牌|卡", text, re.I)
-    if not obj or (obj[0].lower() != "snap" and not re.search(r"[=：:]|[红蓝绿黄紫黑白橙青灰]色|JUST|COMBO|LUCK|LIVE\s*(?:分数提升|LIFE回复|判定强化|技能延长)|得意|(?<![A-Za-z])(?:BD|EX)(?![A-Za-z])|(?:SSR|SR|R)[,，或 /]+(?:SSR|SR|R)", text, re.I)):
+    if not obj or (obj[0].lower() != "snap" and not re.search(rf"[=：:]|[红蓝绿黄紫黑白橙青灰]色|JUST|COMBO|LUCK|LIVE\s*(?:{LIVE_LABELS})|得意|(?<![A-Za-z])(?:BD|EX)(?![A-Za-z])|(?:SSR|SR|R)[,，或 /]+(?:SSR|SR|R)", text, re.I)):
         return None
     support = obj[0].lower() in {"snap", "留影卡", "支援卡"}
     text = text[:obj.start()] + " " + text[obj.end():]
@@ -244,7 +245,7 @@ def local_card_catalog(query: str, repository: SongRepository) -> QuerySpec | st
         text = re.sub(
             r"(?<![A-Za-z])(?:SSR|SR|R|BD|EX)(?:\s*(?:或|[,，、|/])\s*(?:SSR|SR|R|BD|EX))*(?![A-Za-z])",
             lambda match: " " + re.sub(r"\s+", "", match[0]) + " ", text, flags=re.I)
-    text = re.sub(r"(?i)(LIVE)\s*(?![=：:])(?=分数提升|LIFE回复|判定强化|技能延长)", r"LIVE=", text)
+    text = re.sub(rf"(?i)(LIVE)\s*(?![=：:])(?={LIVE_LABELS})", r"LIVE=", text)
     text = re.sub(r"(?:击奏|激奏)\s*(?![=：:])(?=JUST|COMBO|LUCK)", "击奏=", text, flags=re.I)
     try:
         req = parse_card_request(text, repository, support=support)

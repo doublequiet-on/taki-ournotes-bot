@@ -16,6 +16,7 @@
 | `/问 高松灯的生日卡` | 高松灯 AND BD；“生日卡”是稀有度条件，不是某张卡的昵称 |
 | `/问 EX SNAP有哪些` | SNAP 的 EX 稀有度，与歌曲 EXPERT 的 EX 分开 |
 | `/问 LIVE技能延长的SNAP` | 读取来源的 LIVE 分类；不把技能延长算成分数提升 |
+| `/问 LIVE=LIFE减少无效的留影卡有哪些` | 查询防止 LIFE 减少的留影支援。LIFE 回复使用独立分类 |
 | `/问 得意MyGO的成员卡` | 来源已核实的得意乐曲标签；多标签要求全部包含 |
 | `/问 当前的卡池有哪些`、`/问 历史活动有哪些` | 转交现有资料执行器，保持时间窗和服别规则 |
 | `/问 高松灯的生日是什么`、`/问 MyGO的成员有哪些` | 返回人物档案／乐队目录；生日保持来源事实，未另建知识问答 |
@@ -38,7 +39,7 @@
 |---|---|
 | `song.search` | `colors: int[]`（1～5）；`mission_mode`；`missions: enum[]`；`level_operator` 增加 `eq`；`integer_level: bool`；`difficulty` 增加 `ALL` |
 | `member_card.search` | `rarities: int[]`（2/3/4/20）；`colors`；`live_categories`；`gekisou_categories`；`characters/bands: str[]`；`tags: str[]`（来源标签 ID） |
-| `support_card.search` | 同上，稀有度为 2/3/4/10，无 `tags`；LIVE 另允许 `duration` |
+| `support_card.search` | 同上，稀有度为 2/3/4/10，无 `tags`。LIVE 另允许技能延长 `duration` 和 LIFE减少无效 `life_guard` |
 | `chart.get` | 保持歌曲＋难度 |
 
 数组默认空，未指定条件不得由模型补入；同样不能省略原文明示的条件。保留旧 `rarity` 单值 2/3/4/null 参数，不能和非空 `rarities` 并用。得意标签证据由程序提供，模型不猜 ID。多维条件要求原文词法可核实；不承诺任意改写、范围／排除或文本技能和分类的任意混合。活动／卡池／人物仅本地语法与明确命令转交，不注册模型工具。模型调用、修复、时间、执行次数和额度预算保持原值。

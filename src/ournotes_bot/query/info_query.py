@@ -28,10 +28,12 @@ def moment(value):
 
 
 def period(record):
+    record = record.notice or record
     return (f'开始：{moment(record.start_at)}', f'结束：{moment(record.end_at)}', '时间按日本时间（UTC+9）显示。')
 
 
 def state(record, now):
+    record = record.notice or record
     if record.end_at is not None and record.end_at <= now:
         return '已结束'
     if record.start_at is not None and record.start_at > now:
@@ -42,7 +44,8 @@ def state(record, now):
 
 
 def schedule(record, now, kind):
-    return InfoSchedule(f'{kind} ID {record.id}', state(record, now), moment(record.start_at), moment(record.end_at))
+    window = record.notice or record
+    return InfoSchedule(f'{kind} ID {record.id}', state(record, now), moment(window.start_at), moment(window.end_at))
 
 
 def footer(catalog, *, diagnostics=True):

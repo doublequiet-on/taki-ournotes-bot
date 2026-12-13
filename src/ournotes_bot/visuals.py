@@ -16,6 +16,7 @@ import math
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from functools import lru_cache
 from pathlib import Path
 from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
@@ -25,6 +26,7 @@ import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .config import haneoka_token_file, runtime_data_dir
+from .domain.query_policy import CURRENT_POLICY
 from .data import Card, Chart, Skill, Song, SupportCard, localized_text
 from .i18n import tr
 from .sources.yatta import ASSETS, BASE
@@ -412,6 +414,8 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
                 try:
                     raw = download_asset(url)
                 except ChartDataError:
+                    if getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is not True:
+                        raise
                     token_file = haneoka_token_file()
                     if token_file is None:
                         raise
@@ -452,11 +456,16 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
         return None
 
 
+def map_assets(pool, load, items):
+    jobs = [pool.submit(copy_context().run, load, item) for item in items]
+    return (job.result() for job in jobs)
+
+
 def _prefetch_assets(urls: list[str], size: tuple[int, int]) -> dict[str, Image.Image | None]:
     unique = list(dict.fromkeys(urls))
     size = (size[0] * RENDER_SCALE, size[1] * RENDER_SCALE)
     with ThreadPoolExecutor(max_workers=6) as pool:
-        return dict(zip(unique, pool.map(lambda url: _asset(url, size), unique)))
+        return dict(zip(unique, map_assets(pool, lambda url: _asset(url, size), unique)))
 
 
 def _paste_loaded_asset(canvas: Image.Image, draw: ImageDraw.ImageDraw, image: Image.Image | None,
@@ -499,14 +508,14 @@ def _song_marks(songs):
     colors = sorted({s.traits.color for s in songs if s.traits and s.traits.color in range(1, 6)})
     urls = {s.traits.color: record_attribute_url(s) for s in songs if s.traits}
     with ThreadPoolExecutor(max_workers=5) as pool:
-        return dict(zip(colors, pool.map(lambda c: _asset(urls[c], (76, 76), contain=True), colors)))
+        return dict(zip(colors, map_assets(pool, lambda c: _asset(urls[c], (76, 76), contain=True), colors)))
 
 
 def _mission_marks(songs):
     kinds = sorted({kind for song in songs if song.traits and song.traits.missions
                     for kind in song.traits.missions if kind in MISSION_ICON_URLS})
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return dict(zip(kinds, pool.map(lambda kind: _asset(MISSION_ICON_URLS[kind], (64, 64), contain=True), kinds)))
+        return dict(zip(kinds, map_assets(pool, lambda kind: _asset(MISSION_ICON_URLS[kind], (64, 64), contain=True), kinds)))
 
 
 def _song_heading(image, draw, song, x, y, width, size=32, locale="zh", marks=None, measure_only=False):
@@ -936,6 +945,8 @@ def _load_visual_asset(url, size, *, fetch=None):
     global _NATIVE_ASSET_BYTES
     pinned = is_catalog_asset(url)
     key = (url, size)
+    if pinned and fetch is None and getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is True:
+        return _asset(url, size, contain=True)
     if pinned:
         with _NATIVE_ASSET_LOCK:
             if key in _NATIVE_ASSETS:

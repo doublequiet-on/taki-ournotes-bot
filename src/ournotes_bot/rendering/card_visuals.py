@@ -72,13 +72,14 @@ def detail(card, locale="zh"):
 
 @reclaim_after_render
 def art(card):
-    from ..visuals import _asset, _bytes
+    from ..visuals import _asset
+    from .image_output import encode_image
     asset = _asset(card.full_url, (1800, 2400), contain=True, native=True)
     if asset is None:
         return None
     image = Image.new("RGB", asset.size, "white")
     try:
         image.paste(asset, (0, 0), asset)
-        return _bytes(image)
+        return encode_image(image, close_input=True, strategy="art")
     finally:
         asset.close()

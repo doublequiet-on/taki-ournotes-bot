@@ -17,6 +17,7 @@ from ..json_validation import decode_json
 from .identity import release_identity, GAME_REGIONS
 from .transport import ORIGIN, public_response, response_failure
 from .catalog_assets import asset_url
+from .arena_profiles import arena_players
 
 
 def integer(value, *, minimum=0):
@@ -219,6 +220,8 @@ class PublicQueries:
         return PublicSnapshot(json.dumps(value, ensure_ascii=False).encode(), snapshot.fetched_at, server, identity['releaseId'],
                               provider='haneoka', game_region=region, resource_server=server,
                               source_id=identity['sourceId'], freshness='fresh')
+
+    arena_players = staticmethod(arena_players)
 
     def board(self, request, season, thresholds=()):
         request = replace(request, region=region_value(request.region))

@@ -122,7 +122,7 @@ def _skill_panel(image, draw, x, y, summaries):
 
 
 def render(cards, query, locale="zh", footer=""):
-    from ..visuals import _asset, _bytes
+    from ..visuals import _asset, _bytes, map_assets
     captured = bool(cards) and all(c.catalog.get("source") == "haneoka" for c in cards)
     snapshot = None if captured else get_snapshot(cards)
     stale = any(c.catalog.get("detail_stale") for c in cards) if captured else bool(snapshot and snapshot.stale)
@@ -145,8 +145,8 @@ def render(cards, query, locale="zh", footer=""):
     urls = list(dict.fromkeys(c.thumbnail_url for c in cards))
     types = list(dict.fromkeys(c.card_type for c in cards if c.card_type in TYPES))
     with ThreadPoolExecutor(max_workers=6) as pool:
-        arts = dict(zip(urls, pool.map(lambda url: _asset(url, ((CARD_W - 16) * RENDER_SCALE, 376 * RENDER_SCALE), contain=True), urls)))
-        icons = dict(zip(types, pool.map(lambda t: _asset(record_attribute_url(next(c for c in cards if c.card_type == t)), (92, 92), contain=True), types)))
+        arts = dict(zip(urls, map_assets(pool, lambda url: _asset(url, ((CARD_W - 16) * RENDER_SCALE, 376 * RENDER_SCALE), contain=True), urls)))
+        icons = dict(zip(types, map_assets(pool, lambda t: _asset(record_attribute_url(next(c for c in cards if c.card_type == t)), (92, 92), contain=True), types)))
     for i, card in enumerate(cards):
         x, y = 35 + i % 3 * STEP_X, top + i // 3 * STEP_Y
         # ID is a frame attachment outside the art, aligned consistently per cell.

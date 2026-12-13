@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 from ..data import CHARACTER_GROUPS, character_identity, normalize, resolve_character_alias
+from ..domain.info_catalog import character_options
 from .contracts.info import InfoAnswer, InfoRow, InfoView
 from .entity_lexicon import (information_alias_targets, information_character_aliases,
                              character_name_variants, band_name_variants)
@@ -66,7 +67,7 @@ def _band_members(people, query):
     return tuple(p for p in people if any(needle in name for name in _band_names(p)))
 
 
-def _directory(people, catalog, *, candidate=False, notes=()):
+def _directory(people, catalog, *, candidate=False, compact=False, notes=()):
     people = tuple(sorted(people, key=lambda p: (p.band_id if p.band_id is not None else 999, p.order, p.id)))
     bands = {p.band for p in people}
     title = '角色候选' if candidate else '角色目录'
@@ -77,7 +78,8 @@ def _directory(people, catalog, *, candidate=False, notes=()):
                     group='' if candidate else p.band,
                     image_kind='square' if p.face_url else 'portrait') for p in people)
     return answer((InfoView(title, f'按乐队排列 · 共 {len(people)} 位', rows=tuple(rows), footer=(*footer(catalog), *notes),
-                            layout='list' if candidate else 'directory',presentation='character'),))
+                            layout='list' if candidate or compact else 'directory',
+                            presentation='character', characters=people, visual_footer=notes),))
 
 
 def _card_count(records, ident):
@@ -86,13 +88,13 @@ def _card_count(records, ident):
     return f'{len(matches)} 张' if complete else f'至少 {len(matches)} 张（部分卡牌角色关联未确认）'
 
 
-def _detail(person, catalog):
+def _detail(person, catalog, people):
     display = _display_name(person)
     rows = [InfoRow('基本资料', (f'角色 ID {person.id}', f'乐队：{person.band}'),kind='fact')]
     prose=[]
     if display != person.name:
         rows.append(InfoRow('艺名', (person.name.rsplit(' / ', 1)[0],),kind='fact'))
-    aliases = _common_aliases(person, catalog.characters)
+    aliases = _common_aliases(person, people)
     if aliases:
         rows.append(InfoRow('常用查名', (' / '.join(aliases),), kind='fact'))
     if person.birthday:
@@ -108,7 +110,7 @@ def _detail(person, catalog):
                  InfoRow('留影卡', (_card_count(catalog.support_cards, person.id), '含多人留影卡；每张卡只计一次。'),
                           command=f'/查留影卡 角色ID={person.id}',kind='links')))
     return answer((InfoView(display, f'日服 · {person.band}', person.image_url or person.face_url,
-                            tuple(rows), footer(catalog), 'character',presentation='character'),))
+                            tuple(rows), footer(catalog), 'character', presentation='character', characters=(person,)),))
 
 
 def _character_target(person, target):
@@ -204,7 +206,7 @@ def _filter_directory(query, people, catalog):
             found.append(person)
     notes = ('部分角色的乐队担当未确认，结果仅含已确认的角色。',) if missing else ()
     if found:
-        return _directory(found, catalog, notes=notes)
+        return _directory(found, catalog, compact=True, notes=notes)
     return _no_results(catalog, '没有找到已确认符合该担当的角色。', notes=notes)
 
 
@@ -216,7 +218,7 @@ def execute_character(query, repository):
     catalog = repository.capture_catalog()
     if not available(catalog, 'characters'):
         return unavailable('角色')
-    people = catalog.characters
+    people = character_options(catalog.characters)
     if not people:
         return answer((InfoView('角色目录', '当前资料没有角色记录。', footer=footer(catalog)),), 'no_results')
     if not query:
@@ -233,5 +235,5 @@ def execute_character(query, repository):
     if not found:
         return _no_results(catalog, '没有找到符合条件的角色。')
     if len(found) == 1 and kind == 'character':
-        return _detail(found[0], catalog)
+        return _detail(found[0], catalog, people)
     return _directory(found, catalog, candidate=kind != 'band')

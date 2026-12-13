@@ -18,7 +18,7 @@ PRIVATE_NAMES = {
     ".env", "ournotes-cache.json", "ai-quota.json", "ai-metrics.json",
     "update-notices.sqlite3",
 }
-BUNDLED_MEDIA = ("ournotes_bot", "platforms", "qq", "assets", "card-947.jpg")
+BUNDLED_MEDIA = ("ournotes_bot", "platforms", "qq", "assets", "card-947.png")
 BUNDLED_JSON = {
     ("ournotes_bot", "sources", "haneoka", "visual_skill_contracts.json"),
     ("ournotes_bot", "sources", "haneoka", "game_assets.json"),
@@ -107,7 +107,7 @@ def check(path: Path) -> None:
                 "CUTOFF_HISTORY.md", "QUERY_UPGRADE_V1.md", "query-upgrade-v1.env.example",
                 "moenotes_open.py", "META_OPEN.md", "THIRD_PARTY.md",
                 "transport.py", "identity.py", "chart_paths.py", "errors.py", "json_validation.py",
-                "NotoSansSC.ttf", "Roboto.ttf", "NotoSansSC-OFL.txt", "Roboto-OFL.txt",
+                "NotoSansSC.ttf", "Roboto.ttf", "NotoSansSC-OFL.txt", "Roboto-OFL.txt", "night-art.txt",
                 "game_assets.json", "visual_skill_contracts.json"}
     for area in ('domain','sources'):
         if not any(PurePosixPath(name).parts[-3:]==('ournotes_bot',area,'chat_images.py') for name in names):

@@ -60,7 +60,7 @@ export function controlView(s){
   const controls=s.controls.value,disabled=s.busy.value||s.dirty.value||s.groupDirty.value||!controls?.available||!controls.settings_persistent_matches_live;
   const activity=s.overview.value?.activity;
   return h('section',[h('h2','维护与恢复'),button('进入维护',()=>{
-    if(window.confirm('暂停新查询和主动通知？在途查询与确认会继续完成。'))void s.startControl('maintenance',[]);
+    if(window.confirm('暂停新查询和主动通知？尚未发出的未公开资料将停止发送。'))void s.startControl('maintenance',[]);
   },disabled),
   h('p',activity?`已受理在途 ${activity.accepted_inflight} · 接纳中 ${activity.admission_inflight}`:'在途数量尚未采集'),
   controls&&!controls.persistent_matches_live&&h('p',{role:'alert'},'持久设置与当前运行值不一致，已阻止管理操作。'),

@@ -22,7 +22,7 @@ image_output 位于 rendering/，主题、素材、通用原语及 _bytes 仍在
 
 向上阅读：[仓库 L1](../../../L1.md)。源码文件头提供唯一 L3，具体行为与字段以实现为准。
 
-新增 [haneoka_theme.py](haneoka_theme.py) 的主题与有界缓存、[readable_pages.py](readable_pages.py) 的完整行分段；QQ 新布局使用 `preserve_size=True`，编码超限抛错而不缩字。旧入口仍保留旧编码行为。
+[haneoka_theme.py](haneoka_theme.py) 提供字体与有界素材缓存。[image_output.py](image_output.py) 在分配大画布前通过 `canvas_budget` 共享长图工作时段。大图先以原像素逐档尝试 JPEG，再按相同比例缩小。固定图案使用 [night_assets.py](night_assets.py) 的本地摘要索引。旧版 [readable_pages.py](readable_pages.py) 继续用于兼容视图。
 主题的 `prepare_assets` 使用同一捕获的注入加载器，以六路并发准备去重的卡面／UI 素材；不自行访问网络或查询游戏资料。
 
 [labels.py](labels.py) 仅翻译固定布局标签；原始角色/歌曲资料保持来源译文。可读分页保留字形尺寸和 4:4:4 色彩采样，超预算继续拆页；卡面入口保留来源分辨率。卡牌、歌曲列表和榜线按单图优先，直接受平台像素、边长和字节预算约束；单个完整业务块仍参与分页。`Canvas.rarity_badge` 按各稀有度图标裁切、缩放后的实际宽高对齐可见右下角，避免窄图标在统一外框中左偏。

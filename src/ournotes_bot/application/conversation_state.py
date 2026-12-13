@@ -32,6 +32,9 @@ class DisplaySnapshot:
     expires: float
     layout_version: str = 'prepared-reply/1'
     chat: bool = False
+    catalog_grant: tuple | None = None
+    catalog_version: tuple | None = None
+    ranking_owner: str | None = None
 
     @property
     def retained_bytes(self):
@@ -73,12 +76,24 @@ class Conversations:
     def resolve(self, request, *, query_only=False):
         self.sweep()
         scope = self.scope(request)
+        def visible(anchor):
+            snapshot = self.snapshots[anchor.snapshot_id]
+            return (snapshot.catalog_grant == request.catalog_grant
+                    and (snapshot.ranking_owner is None or snapshot.ranking_owner == request.context_id))
+
         if request.reference is not None:
-            return self.anchors.get((scope, request.reference['message_id']))
+            anchor = self.anchors.get((scope, request.reference['message_id']))
+            return anchor if anchor and visible(anchor) else None
         # Explicit references win; never guess which of two group topics was intended.
-        choices = [a for (s, _), a in self.recent.items() if s == scope
+        choices = [a for (s, _), a in self.recent.items() if s == scope and visible(a)
                    and (not query_only or not self.snapshots[a.snapshot_id].chat)]
         return choices[0] if len(choices) == 1 else None
+
+    def revoke_catalog(self, scope):
+        topics = {(s.key, s.lineage) for s in self.snapshots.values()
+                  if s.scope == scope and s.catalog_grant is not None}
+        for key, lineage in topics:
+            self.invalidate(key, lineage)
 
     def clear_scope(self,scope):
         keys={snapshot.key for snapshot in self.snapshots.values() if snapshot.scope==scope}
@@ -112,7 +127,9 @@ class Conversations:
             return None
         snapshot = DisplaySnapshot(work.delivery, self.scope(work.request), work.key,
                                    work.lease.generation if work.lineage is None else work.lineage,
-                                   tuple(pages), self.clock(), deadline, chat=bool(getattr(work,'chat',False)))
+                                   tuple(pages), self.clock(), deadline, chat=bool(getattr(work,'chat',False)),
+                                   catalog_grant=work.request.catalog_grant, catalog_version=work.catalog_version,
+                                   ranking_owner=work.ranking_owner)
         versions = {p.layout_version for p in pages if p.business_status!='processing_hint'}
         if len(versions) == 1:
             snapshot = replace(snapshot, layout_version=next(iter(versions)))

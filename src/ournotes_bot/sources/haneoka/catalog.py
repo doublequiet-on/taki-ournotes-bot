@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from copy import deepcopy
 from functools import partial
+from pathlib import Path
 import json
 import logging
 import math
@@ -18,6 +20,7 @@ import sys
 import threading
 import time
 import uuid
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from dataclasses import dataclass, fields, is_dataclass
@@ -26,7 +29,8 @@ from urllib.parse import urlencode
 from ...data import DataError, SongNameIndex
 from .catalog_access import check_access
 from .catalog_records import convert, integer
-from .info_catalog import convert_info
+from .gacha_details import compact_pool
+from .info_catalog import character_flags, convert_info
 from ..json_validation import decode_json
 from .transport import ORIGIN, public_get, public_http_scope
 from .identity import resource_identity as identity, check_headers
@@ -37,6 +41,7 @@ SOURCE = ORIGIN + "/api/v1/servers/jp/"
 ENTITIES = {"songs": "musicId", "cards": "cardId", "support-cards": "supportCardId",
             "characters": "characterId", "bands": "bandId"}
 MAX_BYTES = 24_000_000
+ENVELOPE_BYTES = len(b'{"sha256":"","snapshot":}') + 64
 DERIVED_CACHE_BYTES = 64 * 1024 * 1024
 # A complete public refresh also downloads visibility pages and batch envelopes.
 # The 2026-12-09 release pair needed over 42 MB on this path. Keep the separate
@@ -44,6 +49,8 @@ DERIVED_CACHE_BYTES = 64 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 64_000_000
 # Event details can be much larger than ordinary collection entities.
 EVENT_BATCH_SIZE = 8
+GACHA_BATCH_SIZE = 40
+GACHA_TIMEOUT = 16
 ERRORS = (OSError, ValueError, TypeError, KeyError, IndexError, RuntimeError, OverflowError, AttributeError)
 
 
@@ -85,7 +92,54 @@ def persistent_snapshot(saved):
     if not banners:
         return saved
     # Callers serialize or compare this projection while holding the owner lock.
-    return {**saved, "documents": {**documents, "jp": {**jp, "events": {**events, **banners}}}}
+    # Old readers require a blank image. Store only already approved JP banners,
+    # alongside the same publication so a restart can still render the directory.
+    art = {"identity": saved["identities"]["jp"], "entries": {k: events[k]["image"] for k in banners}}
+    projected = {**jp, "events": {**events, **banners}, "event-banners": art}
+    return {**saved, "documents": {**documents, "jp": projected}}
+
+
+_PACKED_GACHA_LIMIT = 1_000_000
+
+
+def _cache_body(saved):
+    """Keep the legacy document readable when optional details push it over 24 MB."""
+    snapshot = persistent_snapshot(saved)
+    body = encoded(snapshot)
+    documents = snapshot["documents"]
+    jp = documents["jp"]
+    data = jp.get("gacha-details")
+    if (len(body) + ENVELOPE_BYTES <= MAX_BYTES or not isinstance(data, dict)
+            or not data.get("pools") or data.get("identity") != saved["identities"]["jp"]):
+        return body
+    payload = encoded(data)
+    if len(payload) > _PACKED_GACHA_LIMIT:
+        return body
+    packed = base64.b64encode(zlib.compress(payload)).decode("ascii")
+    compressed = {**jp, "gacha-details": {}, "gacha-details-zlib": packed}
+    return encoded({**snapshot, "documents": {**documents, "jp": compressed}})
+
+
+def _restore_gacha(saved):
+    """Expand only after the on-disk size and envelope checksum have been verified."""
+    jp = saved["documents"]["jp"]
+    if "gacha-details-zlib" not in jp:
+        return
+    packed = jp.pop("gacha-details-zlib")
+    if (jp.get("gacha-details") != {} or not isinstance(packed, str)
+            or len(packed) > 2 * _PACKED_GACHA_LIMIT):
+        raise ValueError("invalid packed gacha cache")
+    stream = zlib.decompressobj()
+    try:
+        data = stream.decompress(base64.b64decode(packed, validate=True), _PACKED_GACHA_LIMIT + 1)
+    except zlib.error as exc:
+        raise ValueError("invalid packed gacha data") from exc
+    if len(data) > _PACKED_GACHA_LIMIT or not stream.eof or stream.unused_data:
+        raise ValueError("invalid packed gacha size")
+    details = decode_json(data)
+    if not isinstance(details, dict) or details.get("identity") != saved["identities"]["jp"]:
+        raise ValueError("packed gacha identity mismatch")
+    jp["gacha-details"] = details
 
 
 class CatalogRecords(tuple):
@@ -114,6 +168,14 @@ class CatalogPublication:
     fingerprint: str
     variants: dict
     authorized: bool
+
+
+@dataclass(frozen=True)
+class AuthorizedCatalog:
+    token_file: Path
+    access_key: tuple[int, str, bytes]
+    publication: CatalogPublication
+    result: CatalogResult
 
 
 def retained_size(*roots):
@@ -175,6 +237,61 @@ def _check_visible_index(rows, total, ident, id_field, fetch_page):
     raise ValueError("incomplete Catalog public index")
 
 
+def _visible_relations(documents):
+    """Related IDs, embedded names and art must belong to the same server's visible index."""
+    def visible_card(row):
+        kind = row.get("resourceType")
+        if kind not in (2, 3):
+            return kind not in ("2", "3")
+        key = row.get("resourceId")
+        resource = "cards" if kind == 2 else "support-cards"
+        return type(kind) is int and type(key) is int and key > 0 and str(key) in documents[resource]
+
+    def visible_effect(row):
+        targets = row.get("targets", {})
+        if any(not visible_card(targets[key]) for key in ("memberCard", "supportCard") if key in targets):
+            return False
+        raw = row.get("raw")
+        if not isinstance(raw, dict):
+            return True
+        return all(not raw.get(key) or str(raw[key]) in documents[resource]
+                   for key, resource in (("_memberCardId", "cards"), ("_supportCardId", "support-cards"),
+                                         ("_characterId", "characters"), ("_bandId", "bands")))
+
+    def filtered(row, field, keep, project=None):
+        items = row.get(field)
+        if not isinstance(items, list):
+            return row
+        if len(items) > 20000 or any(not isinstance(item, dict) for item in items):
+            raise ValueError("invalid information catalog relation")
+        return {**row, field: [project(item) if project else item for item in items if keep(item)]}
+
+    def pool(row):
+        return filtered(row, "featured", visible_card)
+
+    def mission(row):
+        return filtered(row, "rewards", visible_card)
+
+    def event(row):
+        if row.get("musicId") is not None and str(integer(row["musicId"])) not in documents["songs"]:
+            row = {**row, "musicId": None}
+        row = filtered(row, "effects", visible_effect)
+        row = filtered(row, "rewards", visible_card)
+        row = filtered(row, "pickupCards", visible_card)
+        row = filtered(row, "missions", lambda _: True, mission)
+        return filtered(row, "recruitments", lambda item: str(item.get("id")) in documents.get("gacha", {}), pool)
+
+    result = dict(documents)
+    for name, project in (("gacha", pool), ("events", event)):
+        if name in documents:
+            result[name] = {key: project(row) for key, row in documents[name].items()}
+    return result
+
+
+def _visible_snapshot(snapshot):
+    return {**snapshot, "documents": {key: _visible_relations(doc) for key, doc in snapshot["documents"].items()}}
+
+
 def validate(saved, now, *, stale=False):
     if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("source") != SOURCE:
         raise ValueError("foreign Catalog cache")
@@ -193,8 +310,9 @@ def validate(saved, now, *, stale=False):
                 if k != str(integer(row[key], 1)):
                     raise ValueError("Catalog row identity mismatch")
     stamp = datetime.fromtimestamp(fetched, timezone.utc).isoformat()
-    records = CatalogRecords(convert(saved["documents"], saved["identities"]["jp"], stamp, stale=stale))
     info = convert_info(saved["documents"], saved["identities"]["jp"], stamp, saved["identities"]["intl"])
+    records = CatalogRecords(convert(saved["documents"], saved["identities"]["jp"], stamp,
+                                     stale=stale, activities=info.activities))
     return CatalogResult(records, {"source": SOURCE, "data_source": "haneoka", "data_version": saved["identities"]["jp"]["releaseId"],
                      "text_version": saved["identities"]["intl"]["releaseId"], "cached_at": stamp,
                      "song_count": len(records[0]), "card_count": len(records[1]), "support_card_count": len(records[2]),
@@ -221,14 +339,117 @@ def added_since(previous, candidate):
     return previous.get("change_summary") or {"at": candidate["fetched_at"], "ids": additions}
 
 
+def _needs_gacha_upgrade(jp):
+    previous = jp.get("gacha-details")
+    return bool(jp.get("gacha") and "gacha" in jp["catalog"]["resources"]
+                and (previous is None or previous and previous.get("schema") != 2))
+
+
+def _gacha_details(ident, entries, history, get, previous=None, records=()):
+    data = {"identity": ident, "pools": {}, "schema": 2}
+    if isinstance(history, dict) and isinstance(history.get("exchanges"), dict):
+        data["points"] = history["exchanges"].get("entries")
+    if isinstance(previous, dict) and previous.get("identity") == ident and previous.get("schema") == 2:
+        if isinstance(previous.get("pools"), dict):
+            valid = {str(r.id) for r in records if "detail" in r.available_relations}
+            data["pools"].update((k, v) for k, v in previous["pools"].items() if k in valid)
+        if "sp" in previous and any("sp" in r.available_relations for r in records):
+            data["sp"] = previous["sp"]
+    try:
+        ids = sorted(entries.keys() - data["pools"].keys(), key=int, reverse=True)
+        for start in range(0, len(ids), GACHA_BATCH_SIZE):
+            requested = ids[start:start + GACHA_BATCH_SIZE]
+            batch = get("jp", "gacha", ident, requested)
+            for key in requested:
+                row = batch["items"].get(key)
+                if row is None or key in batch["missing"]:
+                    continue
+                try:
+                    if str(row["id"]) != key or any(row.get(field) != entries[key].get(field)
+                                                    for field in ("category", "startAt", "endAt", "title")):
+                        raise ValueError("gacha identity mismatch")
+                    data["pools"][key] = compact_pool(row)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    logger.warning("卡池 %s 详情无效", key)
+    except ERRORS as exc:
+        logger.warning("卡池详情未完整获取；reason=%s", _failure_reason(exc))
+    return data
+
+
+def _exchange_details(documents, ident, get):
+    server = ident["server"]
+    data = documents.get("gacha-details", {})
+    starts = {r["startAt"][0] for r in documents["events"].values()
+              if r.get("eventItem") and r.get("startAt") and r["startAt"][0]}
+    if not starts and (not data or "sp" in data):
+        return
+    shops = get(server, "exchange", ident)["entries"]
+    if len(shops) > 1000:
+        raise ValueError("exchange collection size limit")
+    if data and "sp" not in data:
+        _sp_offers(shops, ident, get, data)
+    points = data.get("points") or {}
+    ids = [key for key, row in shops.items()
+           if row.get("category", [])[:1] == ["イベント交換所"] and row.get("startAt")
+           and row["startAt"][0] in starts]
+    ids.extend(key for key, shop in points.items() if key in shops and any(
+        p.get("reward", {}).get("resourceType") == 17 for p in shop.get("products", ())))
+    badges = []
+    for offset in range(0, len(ids), GACHA_BATCH_SIZE):
+        requested = ids[offset:offset + GACHA_BATCH_SIZE]
+        batch = get(server, "exchange", ident, requested)
+        for key in requested:
+            shop = batch["items"].get(key)
+            if not shop or key in batch["missing"] or str(shop["id"]) != key:
+                continue
+            if any(shop.get(k) != shops[key].get(k) for k in ("category", "startAt", "endAt")):
+                continue
+            if key in points:
+                if (shop["currency"]["resourceType"] == 7 and
+                        shop["currency"]["resourceId"] == points[key]["currency"]["resourceId"]):
+                    stickers = {r["id"]: r["reward"] for r in shop["products"]
+                                if r["reward"]["resourceType"] == 17 and r["reward"]["kind"] == "Degree"}
+                    for product in points[key]["products"]:
+                        reward = product["reward"]
+                        full = stickers.get(product["id"])
+                        if full and reward["resourceType"] == 17 and full["resourceId"] == reward["resourceId"]:
+                            reward.update(name=full["name"], image=full["image"])
+                continue
+            if shop["currency"]["resourceType"] != 1 or not shop.get("products"):
+                continue
+            cards = sorted({integer(r["reward"]["resourceId"], 1) for r in shop["products"]
+                            if r["reward"]["resourceType"] == 3 and r["reward"]["kind"] == "SupportCard"
+                            and integer(r["reward"]["count"]) > 0})
+            badges.append({"start": integer(shop["startAt"][0], 1),
+                           "currency": integer(shop["currency"]["resourceId"], 1), "cards": cards})
+    documents["event-shops"] = {"identity": ident, "entries": badges}
+
+
+def _sp_offers(shops, ident, get, data):
+    try:
+        ids = [k for k, row in shops.items() if row.get("category", [])[:1] == ["SPシール交換所"]]
+        if len(ids) > 100:
+            raise ValueError("exchange collection size limit")
+        if ids:
+            batch = get("jp", "exchange", ident, ids)
+            if (batch["missing"] or set(batch["items"]) != set(ids)
+                    or any(row.get(field) != shops[key].get(field) for key, row in batch["items"].items()
+                           for field in ("category", "startAt", "endAt"))):
+                raise ValueError("incomplete SP exchange batch")
+            data["sp"] = batch["items"]
+        else:
+            data["sp"] = {}
+    except ERRORS as exc:
+        logger.warning("SP 贴纸兑换详情未获取；reason=%s", _failure_reason(exc))
+
+
 class CatalogRepository:
     def __init__(self, path, ttl_hours=6, *, fetch=partial(public_get, retry_http_500=True), clock=time.time,
                  derived_cache_bytes=DERIVED_CACHE_BYTES, token_file=None):
         self.path, self.ttl = path, ttl_hours * 3600
         self.fetch, self.clock = fetch, clock
         self.token_file = token_file
-        self._access_checked = token_file is None
-        self._saved_access = self._query_access = None
+        self._authorized: AuthorizedCatalog | None = None
         self.saved = None
         self.saved_publication = None
         self._query_publication = None
@@ -272,10 +493,11 @@ class CatalogRepository:
             self._derived_bytes = retained_size(*(p.variants for p in publications if p.variants))
 
     def _new_publication(self, snapshot, *, stale=False, authorized=False):
+        snapshot = _visible_snapshot(snapshot)
         result = validate(snapshot, self.clock(), stale=stale)
         self._derived_builds += 1
         publication = CatalogPublication(snapshot, hashlib.sha256(encoded(snapshot)).hexdigest(),
-                                         {stale: result}, authorized)
+                                         {} if authorized else {stale: result}, authorized)
         return publication, result
 
     def _derived(self, publication, *, stale=False):
@@ -294,9 +516,8 @@ class CatalogRepository:
     def _saved_result(self, *, stale=False):
         publication = self.saved_publication
         if publication is None or publication.snapshot is not self.saved:
-            publication, result = self._new_publication(self.saved, stale=stale,
-                                                        authorized=self._saved_access is not None)
-            self.saved_publication = publication
+            publication, result = self._new_publication(self.saved, stale=stale)
+            self.saved, self.saved_publication = publication.snapshot, publication
             self._limit_derived(publication)
             return result
         return self._derived(publication, stale=stale)
@@ -317,10 +538,11 @@ class CatalogRepository:
         saved = envelope["snapshot"]
         if hashlib.sha256(encoded(saved)).hexdigest() != envelope["sha256"]:
             raise ValueError("Catalog cache checksum mismatch")
+        _restore_gacha(saved)
         return saved
 
     def _read(self):
-        saved = self._read_envelope()
+        saved = _visible_snapshot(self._read_envelope())
         validate(saved, self.clock())
         return saved
 
@@ -331,7 +553,7 @@ class CatalogRepository:
             publication, _ = self._new_publication(saved, stale=stale)
         except ERRORS:
             return None
-        self.saved, self.saved_publication = saved, publication
+        self.saved, self.saved_publication = publication.snapshot, publication
         return publication
 
     def _read_public_snapshot(self):
@@ -342,11 +564,7 @@ class CatalogRepository:
 
     def public_snapshot(self, *, ensure_current=False):
         with self.lock:
-            if self._saved_access is None:
-                return self.saved
-            if not ensure_current:
-                return self._read_public_snapshot()
-            return self.public_snapshot_for(self.saved_publication, ensure_current=True)
+            return self.saved
 
     def public_snapshot_for(self, publication, *, ensure_current=False):
         """Use only anonymous artwork sources matching this query's JP and intl identities."""
@@ -361,7 +579,7 @@ class CatalogRepository:
         if ensure_current:
             try:
                 with self.lock:
-                    candidate = self._collect()
+                    candidate = _visible_snapshot(self._collect())
                 if candidate["identities"] == identities:
                     validate(candidate, self.clock())
                     return candidate
@@ -370,7 +588,7 @@ class CatalogRepository:
         return None
 
     def _write(self, saved):
-        body = encoded(persistent_snapshot(saved))
+        body = _cache_body(saved)
         checksum = hashlib.sha256(body).hexdigest().encode("ascii")
         prefix = b'{"sha256":"' + checksum + b'","snapshot":'
         if len(prefix) + len(body) + 1 > MAX_BYTES:
@@ -395,29 +613,84 @@ class CatalogRepository:
             logger.warning("Haneoka 授权不可用，读取公开目录；reason=%s", _failure_reason(exc))
             return None
 
-    def _discard_old_query_view(self, view):
-        if self._query_access is not None and self._query_access != view:
-            self._query_publication = self._query_access = None
+    def authorized_catalog(self):
+        """Borrow the last verified in-memory view, never stale or from disk."""
+        catalog = self._authorized
+        if (catalog is not None and self.token_file == catalog.token_file
+                and 0 <= self.clock() - catalog.publication.snapshot["fetched_at"] < self.ttl):
+            return catalog
+        return None
 
-    def _collect_visible(self, access, *, summarize=False):
-        def prepare(fetch, view):
-            candidate = self._collect(fetch) if fetch is not None else self._collect()
-            if summarize:
-                previous = self.saved if self._saved_access == view else None
-                candidate["change_summary"] = added_since(previous, candidate)
-            publication, result = self._new_publication(candidate, authorized=view is not None)
-            return publication, result, view
+    def _invalidate_other_release(self, identities):
+        if self._authorized is not None and self._authorized.publication.snapshot["identities"] != identities:
+            self._authorized = None
 
-        if access is not None:
+    def refresh_authorized(self, *, current=None):
+        """Refresh independently of public storage; reuse only after a fresh access and release check."""
+        with self.lock:
+            access = self._access()
+            if access is None:
+                self._authorized = None
+                return None
+            prior = self.authorized_catalog()
+            if prior is not None and prior.access_key != access.key:
+                self._authorized = prior = None
+            if current is not None and prior is not None and prior.publication.snapshot["identities"] == current:
+                return prior
             try:
-                return prepare(access.fetcher(), access.key)
+                candidate = self._collect(access.fetcher())
+                if current is not None and candidate["identities"] != current:
+                    raise ValueError("Haneoka response identity mismatch")
+                candidate["change_summary"] = added_since(prior.publication.snapshot if prior else None, candidate)
+                publication, result = self._new_publication(candidate, authorized=True)
             except ERRORS as exc:
+                self._authorized = None
                 logger.warning("Haneoka 授权目录刷新失败，读取公开目录；reason=%s", _failure_reason(exc))
-        return prepare(None, None)
+                return None
+            result[1].update(change_summary_saved=False, last_successful_sync_at=None,
+                             authorized_snapshot=publication.fingerprint)
+            self._authorized = AuthorizedCatalog(self.token_file, access.key, publication, result)
+            return self._authorized
+
+    def _character_roster(self, ident, people, remaining, deadline):
+        for publication in self._publications():
+            saved = publication.snapshot
+            previous = saved["documents"]["jp"]
+            roster = previous.get("masterCharacterRoster")
+            if saved["identities"]["jp"] != ident or not roster:
+                continue
+            try:
+                flags = character_flags(roster, ident)
+            except ValueError:
+                continue
+            if people.keys() == {str(cid) for cid in flags}:
+                return roster
+        timeout = min(12, deadline - time.monotonic())
+        limit = min(8_000_000, remaining)
+        if timeout <= 0 or limit <= 0:
+            raise ValueError("Catalog character roster budget")
+        url = ORIGIN + "/api/v1/team-builder/jp?" + urlencode({"release": ident["releaseId"], "v": 7})
+        raw, headers = self.fetch(url, limit, timeout)
+        if len(raw) > limit:
+            raise ValueError("Catalog download budget")
+        check_headers(headers, ident)
+        master = decode_json(raw)
+        if not isinstance(master, dict) or master.get("schema") != "haneoka-team-builder-data-v1":
+            raise ValueError("invalid character master")
+        roster = master.get("masterCharacterRoster")
+        flags = character_flags(roster, ident)
+        if master.get("identity") != roster["identity"]:
+            raise ValueError("character master identity mismatch")
+        rows = [{"id": cid, "isNonPlayable": flag} for cid, flag in flags.items() if str(cid) in people]
+        if not rows:
+            raise ValueError("no matching character availability")
+        return {"identity": {k: ident[k] for k in ("server", "releaseId", "sourceId")},
+                "sourceTable": "MasterCharacter", "status": "complete", "rows": rows}
 
     @public_http_scope()
     def _collect(self, authorized_fetch=None):
         started, total = time.monotonic(), 0
+        optional_deadline = None
         budget_lock = threading.Lock()
         identities, documents = {}, {}
 
@@ -430,7 +703,15 @@ class CatalogRepository:
             query.extend(page)
             url = f"{ORIGIN}/api/v1/servers/{server}/{resource}?{urlencode(query)}"
             fetch = authorized_fetch if authorized_fetch is not None and ident else self.fetch
-            raw, headers = fetch(url, 8_000_000, 20)
+            timeout = 20 if optional_deadline is None else optional_deadline - time.monotonic()
+            if timeout <= 0:
+                raise ValueError("Catalog refresh deadline")
+            limit = 8_000_000
+            if optional_deadline is not None:
+                limit = min(limit, MAX_DOWNLOAD_BYTES - total)
+                if limit <= 0:
+                    raise ValueError("Catalog download budget")
+            raw, headers = fetch(url, limit, timeout)
             with budget_lock:
                 total += len(raw)
                 if len(raw) > 8_000_000 or total > MAX_DOWNLOAD_BYTES:
@@ -510,9 +791,37 @@ class CatalogRepository:
             event_ids=[str(integer(int(key),1)) for key,row in events['entries'].items() if row.get('kind')=='game-event']
             if len(event_ids)>5000:raise ValueError('Event collection size limit')
             docs['events'] = fetch_entities(server, 'events', ident, event_ids, EVENT_BATCH_SIZE)
-            docs['gacha']=get(server,'gacha',ident)['entries']
+            gacha = get(server, 'gacha', ident)
+            docs['gacha'] = gacha['entries']
+            if server == 'jp':
+                history = gacha.get('history')
             documents[server] = docs
-        return {"schema": 1, "source": SOURCE, "fetched_at": self.clock(), "identities": identities, "documents": documents}
+        jp, ident = documents["jp"], identities["jp"]
+        snapshot = {"schema": 1, "source": SOURCE, "fetched_at": self.clock(), "identities": identities, "documents": documents}
+        if _needs_gacha_upgrade(jp):
+            authorized = self.authorized_catalog() if authorized_fetch is not None else None
+            prior = self.saved if authorized_fetch is None else None
+            if authorized is not None:
+                prior = authorized.publication.snapshot
+            previous = prior["documents"]["jp"] if prior and prior["identities"]["jp"] == ident else {}
+            details = previous.get("gacha-details")
+            if details and previous["gacha"] != _visible_relations(jp)["gacha"]:
+                details = None
+            records = (authorized.result if authorized else self._saved_result()).info.gachas if details else ()
+            optional_deadline = min(started + 150, time.monotonic() + GACHA_TIMEOUT)
+            jp["gacha-details"] = _gacha_details(ident, jp["gacha"], history, get, details, records)
+        optional_deadline = optional_deadline or min(started + 150, time.monotonic() + GACHA_TIMEOUT)
+        for server, docs in documents.items():
+            try:
+                _exchange_details(docs, identities[server], get)
+            except ERRORS as exc:
+                logger.warning("%s 可选兑换资料未获取；reason=%s", server, _failure_reason(exc))
+        try:
+            jp["masterCharacterRoster"] = self._character_roster(
+                ident, jp["characters"], MAX_DOWNLOAD_BYTES - total, started + 150)
+        except ERRORS as exc:
+            logger.warning("角色可用标志未获取；reason=%s", _failure_reason(exc))
+        return snapshot
 
     def load_with_info(self, refresh=False, *, prefer_public_cache=False):
         """Capture converted facts from the same committed source snapshot as cards."""
@@ -528,6 +837,7 @@ class CatalogRepository:
                 raw,headers=self.fetch(f'{ORIGIN}/api/v1/servers/{server}/release?projection=identity',512000,20)
                 current[server]=identity(decode_json(raw),server)
                 check_headers(headers,current[server])
+            self._invalidate_other_release(current)
             return current
 
     def metrics_documents(self, server, current):
@@ -549,24 +859,30 @@ class CatalogRepository:
         return result[0], result[1], result.info
 
     @public_http_scope()
-    def current_query_publication(self):
+    def current_query_publication(self, *, allow_unpublished=False):
         """Return the verified publication together with records derived from that same snapshot."""
         with self.lock:
-            access = self._access()
-            view = access.key if access else None
-            current = self.probe_identities()
-            if self.saved is not None and self._saved_access == view and self.saved['identities'] == current:
+            try:
+                current = self.probe_identities()
+            except ERRORS:
+                if allow_unpublished is True:
+                    self._authorized = None
+                raise
+            if allow_unpublished is True and self.token_file is not None:
+                catalog = self.refresh_authorized(current=current)
+                if catalog is not None:
+                    result = catalog.result
+                    metadata = deepcopy(result[1])
+                    metadata['identity_checked_at'] = self.clock()
+                    return catalog.publication, CatalogResult(result[0], metadata, result.info)
+            if self.saved is not None and self.saved['identities'] == current:
                 result = self._saved_result()
                 publication = self.saved_publication
-            elif (self._query_publication is not None and self._query_access == view
-                  and self._query_publication.snapshot['identities'] == current):
+            elif self._query_publication is not None and self._query_publication.snapshot['identities'] == current:
                 publication = self._query_publication
                 result = self._derived(publication)
             else:
-                publication, result, view = self._collect_visible(access)
-            # The request and background slots share a publication only when they
-            # actually capture the same validated snapshot, not merely a label.
-            self._query_access = view
+                publication, result = self._new_publication(self._collect())
             if self._query_publication is not publication:
                 self._query_publication = publication
                 self._limit_derived(publication)
@@ -583,17 +899,16 @@ class CatalogRepository:
                 except ERRORS:
                     pass
             before = self.saved
-            before_access = self._saved_access
             prior_ids = {name: set(before['documents']['jp'].get(name, {})) for name in CHANGE_RESOURCES} if before else None
             previous_version = {s: v['releaseId'] for s,v in before['identities'].items()} if before else None
             result_code = None
             stage = 'identity' if not force else 'catalog'
             try:
-                if not force and self.token_file is None:
+                if not force:
                     current = self.probe_identities()
                     same = before is not None and all(
                         all(before['identities'][s][k] == current[s][k] for k in ('releaseId','sourceId')) for s in ('jp','intl'))
-                    if same:
+                    if same and not _needs_gacha_upgrade(before["documents"]["jp"]):
                         self._saved_result()
                         try:
                             disk_valid = self._read() == persistent_snapshot(before)
@@ -616,7 +931,7 @@ class CatalogRepository:
                     self.state, result_code = ('stale','refresh_failed_cached') if self.saved else ('unknown','no_available_data')
             summary = {'code':result_code,'stage':stage,'before_version':previous_version,
                        'after_version':{s:v['releaseId'] for s,v in self.saved['identities'].items()} if self.saved else None,
-                       'persisted':self._saved_access is None and self.saved is not None
+                       'persisted':self.saved is not None
                        and self._durable_fetched_at == self.saved['fetched_at'],
                        'published':result_code in ('synchronized','updated_unsaved'),'data_available':self.saved is not None,
                        'added_counts':None,'checked_at':self.clock()}
@@ -625,7 +940,7 @@ class CatalogRepository:
             published = self._publication(self._saved_result(stale=self.state=='stale'))
             records, metadata = published
             info = published.info
-            if prior_ids is not None and before_access == self._saved_access:
+            if prior_ids is not None:
                 summary['added_counts'] = {name:len(set(self.saved['documents']['jp'].get(name, {}))-prior_ids[name]) for name in CHANGE_RESOURCES}
             return records, metadata, info, summary
 
@@ -640,7 +955,7 @@ class CatalogRepository:
             now = self.clock()
             public_start = prefer_public_cache and not refresh
             fresh = self.saved is not None and 0 <= now - self.saved["fetched_at"] < self.ttl
-            if not refresh and self.saved and (public_start or (self._access_checked and fresh)):
+            if not refresh and self.saved and (public_start or fresh):
                 stale = self.state == "stale" or not fresh
                 result = self._saved_result(stale=stale)
                 if restored is not None:
@@ -653,29 +968,31 @@ class CatalogRepository:
             if restored is not None:
                 self._limit_derived(restored)
             try:
-                access = None if public_start else self._access()
-                publication, result, view = self._collect_visible(access, summarize=True)
+                candidate = self._collect()
+                candidate["change_summary"] = added_since(self.saved, candidate)
+                jp = candidate["documents"]["jp"]
+                if ("gacha-details" in jp
+                        and len(_cache_body(candidate)) + ENVELOPE_BYTES > MAX_BYTES):
+                    for doc in candidate["documents"].values():
+                        doc.pop("event-shops", None)
+                    jp["gacha-details"] = {}
+                    if len(encoded(persistent_snapshot(candidate))) + ENVELOPE_BYTES > MAX_BYTES:
+                        del jp["gacha-details"]
+                    logger.warning("公开目录接近缓存上限，跳过卡池详情")
+                publication, result = self._new_publication(candidate)
                 candidate = publication.snapshot
-                # Commit source and derivatives together only after validation.
+                self._invalidate_other_release(candidate["identities"])
                 self.saved, self.saved_publication = candidate, publication
-                self._saved_access, self._access_checked = view, not public_start or self.token_file is None
-                self._discard_old_query_view(view)
                 self._limit_derived(publication)
             except ERRORS as exc:
+                self._authorized = None
                 logger.warning("Haneoka 公开目录刷新失败；reason=%s", _failure_reason(exc))
-                # Missing or expired authorization never falls back to private data.
-                self._discard_old_query_view(None)
-                if self._saved_access is not None:
-                    self.saved = self.public_snapshot()
-                    self._saved_access = self.saved_publication = None
                 if self.saved is None:
                     self.state = "unknown"
                     raise DataError("Haneoka 主资料同步失败，且无已验证缓存") from exc
                 self.state = "stale"
                 return self._publication(self._saved_result(stale=True))
             self.state = "fresh"
-            if self._saved_access is not None:
-                return self._publication(result)
             try:
                 self._write(candidate)
             except ERRORS as exc:

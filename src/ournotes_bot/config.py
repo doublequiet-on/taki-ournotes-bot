@@ -136,6 +136,7 @@ class Settings:
     hermes_pilot_group: str = ''
     hermes_compact_standby: bool = False
     haneoka_token_file: Path | None = None
+    arena_history_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -230,6 +231,7 @@ class Settings:
             reply_order=read_flag("OURNOTES_REPLY_ORDER", True),
             update_notices=read_flag("OURNOTES_UPDATE_NOTICES", True),
             ai_metrics_file=metrics_file,
+            arena_history_enabled=read_flag("OURNOTES_ARENA_HISTORY", False),
             cutoff_history_enabled=read_flag("OURNOTES_CUTOFF_HISTORY", True),
             cutoff_history_file=history_file,
             cutoff_sampling_enabled=read_flag("OURNOTES_CUTOFF_SAMPLING", False),

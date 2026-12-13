@@ -218,7 +218,7 @@ async function main(){
     throw Error('unexpected status RPC '+method)
   }
   const status=sessionState();await status.load(status.groups,'groups/list');status.selectGroup('alpha');status.groupDraft.value.label='fixture';status.groupDirty.value=true
-  await status.saveGroup();assert.equal(status.pageMessages.value.groups,'群策略已保存。新查询使用新规则，在途查询继续完成。')
+  await status.saveGroup();assert.equal(status.pageMessages.value.groups,'群策略已保存。发送前会再次核对未公开资料权限。')
   assert.match(status.readMessage.value,/读取失败/);assert.equal(status.stale.value,true)
   let chatServer={hermes_enabled:false,followup_enabled:true,followup_window_seconds:180,coalesce_seconds:1.5,excluded_users:[]},chatRevision=0,chatRelease;
   const chatAttempts=[];

@@ -15,6 +15,7 @@ import uuid
 
 from ..domain.model_calls import ModelError, Usage, ProviderAction, require
 from ..domain.knowledge import KnowledgeError
+from ..domain.query_policy import public_query_access
 from ..natural_query.query_agent import DeferredModel, AgentOutcome, AgentState, query_text
 from ..natural_query.on_query import public_information_command
 from ..natural_query.query_validation import OutcomeCode
@@ -405,8 +406,8 @@ class ModelRuntime:
         history=getattr(context,'history',()) or (('assistant',page.text[:6000]),)
         return history,tuple(getattr(context,'evidence',()))
 
-    async def current_repository(self):
-        return await QueryRuntime(self.backend).current_repository()
+    async def current_repository(self, work=None):
+        return await QueryRuntime(self.backend).current_repository(work)
 
     async def followup(self,work,context,operation):
         return await QueryRuntime(self.backend).followup(work,context,operation,
@@ -420,7 +421,8 @@ class ModelRuntime:
         if not question or len(question)>500:
             return replies.PreparedReply('用法：/查 <问题>，最多 500 字。',business_status='invalid_argument')
         try:
-            history,leases=self.previous(work)
+            restricted_anchor = work.anchor is not None and work.request.catalog_grant is not None
+            history,leases = ((), ()) if restricted_anchor else self.previous(work)
             self.check(work,work.content_deadline,leases)
             # These requests need evidence/chat orchestration rather than the old
             # parser's blanket rejection of rules, explanations or corrections.
@@ -428,17 +430,17 @@ class ModelRuntime:
             model_first=bool(re.search(r'公告|站内|去.*(?:Haneoka|MoeNotes|羽丘).*找',question,re.I)
                              or chat_topic(question,previous_chat) or LIGHT_CHAT.fullmatch(question)
                              or CONVERSATIONAL.search(question) or not LOCAL_QUERY_HINT.search(question))
-            repository=self.backend.repository
             if (not model_first or public_information_command(question) is not None
                     or re.match(r'^[/／]?查(?:\s|$)',content.strip())
                     or getattr(self.backend.settings,'chat_engine','legacy')=='agent' and replies.is_ai_request(content)):
                 # Revalidate current business data before parsing entities/executing.
-                repository=await self.current_repository()
+                repository=await self.current_repository(work)
                 outcome=await self.backend.gate.run(self.backend.parser.prepare_native_local,content,repository)
                 if isinstance(outcome,replies.PreparedReply): return outcome
                 if not isinstance(outcome,DeferredModel):
                     return await self.backend.gate.run(partial(replies.prepare_reply,log_content=False,outcome=outcome),content,repository,self.backend.parser)
             if work.request.policy.natural_query!='model': return failure('policy_denied')
+            if restricted_anchor: return failure('context_expired')
             if work.model_error: return failure(work.model_error)
             require(work.model_snapshot is not None and (work.model_subject is not None or work.proactive is not None),'model_not_configured')
             require(not work.native_claimed,'multiple_ai_requests')
@@ -450,7 +452,8 @@ class ModelRuntime:
             async def operation(deadline):
                 work.model_started_at=time.monotonic()
                 return await self.routed(work,lambda end:self.run(work,question,history,leases,user,group,end,query_only=query_only),deadline)
-            reply=await self.backend.models.run(user,operation)
+            with public_query_access():
+                reply=await self.backend.models.run(user,operation)
             # Facts carried into an ACK-bound followup retain their absolute limit.
             if isinstance(reply.context,ReadOnlyContext) and reply.context.facts:
                 reply=replace(reply,evidence_deadline=work.content_deadline)
@@ -628,7 +631,8 @@ class ModelRuntime:
             input_bound=bound, input_limit=profile.max_input_tokens,
             context=provider_chat_context(body, work), cuts=sorted(work.chat_context_cuts) if web is None else [])
 
-    async def attempt(self,work,messages,tools,user,group,deadline,leases=(),*,require_tool=False,reservation=None,web=None,billing_request_id=None,service_policy=None,visual_one_pass=False):
+    async def attempt(self,work,messages,tools,user,group,deadline,leases=(),*,require_tool=False,reservation=None,
+                      web=None,billing_request_id=None,service_policy=None,summary_source_ids=(),visual_one_pass=False):
         profile=work.model_snapshot.profile
         light=work.proactive is not None and getattr(work.proactive,'lightweight',False)
         self.check(work,deadline,leases)
@@ -682,6 +686,9 @@ class ModelRuntime:
         work.hermes_claim_started = work.hermes_claim_finished = None
         def validate_dispatch():
             self.check(work,deadline,leases)
+            if summary_source_ids:
+                sources=self.agent.store.read(work.request.scope,summary_source_ids)['messages']
+                require(len(sources)==len(summary_source_ids),'chat_memory_deleted')
             if service_policy is not None:require(self.agent.services.policy(work.model_snapshot,work.request.conversation_id)==service_policy,'chat_service_revoked')
 
         async def dispatch():
@@ -977,7 +984,7 @@ class ModelRuntime:
 
     async def run_site(self,work,question,history,leases,user,group,deadline,result):
         work.model_attempt_limit=4
-        session=SiteLookup(self.backend.repository,question)
+        session=SiteLookup(self.backend.query_repository(),question)
         messages=[{'role':'system','content':PERSONA+'\n'+GENERATION+
                    '\n站内查证最多三步。候选列表只证明标题和候选身份，不证明正文。'
                    '多个候选没有明确依据时只澄清，不默认选第一条。还需查证才调用工具；资料已足够则直接回答。'

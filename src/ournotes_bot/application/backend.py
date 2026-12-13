@@ -12,6 +12,8 @@ import sqlite3
 import time
 import uuid
 import hashlib
+from contextlib import nullcontext
+from copy import copy
 from functools import partial
 from concurrent.futures import TimeoutError as FutureTimeout, CancelledError as FutureCancelled
 from pathlib import Path
@@ -19,8 +21,11 @@ from dataclasses import dataclass, field, replace, fields, is_dataclass
 
 from aiohttp import web
 from ..commands import split_commands, locale_for
+from ..domain.regions import (CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, REGION_USAGE,
+                              Region, effective_region, preference_argument)
 from ..config import QQ_PASSIVE_REPLY_LIMIT
-from ..rendering.image_output import MAX_IMAGE_BYTES
+from ..sources.arena_store import ArenaHistory, expire_arena_players
+from ..domain.query_images import GROUP_IMAGE_BOX, MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
 from ..i18n import tr
 from ..query.continuation import ContextKey, ContextStore, MISSING, parse_operation
 from . import replies
@@ -32,7 +37,8 @@ from .operations import Operations
 from .runtime_tasks import finish_thread, drain_task
 from .backend_sources import CODE_FILES
 from ..domain.query_policy import (CURRENT_POLICY, CURRENT_QUERY_SCOPE, CURRENT_MODEL_START,
-                                  CURRENT_EXECUTION_CHECK, CURRENT_CONTENT_DEADLINE, continuation_allowed)
+                                  CURRENT_EXECUTION_CHECK, CURRENT_CONTENT_DEADLINE, continuation_allowed,
+                                  public_query_access)
 from ..ai_client import AIClientError
 from ..natural_query.query_agent import DeferredModel
 from .model_execution import ModelScheduler, ModelPermissions
@@ -52,6 +58,8 @@ class Work:
     lease: object
     ended: asyncio.Event = field(default_factory=asyncio.Event)
     prepared: tuple = ()
+    catalog_version: tuple | None = None
+    bind_current_catalog: bool = False
     candidate: object = None
     active: bool = True
     lock: object = None
@@ -94,6 +102,7 @@ class Work:
     persona_reason: str | None = None
     chat_context_cuts: set[str] = field(default_factory=set)
     chat_inline_quote_preview: bool = False
+    chat_display_only: bool = False
     memory_sources: tuple = ()
     image_sources: tuple = ()
     vision_capability: object = None
@@ -136,10 +145,14 @@ class Work:
     knowledge_topic_id: str | None = None
     image_deadline: float = float('inf')
     image_bytes: int = 0
+    ranking_region: Region | None = None
+    ranking_owner: str | None = None
+    preference_reply: replies.PreparedReply | None = None
 
     @property
     def quote_turn_only(self):
-        return bool(self.quote_preview_reference or self.detached_quote_image_count)
+        return bool(self.quote_preview_reference or self.detached_quote_image_count
+                    or self.chat_inline_quote_preview or self.chat_display_only)
 
     @property
     def reply_mention(self):
@@ -166,12 +179,15 @@ class Backend:
                              request_capacity=ledger_request_capacity, context_capacity=ledger_context_capacity,
                              epoch_capacity=ledger_epoch_capacity)
         self.diagnostics = Diagnostics(Path(ledger_path).with_name('diagnostics-v1.sqlite3'), enabled=diagnostics_enabled)
+        self.arena_history_path = (Path(ledger_path).with_name('arena-history-v1.sqlite3')
+                                   if getattr(settings, 'arena_history_enabled', False) is True else None)
         self.admin = Admin(self)
         self.operations = Operations(Path(ledger_path).with_name('operations-v1.sqlite3'), instance_id+'\0'+app_id, clock=clock)
         self.contexts = ContextStore()
         self.conversations = Conversations(self.contexts, valid_evidence=self.valid_evidence)
         self.models = ModelScheduler()
         self.permissions = ModelPermissions(self)
+        self.catalog_policies = {}
         self.reference_profiles = frozenset(reference_profiles)
         self.gate = replies.QueryGate(settings.query_concurrency, settings.query_queue_limit, redact=True)
         self.works = {}
@@ -344,7 +360,29 @@ class Backend:
                 for work in list(self.works.values()):
                     self.finish(work, 'aborted',reason='gateway_epoch_changed')
                 self.permissions.versions.clear()
+                self.catalog_policies.clear()
         return {'gateway_epoch': epoch, 'backend_epoch': self.runtime}
+
+    def observe_catalog_policy(self, request, *, catalog_query=False):
+        if request.kind != 'group':
+            return
+        scope = self.conversations.scope(request)
+        previous = self.catalog_policies.get(scope)
+        if previous is not None:
+            if request.policy.older_than(previous):
+                return
+            if previous.version == request.policy.version and (
+                    not catalog_query or previous.haneoka_unpublished == request.policy.haneoka_unpublished):
+                return
+        self.catalog_policies[scope] = request.policy
+        if previous is None or not previous.haneoka_unpublished:
+            return
+        for work in list(self.works.values()):
+            if (work.active and work.request.catalog_grant is not None and work.request.scope == request.scope
+                    and work.request.catalog_grant != request.catalog_grant):
+                self.invalidate_topic(work)
+                self.finish(work, 'aborted', reason='policy_changed')
+        self.conversations.revoke_catalog(scope)
 
     async def submit(self, payload, *, proactive=None):
         require(not self.recovery_revoked, 'recovery_session_revoked', 503)
@@ -356,7 +394,12 @@ class Backend:
             self.expire()
             existing = self.ledger.request(request.request_id)
             if existing:
-                require(existing['digest'] == request.content_digest, 'request_conflict', 409)
+                if existing['digest'] != request.content_digest:
+                    previous = self.catalog_policies.get(self.conversations.scope(request))
+                    if (previous and previous.haneoka_unpublished and not request.policy.haneoka_unpublished
+                            and self.ledger.active(request.gateway_epoch)):
+                        self.observe_catalog_policy(request, catalog_query=True)
+                    raise ProtocolError('request_conflict', 409)
                 return self.snapshot(existing, request.gateway_epoch)
             require(self.accepting(), 'not_ready', 503)
             age = self.clock()-request.timestamp_ms/1000
@@ -381,6 +424,15 @@ class Backend:
             require(bool(commands), 'empty_commands')
             delivery = uuid.uuid4().hex
             key = ContextKey(request.platform, request.kind, request.conversation_id, request.request_id)
+            admitted = request
+            catalog_query = request.kind == 'group' and not chat and not mixed_modes and any(
+                replies.catalog_command(c) and (not replies.is_ai_request(c) or request.policy.natural_query != 'off')
+                for c in commands[:self.settings.multi_command_limit])
+            if catalog_query:
+                previous = self.catalog_policies.get(self.conversations.scope(request))
+                require(previous is None or not request.policy.older_than(previous), 'policy_revision', 409)
+            elif request.policy.haneoka_unpublished:
+                request = replace(request, policy=replace(request.policy, haneoka_unpublished=False))
             work = Work(request, delivery, key, None, None, None)
             work.chat=chat
             work.mixed_modes=mixed_modes
@@ -392,9 +444,29 @@ class Backend:
                 work.continuation=work.proactive.continuation
                 if work.continuation:self.model_runtime.capture(work)
                 work.proactive_authority=self.model_runtime.capabilities_for(work).generation(work.model_snapshot)
-            self.ledger.admit(request, self.runtime, delivery, self.clock())
+            # The trigger describes the first line. Later direct queries share the admission snapshot.
+            direct = request.trigger == 'command' and not chat and not mixed_modes
+            argument = preference_argument(commands[0]) if direct and len(commands) == 1 else None
+            multiline_ask = request.trigger == 'ask' and len(commands) > 1
+            ranking = (direct or multiline_ask) and any(
+                c.split(None, 1)[0] in RANKING_HEADS for c in commands[:self.settings.multi_command_limit])
+            change = '' if argument == '重置' else REGION_ALIASES.get(argument)
+            self.ledger.admit(admitted, self.runtime, delivery, self.clock(), region_change=change)
+            if ranking or argument is not None:
+                personal_region = self.ledger.personal_region(request.context_id)
+                region, source = effective_region(personal_region, request.policy.group_region, request.kind == 'c2c')
+                if ranking:
+                    work.ranking_region = region
+                    work.ranking_owner = request.context_id
+                else:
+                    invalid = bool(argument and change is None)
+                    work.preference_reply = replies.PreparedReply(
+                        REGION_USAGE if invalid else f'当前主服 · {region.label} · {region.zone_label} · {source}',
+                        business_status='invalid_arguments' if invalid else 'success',
+                        parse_origin='direct', processing_route='direct')
             self.works[delivery] = work
             try:
+                self.observe_catalog_policy(request, catalog_query=catalog_query)
                 if chat and request.platform=='qq' and request.kind=='group':
                     work.hermes_chat=self.model_runtime.admin.hermes_route(request.conversation_id)
                     work.hermes_pilot=work.hermes_chat and request.conversation_id==self.model_runtime.hermes.pilot_group
@@ -417,14 +489,18 @@ class Backend:
                 self.diagnostics.span(uuid.uuid4().hex,request.request_id,'admission',admission_ms,self.clock(),outcome='ok')
                 work.operation = parse_operation(commands[0]) if len(commands) == 1 else None
                 work.anchor = self.conversations.resolve(request,query_only=not chat) if work.operation or request.reference or (not chat and
-                    self.model_runtime is not None and len(commands)==1 and replies.is_ai_request(commands[0])) else None
+                    self.model_runtime is not None and request.catalog_grant is None and len(commands)==1
+                    and replies.is_ai_request(commands[0])) else None
                 work.missing_anchor = request.reference is not None and work.anchor is None
+                if chat and work.missing_anchor and self.ledger.sent_message(request.reference['message_id']):
+                    work.request = request = replace(request, quoted_text='')
                 if chat and work.missing_anchor and (self.model_runtime.agent.context.contains(request,request.reference['message_id'])
                         or self.model_runtime.agent.image_contains(request,request.reference['message_id'])
                         or proactive is not None and any(row.message_id == request.reference['message_id']
                                                         for row in work.proactive.messages)):
                     work.missing_anchor=False
                 if work.anchor is not None:
+                    work.ranking_owner = self.conversations.snapshots[work.anchor.snapshot_id].ranking_owner
                     work.key, work.lineage = work.anchor.key, work.anchor.lineage
                     work.content_deadline = min(work.content_deadline, work.anchor.expires)
                 if not work.operation and work.anchor is None:
@@ -439,6 +515,20 @@ class Backend:
                 self.finish(work, 'failed')
             return self.snapshot(self.ledger.request(request.request_id), request.gateway_epoch)
 
+    def query_repository(self):
+        if getattr(self.repository, 'data_source', None) != 'haneoka' and not hasattr(self.repository, 'for_query_access'):
+            return self.repository
+        return self.repository.for_query_access(CURRENT_POLICY.get().haneoka_unpublished)
+
+    def catalog_version(self, repository=None):
+        catalog = (self.query_repository() if repository is None else repository).capture_catalog()
+        version = catalog.records_version
+        if version is None:
+            records = (catalog.songs, catalog.cards, catalog.support_cards, catalog.characters,
+                       catalog.gachas, catalog.activities, catalog.activity_calendars)
+            version = hashlib.sha256(repr(records).encode()).digest()
+        return version, id(catalog.source_snapshot), catalog.metadata.get('data_version'), catalog.metadata.get('text_version')
+
     async def prepare_command(self, work, content):
         if getattr(work,'mixed_modes',False):
             return replies.PreparedReply("查询和聊天请分开发送",business_status="invalid_argument")
@@ -447,16 +537,45 @@ class Backend:
         if work.chat:
             content=await self.model_runtime.agent.proactive.coalesce_addressed(work,content)
             return await self.model_runtime.prepare(work,content)
+        if work.preference_reply is not None:
+            return work.preference_reply
+        if preference_argument(content) is not None:
+            return replies.PreparedReply('请单独发送主服务器指令。', business_status='invalid_arguments',
+                                         parse_origin='direct', processing_route='direct')
         if self.query_runtime is not None and replies.is_ai_request(content) and work.request.policy.natural_query!='off':
             return await self.query_runtime.prepare(work, content)
         if self.model_runtime is not None and replies.is_ai_request(content) and work.request.policy.natural_query!='off':
             return await self.model_runtime.prepare(work, content)
-        if not replies.is_ai_request(content) or work.request.policy.natural_query == 'off' or not hasattr(self.parser, 'prepare_local'):
-            return await self.gate.prepare(content, self.repository, self.parser)
-        before = replies.catalog_version(self.repository)
-        outcome = await self.gate.run(self.parser.prepare_local, content, self.repository)
+        if not replies.catalog_command(content) or (replies.is_ai_request(content) and
+                (work.request.policy.natural_query == 'off' or not hasattr(self.parser, 'prepare_local'))):
+            with public_query_access():
+                return await self.gate.prepare(content, self.query_repository(), self.parser)
+        repository = self.query_repository()
+        if not replies.is_ai_request(content):
+            if work.ranking_region and content.split(None, 1)[0] in RANKING_HEADS:
+                if self.arena_history_path is not None:
+                    # Some sources return the shared repository even for a direct query.
+                    request = work.request
+                    repository = copy(repository)
+                    repository.arena_history = ArenaHistory(
+                        self.arena_history_path, enabled=True, clock=self.clock,
+                        scope=(request.instance_id, request.app_id, request.platform, request.kind, request.conversation_id),
+                        access='authorized' if request.catalog_grant is not None else 'public')
+                token = CURRENT_REGION.set(work.ranking_region)
+                try:
+                    return await self.gate.prepare(content, repository, self.parser)
+                finally:
+                    CURRENT_REGION.reset(token)
+            return await self.gate.prepare(content, repository, self.parser)
+        before = replies.catalog_version(repository)
+        outcome = await self.gate.run(self.parser.prepare_local, content, repository)
         if isinstance(outcome, replies.PreparedReply):
             return outcome
+        async def render(outcome, repository, before):
+            if not work.active:
+                return None
+            return await self.gate.run(partial(replies.prepare_reply, log_content=False, outcome=outcome,
+                                               catalog_before=before), content, repository, self.parser)
         if isinstance(outcome, DeferredModel):
             loop = asyncio.get_running_loop()
             async def model(deadline):
@@ -479,21 +598,22 @@ class Backend:
                 token = CURRENT_MODEL_START.set(start)
                 active_token = CURRENT_EXECUTION_CHECK.set(lambda: work.active and time.monotonic() < deadline)
                 try:
-                    return await finish_thread(partial(self.parser.resume_model, outcome, self.repository))
+                    return await finish_thread(partial(self.parser.resume_model, outcome, repository))
                 finally:
                     CURRENT_MODEL_START.reset(token)
                     CURRENT_EXECUTION_CHECK.reset(active_token)
             try:
                 # Cross-scene identity mapping is not assumed; retain trusted ingress scope.
                 user = (work.request.kind, work.request.conversation_id, work.request.user_id)
-                outcome = await self.models.run(user, model)
+                with public_query_access():
+                    repository = self.query_repository()
+                    before = replies.catalog_version(repository)
+                    outcome = await self.models.run(user, model)
+                    return await render(outcome, repository, before)
             except (ProtocolError, asyncio.TimeoutError) as exc:
                 code = exc.code if isinstance(exc, ProtocolError) else 'execution_timeout'
                 return replies.PreparedReply('当前 AI 请求较多或等待超时，请稍后重试。', business_status=code)
-        if not work.active:
-            return None
-        return await self.gate.run(partial(replies.prepare_reply, log_content=False, outcome=outcome, catalog_before=before),
-                                   content, self.repository, self.parser)
+        return await render(outcome, repository, before)
 
     async def prepare_call(self, work, operation):
         started, outcome = time.perf_counter(), 'error'
@@ -508,6 +628,7 @@ class Backend:
     async def prepare(self, work, commands):
         overflow = 0
         text_limit = work.text_limit
+        image_token = replies.PRIVATE_IMAGE_OUTPUT.set(work.request.kind != 'group')
         policy_token = CURRENT_POLICY.set(work.request.policy)
         scope_token = CURRENT_QUERY_SCOPE.set((self.instance_id, self.app_id, work.request.request_id))
         deadline_token = CURRENT_CONTENT_DEADLINE.set(min(work.content_deadline,
@@ -537,6 +658,18 @@ class Backend:
                 if work.anchor is None or self.contexts.lineage(work.key) != work.lineage:
                     self.finish(work, 'aborted')
                     return
+            if work.request.catalog_grant is not None:
+                work.catalog_version = self.catalog_version()
+                # Only a fresh standalone local lookup may select a newly verified
+                # view. Mixed commands and continuations already share a snapshot.
+                work.bind_current_catalog = (work.anchor is None and work.operation is None
+                                             and len(commands) == 1 and replies.is_ai_request(commands[0]))
+                if work.anchor is not None:
+                    snapshot = self.conversations.snapshots.get(work.anchor.snapshot_id)
+                    if snapshot is None or snapshot.catalog_version != work.catalog_version:
+                        self.invalidate_topic(work)
+                        self.finish(work, 'aborted', reason='policy_changed')
+                        return
             if work.missing_anchor and not work.chat:
                 parts = [replies.PreparedReply(MISSING)]
             elif work.chat:
@@ -578,22 +711,26 @@ class Backend:
                     native_detail = (detail_runtime is not None and work.operation.kind != 'continue'
                                      and getattr(current,'origin','unknown') in ('local','model')
                                      and getattr(query_context,'meta',None) is None)
-                    result = (await self.prepare_call(work,detail_runtime.followup(work,current,work.operation)
-                              if native_detail else self.gate.prepare_followup(current, work.operation, self.repository))
-                              if current is not None else replies.PreparedReply(MISSING))
+                    model_result = getattr(current, 'origin', None) == 'model'
+                    with public_query_access() if model_result else nullcontext():
+                        result = (await self.prepare_call(work, detail_runtime.followup(work, current, work.operation)
+                                  if native_detail else self.gate.prepare_followup(current, work.operation, self.query_repository()))
+                                  if current is not None else replies.PreparedReply(MISSING))
                 parts = replies.expand_replies([result],text_limit=text_limit)
                 parts = [replace(part,command_index=0,processing_route='continuation') for part in parts]
                 statuses = {part.business_status or 'unknown' for part in parts}
                 self.diagnostics.outcomes(work.request.request_id,
                     [next(iter(statuses)) if len(statuses) == 1 else 'mixed' if statuses else 'unknown'])
             else:
-                parts, overflow = await self.prepare_call(work,replies.prepare_commands(commands, self.gate, self.repository,
+                parts, overflow = await self.prepare_call(work,replies.prepare_commands(commands, self.gate, self.query_repository(),
                     self.parser, self.settings.multi_command_limit,
                     observe=lambda outcomes: self.diagnostics.outcomes(work.request.request_id, outcomes),
                     prepare=lambda command: self.prepare_command(work, command),text_limit=text_limit))
                 if overflow:
                     parts.append(replies.PreparedReply(tr(locale_for(commands[0]), 'too_many_commands',
                                                           limit=self.settings.multi_command_limit, total=len(commands))))
+            if work.request.kind != 'group':
+                parts = [await replies.private_image_copy(part) for part in parts]
             self.diagnostics.span(uuid.uuid4().hex, work.request.request_id, 'reply_order_wait',
                                   0, self.clock(), outcome='ok')
             self.expire()
@@ -612,7 +749,7 @@ class Backend:
             complete = list(parts)
             if parts and isinstance(parts[-1].context, replies.DeliveryCursor):
                 complete.extend(parts[-1].context.remaining)
-            if not work.quote_turn_only and not work.addressed_context_sources:
+            if not work.preference_reply and not work.quote_turn_only and not work.addressed_context_sources:
                 self.conversations.capture(work, complete)
             require(len(parts) <= QQ_PASSIVE_REPLY_LIMIT, 'send_budget', 422)
             require(self.retained_bytes() <= self.byte_capacity, 'byte_capacity', 503)
@@ -645,6 +782,7 @@ class Backend:
             logger.error('Preparation failed request=%s type=%s', work.request.request_id, type(exc).__name__)
             self.finish(work, 'failed')
         finally:
+            replies.PRIVATE_IMAGE_OUTPUT.reset(image_token)
             CURRENT_POLICY.reset(policy_token)
             CURRENT_QUERY_SCOPE.reset(scope_token)
             CURRENT_CONTENT_DEADLINE.reset(deadline_token)
@@ -711,6 +849,15 @@ class Backend:
                 and row['epoch'] == epoch and row['runtime'] == self.runtime and self.ledger.active(epoch)
                 and self.clock() < row['expires']):
             return False
+        if work.catalog_version is not None:
+            token = CURRENT_POLICY.set(work.request.policy)
+            try:
+                if work.catalog_version != self.catalog_version():
+                    self.invalidate_topic(work)
+                    self.finish(work, 'aborted', reason='policy_changed')
+                    return False
+            finally:
+                CURRENT_POLICY.reset(token)
         return (self.valid_evidence(lease for reply in work.prepared for lease in reply.evidence)
                 and all(reply.evidence_deadline is None or time.monotonic() < reply.evidence_deadline
                         for reply in work.prepared))
@@ -735,6 +882,8 @@ class Backend:
                 view['business_status'] = reply.business_status or 'message'
                 if reply.image and part['mode'] == 'primary':
                     mime = 'image/png' if reply.image.startswith(b'\x89PNG\r\n\x1a\n') else 'image/jpeg'
+                    if work.request.kind == 'group' and not reply.original_size:
+                        view['image_box'] = list(GROUP_IMAGE_BOX)
                     view.update(kind='image', text=reply.image_caption,
                                 image=f"/v1/deliveries/{row['delivery']}/parts/{part['id']}/image", mime=mime)
                 else:
@@ -755,9 +904,11 @@ class Backend:
         require(self.live(row, epoch), 'inactive_delivery', 409)
         part = next((p for p in self.ledger.parts(delivery) if p['id'] == part_id), None)
         require(part is not None and part['mode'] == 'primary', 'unknown_image', 404)
-        data = self.works[delivery].prepared[part['position']].image
+        work = self.works[delivery]
+        data = work.prepared[part['position']].image
         require(data is not None, 'unknown_image', 404)
-        require(0 < len(data) <= MAX_IMAGE_BYTES and
+        limit = MAX_IMAGE_BYTES if work.request.kind == 'group' else PRIVATE_IMAGE_BYTES
+        require(0 < len(data) <= limit and
                 (data.startswith(b'\x89PNG\r\n\x1a\n') or data.startswith(b'\xff\xd8\xff')),
                 'image_admission', 422)
         return data
@@ -778,7 +929,8 @@ class Backend:
         work = self.works.get(delivery)
         live = self.live(row, payload['gateway_epoch'])
         if kind == 'ack':
-            if work and work.proactive is not None and not live:
+            if (work and work.proactive is not None and not live
+                    and any(p['id']==part_id and p['receipt'] is None for p in parts)):
                 # Another speaker can prevent a new continuation send while a
                 # receipt for the speaker's already-sent answer still belongs to it.
                 if not work.continuation or not self.model_runtime.agent.proactive.valid(work):
@@ -795,7 +947,6 @@ class Backend:
             if self.model_runtime and self.model_runtime.agent:
                 self.model_runtime.agent.audit(self.model_runtime.agent.recovery.recover,delivery)
                 projection=next((p for p in self.ledger.projection_rows(delivery) if p['part']==part_id),None)
-                if projection is not None and projection['state']!='done' and payload['result']=='success':live=False
             service_ack_ok=False
             if changed and payload['result']=='success' and self.model_runtime and self.model_runtime.agent:
                 service_ack_ok=self.model_runtime.agent.audit(self.model_runtime.agent.store.service_ack,delivery)
@@ -808,32 +959,38 @@ class Backend:
                 if changed and (payload['result']!='success' or payload.get('allow_context') is False):
                     self.finish(work,'aborted',reason='hint_delivery_failed')
                 return {'recorded':True,'duplicate':not changed,**self.snapshot(self.ledger.by_delivery(delivery),payload['gateway_epoch'])}
-            if changed and live and payload.get('allow_context') is False:
+            context_revoked = payload.get('allow_context') is False
+            history_ready = projection is None or projection['state']=='done'
+            if (changed and work and work.chat and payload['result']=='success' and part_id==parts[-1]['id']
+                    and (not live or context_revoked or not history_ready)):
+                self.finish(work, 'finished')
+            elif context_revoked and (changed and live or work and work.chat and work.active):
                 self.invalidate_topic(work)
                 self.finish(work, 'aborted', reason='ack_context_revoked')
-                live = False
-            if changed and live and work.quote_turn_only:
+            elif changed and live and (work.preference_reply or work.quote_turn_only or payload['result']=='success' and not history_ready):
                 # Record delivery without publishing a derived reply or task for reuse.
                 if payload['result']!='success' or part_id==parts[-1]['id']:
                     self.finish(work,'finished' if payload['result']=='success' else payload['result'])
             elif changed and live:
                 part = next(p for p in parts if p['id'] == part_id)
                 reply = work.prepared[part['position']]
-                if (not work.chat and work.request.kind=='group' and part['mode']=='primary'
+                if (not work.chat and work.request.catalog_grant is None
+                        and work.request.kind=='group' and part['mode']=='primary'
                         and payload['result']=='success' and reply.image and self.model_runtime and self.model_runtime.agent):
                     agent = self.model_runtime.agent
-                    agent.sent_query_images.remember(agent.image_scope(work.request), reply.image, reply.infographic_name)
+                    agent.sent_query_images.remember(agent.image_scope(work.request), reply.image,
+                                                     reply.infographic_name, compact=not reply.original_size)
                 candidate = reply.context
                 text_limit = work.text_limit
                 long_fallback = part['mode'] == 'fallback' and len(reply.text) > text_limit
+                reusable = payload['result']=='success'
                 if work.chat and self.model_runtime.agent:
-                    self.model_runtime.agent.acknowledge(work,part_id,payload['message_id'],reply.text,
-                        payload['result'],allow_context=payload.get('allow_context') is not False,service_ack_ok=service_ack_ok,
+                    reusable = self.model_runtime.agent.acknowledge(work,part_id,payload['message_id'],reply.text,
+                        payload['result'],allow_context=not context_revoked,service_ack_ok=service_ack_ok,
                         record_delivery=projection is None)
-                    if (payload['result']=='success' and len(parts)==1+int(work.hint)
-                            and payload.get('allow_context') is not False):
+                    if reusable and len(parts)==1+int(work.hint):
                         self.model_runtime.agent.proactive.remember_question(work,payload['message_id'],reply.text,reply.business_status)
-                if payload['result'] == 'success':
+                if reusable:
                     if long_fallback: candidate = replies.fallback_cursor(reply,text_limit=text_limit)
                     if candidate is not None and (work.operation or len(split_commands(work.request.body)) == 1
                                                   or isinstance(candidate, replies.DeliveryCursor)):
@@ -1029,9 +1186,13 @@ def create_app(backend, token, initialize=None, *, assert_recovery_current=None)
         personal = backend.query_runtime is None
         command_body = replies.command_text(body) if personal else body
         chat = bool(backend.model_runtime and backend.model_runtime.is_chat(body))
+        commands = split_commands(command_body)
+        argument = preference_argument(commands[0]) if not chat and len(commands) == 1 else None
+        preference = argument in ('', '重置') or argument in REGION_ALIASES
         return json({'direct_chat': bool(getattr(backend.settings,'chat_engine','legacy')=='agent' and
             (replies.explicit_chat(body,allow_leading_mentions=personal) or personal and replies.named_chat(body))),
             'recognized': replies.recognizes_message(command_body,allow_leading_mentions=personal) or chat,
+            **({'region_preference': True} if preference else {}),
             **({'chat': chat} if 'qq-msg-idx-v1' in backend.reference_profiles else {})})
     async def retire(request):
         value = await read_json(request)
@@ -1119,6 +1280,8 @@ def create_app(backend, token, initialize=None, *, assert_recovery_current=None)
         require(parsed.trigger=='observation' and backend.ledger.active(parsed.gateway_epoch),'observation_admission',409)
         require(0<=backend.clock()-parsed.timestamp_ms/1000<WINDOW,'message_expired',409)
         agent=backend.model_runtime.agent if backend.model_runtime else None
+        if backend.conversations.scope(parsed) in backend.catalog_policies:
+            backend.observe_catalog_policy(parsed)
         turn_aware=request.headers.get('X-Taki-Turn')=='observation-v1'
         observed,delay,preserve=False,None,False
         if agent and getattr(backend.settings,'chat_engine','legacy')=='agent':
@@ -1141,6 +1304,8 @@ def create_app(backend, token, initialize=None, *, assert_recovery_current=None)
                 and backend.ledger.active(parsed.gateway_epoch),'proactive_admission',409)
         require(0<=backend.clock()-parsed.timestamp_ms/1000<WINDOW,'message_expired',409)
         agent=backend.model_runtime.agent if backend.model_runtime else None
+        if backend.conversations.scope(parsed) in backend.catalog_policies:
+            backend.observe_catalog_policy(parsed)
         if agent is None or getattr(backend.settings,'chat_engine','legacy')!='agent':return json({'protocol':PROTOCOL,'candidate':False})
         try:
             existing=backend.ledger.request(parsed.request_id)
@@ -1298,6 +1463,8 @@ def create_app(backend, token, initialize=None, *, assert_recovery_current=None)
         async def flush_observation():
             ticks=0
             while True:
+                if ticks % 60 == 0 and backend.arena_history_path is not None:
+                    await finish_thread(expire_arena_players, backend.arena_history_path, backend.clock())
                 await asyncio.sleep(1)
                 await finish_thread(backend.operations.flush_notices)
                 ticks+=1

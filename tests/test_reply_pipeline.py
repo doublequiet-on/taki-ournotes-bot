@@ -69,6 +69,12 @@ class ReplyPipelineTests(unittest.TestCase):
                 reply = _prepare_reply(command, self.repo, self.parser)
                 read.assert_called_once_with(self.repo.songs[0], expert)
                 self.assertEqual(draw.call_count, int(source_error is None))
+                if source_error:
+                    self.assertEqual(reply.text, "暂无资料")
+                    self.assertIsNone(reply.image)
+                    self.assertTrue(reply.context.query.chart_mirror)
+                    self.assertEqual(reply.context.query.chart_coverage, (5, 6.5, 8, 5, 5))
+                    continue
                 self.assertIsNone(reply.image)
                 self.assertIn("迷星叫 · ID 100001", reply.text)
                 self.assertIn("EXPERT Lv.25 · 768 Notes", reply.text)
@@ -805,13 +811,13 @@ class EasterEggTests(unittest.TestCase):
             ), patch("ournotes_bot.application.replies.catalog_version", side_effect=AssertionError("catalog called")):
                 reply = _prepare_reply(content, None, None)
                 self.assertEqual(hashlib.sha256(reply.image).hexdigest(),
-                                 "ed23f7f33a54c01b5b636cb312f606662d177cfb3d74cdb459d0b6c1315aa81c")
+                                 "4f0d407c54f31f9ed3c590b221ab7aabd91ea9aee6f739cb8416c7603be8b9bd")
                 self.assertIsNone(reply.context)
 
     def test_other_queries_keep_the_normal_route(self):
         from ournotes_bot.platforms.qq.qq import _easter_egg_reply
         for content in ("/查卡 1", "/查卡 9470", "/查卡 0947", "/查卡 947 SSR",
-                        "/查卡面 947", "/查角色卡 947", "/card 947", "/查支援卡 947",
+                        "/查卡面 947", "/查留影卡面 947", "/查留影卡 947", "/查角色卡 947", "/card 947", "/查支援卡 947",
                         "/问 查卡 947", "/查卡947", "/查卡 947\n/查曲 MyGO"):
             with self.subTest(content=content):
                 self.assertIsNone(_easter_egg_reply(content))

@@ -2,6 +2,8 @@
 from dataclasses import dataclass, field
 from typing import Mapping
 
+from . import query_images
+
 
 MAX_ATTACHMENTS = 3
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
@@ -84,6 +86,7 @@ def parse_attachments(value: object) -> tuple[Attachment, ...]:
 
 @dataclass(frozen=True)
 class LoadedImage:
+    limits = MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS
     attachment_id: str
     mime: str
     width: int
@@ -91,12 +94,18 @@ class LoadedImage:
     data: bytes = field(repr=False)
 
     def __post_init__(self):
+        byte_limit, side, pixels = self.limits
         if (not _identifier(self.attachment_id) or not isinstance(self.mime, str) or self.mime not in IMAGE_MIMES
                 or type(self.width) is not int or type(self.height) is not int
-                or min(self.width, self.height) <= 0 or max(self.width, self.height) > MAX_IMAGE_SIDE
-                or self.width * self.height > MAX_IMAGE_PIXELS
-                or not isinstance(self.data, bytes) or not 0 < len(self.data) <= MAX_IMAGE_BYTES):
+                or min(self.width, self.height) <= 0 or max(self.width, self.height) > side
+                or self.width * self.height > pixels
+                or not isinstance(self.data, bytes) or not 0 < len(self.data) <= byte_limit):
             raise ImageError('image_invalid_metadata')
+
+
+class LoadedQueryImage(LoadedImage):
+    """Only for a previously acknowledged local query, never a downloaded attachment."""
+    limits = query_images.MAX_IMAGE_BYTES, query_images.MAX_IMAGE_EDGE, query_images.MAX_IMAGE_PIXELS
 
 
 @dataclass(frozen=True)

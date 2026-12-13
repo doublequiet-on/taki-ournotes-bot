@@ -26,7 +26,7 @@ CPU/内存密集绘图、字体文件读取、素材缓存和允许来源的下�
 
 ## 当前实现与边界
 
-visuals.py 的主体实现原位保留；六个既有独立绘图文件位于 rendering/。Core、Song、Card 是职责切面，不创建空 core/song 子目录，不拆主题或歌曲绘制。成员摘要的绘图时读取及共享 helper 回边保留。
+新查询由 [卡牌](ournotes_bot/rendering/L2-2-Card.md)、[歌曲与榜线](ournotes_bot/rendering/L2-2-Song.md) 及 [info_layout](ournotes_bot/rendering/info_layout.py) 分派到对应模板。固定图案由 [night_assets](ournotes_bot/rendering/night_assets.py) 按摘要加载。旧版 visuals.py 委托入口仍可使用。
 
 向上阅读：[仓库 L1](../L1.md)。源码文件头提供唯一 L3，具体行为与字段以实现为准。
 

@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 import re
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
@@ -92,7 +92,7 @@ def prepare_assets(requests, load, game_names=(), *, synchronous=False):
             raise
     with ThreadPoolExecutor(max_workers=6) as pool:
         icons = [pool.submit(loader, name) for name in sorted(set(game_names))] if loader else []
-        jobs = [pool.submit(load,*key) for key in requests]
+        jobs = [pool.submit(copy_context().run, load, *key) for key in requests]
         try:
             assets = dict(zip(requests,(job.result() for job in jobs)))
             for job in icons:

@@ -29,7 +29,7 @@ class SongReply:
     notice: str = ""
 
 
-def prepare_chart_reply(song,charts,source,locale,*,load_score=load_chart_score,load_data=load_chart_data):
+def prepare_chart_reply(song,charts,source,locale,*,game_levels=False,load_score=load_chart_score,load_data=load_chart_data):
     preview=next((c for c in charts if c.difficulty=='EXPERT'),charts[-1] if charts else None)
     score=None;notice=''
     if preview:
@@ -43,11 +43,12 @@ def prepare_chart_reply(song,charts,source,locale,*,load_score=load_chart_score,
     if score is not None and notice:
         text += f' · {notice}'
     if charts:
-        text += '\n' + ' / '.join(f'{c.difficulty} Lv.{c.display_level:g} · {note_text(c.notes)}' for c in charts)
+        text += '\n' + ' / '.join(f'{c.difficulty} Lv.{c.level if game_levels else c.display_level:g} · {note_text(c.notes)}' for c in charts)
     return ChartReply(song,tuple(charts),score,preview.difficulty if preview else None,locale,notice,text)
 
 
-def prepare_song_reply(song,source,locale,*,load_score=load_chart_score,load_data=load_chart_data):
+def prepare_song_reply(song,source,locale,*,game_levels=False,load_score=load_chart_score,load_data=load_chart_data):
+    from ..rendering.labels import label as ui_label
     score=None;notice='';selected=next((c for c in song.charts if c.difficulty=='EXPERT'),None)
     if selected:
         try:
@@ -59,14 +60,20 @@ def prepare_song_reply(song,source,locale,*,load_score=load_chart_score,load_dat
             notice={'en':'Chart data unavailable','ja':'譜面データ未取得'}.get(locale,'谱面资料未获取')
     logos=song.catalog.get('band_logos',[])
     text=f'{localized_text(song,"title",locale)} · ID {song.id} · '+localized_text(song,'band',locale)
-    text+='\n'+' / '.join(f'{ch.difficulty} {ch.display_level:g} · {ch.notes if ch.notes is not None else "?"} Note' for ch in song.charts)
+    text+='\n'+' / '.join(f'{ch.difficulty} {ch.level if game_levels else ch.display_level:g} · {ch.notes if ch.notes is not None else "?"} Note' for ch in song.charts)
     if song.traits:text+='\n激奏：'+' → '.join(song.traits.missions or ())
     for key,label in (('composer','作曲'),('lyricist','作词'),('arranger','编曲')):
         text+='\n'+label+'：'+(localized_text(song,key,locale) or '未获取')
-    text+='\n发布：'+str(song.start_at or '未获取')
+    text+='\n实装时间：'+str(song.catalog.get('available_at', song.start_at) or '未获取')
+    for event in song.catalog.get('song_events', ()):
+        title = event.get('titles', {}).get(locale) or event['title']
+        text += f"\n{title} · {ui_label(event['mode'],locale)} #{event['id']} {event['start']}–{event['end']}"
+        if event['normal']:
+            text += f" · {ui_label('先行曲',locale)} · {ui_label('常规开放',locale)} {event['normal']}"
     duration=song.catalog.get('duration_ms')
     text+='\n乐曲时长（毫秒）：'+str(duration if duration is not None else '未获取')
-    if score:
+    from ..rendering.song_art import score_present
+    if score_present(score):
         from ..rendering.song_detail_layout import seconds_at
         events=score.get('events',{});bpms=events.get('bpm',[])
         text+='\nBPM：'+', '.join(str(v['bpm']) for v in bpms)
