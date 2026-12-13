@@ -16,8 +16,38 @@ function fmt(ms) {
   return Math.floor(tenths/600)+':'+pad(Math.floor(tenths/10)%60)+'.'+tenths%10;
 }
 
-const numeric = n => typeof n.pos==='number' && typeof n.size==='number';
-const flipped = p=>sample.mirror?24-p.pos-p.size:p.pos;
+// One pass over the source score. Hidden anchors still shape the line, but
+// only visible judgments get sprites. Automatic positions may be fractional.
+function prepareNoteLayer(notes,mirror) {
+  const points=[],lines=[],endpoints=new Set();
+  for(const [chain,n] of notes.entries()){
+    const raw=n.node||[n];
+    const shapes=n.node?interpolateAutomaticNodes(raw,n.ease):raw;
+    if(n.node){
+      const seq=raw.map((p,i)=>({...shapes[i],t:p.t,ease:easePair(p,n.ease)}));
+      lines.push({chain,seq,guide:n.type==='guide'});
+    }
+    for(const [j,p] of raw.entries()){
+      if(p.visible===false)continue;
+      const operateType=n.node?resolveLineOperation(p,j,raw.length,n.type):
+        p.type==='trace'?'Trace':p.type==='flick'?'Flick':'Normal';
+      if(!isJudged(operateType))continue;
+      const {pos,size}=shapes[j];
+      // Crossing lines can share a position without sharing a judgment.
+      // Merge only identical starts or ends, as Cassiopeia does.
+      if(n.node&&(j===0||j===raw.length-1)){
+        const key=[p.t,pos,size,operateType,!!p.crit,p.dir,...easePair(p,n.ease)].join('/');
+        if(endpoints.has(key))continue;
+        endpoints.add(key);
+      }
+      const direction=mirror?({left:'right',right:'left'}[p.dir]??p.dir):p.dir;
+      const kind=overviewKind({operateType,direction});
+      points.push({chain,j,t:p.t,kind,size,lane:mirror?mirrorLane(pos,size):pos});
+    }
+  }
+  return {points:points.sort((a,b)=>a.t-b.t),lines};
+}
+const layer=prepareNoteLayer(song.notes,sample.mirror);
 const p0 = 168, width = 384, step = 720, beat = 144, trackTop = 84, bottomGap = 84;
 const perColumn = events.sig.length===1&&events.sig[0].sig.join('/')==='3/4'?8:11;
 const canvas=el('tracks'), g=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -512,66 +542,31 @@ function intervals(col,idx,images) {
 }
 function segment(a,b,t) {
   const u=(t-a.t)/(b.t-a.t);
-  const f=mode=>mode==='in'?u*u:mode==='out'?u*(2-u):u;
-  const [left,right]=Array.isArray(a.ease)?a.ease:[a.ease,a.ease];
-  const l=a.pos+(b.pos-a.pos)*f(left),r=a.pos+a.size+(b.pos+b.size-a.pos-a.size)*f(right);
+  const [left,right]=a.ease;
+  const l=a.pos+(b.pos-a.pos)*applyLineEase(left,u);
+  const r=a.pos+a.size+(b.pos+b.size-a.pos-a.size)*applyLineEase(right,u);
   return sample.mirror?[24-r,24-l]:[l,r];
-}
-const foil=document.createElement('canvas');
-const foilContext=foil.getContext('2d',{willReadFrequently:true});
-function ribbon(left,right,guide) {
-  if(!left.length)return;
-  if(guide){
-    g.beginPath();
-    for(const p of left.concat([...right].reverse()))g.lineTo(...p);
-    g.closePath();g.fillStyle=guide?'#ab9af13c':'#6094fc95';g.fill();
-  }else{
-    const x=Math.floor(Math.min(...left.map(p=>p[0]))),y=Math.floor(left.at(-1)[1]);
-    const w=Math.ceil(Math.max(...right.map(p=>p[0])))-x,h=Math.ceil(left[0][1])-y;
-    if(w>0&&h>0){
-      foil.width=w;foil.height=h;
-      const tile=foilContext.createImageData(w,h),rgb=tile.data;
-      let j=1;
-      for(let row=h-1;row>=0;row--){
-        const cy=y+row+.5;
-        if(cy>left[0][1]||cy<left.at(-1)[1])continue;
-        while(j<left.length-1&&left[j][1]>cy)j++;
-        const k=(left[j-1][1]-cy)/(left[j-1][1]-left[j][1]);
-        const at=a=>a[j-1][0]+k*(a[j][0]-a[j-1][0])-x;
-        const a=at(left),b=at(right);
-        for(let p=Math.max(0,Math.floor(a));p<Math.min(w,Math.ceil(b));p++){
-          const u=Math.max(0,Math.min(1,(p+.5-a)/(b-a)));
-          const l=(1-u)**3,r=u**4,v=l+r,z=4*(w*row+p);
-          rgb[z]=74+56*v;rgb[z+1]=118+103*l+35*r;rgb[z+2]=235+20*v;rgb[z+3]=152+70*v;
-        }
-      }
-      foilContext.putImageData(tile,0,0);
-      g.drawImage(foil,x,y);
-    }
-  }
-  g.strokeStyle=guide?'#978ad5':'#b4deff';g.lineWidth=guide?2:2.5;
-  g.lineJoin='round';
-  for(const side of [left,right]){
-    g.beginPath();for(const p of side)g.lineTo(...p);g.stroke();
-  }
 }
 function drawRibbons(col,idx) {
   const {lo,hi,x,y}=col;
-  for (const [chain,n] of song.notes.entries()) {
-    if(!n.node)continue;
-    const guide=n.type==='guide',seq=n.node.filter(numeric);
-    const left=[],right=[];
+  for(const {chain,seq,guide} of layer.lines){
+    if(seq.at(-1).t<lo||seq[0].t>=hi)continue;
+    // Keep a continuous bottom-to-top gradient across columns and capture tiles.
+    const top=y(seq.at(-1).t);
+    const style=createChartCanvasRibbonStyle(g,guide?'guide':'slide',y(seq[0].t)-top,width/6,top);
+    const samples=[];
     for(let j=1;j<seq.length;j++) {
       const a=seq[j-1],b=seq[j],u=Math.max(lo,a.t),v=Math.min(hi,b.t);
       if(v<=u)continue;
-      for(let k=left.length?1:0;k<=40;k++) {
-        const t=u+(v-u)*k/40;
+      const steps=Math.max(2,Math.ceil((v-u)/24));
+      for(let k=samples.length?1:0;k<=steps;k++) {
+        const t=u+(v-u)*k/steps;
         const [l,r]=segment(a,b,t);
-        left.push([x+l*16,y(t)]);right.push([x+r*16,y(t)]);
+        samples.push({left:x+l*16,right:x+r*16,y:y(t)});
       }
       audit.ties.push({col:idx,chain,j,u,v,start:segment(a,b,u),stop:segment(a,b,v),mid:segment(a,b,(u+v)/2)});
     }
-    ribbon(left,right,guide);
+    drawChartCanvasRibbon(g,samples,style,.8);
     for(const [t,dy] of [[lo,1],[hi,-1]]) {
       if(t===end || t<=seq[0].t || t>seq.at(-1).t)continue;
       const j=seq.findIndex(n=>n.t>=t);
@@ -596,28 +591,16 @@ function drawRibbons(col,idx) {
 }
 function drawNotes(col,idx,atlas) {
   const {lo,hi,x,y}=col;
-  const painted=new Set();
-  for (const [chain,n] of song.notes.entries()) {
-    if(n.type==='guide')continue;
-    const seq=n.node || [n];
-    for(const [j,p] of seq.entries()) {
-      if(p.t<lo||p.t>hi||(p.t===hi&&hi!==end)||p.visible===false||!numeric(p))continue;
-      let kind=p.type || 'tap';
-      if(kind==='flick') {
-        let dir=p.dir;
-        if(sample.mirror)dir=({left:'right',right:'left'})[dir]??dir;
-        if(dir==='left'||dir==='right')kind+='-'+dir;
-      } else if(n.node && kind!=='trace') {
-        kind=j===0?'slide-start':j===seq.length-1?'slide-end':'slide-node';
-      }
-      const [ax,ay,w,h]=SPRITES[kind+'-'+p.size];
-      const dx=x+flipped(p)*16+(p.size*16-w)/2,dy=y(p.t)-42;
-      const key=[kind,dx,dy,w].join('/');
-      if(painted.has(key))continue;
-      painted.add(key);
-      g.drawImage(atlas,ax,ay,w,h,dx,dy,w,h);
-      audit.notes.push({chain,j,col:idx,t:p.t,lane:flipped(p),size:p.size,kind,x:dx,y:dy,w,h});
-    }
+  for(const p of layer.points) {
+    if(p.t<lo)continue;
+    if(p.t>hi||(p.t===hi&&hi!==end))break;
+    const span=Math.max(1,Math.min(24,Math.round(p.size)));
+    const [ax,ay,aw,ah,ox,oy]=SPRITES[p.kind+'-'+span];
+    const sx=p.size/span/ATLAS_DPR,sy=1/ATLAS_DPR;
+    const dx=x+(p.lane+p.size/2)*16+ox*sx,dy=y(p.t)+oy*sy;
+    const w=aw*sx,h=ah*sy;
+    g.drawImage(atlas,ax,ay,aw,ah,dx,dy,w,h);
+    audit.notes.push({...p,col:idx,x:dx,y:dy,w,h});
   }
 }
 async function render(){
@@ -625,6 +608,8 @@ async function render(){
   await Promise.all(['notes',song.id,...new Set(song.missions),...Object.keys(sideMedia)].map(async key=>{
     const pic=new Image();pic.src=sideMedia[key]??MEDIA[key];await pic.decode();images[key]=pic;
   }));
+  // The old 1x atlas has a different layout. Never return a chart with missing notes.
+  if(images.notes.naturalWidth!==4096||images.notes.naturalHeight!==1884)throw new Error('Incompatible chart atlas');
   await Promise.all(['激奏镜像技能每段秒',song.title,'12345','COMBO','Note BPM S #'].map(s=>document.fonts.load('700 30px '+face,s)));
   await document.fonts.ready;
   el('sheet').style.width=(itemWidth+sideWidth)/3+'px';

@@ -9,6 +9,21 @@
 - 线上曲封、卡图、头像和活动图等按次传入。页面中的 `https://taki.invalid` 只作本地资源标识。浏览器只处理当前模板、其静态目录和本次的 `/live/` 图片。
 - 原画、固定彩蛋和已发布的一图流直接读取图片。独立的自然语言统计图仍由原入口处理。
 
+## 更新谱面音符
+
+`templates/chart/sprites.js` 和外部素材 `assets/chart/notes.png` 须成对更新。只换模板会导致旧图集坐标失效。默认使用皮肤 1，在 384 像素的 24 格谱道上按 110% 绘制，双倍采样。镜像与自动位置在出图时计算。
+
+重新制备时，按[第三方说明](../../THIRD_PARTY.md)中列出的提交检出三个公开仓库 `cassiopeia-plugin-our-notes`、`cassiopeia-ui-vue` 和 `cassiopeia-renderer-three`，放到同一个父目录。使用 Node 24 和本目录锁定的依赖，将 `BROWSER_PATH` 指向本地 Chromium，输出到新的空目录。
+
+```sh
+npm ci
+node build-chart-atlas.cjs "$sources" "$output"
+cmp "$output/sprites.js" templates/chart/sprites.js
+grep '  chart/notes.png$' assets.sha256 | (cd "$output" && sha256sum -c -)
+```
+
+制备脚本会先校验源文件。若更换上游或浏览器版本，请复验 8 种图案的 24 种宽度，并用《焚音打》检查折返、长条渐变和镜像，再一起更新图集、坐标与摘要。部署不需要源码目录或制备工具。
+
 ## 准备
 
 使用 Linux x86-64 和 Docker。在本目录构建，镜像只包含浏览器、固定版本的 Playwright 客户端和服务端脚本。镜像构建时需要访问软件源。运行时关闭网络。
