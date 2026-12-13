@@ -765,7 +765,7 @@ def complete_list_reply(result,repository,locale,candidate):
         characters=result.catalog.request.filters.character if result.catalog else ()
         bands=result.catalog.request.filters.band if result.catalog else ()
         parts,records,ranges=render_list(cards,label,locale,load=visual_asset,characters=characters,bands=bands,
-                                        notice=notice)
+                                        notice=notice,live_details=bool(result.catalog and result.catalog.request.has_live_details))
     elif songs:
         from ..rendering.song_layout import render_list
         parts,ranges=render_list(songs,label,locale,load=visual_asset,notice=notice);records=tuple(songs)
@@ -864,8 +864,8 @@ def complete_chart_reply(result, repository, locale, candidate):
 
     if prepared.score is None:
         if prepared.preview:
-            reason = tr(locale, "chart_source_unavailable", difficulty=prepared.preview)
-        elif difficulty and difficulty != "ALL":
+            return PreparedReply("暂无资料", context=candidate)
+        if difficulty and difficulty != "ALL":
             reason = tr(locale, "chart_difficulty_missing", difficulty=difficulty)
         else:
             reason = tr(locale, "chart_catalog_empty")
@@ -885,6 +885,8 @@ def complete_chart_reply(result, repository, locale, candidate):
         logger.warning("谱面图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         key = "chart_image_budget" if isinstance(exc, ImageBudgetError) else "chart_image_failed"
         return PreparedReply(text + "\n" + tr(locale, key, difficulty=prepared.preview), context=candidate)
+    if not pages:
+        return PreparedReply("暂无资料", context=candidate)
     replies = tuple(PreparedReply(text, image, context=candidate) for image in pages)
     return replies[0] if len(replies) == 1 else PreparedReply('', pages=replies, context=candidate)
 
@@ -900,8 +902,9 @@ def song_detail_reply(result,repository,locale,candidate):
     from ..rendering.song_detail_layout import render
     prepared=prepare_song_reply(song,repository.chart_source,locale,game_levels=_game_levels(result),
                                 load_score=load_chart_score,load_data=load_chart_data)
-    return PreparedReply(prepared.text,render(prepared.song,prepared.score,prepared.locale,
-                         load=visual_asset,band_logos=prepared.band_logos,notice=prepared.notice),context=candidate)
+    image = render(prepared.song,prepared.score,prepared.locale,load=visual_asset,
+                   band_logos=prepared.band_logos,notice=prepared.notice)
+    return PreparedReply(prepared.text if image else '暂无资料',image,context=candidate)
 
 
 
@@ -975,6 +978,8 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
         if is_info:
             from ..rendering.info_layout import render_info
             answer = result.info if result.info is not None else result.activity
+            if answer.catalog_only:
+                return PreparedReply(answer.public_text, complete_text=True)
             is_activity = result.activity is not None
             prefixes = (('/查活动 ', '/查榜线 ', '/查卡池 ') if is_activity else
                         ('/查卡池 ', '/查活动 ', '/查卡 ', '/查留影卡 ') if result.parsed[0] == 'gacha' else ())
@@ -984,7 +989,12 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 related_commands.update(row.command for view in answer.views for row in view.rows
                                         if row.kind == 'links' and row.command.startswith('/查曲 '))
             pages = []
-            for page in render_info(answer, load=visual_asset):
+            if answer.views and answer.views[0].arena:
+                from ..sources.haneoka.arena_profiles import profile_thumbnail
+                rendered = render_info(answer, load=visual_asset, load_profile=profile_thumbnail)
+            else:
+                rendered = render_info(answer, load=visual_asset)
+            for page in rendered:
                 if result.parsed[0] == 'character':
                     commands = page.commands
                 else:
@@ -995,6 +1005,10 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 # Leave room for the platform mention, material URL and continuation count.
                 if len(caption) <= 1000:
                     pages.append(replace(page_reply, image_commands=commands))
+                elif any(v.activity_sheet or v.gacha_sheet for v in answer.views):
+                    # Every ID is on this single sheet. Keep the full command list
+                    # in text fallback without introducing a second reply page.
+                    pages.append(page_reply)
                 else:
                     pages.extend((page_reply, PreparedReply(caption, keep_text_lines=True)))
             if pages:

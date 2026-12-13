@@ -9,6 +9,7 @@
 These are Taki's conservative upload budgets, not claims about QQ hard limits.
 Keep the whole image and prefer JPEG quality reduction before further resizing.
 """
+from contextlib import nullcontext
 import io
 import logging
 import math
@@ -23,10 +24,18 @@ from PIL import Image
 from ..domain.query_images import MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS, PRIVATE_IMAGE_BYTES
 
 MAX_MASTER_BYTES = 128_000_000
-_master_lock = threading.Lock()
+_master_lock = threading.RLock()
+# 4:4:4 optimized JPEG needs an extra whole-image coefficient buffer. Two
+# concurrent large sheets can exhaust the process even if the final bytes fit.
+_LARGE_CANVAS = 30_000_000
 RECLAIM_MIN_PIXELS = 2_000_000
 logger = logging.getLogger("ournotes_bot.image_output")
 _render_state = threading.local()
+
+
+def canvas_budget(width: int, height: int):
+    """Share the full-sheet slot with re-encoding a private send copy."""
+    return _master_lock if width * height >= _LARGE_CANVAS else nullcontext()
 
 
 @lru_cache(maxsize=1)
@@ -128,6 +137,24 @@ def encode_image(image: Image.Image, *, close_input: bool = False,
                                quality_steps=quality_steps, strategy=strategy).data
 
 
+def _scale_copy(working, size):
+    """Use the same full-image coordinates for each strip, without a giant scratch buffer."""
+    if working.width * working.height < _LARGE_CANVAS:
+        return working.resize(size, Image.Resampling.LANCZOS)
+    width, height = size
+    result = Image.new("RGB", size)
+    try:
+        for top in range(0, height, 512):
+            bottom = min(top + 512, height)
+            box = (0, working.height * top / height, working.width, working.height * bottom / height)
+            with working.resize((width, bottom - top), Image.Resampling.LANCZOS, box=box) as strip:
+                result.paste(strip, (0, top))
+        return result
+    except BaseException:
+        result.close()
+        raise
+
+
 def encode_image_result(image: Image.Image, *, close_input: bool = False,
                  preserve_size: bool = False, max_pixels: int | None = None,
                  max_edge: int | None = None, quality_steps: tuple[int, ...] = (95, 90, 88),
@@ -173,7 +200,7 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
             raise ImageBudgetError("Readable canvas exceeds the dimension budget")
         if factor < 1:
             resized = working.resize((max(1, int(working.width * factor)), max(1, int(working.height * factor))), Image.Resampling.LANCZOS)
-            if working is not image:
+            if working is not image or close_input:
                 working.close()
             working = resized
         if preserve_size:
@@ -182,14 +209,26 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
             profiles = ((95, 0), (88, 0), (82, 1), (76, 1))
         else:
             profiles = ((95, 0), (92, 0), (90, 0), (88, 0), (92, 2), (90, 2), (88, 2))
+        large = working.width * working.height >= _LARGE_CANVAS
+        if large and not preserve_size and strategy in ("legacy", "private"):
+            # Streaming has a little more overhead. Exhaust the full-resolution
+            # choices before scaling the image.
+            profiles += ((86, 2), (84, 2))
         for attempt in range(8):
-            for quality, subsampling in profiles:
+            # A private copy comes from a JPEG/PNG master. Test the smallest
+            # full-size profile first when the canvas alone exceeds 120 MB.
+            probe = strategy == "private" and working.width * working.height >= _LARGE_CANVAS
+            fallback = None
+            choices = profiles[-1:] + profiles[:-1] if probe else profiles
+            for index, (quality, subsampling) in enumerate(choices):
                 with io.BytesIO() as out:
-                    optimized = True
+                    optimized = working.width * working.height < _LARGE_CANVAS
                     try:
-                        working.save(out, format="JPEG", quality=quality, subsampling=subsampling, optimize=True)
+                        working.save(out, format="JPEG", quality=quality, subsampling=subsampling, optimize=optimized)
                     except OSError as exc:
-                        attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",True)), None, type(exc).__name__))
+                        attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), None, type(exc).__name__))
+                        if not optimized:
+                            raise
                         # Some libjpeg builds under-allocate the optimized buffer.
                         out.seek(0)
                         out.truncate(0)
@@ -201,17 +240,26 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
                             raise
                     blob = out.getvalue()
                 attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), len(blob), "byte_budget" if len(blob) > byte_limit else None))
+                if probe and index == 0:
+                    if len(blob) > byte_limit:
+                        last_size = len(blob)
+                        del blob
+                        break
+                    fallback = blob
+                    continue
                 if len(blob) <= byte_limit:
                     logger.debug("图片编码 %sx%s -> %sx%s quality=%d bytes=%d", *original, *working.size, quality, len(blob))
                     return result(blob, "JPEG", working.size)
                 last_size = len(blob)
                 del blob
+            if fallback is not None:
+                return result(fallback, "JPEG", working.size)
             if preserve_size:
                 raise ImageBudgetError("Readable canvas exceeds the byte budget")
             # Scaling is uniform; never crop content, drop rows or split sends.
             ratio = min(.85, math.sqrt(byte_limit / last_size) * .95)
-            resized = working.resize((max(1, int(working.width * ratio)), max(1, int(working.height * ratio))), Image.Resampling.LANCZOS)
-            if working is not image:
+            resized = _scale_copy(working, (max(1, int(working.width * ratio)), max(1, int(working.height * ratio))))
+            if working is not image or close_input:
                 working.close()
             working = resized
         raise ValueError("Image could not fit the output budget")

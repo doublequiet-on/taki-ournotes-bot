@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, renameSync, openSync, fsyncSync, closeSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { RankingRegion } from './group-regions'
 import type { ManagementSettings } from './management'
 export type Mode = 'off' | 'local' | 'model'
@@ -24,12 +24,28 @@ export function validateGroupPolicy(value: unknown): GroupPolicy {
   return {...structuredClone(p),haneoka_unpublished:!legacy && p.haneoka_unpublished}
 }
 interface Document { schema:1; instance:{platform:'qq';app_id:string;instance_id:string};revision:number;groups:Record<string,GroupPolicy> }
+// A pre-upgrade gateway accepts exactly four fields per group. Keep that
+// contract on disk and bind any additional access to the exact policy bytes.
+const policyDigest=(text:string)=>createHash('sha256').update(text).digest('hex')
+function persist(file:string,text:string) {
+  const temporary=file+'.'+randomUUID()+'.tmp'
+  writeFileSync(temporary,text,{mode:0o600,flag:'wx'})
+  const fd=openSync(temporary,'r+')
+  try{fsyncSync(fd)}finally{closeSync(fd)}
+  renameSync(temporary,file)
+  if(process.platform!=='win32'){
+    const dir=openSync(join(file,'..'),'r')
+    try{fsyncSync(dir)}finally{closeSync(dir)}
+  }
+}
 export class GroupPolicies {
   private value: Document
   private file: string
+  private grants: string
   error: string | null = null
   constructor(directory: string, private identity: Document['instance']) {
     this.file=join(directory,'group-policies.v1.json')
+    this.grants=join(directory,'group-unpublished.v1.json')
     this.value={schema:1,instance:identity,revision:0,groups:{}}
     try { this.value=this.read() }
     catch(error) { if((error as NodeJS.ErrnoException).code!=='ENOENT')this.error='group_policy_unavailable' }
@@ -37,13 +53,32 @@ export class GroupPolicies {
   private read(): Document {
     const info=lstatSync(this.file)
     if(!info.isFile()||info.isSymbolicLink()||info.size>131072)throw Error('invalid_group_document')
-    const p=JSON.parse(readFileSync(this.file,'utf8')) as Document
+    const text=readFileSync(this.file,'utf8')
+    const p=JSON.parse(text) as Document
     if(!p || Object.keys(p).sort().join()!=='groups,instance,revision,schema' || p.schema!==1
       || !p.instance || Object.keys(p.instance).sort().join()!=='app_id,instance_id,platform'
       || Object.keys(this.identity).some(k=>(p.instance as any)[k] !== (this.identity as any)[k])
       || !Number.isSafeInteger(p.revision) || p.revision<0 || !p.groups || typeof p.groups!=='object'
       || Array.isArray(p.groups) || Object.keys(p.groups).length>128)throw Error('invalid_group_document')
-    for(const [id,policy] of Object.entries(p.groups)){if(!gid(id))throw Error('invalid_group_id');p.groups[id]=validateGroupPolicy(policy)}
+    for(const [id,policy] of Object.entries(p.groups)){
+      if(!gid(id))throw Error('invalid_group_id')
+      const checked=validateGroupPolicy(policy)
+      if(Object.hasOwn(policy,'haneoka_unpublished'))throw Error('invalid_group_document')
+      p.groups[id]=checked
+    }
+    const grants=lstatSync(this.grants,{throwIfNoEntry:false})
+    if(!grants)return p
+    if(!grants.isFile()||grants.isSymbolicLink()||grants.size>32768)throw Error('invalid_group_grants')
+    const access=JSON.parse(readFileSync(this.grants,'utf8'))
+    if(!access||Object.keys(access).sort().join()!=='groups,policy_sha256,schema'||access.schema!==1
+      ||typeof access.policy_sha256!=='string'||!/^[a-f0-9]{64}$/.test(access.policy_sha256)
+      ||!Array.isArray(access.groups)||access.groups.length>128||!access.groups.every(gid)
+      ||new Set(access.groups).size!==access.groups.length)throw Error('invalid_group_grants')
+    if(access.policy_sha256!==policyDigest(text))return p
+    for(const id of access.groups){
+      if(!Object.hasOwn(p.groups,id))throw Error('invalid_group_grants')
+      p.groups[id].haneoka_unpublished=true
+    }
     return p
   }
   reloadRecovered() {
@@ -91,17 +126,26 @@ export class GroupPolicies {
     const groups={...this.value.groups,...policies}
     if(Object.keys(groups).length>128)throw Error('group_policy_capacity')
     const next:Document={...disk,revision:disk.revision+1,groups}
-    const text=JSON.stringify(next,null,2)+'\n',temporary=this.file+'.tmp'
+    const allowed=Object.keys(groups).filter(id=>groups[id].haneoka_unpublished)
+    const legacy=Object.fromEntries(Object.entries(groups).map(([id,{haneoka_unpublished,...policy}])=>[id,policy]))
+    const text=JSON.stringify({...next,groups:legacy},null,2)+'\n'
     if(Buffer.byteLength(text)>131072)throw Error('group_policy_capacity')
     try {
-      writeFileSync(temporary,text,{mode:0o600});const fd=openSync(temporary,'r+')
-      try{fsyncSync(fd)}finally{closeSync(fd)}
-      renameSync(temporary,this.file)
-      if(process.platform!=='win32'){const dir=openSync(join(this.file,'..'),'r');try{fsyncSync(dir)}finally{closeSync(dir)}}
+      // Publish the new revision first. An interrupted write or an edit by
+      // the old gateway can only leave a mismatch, which grants no access.
+      persist(this.file,text)
+      if(allowed.length||Object.values(disk.groups).some(p=>p.haneoka_unpublished)){
+        persist(this.grants,JSON.stringify({schema:1,policy_sha256:policyDigest(text),groups:allowed})+'\n')
+      }
     } catch {
-      // A lost write result is resolved from persistent content, never blindly retried.
-      try { if(readFileSync(this.file,'utf8')!==text)throw Error('different') }
-      catch { throw Error('group_policy_save_unconfirmed') }
+      // Resolve a lost write result from both files. Never retry a mutation.
+      let seen:Document
+      try { seen=this.read() }
+      catch { this.error='group_policy_unavailable';throw Error('group_policy_save_unconfirmed') }
+      if(!isDeepStrictEqual(seen,next)){
+        this.value=seen
+        throw Error('group_policy_save_unconfirmed')
+      }
     }
     this.value=next
     return this.snapshot()

@@ -65,14 +65,16 @@ class ReplyPreparationTests(unittest.TestCase):
                 started=False
                 def load(*args):
                     self.assertFalse(started,'drawing performed source access')
-                    return None
-                original=module.Canvas
+                    return Image.new('RGBA',args[1]) if len(args)>1 else None
+                from ournotes_bot.rendering import song_art
+                original=song_art.Canvas
                 def canvas(*args,**kwargs):
                     nonlocal started
                     started=True
                     return original(*args,**kwargs)
-                with theme.game_assets(load), patch.object(module,'Canvas',canvas), patch('socket.socket.connect',side_effect=AssertionError('network')):
+                with theme.game_assets(load), patch.object(song_art,'Canvas',canvas), patch.object(chart_layout,'draw_note'), patch('socket.socket.connect',side_effect=AssertionError('network')):
                     song=self.song()
-                    if module is chart_layout:result=module.render(song,song.charts,None,'EXPERT',load=load)
-                    else:result=module.render(song,None,load=load)
+                    score={'events':{'bpm':[{'t':0,'bpm':120}]},'notes':[{'type':'tap','pos':3,'size':4,'t':9600}]}
+                    if module is chart_layout:result=module.render(song,song.charts,score,'EXPERT',load=load)
+                    else:result=module.render(song,score,load=load)
                     self.assertTrue(result)

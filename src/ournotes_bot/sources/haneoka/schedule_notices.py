@@ -82,6 +82,9 @@ def jp_terms(pool):
         return replace(pool, notice=notice)
     if (identity == (36, 2000019, _STARS_END) and pool.ticket_from_event
             and title == 'ルミエール・ド・ノエル チケットガチャ'):
+        # JP notice #129: normal trials 1–5 and five personal score milestones.
+        # The number awarded is independent of the price of a ten-draw.
         return replace(pool, ticket_source='第 8 期试炼等级与个人总高分奖励（公告 #129）',
-                       ticket_obtain_until=_EVENT_END, special_draws=('活动券抽取可获 SP 贴纸，不获招募点数。',))
+                       ticket_obtain_until=_EVENT_END, ticket_reward_count=10,
+                       special_draws=('活动券抽取可获 SP 贴纸，不获招募点数。',))
     return pool

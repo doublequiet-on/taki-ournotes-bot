@@ -51,10 +51,15 @@ class QueryRuntime:
         confirmed_page(self.backend, work)
         return tuple(getattr(work.anchor.context, 'evidence', ()))
 
-    async def current_repository(self):
+    async def current_repository(self, work=None):
         try:
             view = await self.backend.gate.run(self.backend.query_repository().current_query_view)
             require(not isinstance(view, replies.PreparedReply), 'query_busy')
+            if work is not None and work.bind_current_catalog:
+                # Pin what the local parser will actually read, before parsing or
+                # rendering. A later owner change still fails Backend.live().
+                work.catalog_version = self.backend.catalog_version(view)
+                work.bind_current_catalog = False
             return view
         except (DataError, OSError, ValueError, KeyError, TypeError):
             raise ModelError('source_unavailable') from None
@@ -74,7 +79,7 @@ class QueryRuntime:
         try:
             leases = self.evidence(work)
             self.check(work, work.content_deadline, leases)
-            repository = await self.current_repository()
+            repository = await self.current_repository(work)
             self.check(work, work.content_deadline, leases)
             outcome = await self.backend.gate.run(self.backend.parser.prepare_native_local, content, repository)
             if isinstance(outcome, replies.PreparedReply):

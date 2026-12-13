@@ -15,8 +15,10 @@ from .catalog_text import (UNKNOWN, LANGUAGES, description, effect_context, lang
                            mechanics, original, references, translated)
 from .chart_paths import chart_asset_url
 from .live_score import LIVE_TYPES, member_live_projection
+from .card_readings import tile_reading
 from .member_list_skill import member_leader_projection, member_list_skill_copy
 from .song_traits import SongTraits, MISSIONS, COLORS
+from .song_release import availability
 from .support_list_skill import support_list_skill_copy
 
 
@@ -150,7 +152,7 @@ def summary_skill(skill):
     return {**skill, "effects": effects}
 
 
-def convert(documents, identity_jp, fetched_at, *, stale=False):
+def convert(documents, identity_jp, fetched_at, *, stale=False, activities=()):
     jp, other = documents["jp"], documents["intl"]
     refs, other_refs = references(jp["skill-reference"]), references(other["skill-reference"])
     release, source_id = identity_jp["releaseId"], identity_jp["sourceId"]
@@ -199,14 +201,17 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
         if not isinstance(missions, list) or not missions or any(type(m) is not int or m not in MISSIONS for m in missions):
             missions = None
         credits = {name: field(row, peer, name, matched) for name in ("composer", "lyricist", "arranger")}
+        charts.sort(key=lambda c: ("EASY", "NORMAL", "HARD", "EXPERT").index(c.difficulty))
         songs.append(Song(song_id, language(title), tuple(dict.fromkeys(t for t in title if t)), band["zh"],
                           *(language(credits[n]) for n in ("composer", "lyricist", "arranger")),
                           stamp(row.get("publishedAt")), asset_url(row["jacketUrl"], release),
-                          tuple(sorted(charts, key=lambda c: ("EASY", "NORMAL", "HARD", "EXPERT").index(c.difficulty))),
+                          tuple(charts),
                           {"title": localized(title), "band": band, **{k: localized(v) for k, v in credits.items()}},
                           SongTraits(color, tuple(MISSIONS[m] for m in missions) if missions else None, stale, release, source_id,
                                      attribute_url(jp.get("ui-marks", {}), color, release)),
-                          {**song_visual_fields(row,jp,release), 'chart_source': {
+                          {**song_visual_fields(row,jp,release),
+                           **availability(row, charts, jp.get('events', {}), activities),
+                           'chart_source': {
                               'identity': dict(identity_jp),
                               'song': {**{key:row[key] for key in ('musicId','musicTitle','jacketUrl')},
                                        'difficulty':[{key:entry.get(key) for key in ('difficulty','difficultyName','scoreId','playLevel','noteCount','file')}
@@ -258,6 +263,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
             member_leader_type = None
             skill_levels = []
             skill_icons = []
+            tile_readings = []
             live_score_bands = None
             live_score_summary = ""
             just_window_by_skill = []
@@ -338,6 +344,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                         )
                         if list_copy:
                             list_skill_copy[kind] = list_copy
+                    tile_readings.append(tile_reading(kind, skill, refs, live_score_bands) if valid else None)
                     compact_skills.append(short)
                     skill_levels.append([entry[0].localized['description'] for entry in levels])
                     skill_icons.append(asset_url(skill['icon'],release) if skill.get('icon') else '')
@@ -370,6 +377,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                     person_names, _ = names('characters', ident, 'characterName', 'characterId')
                     people.append({'id': ident, 'name': localized(person_names),
                                    'band': person.get('bandId'), 'order': person.get('displayOrder'),
+                                   'color': person.get('colorCode'),
                                    'face': asset_url(person['faceImage'], release) if person.get('faceImage') else ''})
             catalog['people'] = people
             catalog['band_logos'] = [asset_url(jp['bands'][str(b)]['logo'], release)
@@ -386,6 +394,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                 value and value.get('levels', {}).get('5') for value in compact_skills)
             catalog['skill_levels'] = skill_levels
             catalog['skill_icons'] = skill_icons
+            catalog['tile_readings'] = tile_readings
             group = row.get('supportCardLevelGroup' if support else 'memberCardLevelGroup')
             catalog['level_curve'] = [dict(level=e['level'], exp=e['exp'])
                                       for e in jp['progression'].get('supportCardLevels' if support else 'memberCardLevels', [])

@@ -75,29 +75,39 @@ class QueryVisualClaimsTests(unittest.TestCase):
         heading_top = portraits[0][1]
         self.assertLessEqual(abs((heading_top-group_start) - (group_end-heading_top-102)), 1)
 
-    def test_chart_draws_mismatch_and_uses_only_recognized_reference_metrics(self):
+    def test_chart_requires_a_score_and_keeps_reference_metrics_out_of_live_timings(self):
+        from PIL import Image
         chart = Chart("EXPERT", 25, 25, 7, "")
-        song = Song(1, "合成曲", ("合成曲",), "合成乐队", "", "", "", "", "", (chart,))
+        song = Song(1, "合成曲", ("合成曲",), "合成乐队", "", "", "", "", "cover", (chart,))
         metric = {"referenceId": "legacy-normal-theory-relative-v1", "reference": {"downtimeSeconds": 30},
                   "sr": 0.25, "score": 0.5, "eff": 0.75, "metaWarnings": ["canonical-full-combo-mismatch"]}
-        for data, expected in ((metric, ("25%", "50%", "75%")),
-                               (None, ("未获取",)*3), ({**metric, "referenceId": "future"}, ("未获取",)*3)):
+        for data in (metric, None, {**metric, "referenceId": "future"}):
             with self.subTest(model=data and data["referenceId"]):
                 docs = {"song-meta": {"1": {"3": {"chart": data}}}} if data else {}
                 projected = song_reference_metrics({"musicId": 1}, docs)
+                if data is metric:
+                    self.assertEqual(projected, {"EXPERT": dict(sr=.25, score=.5, eff=.75,
+                        warnings=metric["metaWarnings"], reference_id=metric["referenceId"], downtime_seconds=30)})
+                else:
+                    self.assertEqual(projected, {})
                 row = replace(song, catalog={"reference_metrics": projected})
                 labels = []
                 text = Canvas.text
                 def collect(canvas, x, y, value, *args, **kwargs):
                     labels.append(str(value))
                     return text(canvas, x, y, value, *args, **kwargs)
-                with patch.object(Canvas, "text", collect):
-                    chart_layout.render(row, row.charts, None, "EXPERT", load=lambda *args: None)
-                self.assertEqual(tuple(labels[labels.index(k)+1] for k in
-                                       ("技能覆盖率 · 参考", "倍率 · 参考", "效率 · 参考")), expected)
-                drawn = "".join(labels)
-                self.assertEqual("源数据音符数不一致" in drawn, bool(projected))
-                self.assertEqual("效率含30秒间隔" in drawn.replace(" ", ""), bool(projected))
+                score = {"events": {"bpm": [{"t": 0, "bpm": 120}], "skill": [1920]},
+                         "notes": [{"type": "tap", "pos": 3, "size": 4, "t": 11520}]}
+                def cover(key, size):
+                    return Image.new("RGB", size)
+                with patch.object(Canvas, "text", collect), patch.object(chart_layout, "draw_note"):
+                    self.assertEqual(chart_layout.render(row, row.charts, None, "EXPERT", load=cover), ())
+                    self.assertEqual(labels, [])
+                    self.assertEqual(len(chart_layout.render(row, row.charts, score, "EXPERT", load=cover)), 1)
+                self.assertIn("0:02.0", labels)
+                self.assertIn("120", labels)
+                self.assertTrue({"25%", "50%", "75%"}.isdisjoint(labels))
+                self.assertNotIn("参考", "".join(labels))
 
     def test_encoder_attempt_bytes_and_parameters_match_independent_encodes(self):
         import io

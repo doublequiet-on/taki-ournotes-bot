@@ -47,6 +47,21 @@ def target_names(target):
     return (display.strip(),) if display.strip() else ()
 
 
+def _tiers(effect):
+    values = {}
+    for item in rows(effect.get('perRank')):
+        rank, value = item.get('rank'), item.get('percent')
+        if type(rank) is int and 1 <= rank <= 5:
+            values[rank] = value if rank not in values and number(value) else None
+    return tuple(values.get(rank) for rank in range(1, 6))
+
+
+def _card_fields(target):
+    color, rarity = target.get('cardType'), target.get('rarity')
+    return dict(card_attribute=color if type(color) is int and color in ACTIVITY_ATTRIBUTES else None,
+                card_rarity=rarity if type(rarity) is int and rarity > 0 else None)
+
+
 def project_details(event, artwork=lambda path: '', attribute_artwork=lambda value: ''):
     result = []
     groups = {}
@@ -81,8 +96,12 @@ def project_details(event, artwork=lambda path: '', attribute_artwork=lambda val
                      and [row.get('rank') for row in rows(effect.get('perRank'))] == [1, 2, 3, 4, 5]
                      and not color and not any(raw.get(field) for field in ('_bandId', '_characterId', '_tagId'))
                      and constraint == ('成员卡' if 'memberCard' in targets else '留影卡'))
+        simple = (len(targets) == 1 and not raw.get('_tagId') and
+                  (card_only or ('band' in targets and not color and not raw.get('_characterId'))
+                   or ('attribute' in targets and color and not raw.get('_bandId') and not raw.get('_characterId'))
+                   or ('character' in targets and not color and not raw.get('_bandId'))))
         key = (effect.get('resourceTypeConstraint'), color, json.dumps(targets, sort_keys=True, ensure_ascii=False),
-               card_only)
+               bool(simple), card_only)
         if key not in groups:
             target = next((target for target in targets.values()
                            if isinstance(target, dict) and target.get('resourceType') in (2, 3)),
@@ -92,15 +111,18 @@ def project_details(event, artwork=lambda path: '', attribute_artwork=lambda val
             role=('指定成员卡' if reference and reference[0]==2 else '指定留影卡' if reference and reference[0]==3 else
                   '指定乐队' if band_names else '指定角色' if character_names else '指定属性' if color else '其他加成')
             groups[key] = (title, [], [], picture, 'wide' if reference and reference[0]==3 else 'portrait' if reference and reference[0]==2 else 'square',
-                           reference, [], role, band_names, character_names, color)
+                           reference, [], role, band_names, character_names, color, [], _card_fields(target))
+        groups[key][11].append((kind, _tiers(effect)))
         groups[key][1].append(kind + '：' + (' · '.join(levels) if levels else '数值未获取'))
         groups[key][2].append((kind, *levels))
         values=[r['percent'] for r in rows(effect.get('perRank')) if type(r.get('rank')) is int and r['rank'] >= 0 and number(r.get('percent'))]
         if values:groups[key][6].append((kind,min(values),max(values)))
     effects = [ActivityFact(title, tuple(lines), image_url=image, table=tuple(table),image_kind=kind,reference=ref,
                             bonus_ranges=tuple(bounds),group=role,bonus_band_names=band_names,
-                            bonus_character_names=character_names,bonus_attribute=color,card_only=key[-1])
-               for key, (title, lines, table, image, kind, ref, bounds, role, band_names, character_names, color) in groups.items()]
+                            bonus_character_names=character_names, bonus_attribute=color, card_only=key[-1],
+                            bonus_constraint=key[0], bonus_tiers=tuple(tiers), simple_target=key[-2], **card)
+               for key, (title, lines, table, image, kind, ref, bounds, role, band_names, character_names, color,
+                         tiers, card) in groups.items()]
     result.append(ActivitySection('加成', tuple(effects), isinstance(event.get('effects'), list),
                                   frozenset(unresolved_filters)))
     rewards = []
@@ -141,7 +163,7 @@ def project_details(event, artwork=lambda path: '', attribute_artwork=lambda val
             name = f"#{row['resourceId']} {name}"
         pt = raw.get('_eventPoint') if row.get('sourceTable') == 'MasterEventAchievementReward' else None
         rewards.append(ActivityFact(name, (category, f'数量：{count_text(count)}', *conditions), artwork(reward.get('image')),
-                                    reward_pt=pt if type(pt) is int and pt >= 0 else None,
+                                    reward_pt=pt if type(pt) is int and pt >= 0 else None, **_card_fields(reward),
                                     reward_label='PT' if kind == 'MemberCard' and type(pt) is int and pt >= 0 else '',
                                     preview=preview,image_kind={2:'portrait',3:'wide'}.get(row.get('resourceType'),'square'),
                                     group={'MemberCard':'奖励卡牌','SupportCard':'奖励卡牌','Stamp':'活动表情','Degree':'活动称号'}.get(reward.get('kind'),'活动奖励'),

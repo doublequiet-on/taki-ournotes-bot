@@ -163,12 +163,16 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
 
 
 class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
-    async def test_completed_continue_is_idempotent_and_retains_selection(self):
+    async def send_multipart(self, commands, message=None):
+        # Song queries now return one complete image. Exercise continuation
+        # receipts with an explicit two-part result, independent of layout.
         from ournotes_bot.rendering.readable_pages import ImagePart
-        from ournotes_bot.query.continuation import QueryContext
         with patch('ournotes_bot.rendering.song_layout.render_list',
                    return_value=((ImagePart(b'first',0,1),ImagePart(b'second',1,35)),((0,1),(1,35)))):
-            initial = await self.send(['/查曲 MyGO'])
+            return await self.send(commands,message)
+
+    async def test_completed_continue_is_idempotent_and_retains_selection(self):
+        initial = await self.send_multipart(['/查曲 MyGO'])
         self.assertEqual(initial._api.post_group_message.await_count,2)
         cursor = self.store.get(self.key)
         self.assertEqual((cursor.sent,cursor.total,cursor.remaining),(2,2,()))
@@ -193,9 +197,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         # Exercise native complete-list preparation and receipts without fetching
         # real assets for the synthetic song IDs used by this fixture.
         for target, options in (
-            # Force a real pixel-budget split instead of depending on an
-            # implementation-specific preferred page height.
-            ('ournotes_bot.rendering.song_layout.MAX_IMAGE_PIXELS', {'new':1760*3600}),
+            ('ournotes_bot.application.replies.load_chart_score', {'side_effect':ChartDataError('fixture has no chart')}),
             ('ournotes_bot.application.replies.visual_asset', {'return_value':None}),
             ('ournotes_bot.sources.haneoka.game_assets.asset_bytes', {'return_value':None}),
             ('ournotes_bot.application.replies.load_chart_data', {'side_effect':ChartDataError('fixture has no chart')})):
@@ -224,7 +226,9 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         return message
 
     async def test_successful_receipt_then_followup_and_user_isolation(self):
-        await self.send(["/查曲 MyGO"])
+        initial = await self.send(["/查曲 MyGO"])
+        self.assertEqual(initial._api.post_group_message.await_count,1)
+        self.assertEqual(len(self.current_query().visible),35)
         self.assertEqual(self.current_query().page, 1)
         other = await self.send(["/问 下一页"], self.message("u2"))
         self.assertEqual(other._api.post_group_message.await_args.kwargs["content"], MISSING)
@@ -235,7 +239,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_failure_and_exception_receipts_do_not_commit(self):
         for receipt in ({}, {"code": 1}, {"id": ""}):
-            await self.send(["/查曲 MyGO"], self.message(receipt=receipt))
+            await self.send_multipart(["/查曲 MyGO"], self.message(receipt=receipt))
             cursor = self.store.get(self.key)
             if receipt.get("code"):
                 self.assertIsNone(cursor)  # Explicit rejection is safe to retry.
@@ -265,7 +269,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message._api.post_group_message.await_args.kwargs["msg_type"], 0)
 
     async def test_multiple_lists_and_same_message_chain(self):
-        await self.send(["/查曲 MyGO", "/查曲 100001"])
+        await self.send_multipart(["/查曲 MyGO", "/查曲 100001"])
         self.assertIsNone(self.current_query())
         self.assertFalse(self.store.get(self.key).remaining)
         message = await self.send(["/查曲 MyGO", "/问 下一页"])

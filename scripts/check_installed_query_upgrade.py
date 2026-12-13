@@ -41,6 +41,11 @@ def main():
                "query.activity_query", "query.character_query", "query.gacha_query", "query.info_query",
                "query.contracts.info", "domain.info_catalog", "sources.haneoka.info_catalog",
                "rendering.info_layout", "sources.errors", "sources.json_validation",
+               "rendering.night_assets", "rendering.card_board", "rendering.card_rows",
+               "rendering.event_gacha_layout", "rendering.activity_sheet", "rendering.gacha_sheet",
+               "rendering.song_art", "rendering.song_layout", "rendering.chart_layout", "rendering.character_layout",
+               "rendering.arena_layout", "rendering.arena_stage", "rendering.night_board", "rendering.night_plot",
+               "sources.haneoka.card_readings", "sources.haneoka.arena_profiles", "sources.haneoka.song_release",
                "sources.haneoka.transport", "sources.haneoka.identity", "sources.haneoka.chart_paths")
     for name in modules:
         module = importlib.import_module("ournotes_bot." + name)
@@ -126,6 +131,9 @@ def main():
     from ournotes_bot.data import Song, SongRepository
     assert font(24).getlength('完整图片')>0 and font(24,numeric=True).getlength('100')>0
     assert 'skin001.png' in MANIFEST and contracts()
+    from ournotes_bot.rendering.night_assets import ASSETS
+    assert {"member-list/media/frame-SSR.png", "support-list/media/frame-SSR.png"} <= ASSETS.keys()
+    assert all(len(bytes.fromhex(digest)) == 32 for digest in ASSETS.values())
     with tempfile.TemporaryDirectory() as folder:
         repository = SongRepository("", Path(folder) / "cache.json")
         repository.songs = [Song(1, '安装测试', ('安装测试',), '乐队', '', '', '', '', '', ())]

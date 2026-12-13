@@ -612,7 +612,7 @@ class TotalRankingOfflineTests(unittest.TestCase):
         self.assertLess(prepared.text.index('60000000'), prepared.text.index(boards[0].song.title))
 
     @patch('ournotes_bot.sources.haneoka.game_assets.asset_bytes', return_value=None)
-    def test_current_qq_renderer_scopes_each_overview_fallback(self, _game_art):
+    def test_current_qq_renderer_keeps_a_complete_overview_when_scaled(self, _game_art):
         from ournotes_bot.commands import resolve_command
         from ournotes_bot.application.replies import render_prepared
         from ournotes_bot.sources.moenotes_events import BoardSnapshot
@@ -633,16 +633,19 @@ class TotalRankingOfflineTests(unittest.TestCase):
             self.assertTrue(legacy.image)
             self.assertFalse(legacy.pages)
             self.assertEqual(legacy.text, full.text)
-            # The compact six-position tables fit even the previous budget.
-            # Constrain the canvas to one complete board to exercise pagination.
-            with patch('ournotes_bot.rendering.readable_pages.MAX_IMAGE_EDGE', 1800):
+            # A constrained canvas must still fit every board in one image.
+            with patch('ournotes_bot.rendering.night_board.MAX_IMAGE_EDGE', 1800):
                 prepared = render_prepared(result.cutoff.text, result, self.case.repo, 'zh')
-        self.assertEqual(len(prepared.pages), len(boards))
-        for page in prepared.pages:
-            self.assertTrue(page.image)
-            self.assertNotIn('60000000', page.text)
+        self.assertFalse(prepared.pages)
+        self.assertTrue(prepared.image)
+        from io import BytesIO
+        from PIL import Image
+        with Image.open(BytesIO(prepared.image)) as image:
+            self.assertLessEqual(image.height, 1800)
+        self.assertEqual(prepared.text, full.text)
+        self.assertNotIn('60000000', prepared.text)
         for board in boards:
-            self.assertEqual(sum(board.song.title in page.text for page in prepared.pages), 1)
+            self.assertIn(board.song.title, prepared.text)
 
     def test_concurrent_capture_coalesces_and_corrupt_cache_is_replaced(self):
         import sqlite3

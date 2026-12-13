@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from ..domain.regions import REGIONS, REGION_ALIASES
 from ..domain.public_queries import ArenaRequest, PublicQueryError
-from .contracts.info import InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot
+from .contracts.info import ArenaView, InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot, StageBand, StageRound
 from .info_query import answer
 from .entity_lexicon import band_aliases, band_name_variants
 from .ranking_positions import ARENA_POSITIONS, select_positions, signed
@@ -204,7 +204,11 @@ def _arena_stage_rows(request, league, now, mission_icons):
         body.append('本赛季无后续轮换' if rules else '暂无轮换资料')
     if not request.band or body:
         rows.insert(0 if not current else len(rows), InfoRow(name, tuple(body), image_url=image, icons=tuple(icons)))
-    return rows
+    def project(rule):
+        return StageRound(rule['startAt'], rule['endAt'], rule['musicType'], tuple(rule['missions']))
+
+    return rows, StageBand(league['bandId'], name, project(current) if current else None,
+                           tuple(map(project, upcoming)), bool(rules))
 
 
 def _race_times(request, season):
@@ -228,7 +232,7 @@ def _race_times(request, season):
     return candidates[0]
 
 
-def _arena_records(request, repository, season, catalog):
+def _arena_records(request, repository, season, catalog, capture):
     from .arena_history import read_arena
 
     options = {}
@@ -244,7 +248,8 @@ def _arena_records(request, repository, season, catalog):
         positions = tuple(range(request.first, request.last + 1))
     return read_arena(repository.public_queries, region=request.region, band=request.band,
                       season=season, view=request.view, positions=positions, target=request.target,
-                      store=getattr(repository, 'arena_history', None), **options)
+                      store=getattr(repository, 'arena_history', None), capture=capture,
+                      max_gap_ms=3_600_000, **options)
 
 
 def _plots(result):
@@ -386,8 +391,30 @@ def execute_arena(query, repository, *, now=None, command=None):
                                     f"结束：{stamp(season['endAt'], request.region)}", season_status))]
         live = request.mode == '榜单'
         status = 'success'
+        bands = []
+        players = {}
+        records = None
         if live:
-            records = _arena_records(request, repository, season, catalog)
+            # Only enrich foreground rows. The history store deliberately has no public profiles.
+            project = getattr(source, 'arena_players', None)
+            enrich = project and not request.numeric_only and request.view != 'seasons' and not request.period
+            saved = None
+            if enrich and hasattr(repository, 'capture_catalog'):
+                saved = repository.capture_catalog().source_snapshot
+                identity = (saved or {}).get('identities', {}).get(region.catalog, {})
+                # The season and the main catalog refresh independently. A
+                # different release cannot supply the level curve or avatar.
+                if (not snapshot.release or identity.get('releaseId') != snapshot.release
+                        or snapshot.source_id and identity.get('sourceId') != snapshot.source_id):
+                    saved = None
+
+            def capture(page, positions):
+                players.update(project(page, positions, saved, request.view in {'overview', 'lines'}))
+
+            records = _arena_records(request, repository, season, catalog, capture if enrich else None)
+            players = {row.position: players[row.position] for row in records.rows
+                       if row.position in players and row.state != 'conflict'
+                       and (records.view != 'race' or row.observed_ms == records.end_ms)}
             status = records.status
             if status == 'no_history' and not (records.rows or records.trends):
                 raise PublicQueryError(status, f'{region.label} · 第{season["seasonId"]}季 · {localized(leagues[0]["name"])} · 所选时段暂无历史。')
@@ -401,6 +428,8 @@ def execute_arena(query, repository, *, now=None, command=None):
                 'race': '前十竞速', 'seasons': '往季对比', 'near': f'T{request.target} 附近',
                 'lines': '指定档位', 'overview': '榜线速览', 'board': '榜单'}[records.view]
         else:
+            if season_status == '已结束':
+                return InfoAnswer(f'{region.label}激奏舞台第 {season["seasonId"]} 赛季已结束')
             source_snapshot = repository.capture_catalog().source_snapshot
 
             def mission_icons(rule):
@@ -408,12 +437,18 @@ def execute_arena(query, repository, *, now=None, command=None):
                 return (attribute,) + tuple(images.get('missions', {}).get(str(value), '') for value in rule['missions'])
 
             for league in leagues:
-                rows.extend(_arena_stage_rows(request, league, now, mission_icons))
+                details, band = _arena_stage_rows(request, league, now, mission_icons)
+                rows.extend(details)
+                bands.append(band)
+            if not any(b.current or b.upcoming for b in bands):
+                return InfoAnswer('暂无生效轮换' if any(b.has_rules for b in bands) else '暂无轮换资料')
             section = '概览'
 
         title = f"{region.label} · 激奏{'榜线' if live else '舞台'} · {localized(season['title'])}"
         subtitle = f"{section} · 赛季 ID {season['seasonId']} · {region.zone_label}"
         view = InfoView(title, subtitle, rows=tuple(rows), layout='facts',
+                        arena=ArenaView(request.region, season['seasonId'], season['startAt'], season['endAt'],
+                                        season_status, bool(request.band), tuple(bands), records, tuple(players.items())),
                         presentation='arena', footer=(f'Haneoka {snapshot.resource} · {snapshot.release}',))
         if live:
             view = replace(view, footer=(*view.footer, '实际名次采用来源显示名次，可能并列或跳号。'))

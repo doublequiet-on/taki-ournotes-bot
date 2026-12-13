@@ -147,6 +147,7 @@ class GachaInfo:
     slot_rule: str = ""
     special_draws: tuple[str, ...] = ()
     ticket_sale: NoticePeriod | None = None
+    ticket_reward_count: int | None = None
 
 
 CHALLENGE_EVENT = 1
@@ -189,6 +190,11 @@ class ActivityFact:
     gacha_start_at: float | None = None
     gacha_end_at: float | None = None
     reward_label: str = ''
+    card_attribute: int | None = None
+    card_rarity: int | None = None
+    bonus_constraint: int | None = None
+    bonus_tiers: tuple[tuple[str, tuple[int | float | None, ...]], ...] = ()
+    simple_target: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,6 +244,7 @@ class ActivityInfo:
     notice: NoticePeriod | None = None
     pt_cards: tuple[CardRef, ...] = ()
     exchange_cards: tuple[CardRef, ...] = ()
+    featured_cards: tuple[CardRef, ...] = ()
 
 
 @dataclass(frozen=True)

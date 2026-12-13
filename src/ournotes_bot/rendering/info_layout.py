@@ -381,16 +381,30 @@ def _draw_block(c, block, y, load, *, left=LEFT, right=RIGHT):
 
 
 @reclaim_after_render
-def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False) -> tuple[InfoPage, ...]:
+def render_info(answer: InfoAnswer, *, load=None, try_full_activity=False, load_profile=None) -> tuple[InfoPage, ...]:
     """Render captured views; loader returns owned images and no source is imported."""
     if not answer.views:
         return ()
+    if answer.catalog_only:
+        return ()
+    if answer.status == 'success' and len(answer.views) == 1:
+        view = answer.views[0]
+        if view.characters:
+            from .character_layout import render_character
+            commands = tuple(row.command for row in view.rows if row.command)
+            return (InfoPage(answer.text, render_character(view, load), commands),)
+        if view.activity_sheet or view.gacha_sheet:
+            from .event_gacha_layout import render_sheet
+            return (InfoPage(answer.text, render_sheet(view, load)),)
     if answer.status != "success":
         view = answer.views[0]
         if view.presentation != 'arena' or not (
                 answer.status in {'partial', 'no_history'} or
                 answer.status == 'data_unavailable' and any(row.plot for row in view.rows)):
             return ()
+    if len(answer.views) == 1 and answer.views[0].arena is not None:
+        from .arena_layout import render_arena
+        return (InfoPage(answer.text, render_arena(answer.views[0], load, load_profile)),)
     assets = {}
 
     def artwork(url, size):

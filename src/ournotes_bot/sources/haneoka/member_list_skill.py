@@ -96,6 +96,24 @@ def _condition_group(refs, group):
     return tuple(conditions)
 
 
+def lottery_chance(rows, refs):
+    """Return one displayable chance only if every LUCK row agrees."""
+    try:
+        chances = []
+        for row in rows:
+            group = _condition_group(refs, row["conditionGroup"])
+            values = [v for kind, positive, v, targets in group
+                      if kind == 4011 and positive and not targets]
+            if len(values) != 1 or len(values[0]) != 1:
+                return None
+            chances.append(values[0][0])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if len(set(chances)) == 1 and 0 <= chances[0] <= 100:
+        return chances[0]
+    return None
+
+
 def _cumulative(refs, ident, kind):
     raw = refs["cumulativeConditions"][ident]["raw"]
     if (set(raw) != {"_id", "_skillCumulativeConditionType", "_conditionValues",

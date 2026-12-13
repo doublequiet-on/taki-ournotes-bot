@@ -12,7 +12,7 @@ from itertools import groupby
 
 from ..data import normalize
 from ..domain.info_catalog import CardRef
-from .contracts.info import InfoAnswer, InfoRow, InfoView
+from .contracts.info import CardFace, GachaSheet, InfoAnswer, InfoRow, InfoView
 from .info_query import (answer, available, card_rows, footer, named_matches, list_view,
                          moment, period, schedule, state, text_value, unavailable)
 
@@ -71,13 +71,11 @@ def _pool_flags(record):
     return tuple(flags)
 
 
-def _related_activities(record, catalog):
+def _related_events(record, catalog):
     if not available(catalog, 'activities'):
         return ()
     needle = str(record.id)
-    return tuple(InfoRow(f'关联活动 · {event.title}', (f'活动 ID {event.id}', *period(event)),
-                         image_url=event.image_url, image_kind='wide', command=f'/查活动 {event.id}', kind='links')
-                 for event in catalog.activities
+    return tuple(event for event in catalog.activities
                  if any(fact.gacha_id == needle for section in event.details if section.name == '卡池'
                         for fact in section.facts))
 
@@ -270,9 +268,23 @@ def _detail(record, catalog, now, notes, visual_notes):
     description = text_value(record.description)
     if description:
         rows.append(InfoRow('卡池说明', (description,)))
-    rows.extend(_related_activities(record, catalog))
+    events = _related_events(record, catalog)
+    rows.extend(InfoRow(f'关联活动 · {event.title}', (f'活动 ID {event.id}', *period(event)),
+                        image_url=event.image_url, image_kind='wide', command=f'/查活动 {event.id}', kind='links')
+                for event in events)
+    refs = set(record.pickup_cards)
+    if show_all:
+        refs.update(prize.card for prize in record.prizes)
+    refs.update(CardRef(p.reward_type, p.reward_id) for p in record.offers if p.reward_type in (2, 3))
+    faces = tuple(CardFace(kind, c.id, c.title, c.thumbnail_url, c.rarity, getattr(c, 'card_type', None))
+                  for kind, collection in ((2, catalog.cards), (3, catalog.support_cards))
+                  for c in collection if CardRef(kind, c.id) in refs)
+    tickets = tuple(g for g in catalog.gachas if g.category == 'ticket' and any(
+        p.currency_type == 1 and g.ticket_id == p.reward_id and p.ticket_pool_id in (None, g.id)
+        for p in record.offers))
+    sheet = GachaSheet((record,), '', catalog.cache_state == 'stale', faces, events, tickets, show_all)
     return answer((InfoView(record.title, '日服 · 卡池详情', record.image_url, tuple(rows),
-                            notes, 'detail', presentation='gacha', visual_footer=visual_notes),))
+                            notes, 'detail', presentation='gacha', visual_footer=visual_notes, gacha_sheet=sheet),))
 
 
 def _list_row(record, now):
@@ -367,5 +379,10 @@ def execute_gacha(query, repository, *, now=None):
         subtitle += f' · {CATEGORY_NAMES[category]}'
     if id_filter and is_range:
         subtitle += f' · ID {low}到{high}'
-    return answer((list_view(f'日服 · {TITLES[mode]}', rows, subtitle=subtitle, notes=notes,
-                             presentation='gacha', visual_footer=visual_notes),))
+    view = list_view(f'日服 · {TITLES[mode]}', rows, subtitle=subtitle, notes=notes,
+                     presentation='gacha', visual_footer=visual_notes)
+    heading = {'list': '卡池', 'recent': '最近卡池'}.get(mode, TITLES[mode])
+    if mode == 'recent' and state(records[0], now) == '已结束':
+        heading = '最近结束'
+    sheet = GachaSheet(records, heading, catalog.cache_state == 'stale')
+    return answer((replace(view, gacha_sheet=sheet),))

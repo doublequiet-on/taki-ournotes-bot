@@ -69,6 +69,12 @@ class ReplyPipelineTests(unittest.TestCase):
                 reply = _prepare_reply(command, self.repo, self.parser)
                 read.assert_called_once_with(self.repo.songs[0], expert)
                 self.assertEqual(draw.call_count, int(source_error is None))
+                if source_error:
+                    self.assertEqual(reply.text, "暂无资料")
+                    self.assertIsNone(reply.image)
+                    self.assertTrue(reply.context.query.chart_mirror)
+                    self.assertEqual(reply.context.query.chart_coverage, (5, 6.5, 8, 5, 5))
+                    continue
                 self.assertIsNone(reply.image)
                 self.assertIn("迷星叫 · ID 100001", reply.text)
                 self.assertIn("EXPERT Lv.25 · 768 Notes", reply.text)

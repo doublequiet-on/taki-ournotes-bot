@@ -119,7 +119,7 @@ def _merge(pages, seasons, positions, race):
     return {sid: dict(sorted(timeline.items())) for sid, timeline in timelines.items()}
 
 
-def _collect(source, region, band, seasons, positions, history, view, start_ms, end_ms, duration_ms, store):
+def _collect(source, region, band, seasons, positions, history, view, start_ms, end_ms, duration_ms, store, capture):
     race = view == "race"
     current = seasons[0]["seasonId"]
     catalog = {str(s["seasonId"]): s for s in seasons}
@@ -141,6 +141,8 @@ def _collect(source, region, band, seasons, positions, history, view, start_ms, 
             except PublicQueryError as exc:
                 errors.append((first, exc.status))
                 continue
+            if capture and (not race or issue is None):
+                capture(snapshot, positions)
             for p in positions:
                 if _page(p) == first and (p in slots or not race):
                     live[p] = slots.get(p, ArenaSlot(ArenaRow(p, observed_ms=stamp, state="absent"), None))
@@ -321,7 +323,7 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
 
 def read_arena(source, *, region, band, season, view="overview", positions=(), target=None,
                seasons=(), history: Iterable[PublicSnapshot] = (), duration_ms=_HOUR,
-               start_ms=None, end_ms=None, max_gap_ms=None, store=None) -> ArenaResult:
+               start_ms=None, end_ms=None, max_gap_ms=None, store=None, capture=None) -> ArenaResult:
     selected = _selection(view, positions, target)
     explicit = start_ms is not None or end_ms is not None
     if (region not in ("jp", "tw", "kr", "en") or type(band) is not int
@@ -339,7 +341,7 @@ def read_arena(source, *, region, band, season, view="overview", positions=(), t
                     and s["endAt"] < season["startAt"] and any(l["bandId"] == band for l in s["leagues"])}
         scoped += tuple(sorted(previous.values(), key=lambda s: s["startAt"], reverse=True)[:2])
     live, timelines, errors = _collect(source, region, band, scoped, selected, history, view,
-                                       start_ms, end_ms, duration_ms, store)
+                                       start_ms, end_ms, duration_ms, store, capture)
     timeline = timelines[sid]
     result = ArenaResult(view, region, band, sid, "success", target=target, errors=errors)
     if errors and not live:

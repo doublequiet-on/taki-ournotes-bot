@@ -901,7 +901,7 @@ def handle_command(content: str, repository: SongRepository,
     selection = resolved if resolved is not None else resolve_command(content, repository)
     parsed = selection.parsed if selection else None
     if selection and selection.info is not None:
-        return selection.info.text
+        return selection.info.public_text
     if selection and selection.activity is not None:
         return selection.activity.text
     if selection and selection.status in {"ambiguous", "invalid_arguments"} and selection.hint:

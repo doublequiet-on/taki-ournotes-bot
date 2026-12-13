@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from copy import deepcopy
 from functools import partial
@@ -19,6 +20,7 @@ import sys
 import threading
 import time
 import uuid
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from dataclasses import dataclass, fields, is_dataclass
@@ -90,7 +92,54 @@ def persistent_snapshot(saved):
     if not banners:
         return saved
     # Callers serialize or compare this projection while holding the owner lock.
-    return {**saved, "documents": {**documents, "jp": {**jp, "events": {**events, **banners}}}}
+    # Old readers require a blank image. Store only already approved JP banners,
+    # alongside the same publication so a restart can still render the directory.
+    art = {"identity": saved["identities"]["jp"], "entries": {k: events[k]["image"] for k in banners}}
+    projected = {**jp, "events": {**events, **banners}, "event-banners": art}
+    return {**saved, "documents": {**documents, "jp": projected}}
+
+
+_PACKED_GACHA_LIMIT = 1_000_000
+
+
+def _cache_body(saved):
+    """Keep the legacy document readable when optional details push it over 24 MB."""
+    snapshot = persistent_snapshot(saved)
+    body = encoded(snapshot)
+    documents = snapshot["documents"]
+    jp = documents["jp"]
+    data = jp.get("gacha-details")
+    if (len(body) + ENVELOPE_BYTES <= MAX_BYTES or not isinstance(data, dict)
+            or not data.get("pools") or data.get("identity") != saved["identities"]["jp"]):
+        return body
+    payload = encoded(data)
+    if len(payload) > _PACKED_GACHA_LIMIT:
+        return body
+    packed = base64.b64encode(zlib.compress(payload)).decode("ascii")
+    compressed = {**jp, "gacha-details": {}, "gacha-details-zlib": packed}
+    return encoded({**snapshot, "documents": {**documents, "jp": compressed}})
+
+
+def _restore_gacha(saved):
+    """Expand only after the on-disk size and envelope checksum have been verified."""
+    jp = saved["documents"]["jp"]
+    if "gacha-details-zlib" not in jp:
+        return
+    packed = jp.pop("gacha-details-zlib")
+    if (jp.get("gacha-details") != {} or not isinstance(packed, str)
+            or len(packed) > 2 * _PACKED_GACHA_LIMIT):
+        raise ValueError("invalid packed gacha cache")
+    stream = zlib.decompressobj()
+    try:
+        data = stream.decompress(base64.b64decode(packed, validate=True), _PACKED_GACHA_LIMIT + 1)
+    except zlib.error as exc:
+        raise ValueError("invalid packed gacha data") from exc
+    if len(data) > _PACKED_GACHA_LIMIT or not stream.eof or stream.unused_data:
+        raise ValueError("invalid packed gacha size")
+    details = decode_json(data)
+    if not isinstance(details, dict) or details.get("identity") != saved["identities"]["jp"]:
+        raise ValueError("packed gacha identity mismatch")
+    jp["gacha-details"] = details
 
 
 class CatalogRecords(tuple):
@@ -261,8 +310,9 @@ def validate(saved, now, *, stale=False):
                 if k != str(integer(row[key], 1)):
                     raise ValueError("Catalog row identity mismatch")
     stamp = datetime.fromtimestamp(fetched, timezone.utc).isoformat()
-    records = CatalogRecords(convert(saved["documents"], saved["identities"]["jp"], stamp, stale=stale))
     info = convert_info(saved["documents"], saved["identities"]["jp"], stamp, saved["identities"]["intl"])
+    records = CatalogRecords(convert(saved["documents"], saved["identities"]["jp"], stamp,
+                                     stale=stale, activities=info.activities))
     return CatalogResult(records, {"source": SOURCE, "data_source": "haneoka", "data_version": saved["identities"]["jp"]["releaseId"],
                      "text_version": saved["identities"]["intl"]["releaseId"], "cached_at": stamp,
                      "song_count": len(records[0]), "card_count": len(records[1]), "support_card_count": len(records[2]),
@@ -488,6 +538,7 @@ class CatalogRepository:
         saved = envelope["snapshot"]
         if hashlib.sha256(encoded(saved)).hexdigest() != envelope["sha256"]:
             raise ValueError("Catalog cache checksum mismatch")
+        _restore_gacha(saved)
         return saved
 
     def _read(self):
@@ -537,7 +588,7 @@ class CatalogRepository:
         return None
 
     def _write(self, saved):
-        body = encoded(persistent_snapshot(saved))
+        body = _cache_body(saved)
         checksum = hashlib.sha256(body).hexdigest().encode("ascii")
         prefix = b'{"sha256":"' + checksum + b'","snapshot":'
         if len(prefix) + len(body) + 1 > MAX_BYTES:
@@ -921,7 +972,7 @@ class CatalogRepository:
                 candidate["change_summary"] = added_since(self.saved, candidate)
                 jp = candidate["documents"]["jp"]
                 if ("gacha-details" in jp
-                        and len(encoded(persistent_snapshot(candidate))) + ENVELOPE_BYTES > MAX_BYTES):
+                        and len(_cache_body(candidate)) + ENVELOPE_BYTES > MAX_BYTES):
                     for doc in candidate["documents"].values():
                         doc.pop("event-shops", None)
                     jp["gacha-details"] = {}

@@ -172,6 +172,7 @@ def _event_details(server, document, identity, row, start, end, *, jp_notices=No
     recruitments, ready = _sequence(row, 'recruitments')
     complete = ready
     confirmed = []
+    featured = set()
     for link in recruitments:
         pool = document.get('gacha', {}).get(str(link.get('id')))
         if pool and any(field in link and link[field] != pool.get(field)
@@ -179,10 +180,20 @@ def _event_details(server, document, identity, row, start, end, *, jp_notices=No
             complete = False
             continue
         confirmed.append(link)
+        if pool and link.get('relation') == 'event-bonus-pickup' and str(pool.get('id')) == str(link.get('id')):
+            evidence = link.get('evidence')
+            shown = pool.get('featured')
+            if (isinstance(evidence, list) and isinstance(shown, list) and 0 < len(evidence) <= 20000
+                    and all(isinstance(item, dict) and type(item.get('resourceId')) is int
+                            and 0 < item['resourceId'] <= 2**53 - 1 for item in evidence)
+                    and _card_refs(evidence) == _card_refs(shown)):
+                featured.update(_card_refs(shown))
     if ready:
         row = {**row, 'recruitments': confirmed}
     sections = project_details(row, lambda path: _image(path, release),
                                lambda value: attribute_url(document.get('ui-marks', {}), value, release, server))
+    featured.intersection_update(CardRef(*f.reference) for section in sections if section.name == '加成'
+                                 for f in section.facts if f.reference)
     recruitment = next(group for group in sections if group.name == '卡池')
     linked = []
     for fact in recruitment.facts:
@@ -224,12 +235,13 @@ def _event_details(server, document, identity, row, start, end, *, jp_notices=No
             name = _text(card, {}, 'prefix', False)['zh'] or f'留影卡 #{ref.id}'
             art = _image(card.get('images', {}).get('thumbnail'), release)
             extras.append(ActivityFact(name, image_url=art, image_kind='wide', preview=True, group='奖励卡牌',
-                                       reference=(3, ref.id), reward_label='兑换'))
+                                       reference=(3, ref.id), reward_label='兑换',
+                                       card_attribute=card.get('cardType'), card_rarity=card.get('rarity')))
         sections = tuple(replace(s, facts=(*s.facts, *extras)) if s.name == '奖励' else s for s in sections)
     return dict(details=sections, notice=notice, event_type_id=event_type, ranking_modes=activity_ranking_modes(row),
                 trial_songs=tracks if event_type == TRIAL_EVENT else (),
                 challenge_songs=tracks if event_type == CHALLENGE_EVENT else (),
-                pt_cards=pt, exchange_cards=exchange)
+                pt_cards=pt, exchange_cards=exchange, featured_cards=tuple(sorted(featured)))
 
 
 def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
@@ -283,6 +295,9 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
             {field: _text(row, peer, field, matched) for field in text_fields}, born,
             non_playable=flags.get(ident), **common))
 
+    banners = jp.get('event-banners')
+    cached_art = (banners['entries'] if isinstance(banners, dict) and banners.get('identity') == identity_jp
+                  and isinstance(banners.get('entries'), dict) else {})
     for resource, label in (("gacha", "gachas"), ("events", "activities")):
         if resource == "events":
             gachas = with_gacha_details(gachas, jp, identity_jp, _time, lambda path: _image(path, release))
@@ -302,8 +317,14 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
             start_at, end_at = _time(row.get("startAt")), _time(row.get("endAt"))
             if start_at is not None and end_at is not None and start_at >= end_at:
                 raise ValueError("invalid information catalog time interval")
+            image = row.get('image')
+            if not image and resource == 'events':
+                path = cached_art.get(key)
+                if isinstance(path, str) and re.fullmatch(
+                        rf'/assets/jp/Assets/AddressableResources/Image/Event/0*{key}/Banner/[A-Za-z0-9_-]+\.(?:png|webp)', path):
+                    image = path
             base = dict(id=ident, title=names["zh"] or f"{ident}", names=names,
-                        image_url=_image(row.get("image"), release), start_at=start_at,
+                        image_url=_image(image, release), start_at=start_at,
                         end_at=end_at, description=_text(row, peer, "description", matched), **common)
             relations = set()
             if resource == "gacha":

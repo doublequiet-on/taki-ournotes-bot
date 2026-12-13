@@ -2,11 +2,12 @@
 # Input: Validated official Arena pages from the current foreground query.
 # Output: Scope-bound observations for requested seasons and windows.
 # Pos: Sources / optional local Arena history, separate from event databases.
-# Effects: Lazy SQLite transactions only when explicitly enabled.
+# Effects: Foreground observations and local expiry only when explicitly enabled.
 from contextlib import closing
 import hashlib
 import hmac
 import json
+import logging
 from pathlib import Path
 import secrets
 import shutil
@@ -45,6 +46,30 @@ def _open(db):
     if not row or not isinstance(row[0], bytes) or len(row[0]) != 32:
         raise PublicQueryError("storage_error", "激奏历史库缺少本地标识。")
     return row[0]
+
+
+def _prune(db, cutoff_ms):
+    db.execute("PRAGMA secure_delete=ON")
+    db.execute("UPDATE observations SET players=NULL WHERE players IS NOT NULL AND received<=?",
+               (cutoff_ms,))
+
+
+def expire_arena_players(path, now):
+    """Prune an existing store even if users stop looking up the leaderboard."""
+    try:
+        if not path.is_file() or path.is_symlink():
+            return
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True, timeout=0.15)) as db, db:
+            if (db.execute("PRAGMA application_id").fetchone()[0] != _APP
+                    or db.execute("PRAGMA user_version").fetchone()[0] != 1):
+                raise ValueError("arena_history_version")
+            # Leave room for the next minute of local maintenance.
+            cutoff = int(now * 1000) - _IDENTITY_MS + 120_000
+            if db.execute("SELECT 1 FROM observations WHERE players IS NOT NULL AND received<=? LIMIT 1",
+                          (cutoff,)).fetchone():
+                _prune(db, cutoff)
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        logging.getLogger(__name__).warning("Arena player expiry failed type=%s", type(exc).__name__)
 
 
 def _record(db, board, key, page, now):
@@ -128,8 +153,7 @@ class ArenaHistory:
                 db.execute("BEGIN IMMEDIATE")
                 secret = _open(db)
                 now = int(self._clock() * 1000)
-                db.execute("UPDATE observations SET players=NULL WHERE players IS NOT NULL AND received<=?",
-                           (now - _IDENTITY_MS,))
+                _prune(db, now - _IDENTITY_MS)
                 result = []
                 for season in seasons:
                     sid = season["seasonId"]

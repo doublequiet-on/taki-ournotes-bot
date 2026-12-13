@@ -12,9 +12,10 @@ from dataclasses import replace
 
 from ..data import normalize
 from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
+from ..domain.regions import REGIONS
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
-from .contracts.info import CalendarTime, InfoAnswer, InfoRow, InfoSchedule, InfoView
-from .event_cutoff_query import SERVER_ALIASES
+from .contracts.info import ActivitySheet, CalendarTime, InfoAnswer, InfoRow, InfoSchedule, InfoView
+from .event_cutoff_query import SERVER_ALIASES, event_status
 from .gacha_query import CATEGORY_NAMES
 from .info_query import (answer, available, card_rows, footer, named_matches,
                          list_view, moment, period, schedule, state, text_value, unavailable)
@@ -575,7 +576,8 @@ def _static(query, repository, now):
                                         total_command=_record_total_command(record, repository, now)))
         view = InfoView(record.title, '日服 · 活动详情', record.image_url or record.detail_image_url,
                         rows, notes, 'activity-summary', presentation='activity',
-                        visual_footer=footer(catalog, diagnostics=False), hero_logo_url=record.logo_url)
+                        visual_footer=footer(catalog, diagnostics=False), hero_logo_url=record.logo_url,
+                        activity_sheet=ActivitySheet((record,), '日服', 9, catalog.cache_state == 'stale'))
         return _activity_answer(view, record, 'jp')
     rows = (InfoRow(r.title, (f'活动 ID {r.id}', *period(r), f'资料状态：{state(r, now)}'),
                     r.image_url, f'/查活动 {r.id}',
@@ -589,8 +591,10 @@ def _static(query, repository, now):
     visual_notes = footer(catalog, diagnostics=False)
     if coverage:
         subtitle += '\n' + coverage
-    return answer((list_view(title, rows, subtitle=subtitle, notes=notes,
-                            presentation='activity', visual_footer=visual_notes),))
+    view = list_view(title, rows, subtitle=subtitle, notes=notes,
+                     presentation='activity', visual_footer=visual_notes)
+    sheet = ActivitySheet(records, '日服', 9, catalog.cache_state == 'stale')
+    return answer((replace(view, activity_sheet=sheet),))
 
 
 def _jp_gacha_ids(catalog):
@@ -608,9 +612,12 @@ def _current(server, repository, now):
         return InfoAnswer({'not_found': '当前没有可用活动资料。', 'pending': '活动资料尚未就绪，请稍后重试。',
                            'rate_limited': '来源限流，请稍后重试。'}.get(exc.code, '活动资料暂不可用，请稍后重试。'),
                           exc.code if exc.code in {'not_found', 'pending', 'rate_limited'} else 'data_unavailable')
-    label = {'nowOn': '进行中', 'ended': '已结束', 'upcoming': '尚未开始', 'finished': '已结束'}.get(event.status, event.status)
+    label = {'ended': '已结束', 'upcoming': '尚未开始', 'finished': '已结束'}.get(event.status, event_status(event))
+    if event.stale or label in {'状态未知', '本地历史观测'}:
+        label = ''
+    status_line = (f'来源状态：{label}',) if label else ()
     rows = [InfoRow(f'{event.title}（活动 ID {event.event_id}）',
-                    (f'来源状态：{label}', f'开始：{display_time(event.start_ms, server)}',
+                    (*status_line, f'开始：{display_time(event.start_ms, server)}',
                      f'结束：{display_time(event.end_ms, server)}', f'时间按{zone_label(server)}显示。'),
                     kind='schedule',schedule=InfoSchedule(f'活动 ID {event.event_id}',label,
                         display_time(event.start_ms,server),display_time(event.end_ms,server),zone_label(server), stale=event.stale))]
@@ -648,12 +655,10 @@ def _current(server, repository, now):
                 if match.notice:
                     start = display_time(round(match.notice.start_at * 1000), server)
                     end = display_time(round(match.notice.end_at * 1000), server)
-                    label = state(match, now)
-                    if label == '时间窗内':
-                        label = '进行中'
-                    rows[0] = replace(rows[0], body=(f'活动状态：{label}', f'开始：{start}', f'结束：{end}',
+                    # A corrected announcement window does not supply a live status.
+                    rows[0] = replace(rows[0], body=(*status_line, f'开始：{start}', f'结束：{end}',
                                                     f'时间按{zone_label(server)}显示。'),
-                                      schedule=replace(rows[0].schedule, status=label, start=start, end=end))
+                                      schedule=replace(rows[0].schedule, start=start, end=end))
                 if catalog.cache_state == 'fresh':
                     rows[0] = replace(rows[0], schedule=replace(rows[0].schedule, end_reminder=_end_reminder(match)))
                 hero = match.image_url or event.banner
@@ -684,9 +689,13 @@ def _current(server, repository, now):
             rows.append(InfoRow('挑战歌曲总榜', command=total_command))
     notes.append('资料来源：' + ('Haneoka Game Records' if event.source == 'haneoka' else event.source))
     visual_notes.append(notes[-1])
-    view = InfoView(event.title, subtitle=f'{SERVERS[server][0]} · 实时活动（当前／最近）', hero_url=hero,
+    region = REGIONS[server].label
+    sheet = ActivitySheet((match,) if match else (), region, SERVERS[server][1],
+                          event.stale or bool(match and catalog.cache_state == 'stale'),
+                          has_status=bool(label))
+    view = InfoView(event.title, subtitle=f'{region} · 实时活动（当前／最近）', hero_url=hero,
                     rows=tuple(rows), footer=tuple(notes), layout='activity-summary', presentation='activity',
-                    visual_footer=tuple(visual_notes))
+                    visual_footer=tuple(visual_notes), activity_sheet=sheet)
     return _activity_answer(view, match, server)
 
 

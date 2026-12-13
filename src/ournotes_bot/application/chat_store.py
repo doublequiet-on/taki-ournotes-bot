@@ -71,6 +71,13 @@ class ChatStore:
                     CREATE INDEX IF NOT EXISTS memory_recent ON memory_messages(scope,timestamp_ms);
                     CREATE TABLE IF NOT EXISTS memory_literal_markers (
                         scope TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(scope,message_id));
+                    -- A rolled-back writer also deletes messages, but does
+                    -- not know about the newer literal-source markers.
+                    CREATE TRIGGER IF NOT EXISTS memory_literal_cleanup
+                    AFTER DELETE ON memory_messages BEGIN
+                        DELETE FROM memory_literal_markers
+                        WHERE scope=OLD.scope AND message_id=OLD.message_id;
+                    END;
                     CREATE TABLE IF NOT EXISTS memory_media_sources (
                         scope TEXT NOT NULL,message_id TEXT NOT NULL,speaker_id TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,
                         PRIMARY KEY(scope,message_id));
@@ -354,7 +361,6 @@ class ChatStore:
         for mid in removed:
             self.db.execute('DELETE FROM chat_projection_history WHERE scope=? AND message_id=?',(scope,mid))
             self.db.execute('DELETE FROM memory_fts WHERE scope=? AND item_id=? AND kind=\'message\'',(scope,mid))
-            self.db.execute('DELETE FROM memory_literal_markers WHERE scope=? AND message_id=?',(scope,mid))
             self.db.execute('DELETE FROM memory_messages WHERE scope=? AND message_id=?',(scope,mid))
             self.db.execute('DELETE FROM memory_media_sources WHERE scope=? AND message_id=?',(scope,mid))
             self.db.execute('DELETE FROM memory_dependencies WHERE scope=? AND (message_id=? OR source_message_id=?)',(scope,mid,mid))

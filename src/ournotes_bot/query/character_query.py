@@ -67,7 +67,7 @@ def _band_members(people, query):
     return tuple(p for p in people if any(needle in name for name in _band_names(p)))
 
 
-def _directory(people, catalog, *, candidate=False, notes=()):
+def _directory(people, catalog, *, candidate=False, compact=False, notes=()):
     people = tuple(sorted(people, key=lambda p: (p.band_id if p.band_id is not None else 999, p.order, p.id)))
     bands = {p.band for p in people}
     title = '角色候选' if candidate else '角色目录'
@@ -78,7 +78,8 @@ def _directory(people, catalog, *, candidate=False, notes=()):
                     group='' if candidate else p.band,
                     image_kind='square' if p.face_url else 'portrait') for p in people)
     return answer((InfoView(title, f'按乐队排列 · 共 {len(people)} 位', rows=tuple(rows), footer=(*footer(catalog), *notes),
-                            layout='list' if candidate else 'directory',presentation='character'),))
+                            layout='list' if candidate or compact else 'directory',
+                            presentation='character', characters=people, visual_footer=notes),))
 
 
 def _card_count(records, ident):
@@ -109,7 +110,7 @@ def _detail(person, catalog, people):
                  InfoRow('留影卡', (_card_count(catalog.support_cards, person.id), '含多人留影卡；每张卡只计一次。'),
                           command=f'/查留影卡 角色ID={person.id}',kind='links')))
     return answer((InfoView(display, f'日服 · {person.band}', person.image_url or person.face_url,
-                            tuple(rows), footer(catalog), 'character',presentation='character'),))
+                            tuple(rows), footer(catalog), 'character', presentation='character', characters=(person,)),))
 
 
 def _character_target(person, target):
@@ -205,7 +206,7 @@ def _filter_directory(query, people, catalog):
             found.append(person)
     notes = ('部分角色的乐队担当未确认，结果仅含已确认的角色。',) if missing else ()
     if found:
-        return _directory(found, catalog, notes=notes)
+        return _directory(found, catalog, compact=True, notes=notes)
     return _no_results(catalog, '没有找到已确认符合该担当的角色。', notes=notes)
 
 

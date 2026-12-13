@@ -1,4 +1,4 @@
-"""Page-bounded parallel artwork preparation retains only repeated art across pages."""
+"""A whole song list shares artwork within a render and releases it on completion."""
 import unittest
 import threading
 from unittest.mock import patch
@@ -55,16 +55,16 @@ class SongAssetReuseTests(unittest.TestCase):
         for image in owned:
             with self.assertRaises(ValueError):image.getpixel((0,0))
 
-    def test_unique_art_released_before_next_page_fetch(self):
+    def test_one_complete_list_even_when_columns_reflow(self):
         owned=[]
         def load(url,size):
-            if url in ('third','fourth'):
-                for image in owned[:2]:
-                    with self.assertRaises(ValueError):image.getpixel((0,0))
             image=Image.new('RGBA',size);owned.append(image);return image
         with patch.object(song_layout,'MAX_IMAGE_PIXELS',1760*500):
             _,ranges=song_layout.render_list(self.songs(['first','second','third','fourth']),'查询',load=load)
-        self.assertEqual(ranges,((0,2),(2,4)))
+        self.assertEqual(ranges,((0,4),))
+        self.assertEqual(len(owned),4)
+        for image in owned:
+            with self.assertRaises(ValueError):image.getpixel((0,0))
 
     def test_byte_budget_retries_reuse_and_release_owned_art(self):
         owned=[]
@@ -81,4 +81,4 @@ class SongAssetReuseTests(unittest.TestCase):
         calls=[]
         def load(url,size):calls.append((url,size));return None
         song_layout.render_list(self.songs(['missing']*17),'查询',load=load)
-        self.assertEqual(calls,[('missing',(128,128))])
+        self.assertEqual(calls,[('missing',(184,184))])

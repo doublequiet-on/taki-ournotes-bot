@@ -6,6 +6,18 @@
 from dataclasses import dataclass, field
 
 
+@dataclass(frozen=True, repr=False)
+class ArenaPlayer:
+    """Same-row public display data only. Never stored in ArenaHistory."""
+    profile_id: str | None
+    level: int | None
+    power: int | None
+    avatar: str
+    rarity: int | None
+    attribute: str
+    thumbnails: tuple[str, ...]
+
+
 @dataclass(frozen=True)
 class ArenaRow:
     position: int

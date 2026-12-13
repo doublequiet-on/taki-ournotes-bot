@@ -286,8 +286,11 @@ class SongTraitsTests(unittest.TestCase):
             self.assertIsNone(suggestion.context)
             exact = prepare_reply('/查曲 迷星叫', self.repo, parser)
             self.assertEqual(exact.business_status, 'success')
-            self.assertTrue(exact.image)
-            self.assertIn('迷星叫 · ID 100001', exact.text)
+            # Exact title resolution succeeds even when this offline fixture
+            # deliberately withholds the score and jacket.
+            self.assertEqual(resolve_command('/查曲 迷星叫', self.repo).songs, (base,))
+            self.assertIsNone(exact.image)
+            self.assertEqual(exact.text, '暂无资料')
             for term in ('迷星', '迷 叫', 'まよいうた'):
                 self.assertEqual(prepare_reply('/查曲 ' + term, self.repo, parser).business_status, 'success')
             for term in ('咬', '星咬', '星迷叫', '迷星A'):

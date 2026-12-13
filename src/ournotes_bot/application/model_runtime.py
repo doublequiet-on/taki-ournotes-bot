@@ -406,8 +406,8 @@ class ModelRuntime:
         history=getattr(context,'history',()) or (('assistant',page.text[:6000]),)
         return history,tuple(getattr(context,'evidence',()))
 
-    async def current_repository(self):
-        return await QueryRuntime(self.backend).current_repository()
+    async def current_repository(self, work=None):
+        return await QueryRuntime(self.backend).current_repository(work)
 
     async def followup(self,work,context,operation):
         return await QueryRuntime(self.backend).followup(work,context,operation,
@@ -434,7 +434,7 @@ class ModelRuntime:
                     or re.match(r'^[/／]?查(?:\s|$)',content.strip())
                     or getattr(self.backend.settings,'chat_engine','legacy')=='agent' and replies.is_ai_request(content)):
                 # Revalidate current business data before parsing entities/executing.
-                repository=await self.current_repository()
+                repository=await self.current_repository(work)
                 outcome=await self.backend.gate.run(self.backend.parser.prepare_native_local,content,repository)
                 if isinstance(outcome,replies.PreparedReply): return outcome
                 if not isinstance(outcome,DeferredModel):

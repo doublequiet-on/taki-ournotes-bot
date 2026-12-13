@@ -24,7 +24,7 @@ from ..commands import split_commands, locale_for
 from ..domain.regions import (CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, REGION_USAGE,
                               Region, effective_region, preference_argument)
 from ..config import QQ_PASSIVE_REPLY_LIMIT
-from ..sources.arena_store import ArenaHistory
+from ..sources.arena_store import ArenaHistory, expire_arena_players
 from ..domain.query_images import GROUP_IMAGE_BOX, MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
 from ..i18n import tr
 from ..query.continuation import ContextKey, ContextStore, MISSING, parse_operation
@@ -59,6 +59,7 @@ class Work:
     ended: asyncio.Event = field(default_factory=asyncio.Event)
     prepared: tuple = ()
     catalog_version: tuple | None = None
+    bind_current_catalog: bool = False
     candidate: object = None
     active: bool = True
     lock: object = None
@@ -519,8 +520,8 @@ class Backend:
             return self.repository
         return self.repository.for_query_access(CURRENT_POLICY.get().haneoka_unpublished)
 
-    def catalog_version(self):
-        catalog = self.query_repository().capture_catalog()
+    def catalog_version(self, repository=None):
+        catalog = (self.query_repository() if repository is None else repository).capture_catalog()
         version = catalog.records_version
         if version is None:
             records = (catalog.songs, catalog.cards, catalog.support_cards, catalog.characters,
@@ -659,6 +660,10 @@ class Backend:
                     return
             if work.request.catalog_grant is not None:
                 work.catalog_version = self.catalog_version()
+                # Only a fresh standalone local lookup may select a newly verified
+                # view. Mixed commands and continuations already share a snapshot.
+                work.bind_current_catalog = (work.anchor is None and work.operation is None
+                                             and len(commands) == 1 and replies.is_ai_request(commands[0]))
                 if work.anchor is not None:
                     snapshot = self.conversations.snapshots.get(work.anchor.snapshot_id)
                     if snapshot is None or snapshot.catalog_version != work.catalog_version:
@@ -1458,6 +1463,8 @@ def create_app(backend, token, initialize=None, *, assert_recovery_current=None)
         async def flush_observation():
             ticks=0
             while True:
+                if ticks % 60 == 0 and backend.arena_history_path is not None:
+                    await finish_thread(expire_arena_players, backend.arena_history_path, backend.clock())
                 await asyncio.sleep(1)
                 await finish_thread(backend.operations.flush_notices)
                 ticks+=1
