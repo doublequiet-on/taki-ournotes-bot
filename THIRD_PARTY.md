@@ -53,10 +53,11 @@ Lv.5：61队长为蓝色成员表演+102%、夢限大みゅーたいぷ成员表
 
 短事实夹具 `tests/fixtures/haneoka_member_new_cards.json` 保留本次卡牌、Lv.5效果及所引用的公开条件，不含第三方实现代码。BD框配色参考用户提供的生日卡截图，为自行绘制渐变，不复制官方卡框资产。
 
-### 维护者提供的彩蛋图片
+### 彩蛋图片
 
 `src/ournotes_bot/platforms/qq/assets/card-947.png` 是维护者提供的 Tsugu 原图，由本机版本 `c7443b56874597be2bddaee7787c36325ace8806` 执行 `render.cmd card 947` 生成，仅用于 QQ 完整指令 `/查卡 947` 的固定图片回复，不进入 Our Notes 卡牌目录或查询事实。图中的游戏角色与素材权利归原权利方，不代表本项目的代码许可覆盖这些素材。
 
+`src/ournotes_bot/platforms/qq/assets/no-car.png` 来自贡献者提供的“没有车”表情，使用 imagegen 去除黑色背景后保存为透明 PNG。机器人收到“有车吗”或 `ycm` 等问法时会回复这张图。
 
 ## 统一美工素材
 

@@ -5078,6 +5078,19 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(plan['reply_mention']);self.assertEqual(attempts,[])
         self.event(plan,'intent');self.event(plan,'ack')
 
+    async def test_no_car_sticker_bypasses_chat(self):
+        self.backend.gate = QueryGate(1, 1)
+        for seq, body in enumerate(('有车吗？', 'YCM'), 1):
+            plan, attempts = await self.prepare_native(body, seq=seq)
+            self.assertEqual(attempts, [])
+            part, = plan['parts']
+            self.assertEqual((part['kind'], part['mime']), ('image', 'image/png'))
+            self.assertNotIn('image_box', part)
+            self.assertTrue(self.backend.image(plan['delivery_id'], part['id'], 'e1').startswith(b'\x89PNG\r\n\x1a\n'))
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
+        self.client.request.assert_not_awaited()
+
     async def test_query_prefix_keeps_local_path(self):
         plan,attempts=await self.prepare_native('/查 蓝色歌曲')
         self.assertTrue(plan['reply_mention']);self.assertEqual(attempts,[])

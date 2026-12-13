@@ -58,6 +58,9 @@ def main():
     reply = _prepare_reply("/查卡 947", None, None)
     assert hashlib.sha256(reply.image).hexdigest() == "4f0d407c54f31f9ed3c590b221ab7aabd91ea9aee6f739cb8416c7603be8b9bd"
     assert reply.context is None
+    sticker = _prepare_reply("ycm", None, None)
+    assert hashlib.sha256(sticker.image).hexdigest() == "7fe4279e35e38e16a149d1a222a1d54bb325653f0f0bad05832152f9cf0e744e"
+    assert sticker.original_size and sticker.context is None
     distribution = importlib.metadata.distribution("taki-ournotes-bot")
     from ournotes_bot.query.entity_lexicon import _default_alias_file
     alias_file = _default_alias_file().resolve()

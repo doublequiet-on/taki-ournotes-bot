@@ -1,7 +1,7 @@
 # L3: Shared captured reply preparation, pagination and bounded workers.
 # Input: Plain commands, repository/parser and backend-owned contexts.
 # Output: PreparedReply/DeliveryCursor; no SDK, upload or send dependency.
-# Effects: Existing business/source reads and rendering; card-947 remains a packaged static asset.
+# Effects: Existing business/source reads and rendering; fixed replies read packaged images.
 from __future__ import annotations
 import asyncio
 import logging
@@ -43,6 +43,9 @@ CHAT_TOO_LONG = '这次没能把完整回答精简到一条消息里'
 
 _MENTION_TAG = re.compile(r"<@!?[\w-]+>")
 _CHAT_COMMAND = re.compile(r"^((?:<@!?[\w-]+>\s*)*)[/／]聊(?:\s+|$)")
+_NO_CAR_QUESTION = re.compile(
+    r"(?:ycm|(?:[现現]在)?[还還]?(?:有[车車][吗嗎嘛么麼没沒]|有[没沒]有[车車]))[\s?？!！~～。]*", re.I
+)
 
 
 def command_text(content: str) -> str:
@@ -112,6 +115,8 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
     if explicit_chat(content, allow_leading_mentions=allow_leading_mentions):
         return True
     for text in split_commands(content):
+        if _NO_CAR_QUESTION.fullmatch(text):
+            return True
         head = text.split(None, 1)[0].casefold()
         if preference_argument(text) is not None or catalog_command(text) or head in UNAVAILABLE_COMMANDS or head == "一图流" or text.casefold() in specials:
             return True
@@ -553,16 +558,22 @@ def image_from_result(result: QueryResult | CommandResult | None,
 
 
 def easter_egg_reply(content: str) -> PreparedReply | None:
-    """Route only the complete card-947 command, independently of game queries."""
+    """Match an entire command and use only bundled images."""
     commands = split_commands(content)
-    if len(commands) != 1 or re.fullmatch(r"查卡\s+947", commands[0]) is None:
+    if len(commands) != 1:
+        return None
+    if _NO_CAR_QUESTION.fullmatch(commands[0]):
+        asset, fallback = "no-car.png", "没有车"
+    elif re.fullmatch(r"查卡\s+947", commands[0]):
+        asset, fallback = "card-947.png", None
+    else:
         return None
     try:
-        image = files("ournotes_bot").joinpath("platforms/qq/assets/card-947.png").read_bytes()
+        image = files("ournotes_bot").joinpath(f"platforms/qq/assets/{asset}").read_bytes()
     except OSError as exc:
-        logger.warning("彩蛋图片读取失败；错误类型=%s", type(exc).__name__)
-        return PreparedReply("彩蛋图片暂时不可用，请稍后重试。")
-    return PreparedReply("彩蛋图片发送失败，请稍后重试。", image)
+        logger.warning("彩蛋图片读取失败：%s (%s)", asset, type(exc).__name__)
+        return PreparedReply(fallback or "彩蛋图片暂时不可用，请稍后重试。")
+    return PreparedReply(fallback or "彩蛋图片发送失败，请稍后重试。", image)
 
 
 @contextmanager
@@ -579,6 +590,9 @@ def prepare_reply(content: str, repository: SongRepository,
     infographic = infographic_reply(content)
     if infographic is not None:
         return infographic
+    easter_egg = easter_egg_reply(content)
+    if easter_egg is not None:
+        return replace(easter_egg, original_size=True, parse_origin='direct', processing_route='direct')
     with _captured_query(repository, enabled=not is_ai_request(content)) as view:
         return _prepare_reply(content, view, ai_parser, log_content=log_content,
                               outcome=outcome, catalog_before=catalog_before)
@@ -604,9 +618,6 @@ def infographic_reply(content):
 
 
 def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, catalog_before):
-    easter_egg = easter_egg_reply(content)
-    if easter_egg is not None:
-        return replace(easter_egg,original_size=True,parse_origin='direct',processing_route='direct')
     if is_ai_request(content) and CURRENT_POLICY.get().natural_query == 'off':
         outcome = ai_parser.answer_with_outcome(content, repository)
         return PreparedReply(outcome.text, business_status=outcome.code.value, parse_origin='policy',processing_route='local')

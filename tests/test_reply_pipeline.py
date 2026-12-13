@@ -803,6 +803,50 @@ class UpdateNoticeLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
 
 class EasterEggTests(unittest.TestCase):
+    def test_no_car_question_replies_with_transparent_sticker(self):
+        from io import BytesIO
+        from PIL import Image
+        from ournotes_bot.application.replies import recognizes_message
+
+        image = (Path(__file__).resolve().parents[1] / "src/ournotes_bot/platforms/qq/assets/no-car.png").read_bytes()
+        with Image.open(BytesIO(image)) as sticker:
+            self.assertEqual(sticker.format, "PNG")
+            alpha = sticker.getchannel("A")
+            self.assertEqual(alpha.getpixel((0, 0)), 0)
+            self.assertGreater(alpha.getpixel((sticker.width // 2, sticker.height // 2)), 240)
+        repo = Mock(data_source="haneoka")
+        for content in ("有车吗", "有车嘛？", "还有车么", "有没有车", "现在还有车吗？！", "有車嗎？",
+                        "ycm", "YcM??", "/ycm", " <@!12345> ／YCM ？ "):
+            with self.subTest(content=content):
+                with patch("ournotes_bot.application.replies.files", side_effect=AssertionError("early file read")):
+                    self.assertTrue(recognizes_message(content))
+                reply = _prepare_reply(content, repo, None)
+                self.assertEqual(reply.image, image)
+                self.assertTrue(reply.original_size)
+                self.assertEqual(reply.image_caption, " ")
+                self.assertIsNone(reply.context)
+        repo.capture_query_view.assert_not_called()
+
+    def test_no_car_question_must_match_the_whole_command(self):
+        from ournotes_bot.application.replies import easter_egg_reply, recognizes_message
+
+        for content in ("没有车", "你有车吗", "有车吗是什么意思", "ycm123", "ycm 怎么用", "/ycmm"):
+            with self.subTest(content=content):
+                self.assertFalse(recognizes_message(content))
+                self.assertIsNone(easter_egg_reply(content))
+        for content in ("/问 有车吗", "/聊 ycm", "/查曲 ycm", "ycm\n/帮助"):
+            self.assertIsNone(easter_egg_reply(content), content)
+
+    def test_no_car_text_fallback(self):
+        with patch("ournotes_bot.application.replies.files") as resources:
+            resources.return_value.joinpath.return_value.read_bytes.side_effect = FileNotFoundError()
+            reply = _prepare_reply("有车吗", None, None)
+        self.assertIsNone(reply.image)
+        self.assertEqual(reply.text, "没有车")
+        message = ReplyPipelineTests.message(upload_error=TimeoutError())
+        asyncio.run(_deliver_reply(message, "target", True, _prepare_reply("ycm", None, None)))
+        self.assertEqual(message._api.post_group_message.await_args.kwargs["content"], "没有车")
+
     def test_original_image_without_repository_or_ai(self):
         import hashlib
         for content in ("/查卡 947", "查卡 947", "／查卡 947", "<@!12345> /查卡  947", " /查卡\t947 "):

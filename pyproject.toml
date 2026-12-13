@@ -31,7 +31,7 @@ where = ["src"]
 "share/ournotes-qq-bot/docs/koishi" = ["docs/KOISHI_BACKEND_V1.md", "docs/KOISHI_MIGRATION_M4.md", "docs/koishi/CONSOLE_V1.md", "docs/koishi/OPERATIONS.md"]
 
 [tool.setuptools.package-data]
-"ournotes_bot.platforms.qq" = ["assets/card-947.png"]
+"ournotes_bot.platforms.qq" = ["assets/card-947.png", "assets/no-car.png"]
 "ournotes_bot.rendering" = ["assets/*.ttf", "assets/*.txt"]
 
 "ournotes_bot.sources.haneoka" = ["visual_skill_contracts.json", "game_assets.json", "activity_infographic_engine.cjs"]
