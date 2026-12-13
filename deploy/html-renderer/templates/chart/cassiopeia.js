@@ -27,7 +27,7 @@ function rawEasePair(raw) {
 
 function easePair(note, fallback) {
   const [left, right] = rawEasePair(note.ease ?? fallback);
-  return [left, right];
+  return [left, right].map(value => value === "in" || value === "out" ? value : "linear");
 }
 
 function interpolateAutomaticNodes(nodes, fallback) {

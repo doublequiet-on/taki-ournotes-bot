@@ -21,8 +21,9 @@ function fmt(ms) {
 function prepareNoteLayer(notes,mirror) {
   const points=[],lines=[],endpoints=new Set();
   for(const [chain,n] of notes.entries()){
-    const raw=n.node||[n];
-    const shapes=n.node?interpolateAutomaticNodes(raw,n.ease):raw;
+    const raw=n.node?[...n.node].sort((a,b)=>a.t-b.t):[n];
+    const shapes=n.node?interpolateAutomaticNodes(raw,n.ease):
+      [{pos:typeof n.pos==='number'?n.pos:0,size:n.size??6}];
     if(n.node){
       const seq=raw.map((p,i)=>({...shapes[i],t:p.t,ease:easePair(p,n.ease)}));
       lines.push({chain,seq,guide:n.type==='guide'});
@@ -33,14 +34,15 @@ function prepareNoteLayer(notes,mirror) {
         p.type==='trace'?'Trace':p.type==='flick'?'Flick':'Normal';
       if(!isJudged(operateType))continue;
       const {pos,size}=shapes[j];
+      const dir=p.type==='flick'&&['left','right'].includes(p.dir)?p.dir:'up';
       // Crossing lines can share a position without sharing a judgment.
       // Merge only identical starts or ends, as Cassiopeia does.
       if(n.node&&(j===0||j===raw.length-1)){
-        const key=[p.t,pos,size,operateType,!!p.crit,p.dir,...easePair(p,n.ease)].join('/');
+        const key=[p.t,pos,size,operateType,p.crit===true,dir,...easePair(p,n.ease)].join('/');
         if(endpoints.has(key))continue;
         endpoints.add(key);
       }
-      const direction=mirror?({left:'right',right:'left'}[p.dir]??p.dir):p.dir;
+      const direction=mirror?({left:'right',right:'left'}[dir]??dir):dir;
       const kind=overviewKind({operateType,direction});
       points.push({chain,j,t:p.t,kind,size,lane:mirror?mirrorLane(pos,size):pos});
     }
