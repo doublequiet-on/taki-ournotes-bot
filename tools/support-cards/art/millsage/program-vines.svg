@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100">
+  <title>谱架和卡池票页边缘的绕藤</title>
+  <style>.sprig { display:none } .sprig:target { display:inline }</style>
+  <defs>
+    <path id="leaf" d="M0 0Q1-5 5-7Q7-8 8-11Q9-5 6-2Q4 .2 0 0Z" fill="#423f45"/>
+    <linearGradient id="ink" x2=".7" y2="1"><stop stop-color="#726974"/><stop offset=".43" stop-color="#3e3a40"/><stop offset=".76" stop-color="#514a54"/><stop offset="1" stop-color="#69636c"/></linearGradient>
+    <!-- Both layers share the contour; the ceramic rim hides the short returning arc. -->
+    <path id="desk-stem" fill="url(#ink)" d="M8 8C26 8 30 5 44 7C59 10 74 7 88 7C101 7 108 6 112 12C114 15 111 20 110 23C108.5 29 115 32 114 41C113 52 108 64 110 75Q112 83 111 93C110 83 108 81 108.4 73C108.5 61 113 50 112 39C112 33 107 29 108.4 22.7C109.1 19.6 112.5 15.6 110.5 12.8C107 8.4 101 9 88 9C72 9 57 12 43.6 8.7C32 6 21 9 8 8Z"/>
+    <linearGradient id="rim-contact" gradientUnits="userSpaceOnUse" x1="111" y1="15" x2="113" y2="21">
+      <stop stop-color="white"/><stop offset=".32" stop-color="#aaa"/>
+      <stop offset=".53" stop-color="#171717"/><stop offset=".64" stop-color="#343434"/>
+      <stop offset="1" stop-color="white"/>
+    </linearGradient>
+    <mask id="in-front" maskUnits="userSpaceOnUse" x="0" y="0" width="120" height="100">
+      <rect width="120" height="100" fill="white"/>
+      <path d="M104 10H118V26H104Z" fill="url(#rim-contact)"/>
+    </mask>
+  </defs>
+  <g id="desk-back" class="sprig"><use href="#desk-stem"/></g>
+  <g id="desk" class="sprig">
+    <use href="#desk-stem" mask="url(#in-front)"/>
+    <use href="#leaf" transform="translate(36 7.5) rotate(-14) scale(.59)"/>
+    <use href="#leaf" transform="translate(52 9.4) rotate(95) scale(.45)"/>
+    <use href="#leaf" transform="translate(83 8.4) rotate(-14) scale(.71)"/>
+    <use href="#leaf" transform="translate(109.5 11) rotate(88) scale(.47)"/>
+    <use href="#leaf" transform="translate(111 32) rotate(90) scale(.72)"/>
+    <use href="#leaf" transform="translate(111.5 54) rotate(-83) scale(.59)"/>
+    <use href="#leaf" transform="translate(109.2 73) rotate(80) scale(.46)"/>
+  </g>
+  <g id="ticket" class="sprig">
+    <path fill="url(#ink)" d="M9 31C11 44 3 50 5 60C7 71 14 72 10 83C8 90 14 94 24 92C36 91 41 85 51 88C62 92 70 98 88 92Q100 87 115 90C99 89 96 92 88 94C71 100 60 93 50 89.6C42 87 34 94 24 94C12 96 5 91 8.2 82C12 72 5 71 3.5 60C2.4 49 10.7 44 9 31Z"/>
+    <use href="#leaf" transform="translate(5 57) rotate(10) scale(.59)"/>
+    <use href="#leaf" transform="translate(10 79) rotate(-93) scale(.64)"/>
+    <use href="#leaf" transform="translate(23 93) rotate(-32) scale(.81)"/>
+    <use href="#leaf" transform="translate(44 88) rotate(93) scale(.54)"/>
+    <use href="#leaf" transform="translate(76 95) rotate(-17) scale(.66)"/>
+  </g>
+</svg>

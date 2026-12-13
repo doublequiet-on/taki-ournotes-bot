@@ -1,0 +1,157 @@
+{
+  "id": 71,
+  "title": "Happy Birthday 26-27",
+  "jpTitle": "Happy Birthday 26-27",
+  "character": "和泉朋花",
+  "band": "millsage",
+  "bandId": 4,
+  "bandColor": "#AA22EE",
+  "category": "生日限定",
+  "release": "r-446fa5ab7a4d6ee030a2",
+  "portrait": "portrait-71.png",
+  "frame": "frame-BD.png",
+  "rarityIcon": "RarityIconCenter_BD.png",
+  "attributeIcon": "attr-Blue.png",
+  "attributeName": "绀碧",
+  "rarityLabel": "BD",
+  "characterId": 20,
+  "jpDebutDate": "2026-10-24",
+  "logo": "wordmark-4.png",
+  "emblem": "band-4-emblem.png",
+  "relations": {
+    "events": [],
+    "gachas": [
+      {
+        "id": 15,
+        "name": "和泉朋花 Happy Birthday 26-27 招募",
+        "banner": "gacha-15.png",
+        "role": "生日限定精选"
+      }
+    ]
+  },
+  "skills": [
+    {
+      "role": "队长",
+      "name": "millsage 与绀碧表演值UP",
+      "icon": "icon_skill_parameter.png",
+      "clauses": [
+        {
+          "condition": "millsage 成员的表演值提升",
+          "values": [
+            "25%",
+            "35%",
+            "45%",
+            "55%",
+            "85%"
+          ]
+        },
+        {
+          "condition": "绀碧成员的表演值额外提升",
+          "values": [
+            "40%",
+            "40%",
+            "40%",
+            "40%",
+            "40%"
+          ]
+        }
+      ],
+      "kind": "leader",
+      "skillId": 60
+    },
+    {
+      "role": "演出",
+      "name": "得分UP",
+      "icon": "icon_skill_scoreup.png",
+      "clauses": [
+        {
+          "condition": "【简单】5 秒内得分提升。",
+          "values": [
+            "55%",
+            "65%",
+            "75%",
+            "85%",
+            "115%"
+          ]
+        }
+      ],
+      "kind": "live",
+      "skillId": 8
+    },
+    {
+      "role": "激奏",
+      "name": "激奏 COMBO 获得量UP ＆ BAD 及以下判定 LIFE 减伤",
+      "icon": "icon_skill_combo.png",
+      "clauses": [
+        {
+          "condition": "COMBO 激奏开始后，激奏 COMBO 获得量 +2。同一时段内，BAD 及更差判定的 LIFE 损失减少 20%。",
+          "values": [
+            "3 秒",
+            "4 秒",
+            "5 秒",
+            "6 秒",
+            "全程"
+          ],
+          "label": "持续时间"
+        }
+      ],
+      "kind": "gekisou",
+      "skillId": 23
+    }
+  ],
+  "maxLevel": 90,
+  "stats": [
+    {
+      "label": "表演",
+      "initial": 12273,
+      "max": 30179,
+      "color": "#FF8899"
+    },
+    {
+      "label": "技巧",
+      "initial": 9441,
+      "max": 23214,
+      "color": "#77BBDD"
+    },
+    {
+      "label": "形象",
+      "initial": 9441,
+      "max": 23214,
+      "color": "#FFDD88"
+    }
+  ],
+  "cultivation": {
+    "trainingStage": 5,
+    "trainingBonus": 7659,
+    "awakeningStage": 5,
+    "awakeningBonus": 7659,
+    "total": 91925,
+    "maxLevel": 90,
+    "stats": [
+      {
+        "key": "performance",
+        "initial": 12273,
+        "base": 30179,
+        "trainingBonus": 3017,
+        "awakeningBonus": 3017,
+        "full": 36213
+      },
+      {
+        "key": "technique",
+        "initial": 9441,
+        "base": 23214,
+        "trainingBonus": 2321,
+        "awakeningBonus": 2321,
+        "full": 27856
+      },
+      {
+        "key": "visual",
+        "initial": 9441,
+        "base": 23214,
+        "trainingBonus": 2321,
+        "awakeningBonus": 2321,
+        "full": 27856
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 476 280" preserveAspectRatio="none">
+  <title>一家Dumb Rock! 宽幅布脊账本底纸</title>
+  <defs>
+    <linearGradient id="spine-light" x2="100%" y2="0%">
+      <stop stop-color="#205142"/><stop offset=".43" stop-color="#73ab93"/><stop offset="1" stop-color="#184934"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2="1" y2=".18" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d8cbb0"/><stop offset=".032" stop-color="#f2ead0"/>
+      <stop offset=".10" stop-color="#fcf5df"/><stop offset=".82" stop-color="#fff9e8"/>
+      <stop offset="1" stop-color="#f3ead3"/>
+    </linearGradient>
+    <pattern id="linen" width="3.2" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 1.2h3.2M.7 0v4" fill="none" stroke="#f4eacb" stroke-width=".45" opacity=".3"/>
+      <path d="M2.5 0v4" stroke="#153d37" stroke-width=".65" opacity=".6"/>
+    </pattern>
+    <filter id="fibres" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".55 .42" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <path id="page" d="M8 1.5Q12 .6 20 1.1L472.5 .8Q474.7 .8 474.7 3.2L474.2 266.8Q474 272.2 467 276.6L10 277.6Z"/>
+    <clipPath id="trim"><use href="#page"/></clipPath>
+  </defs>
+  <!-- Hardboard cloth cover edge -->
+  <path d="M2.4 3.2L473 3.3Q475.5 3.3 475.4 5.8L475.3 274.2Q475 278.4 471.6 278.8L4.2 279.6Q1.2 279.4 1.2 277.1L1.2 5.8Q1.2 3.7 2.4 3.2Z" fill="#275248"/>
+  <!-- Stacked cream leaf underneath -->
+  <path d="M8.5 3.8L474 2.9V275Q473.6 277.2 471 277.5L9 278.6Z" fill="#dfd4ba"/>
+  <path d="M10 277.8L471.5 276.6" stroke="#b0a287" stroke-width=".6"/>
+  <!-- Main cream ledger leaf -->
+  <use href="#page" fill="url(#leaf)"/>
+  <g clip-path="url(#trim)">
+    <path filter="url(#fibres)" opacity=".11" d="M0 0h476v280H0z"/>
+    <!-- Unstretched double red margin rules cleanly left of padding-left: 30px (x=17.5 / 20.5) and right of Rank 5 (x=468.5) -->
+    <path d="M17.5 0v280m2.8-280v280" stroke="#b85f4b" fill="none" stroke-width=".75" opacity=".68"/>
+    <path d="M468.5 0v266" stroke="#b85f4b" stroke-width=".6" opacity=".52"/>
+  </g>
+  <!-- Authentic crisp 10px cloth-bound spine + gold dashed stitch -->
+  <path d="M1.2 1.1Q6 .1 11.2 1.4L10.9 278.4Q6 279.2 1 278.1Z" fill="url(#spine-light)"/>
+  <path d="M1.2 1.1Q6 .1 11.2 1.4L10.9 278.4Q6 279.2 1 278.1Z" fill="url(#linen)"/>
+  <path d="M8.5 2.5v274" stroke="#e5c79f" stroke-width=".75" stroke-dasharray="3.8 3.2" opacity=".84"/>
+  <!-- Compact corner dog-ear safely below Rank 5 highlight -->
+  <path d="M474.2 266.8Q473.1 271.5 467 276.6Q469 273 468.8 269.4Q472.2 269.6 474.2 266.8Z" fill="#e9ddbe" stroke="#b7a88b" stroke-width=".55"/>
+</svg>
