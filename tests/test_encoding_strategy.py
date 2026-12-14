@@ -218,7 +218,33 @@ class StripSheetTests(unittest.TestCase):
             if os.environ.get("TAKI_BUILD_STRIPJPEG") == "1":
                 raise
             self.skipTest("Optional Linux strip codec is not installed")
+        self.assertIs(strip_sheet._codec(), _taki_stripjpeg)
         return _taki_stripjpeg
+
+    def test_runtime_codec_mismatch_disables_strips_before_receiving_large_rows(self):
+        codec = SimpleNamespace(MAX_OUTPUT=10_000_000, pack=bytes, jpeg=Mock(return_value=b"other"))
+        with patch.dict("sys.modules", {"_taki_stripjpeg": codec}), \
+             self.assertLogs(strip_sheet.logger, level="WARNING") as log:
+            strip_sheet._codec.cache_clear()
+            self.addCleanup(strip_sheet._codec.cache_clear)
+            self.assertIsNone(strip_sheet._codec())
+            self.assertIsNone(strip_sheet._codec())
+        self.assertIn("differs from Pillow", log.output[0])
+        codec.jpeg.assert_called_once()
+
+    def test_diagnostics_keep_complete_attempt_sizes_including_private_retries(self):
+        codec = self.native()
+        with self.source() as image, patch.object(enc, "_LARGE_CANVAS", 1), \
+             patch.object(strip_sheet, "JPEG_ONLY_PIXELS", 1), \
+             patch.object(enc, "MAX_IMAGE_BYTES", 29_000), patch.object(enc, "PRIVATE_IMAGE_BYTES", 29_000):
+            for strategy in ("sheet", "sheet-private"):
+                with self.subTest(strategy=strategy):
+                    expected = enc.encode_image_result(image, strategy=strategy)
+                    storage = strip_sheet.StripSheet(*image.size, codec)
+                    storage.add(image, 0, 0)
+                    actual = enc.encode_image_result(storage, strategy=strategy, close_input=True)
+                    self.assertEqual(actual.attempts, expected.attempts)
+                    self.assertEqual(actual.data, expected.data)
 
     def test_native_all_profiles_exact_fit_and_full_overflow_count(self):
         codec = self.native()
@@ -279,6 +305,9 @@ class StripSheetTests(unittest.TestCase):
         with self.source() as image:
             storage = strip_sheet.StripSheet(*image.size, codec)
             self.assertIs(storage.add(image, 0, 0), storage)
+            with self.assertRaisesRegex(ValueError, "owned HTML sheets"):
+                enc.encode_image(storage, strategy="sheet")
+            self.assertTrue(storage.blocks)
             shape = (183, 773)
             with patch.object(enc, "_LARGE_CANVAS", 1), patch.object(strip_sheet, "_MAX_ROW_PIXELS", 40_000):
                 with enc._scale_copy(image, shape) as expected, patch.object(Image, "new", wraps=Image.new) as allocate:
@@ -290,7 +319,31 @@ class StripSheetTests(unittest.TestCase):
                         width, height = call.args[1]
                         if width == image.width:
                             self.assertLessEqual(width * height, codec.MAX_BLOCK_PIXELS)
-            with self.assertRaisesRegex(ValueError, "owned HTML sheets"):
-                enc.encode_image(storage, strategy="sheet")
-            self.assertTrue(storage.blocks)
+            self.assertFalse(storage.blocks)
+            self.assertEqual(storage.used, 0)
             storage.close()
+
+    def test_resizing_shares_the_block_budget_and_preserves_rows_on_fallback(self):
+        codec = SimpleNamespace(MAX_BLOCK_PIXELS=36_000, MAX_BLOCKS=1024,
+                                pack=zlib.compress, unpack=lambda data, n: zlib.decompress(data))
+        shape = (183, 773)
+        with self.source() as image, patch.object(enc, "_LARGE_CANVAS", 1), \
+             patch.object(strip_sheet, "JPEG_ONLY_PIXELS", 1), enc._scale_copy(image, shape) as expected:
+            storage = strip_sheet.StripSheet(*image.size, codec)
+            storage.add(image, 0, 0)
+            # The encoded first band fits on its own, but not alongside the
+            # remaining source rows. The rest of the output must still follow.
+            with expected.crop((0, 0, shape[0], 512)) as first:
+                probe = strip_sheet.StripSheet(*shape, codec)
+                probe.add(first, 0, 0)
+                cap = probe.used
+                probe.close()
+            self.assertLess(storage.used, cap)
+            with patch.object(strip_sheet, "_MAX_PACKED", cap), \
+                 patch.object(strip_sheet.StripSheet, "materialize", autospec=True,
+                              side_effect=strip_sheet.StripSheet.materialize) as restore:
+                with enc._scale_copy(storage, shape) as result:
+                    self.assertEqual(result.tobytes(), expected.tobytes())
+                self.assertEqual(restore.call_args.args[1], 0)
+            self.assertFalse(storage.blocks)
+            self.assertEqual(storage.used, 0)

@@ -141,7 +141,7 @@ def encode_image(image: Image.Image | StripSheet, *, close_input: bool = False,
 
 
 def _scale_copy(working, size):
-    """Use the same full-image coordinates for each strip, without a giant scratch buffer."""
+    """Preserve Pillow's full-image coordinates. Owned strip inputs are consumed."""
     if working.width * working.height < _LARGE_CANVAS:
         return working.resize(size, Image.Resampling.LANCZOS)
     width, height = size
@@ -155,15 +155,14 @@ def _scale_copy(working, size):
     try:
         for top in range(0, height, 512):
             bottom = min(top + 512, height)
-            box = (0, working.height * top / height, working.width, working.height * bottom / height)
-            shape = width, bottom - top
             if striped:
-                band = working.resize_band(shape, box[1], box[3])
+                band = working.resize_band(size, top, bottom)
             else:
-                band = working.resize(shape, Image.Resampling.LANCZOS, box=box)
+                box = (0, working.height * top / height, working.width, working.height * bottom / height)
+                band = working.resize((width, bottom - top), Image.Resampling.LANCZOS, box=box)
             with band:
                 if isinstance(result, StripSheet):
-                    result = result.add(band, 0, top)
+                    result = result.store_resized(band, top, working)
                 else:
                     result.paste(band, (0, top))
         return result

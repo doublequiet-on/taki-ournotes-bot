@@ -6,6 +6,7 @@ as independent RGB blocks so retries need neither the socket nor a full canvas.
 from __future__ import annotations
 
 from ctypes import c_float
+import io
 import logging
 import math
 import os
@@ -21,6 +22,20 @@ _MAX_ROW_PIXELS = 8_000_000
 _MAX_PACKED = 96 * 1024 * 1024
 
 
+def _matches_pillow(codec):
+    # The system library can change independently of Pillow after deployment.
+    # Probe both sampling modes with odd dimensions and strongly varying chroma.
+    pixels = bytes((i * 83) % 256 for i in range(17 * 15 * 3))
+    blocks = ((15, codec.pack(pixels)),)
+    with Image.frombytes("RGB", (17, 15), pixels) as image:
+        for quality, sub in ((95, 0), (72, 2)):
+            with io.BytesIO() as output:
+                image.save(output, "JPEG", quality=quality, subsampling=sub, optimize=False)
+                if codec.jpeg(blocks, *image.size, quality, sub, output.tell(), True) != output.getvalue():
+                    return False
+    return True
+
+
 @lru_cache(maxsize=1)
 def _codec():
     try:
@@ -30,6 +45,13 @@ def _codec():
         return None
     if max(MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES) > _taki_stripjpeg.MAX_OUTPUT:
         logger.warning("Strip JPEG output budget too small, using Pillow for full sheets")
+        return None
+    try:
+        if not _matches_pillow(_taki_stripjpeg):
+            logger.warning("Strip JPEG differs from Pillow, using Pillow for full sheets")
+            return None
+    except OSError:
+        logger.warning("Strip JPEG self-check failed, using Pillow for full sheets")
         return None
     return _taki_stripjpeg
 
@@ -56,6 +78,7 @@ class StripSheet:
         self.blocks = []
         self.row = None
         self.used = 0
+        self._first_row = 0
 
     def add(self, tile, x, y):
         if tile.width == self.width and tile.mode == "RGB":
@@ -69,13 +92,13 @@ class StripSheet:
             self.row = None
             return self._store(row, y)
 
-    def _store(self, row, y):
+    def _store(self, row, y, reserved=0):
         step = max(1, self.codec.MAX_BLOCK_PIXELS // self.width)
         start = len(self.blocks)
         # Don't fill the entire cache before detecting a noisy image. Allow
         # one dense header, then require at least 2:1 compression overall.
         pixels = max(_MAX_ROW_PIXELS, (y + row.height) * self.width)
-        limit = min(_MAX_PACKED, pixels * 3 // 2)
+        limit = min(_MAX_PACKED - reserved, pixels * 3 // 2)
         for top in range(0, row.height, step):
             with row.crop((0, top, self.width, min(top + step, row.height))) as part:
                 rgb = part.tobytes()
@@ -110,12 +133,14 @@ class StripSheet:
         pixels = self.codec.unpack(data, rows * self.width * 3)
         return Image.frombytes("RGB", (self.width, rows), pixels)
 
-    def resize_band(self, size, y0, y1):
-        """Same filter coordinates as Pillow's whole-canvas LANCZOS resize."""
+    def resize_band(self, size, start, stop):
+        """Read an owned sheet once, keeping the overlap for the next band."""
         # Pillow takes float32 boxes. Rounding *after* translation can shift
         # a coefficient by one, changing the pixels (and the next JPEG size).
-        top, bottom = c_float(y0).value, c_float(y1).value
-        halo = math.ceil(3 * (bottom - top) / size[1]) + 1
+        top = c_float(self.height * start / size[1]).value
+        bottom = c_float(self.height * stop / size[1]).value
+        # Uniform padding across all bands, including the short final one.
+        halo = math.ceil(3 * self.height / size[1]) + 2
         first = max(0, math.floor(top) - halo)
         end = min(self.height, math.ceil(bottom) + halo)
         # For wide, dense sheets 512 output rows can span almost the entire
@@ -124,7 +149,7 @@ class StripSheet:
         narrow = self.width * (end - first) > _MAX_ROW_PIXELS
         width = size[0] if narrow else self.width
         with Image.new("RGB", (width, end - first)) as band:
-            pos = 0
+            pos = self._first_row
             for rows, data in self.blocks:
                 if pos + rows > first:
                     with self._unpack(rows, data) as part:
@@ -138,8 +163,19 @@ class StripSheet:
                     break
             if pos < end:
                 raise ValueError("Incomplete strip canvas")
+            # Once the next band can no longer read these rows, reuse their
+            # share of the compressed-byte budget for the resized output.
+            keep = self.height if stop == size[1] else math.floor(bottom) - halo
+            while self.blocks and self._first_row + self.blocks[0][0] <= keep:
+                rows, packed = self.blocks.pop(0)
+                self.used -= len(packed)
+                self._first_row += rows
             local = (0, top - first, width, bottom - first)
-            return band.resize(size, Image.Resampling.LANCZOS, box=local)
+            return band.resize((size[0], stop - start), Image.Resampling.LANCZOS, box=local)
+
+    def store_resized(self, band, y, source):
+        """The caller supplies a full-width RGB band from resize_band."""
+        return self._store(band, y, reserved=source.used)
 
     def materialize(self, bottom=None):
         """Release each lossless block as it is restored, before any resize."""
@@ -160,6 +196,7 @@ class StripSheet:
 
     def close(self):
         self.blocks.clear()
+        self.used = 0
         if self.row is not None:
             self.row.close()
             self.row = None
