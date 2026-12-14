@@ -13,6 +13,7 @@ function renderLabels(root,locale){
   const index=locale==='ja'?0:1
   const labels={
     "日服":["日本版","JP"],"抽":["回","draws"],"港澳台服":["香港・マカオ・台湾版","HK/TW/MO"],
+    "韩服":["韓国版","KR"],"英服":["英語版","EN"],
     "活动":["イベント","Events"],"活动候选":["イベント候補","Matches"],"历史活动":["過去のイベント","Past events"],
     "卡池":["ガチャ","Gacha"],"当前卡池":["開催中のガチャ","Open gacha"],"最近卡池":["最近のガチャ","Recent gacha"],
     "卡池候选":["ガチャ候補","Matches"],"历史卡池":["過去のガチャ","Past gacha"],"最近结束":["終了直後","Recently ended"],
@@ -26,7 +27,7 @@ function renderLabels(root,locale){
     "关联卡池":["関連ガチャ","Related gacha"],"关联活动":["関連イベント","Related events"],"徽章、战力":["バッジ・総合力","Badges, power"],"PT、战力":["PT・総合力","PT, power"],
     "红色":["赤","Red"],"蓝色":["青","Blue"],"绿色":["緑","Green"],"黄色":["黄","Yellow"],"紫色":["紫","Purple"],
     "星钻招募":["スターガチャ","Star gacha"],"票券招募":["チケットガチャ","Ticket gacha"],"通行证招募":["パスガチャ","Pass gacha"],
-    "广告招募":["広告ガチャ","Ad gacha"],"限定":["限定","Limited"],"UP 卡":["ピックアップ","Featured"],"全池构成":["提供割合","Lineup"],
+    "广告招募":["広告ガチャ","Ad gacha"],"限定":["限定","Limited"],"UP 卡":["ピックアップ","Featured"],"全池构成":["ラインナップ","Lineup"],
     "每张":["各","Each"],"十连第 10 抽":["10連の10回目","10th slot"],"及以上":["以上","or above"],
     "兑换":["交換","Exchange"],"单价":["単価","Cost"],"限换":["上限","Limit"],"招募点数":["ガチャポイント","Gacha points"],
     "招募点数兑换":["ガチャポイント交換","Point exchange"],"SP 贴纸":["SPシール","SP seals"],"SP 贴纸交换所":["SPシール交換所","SP shop"],
@@ -39,8 +40,9 @@ function renderLabels(root,locale){
     const node=walk.currentNode, text=node.textContent.trim()
     if(!text||node.parentElement.closest('.eventname,.song strong,.pool-name strong,.recruit h1,article h2,figcaption,.event-layout h3,.summary h1'))continue
     let value=Object.hasOwn(labels,text)?labels[text][index]:text
-    if(value.startsWith("日服 UTC"))value=value.replace("日服",labels["日服"][index])
-    if(value.startsWith("港澳台服 UTC"))value=value.replace("港澳台服",labels["港澳台服"][index])
+    if(node.parentElement.matches('.gh-zone,.gl-srv')){
+      value=value.replace(/^(日服|港澳台服|韩服|英服)(?= UTC)/,name=>labels[name][index])
+    }
     if(node.parentElement.closest('.obtain'))value=value.replace(/礼包$/,index?' pack':'パック')
     if(node.parentElement.closest('.campaign .ticket-badge')&&/^\d+ 张$/.test(text))value=text.replace(" 张",index?" tickets":"枚")
     if(node.parentElement.closest('.access-count'))value=value.replace(/^每周 /,index?'Weekly ':'毎週 ').replace(/^每日 /,index?'Daily ':'毎日 ').replace(/(\d+) 次，每次 (\d+) 抽$/,index?'$1 × $2 draws':'$1回 × $2連')
@@ -49,7 +51,8 @@ function renderLabels(root,locale){
       .replace(/^截止 /,index?'Until ':'期限 ').replace(/^每种 /,index?'Each ':'各 ')
       .replace(/^其他 /,index?'Other ':'その他 ').replace(/ 成员卡$/,index?' members':' メンバー')
       .replace(/ 留影卡$/,index?' snaps':' スナップ').replace(/^第 (\d+) 期演出试炼$/,index?'LIVE trials #$1':'ライブ試練 #$1')
-      .replace(/^(\d+) 券 (\d+) 抽$/,index?'$1 ticket → $2':'$1枚 $2回').replace(/^(\d+) 枚$/,index?'$1 seals':'$1枚')
+      .replace(/^(\d+) 券 (\d+) 抽$/,(_,n,k)=>index?n+(n==='1'?' ticket':' tickets')+' → '+k:n+'枚 '+k+'回')
+      .replace(/^(\d+) 枚$/,index?'$1 seals':'$1枚')
       .replace(/^限换 (\d+) 次$/,index?'$1×':'$1回').replace(/^各 (\d+) 次$/,index?'$1× each':'各$1回')
     if(value!==text)node.textContent=node.textContent.replace(text,()=>value)
   }

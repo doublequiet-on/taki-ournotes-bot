@@ -1,16 +1,16 @@
-"""Five support-card themes fed by one captured JP query and its translated text."""
-from datetime import date, datetime, timedelta, timezone
+"""Five support-card themes fed by one captured query and its translated text."""
+from datetime import date, datetime
 import re
 
 from ..data import SupportCard
+from ..domain.regions import CURRENT_REGION
 from .html_sheet import HtmlSheet
 
 _RARITY = {2: 'R', 3: 'SR', 4: 'SSR', 10: 'EX'}
 _CATEGORIES = {'permanent': '常驻', 'limited': '限定', 'event': '活动', 'gift': '赠送', 'pass': '通行证'}
 _BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
 _ATTR = {1: ('红赤', 'Red'), 2: ('绀碧', 'Blue'), 3: ('翡翠', 'Green'), 4: ('琉金', 'Yellow'), 5: ('紫苑', 'Purple')}
-_JST = timezone(timedelta(hours=9))
-# JP MasterParameter.type_link_base_bonus_rate, before MasterSupportCardRank increments.
+# MasterParameter.type_link_base_bonus_rate, before MasterSupportCardRank increments.
 _TYPE_LINK_BASE = 500
 _LAUNCH = date(2026, 9, 24)
 _NUMBER = re.compile(r'(\d+(?:\.\d+)?)(%|次|秒)?')
@@ -98,7 +98,7 @@ def _bonus_event(card, bands, record, banner):
                     other.append(benefit)
             elif fact.bonus_band_names:
                 team = next((n for n in _BANDS if fact.image_url == _expected_image(
-                    f'/assets/jp/Assets/AddressableResources/Band/{n}/band_logo.png', record.release)), None)
+                    f"/assets/{card.catalog.get('server', 'jp')}/Assets/AddressableResources/Band/{n}/band_logo.png", record.release)), None)
                 if not team:
                     return None
                 teams.add(team)
@@ -193,8 +193,11 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
     if (not lv1 or len(lv1) != 3 or [v['_rank'] for v in ranks] != [1, 2, 3, 4, 5]
             or any('_cardTypeLinkBonusRate' not in v or '_limitLevel' not in v for v in ranks)):
         return None
+    server = meta.get('server', 'jp')
+    if server not in {'jp', 'intl'}:
+        return None
     release = meta['release']
-    expected = _expected_image(f'/assets/jp/Assets/AddressableResources/SupportCard/{card.id}/snap_full.png', release)
+    expected = _expected_image(f'/assets/{server}/Assets/AddressableResources/SupportCard/{card.id}/snap_full.png', release)
     if card.full_url != expected:
         return None
     limits = [r['_limitLevel'] for r in ranks]
@@ -210,7 +213,7 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
         role = {'supportSkill': '演出支援', 'gekisouSupportSkill': '激奏支援'}.get(skill.kind)
         filename = icon.split('/')[-1].split('?')[0]
         if (not role or not re.fullmatch(r'icon_skill_[a-zA-Z0-9_]+\.png', filename)
-                or icon != _expected_image('/assets/jp/Assets/AddressableResources/Character/Skill/' + filename, release)):
+                or icon != _expected_image(f'/assets/{server}/Assets/AddressableResources/Character/Skill/' + filename, release)):
             return None
         text = [t.get('zh') for t in terms]
         if len(text) != 5 or not all(text) or text[-1] != skill.description:
@@ -247,7 +250,7 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
             pools.append(dict(id=ident, name=name, banner=banner, role='当期精选'))
     assets = {}
     for key, url in requests.items():
-        if not url.startswith('https://haneoka.org/assets/jp/') or not url.endswith('?release=' + release):
+        if not url.startswith(f'https://haneoka.org/assets/{server}/') or not url.endswith('?release=' + release):
             return None
         data = art(url)
         if not data:
@@ -255,7 +258,7 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
         assets['/live/' + key] = data
     rarity = _RARITY[card.rarity]
     image = f'RarityIconCenter_{rarity}.png'
-    start = max(_LAUNCH, datetime.fromisoformat(card.start_at).astimezone(_JST).date())
+    start = max(_LAUNCH, datetime.fromisoformat(card.start_at).astimezone(CURRENT_REGION.get().tz).date())
     title = card.localized['title'].get(locale) or card.localized['title'].get('ja') or card.title
     model = dict(id=card.id, bandId=band, bandIds=bands, members=members, title=title, locale=locale,
                  originalTitle=card.localized['title']['ja'], category=_CATEGORIES[meta['acquisition']],

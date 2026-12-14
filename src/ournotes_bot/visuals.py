@@ -853,7 +853,8 @@ def render_chart(song: Song, charts: tuple[Chart, ...], locale: str = "zh", scor
         from .sources.haneoka.catalog_assets import is_catalog_asset
         preview_label = _label(locale, "preview")
         if is_catalog_asset(song.jacket_url):
-            preview_label = preview_label.replace("Project Yume", "Haneoka JP")
+            edition = "INTL" if "/assets/intl/" in song.jacket_url else "JP"
+            preview_label = preview_label.replace("Project Yume", f"Haneoka {edition}")
         _write(draw, preview_label, 65, 621 + shift, 760, 18, MUTED)
     return _bytes(image)
 

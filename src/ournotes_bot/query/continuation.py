@@ -16,6 +16,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, replace
 
 from ..domain.meta_query import MetaResult
+from ..domain.regions import CURRENT_REGION
 from ..commands import CommandResult, PAGE_SIZE, page_slice, resolve_command
 from ..structured_query import QueryResult, QuerySpec, resolve_query
 from .entity_lexicon import EntityRef, alias_version
@@ -103,6 +104,7 @@ class QueryContext:
     origin: str = 'unknown'
     visible_indices: tuple[int, ...] = ()
     meta: MetaResult | None = None
+    region: str = 'jp'
 
 
 def catalog_version(repository) -> str:
@@ -208,7 +210,7 @@ def capture_context(result, repository, *, catalog_before=None, complete=False,
     if catalog_before is not None and version[0] != catalog_before:
         return None
     return QueryContext(spec, visible, 1 if complete else page, 1 if complete else pages,
-                        version, selected, complete)
+                        version, selected, complete, region=CURRENT_REGION.get().code)
 
 
 def execute_followup(context: QueryContext, operation: Operation, repository):

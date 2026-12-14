@@ -1,8 +1,7 @@
-"""Print the weeks covered by a JP event on the Ikka wall calendar."""
-from datetime import datetime, timedelta, timezone
+"""Print the weeks covered by an event on the Ikka wall calendar."""
+from datetime import datetime, timedelta
 
-
-JST = timezone(timedelta(hours=9))
+from ...domain.regions import CURRENT_REGION
 
 
 def event_window(event, *, legacy_labels=False):
@@ -11,7 +10,8 @@ def event_window(event, *, legacy_labels=False):
     start, end = (datetime.fromisoformat(event[key]) for key in ("startAt", "endAt"))
     if start.utcoffset() is None or end.utcoffset() is None or end < start:
         raise ValueError(f"Invalid event period for event {event['id']}")
-    start, end = start.astimezone(JST), end.astimezone(JST)
+    region = CURRENT_REGION.get()
+    start, end = start.astimezone(region.tz), end.astimezone(region.tz)
     first, last = start.date(), end.date()
     week_start = first - timedelta(days=(first.weekday()+1) % 7)
     week_end = last + timedelta(days=(5-last.weekday()) % 7)
@@ -30,7 +30,7 @@ def event_window(event, *, legacy_labels=False):
         days.append(f'<time class="{" ".join(classes)}" datetime="{day}">{month}{day.day}</time>')
     year = str(first.year) if first.year == last.year else f"{first.year}–{last.year}"
     if legacy_labels:
-        heading = f"{year} · 日本时间"
+        heading = f"{year} · 日本时间" if region.code == "jp" else f"{year} · {region.zone_label}"
         separator = '<i aria-hidden="true"></i>'
         labels = (f"<span>开始 {start:%H:%M}</span>", f"<span>结束 {end:%H:%M}</span>")
     else:

@@ -44,14 +44,15 @@ def _skill(kind, role, row, peer, refs, locale, band, asset):
 
 
 def _member(card, snapshot, locale, asset):
-    jp, intl = (snapshot["documents"][key] for key in ("jp", "intl"))
+    server = card.catalog.get("server", "jp")
+    document, intl = snapshot["documents"][server], snapshot["documents"]["intl"]
     key = str(card.id)
-    row = jp["cards"][key]
+    row = document["cards"][key]
     peer = intl.get("cards", {}).get(key, {})
     character = row["characterId"]
     if peer.get("characterId") != character or peer.get("prefix", [None])[0] != row["prefix"][0]:
         peer = {}
-    band = jp["characters"][str(character)]["bandId"]
+    band = document["characters"][str(character)]["bandId"]
     rarity = _RARITY[row["rarity"]]
     if (row["cardId"] != card.id or row["rarity"] != card.rarity
             or row["cardType"] != card.card_type or row["assetId"] != card.asset_id
@@ -59,11 +60,11 @@ def _member(card, snapshot, locale, asset):
         raise ValueError("member record changed")
     if not (1 <= band <= 5 and 1 <= row["cardType"] <= 5):
         raise ValueError("unknown member template")
-    stats, cultivation, curve = growth(row, jp["progression"])
-    refs = [references(doc["skill-reference"]) for doc in (jp, intl)]
+    stats, cultivation, curve = growth(row, document["progression"])
+    refs = [references(doc["skill-reference"]) for doc in (document, intl)]
     skills = [_skill(kind, role, row, peer, refs, locale, band, asset) for kind, role in _ROLES]
-    relations = relates(key, row, band, jp, intl, jp.get("gacha-details", {}), asset, locale,
-                        snapshot["identities"]["jp"])
+    relations = relates(key, row, band, document, intl, document.get("gacha-details", {}), asset, locale,
+                        snapshot["identities"][server])
     debut = max("2026-09-24", day(row["releasedAt"][0]).date().isoformat())
     category = _CATEGORY[row["type"]]
     if band == 5 and row["type"] == "permanent" and debut == "2026-09-24":
@@ -72,7 +73,7 @@ def _member(card, snapshot, locale, asset):
         "id": card.id, "characterId": character, "bandId": band, "language": locale,
         "title": localized_text(card, "title", locale), "jpTitle": row["prefix"][0],
         "character": localized_text(card, "character", locale), "band": localized_text(card, "band", locale),
-        "bandColor": jp["bands"][str(band)]["color"], "category": category, "jpDebutDate": debut,
+        "bandColor": document["bands"][str(band)]["color"], "category": category, "jpDebutDate": debut,
         "stats": stats, "cultivation": cultivation, "maxLevel": cultivation["maxLevel"],
         "portrait": asset("portrait-" + key + ".png", row["images"]["full"]),
         "attributeName": attributes[card.card_type], "attributeIcon": attr(card.card_type),
@@ -107,10 +108,13 @@ def build_member_detail(card, snapshot, locale="zh", *, load, notice=""):
         return None
     assets = {}
     try:
-        identity = snapshot["identities"]["jp"]
+        server = card.catalog.get("server", "jp")
+        if server not in {"jp", "intl"}:
+            return None
+        identity = snapshot["identities"][server]
         release = identity["releaseId"]
         if (card.catalog.get("release") != release or card.catalog.get("source_id") != identity["sourceId"]
-                or not snapshot["documents"]["jp"]["progression"].get("memberCardAwake")):
+                or not snapshot["documents"][server]["progression"].get("memberCardAwake")):
             return None
 
         def asset(name, path):

@@ -1,5 +1,5 @@
 # L3
-# Input: Explicit region/current request or JP static event name/ID/history.
+# Input: Selected regional publication, static event filters or current-event request.
 # Output: Current/recent activity and static event facts shared by text and images.
 # Pos: Query / Deterministic activity information; see L2-2.md.
 # Effects: Reads event metadata and local history identities only. No score, model or QQ calls.
@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from ..data import normalize
 from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
-from ..domain.regions import REGIONS
+from ..domain.regions import CURRENT_REGION, REGIONS
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
 from .contracts.info import ActivitySheet, CalendarTime, InfoAnswer, InfoRow, InfoSchedule, InfoView
 from .event_cutoff_query import SERVER_ALIASES, event_status
@@ -22,8 +22,8 @@ from .info_query import (answer, available, card_rows, footer, named_matches,
 from ..sources.moenotes_events import SERVERS, SourceError, display_time, event_ranking_format, zone_label
 
 HELP = (
-    '/查活动：日服活动列表；可直接加 ID 2到5、MyGO、红,蓝 等条件\n'
-    '/查活动 ID或名称：日服活动详情\n'
+    '/查活动：主服活动列表；可直接加 ID 2到5、MyGO、红,蓝 等条件\n'
+    '/查活动 [区服] ID或名称：活动详情\n'
     '/查活动 [jp/hk/kr/en] 当前或最近：实时活动'
 )
 RETIRED_SECTIONS = {'加成', '奖励', '任务', '卡池'}
@@ -87,7 +87,7 @@ def detail_rows(record, section='', *, gacha_ids=(), preview_only=False):
             if fact.gacha_category:
                 body += (CATEGORY_NAMES.get(fact.gacha_category, fact.gacha_category),)
             if fact.gacha_start_at or fact.gacha_end_at:
-                body += (f'{moment(fact.gacha_start_at)} 至 {moment(fact.gacha_end_at)}（UTC+9）',)
+                body += (f'{moment(fact.gacha_start_at)} 至 {moment(fact.gacha_end_at)}（{CURRENT_REGION.get().zone_label}）',)
             refs = ()
             if (fact.card_only and fact.reference and fact.table
                     and all(len(line) == 6 and line[0] != '加成效果未确认' for line in fact.table)):
@@ -251,7 +251,7 @@ def _track_row(song, record, server, live=None):
         opened = display_time(round(song.published_at * 1000), server)[:-3]
         body.append(f'常规开放 {opened}（{zone_label(server)}）')
     return InfoRow(song.title, tuple(body), song.image_url or (live.image_url if live else ''),
-                   f'/查曲 {song.id}' if server == 'jp' else '', label, kind='links', song_id=song.id)
+                   f'/查曲 {song.id}' if server == 'jp' else f'/查曲 {server} {song.id}', label, kind='links', song_id=song.id)
 
 
 def _activity_answer(view, record, server):
@@ -446,7 +446,7 @@ def _total_command(event):
     return f'/查榜线 {server} 锁定活动{event.event_id} 总榜'
 
 
-def _record_total_command(record, repository, now):
+def _record_total_command(record, repository, now, server):
     if ('挑战歌曲总榜' not in (record.ranking_modes or ()) or record.start_at is None
             or record.end_at is None or (record.notice or record).start_at > now):
         return ''
@@ -458,19 +458,21 @@ def _record_total_command(record, repository, now):
     try:
         if (record.notice or record).end_at > now:
             with source.foreground():
-                event = source.event('jp', source.deadline())
+                event = source.event(server, source.deadline())
             if (event.event_id, event.start_ms, event.end_ms) == (str(record.id), start, end):
                 return _total_command(event)
         else:
-            candidates = [e for e in totals.history.events('jp') if e.event_id == str(record.id)]
+            candidates = [e for e in totals.history.events(server) if e.event_id == str(record.id)]
             if len(candidates) == 1 and (candidates[0].start_ms, candidates[0].end_ms) == (start, end):
-                return f'/查榜线 jp id{record.id} 总榜'
+                return f'/查榜线 {server} id{record.id} 总榜'
     except SourceError:
         return ''
     return ''
 
 
 def _static(query, repository, now):
+    region = CURRENT_REGION.get()
+    offset = SERVERS[region.code][1]
     mode, term = 'search', query
     head, *tail = query.split(None, 1)
     if head in {'列表', '全部', '历史'}:
@@ -563,7 +565,7 @@ def _static(query, repository, now):
         message = '没有找到符合条件的活动。'
         if filter_text:
             message = '\n'.join(filter(None, (filter_text, '没有确认匹配的活动。' if incomplete else message, coverage)))
-        return answer((InfoView('日服 · 活动资料', message, footer=(*notes, HELP)),), 'no_results')
+        return answer((InfoView(f'{region.label} · 活动资料', message, footer=(*notes, HELP)),), 'no_results')
     if mode == 'search' and len(records) == 1:
         record = records[0]
         rows = [InfoRow(f'活动 ID {record.id}', (*period(record), f'资料状态：{state(record, now)}'),
@@ -572,32 +574,33 @@ def _static(query, repository, now):
         if description:
             rows.append(InfoRow('活动说明', (description,)))
         rows.extend(_related_rows(record, catalog))
-        rows = (rows[0], *overview_rows(record, rows[1:], gacha_ids=_jp_gacha_ids(catalog),
-                                        total_command=_record_total_command(record, repository, now)))
-        view = InfoView(record.title, '日服 · 活动详情', record.image_url or record.detail_image_url,
+        rows = (rows[0], *overview_rows(record, rows[1:], gacha_ids=_gacha_ids(catalog),
+                                        total_command=_record_total_command(record, repository, now, region.code)))
+        view = InfoView(record.title, f'{region.label} · 活动详情', record.image_url or record.detail_image_url,
                         rows, notes, 'activity-summary', presentation='activity',
                         visual_footer=footer(catalog, diagnostics=False), hero_logo_url=record.logo_url,
-                        activity_sheet=ActivitySheet((record,), '日服', 9, catalog.cache_state == 'stale'))
-        return _activity_answer(view, record, 'jp')
+                        activity_sheet=ActivitySheet((record,), region.label, offset, catalog.cache_state == 'stale'))
+        return _activity_answer(view, record, region.code)
     rows = (InfoRow(r.title, (f'活动 ID {r.id}', *period(r), f'资料状态：{state(r, now)}'),
                     r.image_url, f'/查活动 {r.id}',
                     image_kind='wide', kind='banner', schedule=schedule(r, now, '活动'),
                     children=_list_facts(r)
                     + ((InfoRow('命中的加成', matches[r.id], kind='fact'),) if matches.get(r.id) else ())
                     + _related_rows(r, catalog, include_songs=False)) for r in records)
-    title = '日服 · 历史活动' if mode == 'history' else '日服 · 活动列表' if mode == 'list' else '日服 · 活动候选'
+    heading = '历史活动' if mode == 'history' else '活动列表' if mode == 'list' else '活动候选'
+    title = f'{region.label} · {heading}'
     count = f'匹配 {len(records)} 期' if filter_text else f'共 {len(records)} 个'
-    subtitle = count + ' · 日本时间 UTC+9'
+    subtitle = count + (' · 日本时间 UTC+9' if region.code == 'jp' else ' · ' + region.zone_label)
     visual_notes = footer(catalog, diagnostics=False)
     if coverage:
         subtitle += '\n' + coverage
     view = list_view(title, rows, subtitle=subtitle, notes=notes,
                      presentation='activity', visual_footer=visual_notes)
-    sheet = ActivitySheet(records, '日服', 9, catalog.cache_state == 'stale')
+    sheet = ActivitySheet(records, region.label, offset, catalog.cache_state == 'stale')
     return answer((replace(view, activity_sheet=sheet),))
 
 
-def _jp_gacha_ids(catalog):
+def _gacha_ids(catalog):
     return {str(gacha.id) for gacha in catalog.gachas} if available(catalog, 'gachas') else set()
 
 
@@ -662,7 +665,8 @@ def _current(server, repository, now):
                 if catalog.cache_state == 'fresh':
                     rows[0] = replace(rows[0], schedule=replace(rows[0].schedule, end_reminder=_end_reminder(match)))
                 hero = match.image_url or event.banner
-                if server == 'jp':
+                same_catalog = catalog.metadata.get('catalog_server', 'jp') == REGIONS[server].catalog
+                if same_catalog:
                     local_songs={str(song.id):song for song in catalog.songs}
                     for index,song in enumerate(event.songs,1):
                         local=local_songs.get(song.music_id)
@@ -679,7 +683,7 @@ def _current(server, repository, now):
                         note = 'intl 明细暂用旧缓存。'
                         notes.append(note)
                         visual_notes.append(note)
-                gacha_ids = _jp_gacha_ids(catalog) if server == 'jp' else ()
+                gacha_ids = _gacha_ids(catalog) if same_catalog else ()
                 rows = (rows[0], *overview_rows(match, rows[1:], gacha_ids=gacha_ids, total_command=total_command))
     if not event.songs and (not match or (match.event_type_id != TRIAL_EVENT and not match.challenge_songs)):
         rows = [rows[0], InfoRow('挑战歌曲', ('当前资料没有挑战歌曲榜。',)), *rows[1:]]
@@ -814,7 +818,7 @@ def execute_activity(query, repository, *, now=None):
     tokens = query.lower().split()
     if tokens[-1] in RETIRED_SECTIONS:
         return InfoAnswer(DETAIL_HINT, 'invalid_arguments')
-    server = 'jp'
+    server = CURRENT_REGION.get().code
     if len(tokens) == 2 and tokens[0] in {'当前', '最近', '日程', '日程开始', '下期'} and (
             tokens[1] in SERVER_ALIASES or tokens[1] in CALENDAR_SERVERS):
         return InfoAnswer('请把区服放在最前面。\n' + HELP, 'invalid_arguments')
@@ -832,8 +836,11 @@ def execute_activity(query, repository, *, now=None):
         return InfoAnswer(HELP, 'invalid_arguments')
     if not query or query in {'当前', '最近'}:
         return _current(server, repository, time.time() if now is None else now)
-    if server != 'jp':
-        return InfoAnswer('其他服务器目前只支持当前／最近活动。' + HELP, 'invalid_arguments')
+    if server != CURRENT_REGION.get().code:
+        return InfoAnswer('请通过 /查活动 [区服] 指定本次资料服。', 'invalid_arguments')
+    if (server != 'jp' and hasattr(repository, 'capture_catalog')
+            and repository.capture_catalog().metadata.get('catalog_server') != 'intl'):
+        return unavailable('活动')
     if not hasattr(repository, 'capture_catalog'):
         return InfoAnswer(HELP, 'invalid_arguments')
     return _static(query, repository, time.time() if now is None else now)

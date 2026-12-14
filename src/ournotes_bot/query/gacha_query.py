@@ -1,5 +1,5 @@
 # L3
-# Input: Explicit gacha query and one captured JP information catalog.
+# Input: Explicit gacha query and one captured same-region information catalog.
 # Output: Catalog selections, UP cards and confirmed activity links for text and images.
 # Pos: Query / Deterministic gacha information.
 # Effects: None; no model, source fetch, account or QQ calls.
@@ -12,11 +12,12 @@ from itertools import groupby
 
 from ..data import normalize
 from ..domain.info_catalog import CardRef
+from ..domain.regions import CURRENT_REGION, REGION_ALIASES
 from .contracts.info import CardFace, GachaSheet, InfoAnswer, InfoRow, InfoView
 from .info_query import (answer, available, card_rows, footer, named_matches, list_view,
                          moment, period, schedule, state, text_value, unavailable)
 
-HELP = ('/查卡池 [列表/当前/最近/历史]：日服卡池资料\n'
+HELP = ('/查卡池 [服] [列表/当前/最近/历史]：查询所选区服的卡池\n'
         '/查卡池 ID或名称：卡池详情；例如 /查卡池 12\n'
         '/查卡池 历史 名称、/查卡池 ID 2到12、/查卡池 分类=星钻：筛选卡池')
 MODES = {'列表': 'list', '全部': 'list', '当前': 'current', '最近': 'recent', '历史': 'history'}
@@ -27,8 +28,6 @@ CATEGORY_NAMES = {'stars': '星钻招募', 'ticket': '票券招募', 'ad': '广�
 CATEGORY_ALIASES = {normalize(alias): key for key, label in CATEGORY_NAMES.items()
                     for alias in (key, label, label.removesuffix('招募'))}
 CATEGORY_FILTER = re.compile(r'^分类\s*[=＝]\s*(?P<value>[^\s]+)(?:\s+(?P<term>.*))?$')
-OTHER_SERVERS = {'hk', 'tw', 'cn', 'kr', 'en', 'intl', '国服', '國服', '港服',
-                 '台服', '臺服', '韩服', '韓服', '英服', '国际服', '國際服'}
 POSITIVE_ID = r'[1-9][0-9]{0,15}'
 ID_FILTER = re.compile(
     rf'(?:(?:卡池\s*)?id\s*=?\s*)?(?P<first>{POSITIVE_ID})'
@@ -140,9 +139,10 @@ def _draw_rows(record):
 
 
 def _ticket_period(pool):
+    zone = CURRENT_REGION.get().zone_label
     if pool.notice:
-        return f'用券时间　{moment(pool.notice.start_at)} 至 {moment(pool.notice.end_at)}（UTC+9）'
-    return f'用券至 {moment(pool.end_at)}（UTC+9）'
+        return f'用券时间　{moment(pool.notice.start_at)} 至 {moment(pool.notice.end_at)}（{zone}）'
+    return f'用券至 {moment(pool.end_at)}（{zone}）'
 
 
 def _exchange_rows(record, catalog):
@@ -151,7 +151,7 @@ def _exchange_rows(record, catalog):
         shop, kind, start, end = key
         points = kind == 7
         label = '招募点数交换所' if points else 'SP 贴纸交换所'
-        yield InfoRow(f'{label} #{shop}', (f'兑换时间　{moment(start)} 至 {moment(end)}（UTC+9）',))
+        yield InfoRow(f'{label} #{shop}', (f'兑换时间　{moment(start)} 至 {moment(end)}（{CURRENT_REGION.get().zone_label}）',))
         for p in products:
             title = {2: '成员卡', 3: '留影卡', 17: '活动限定贴纸', 1: '招募券'}[p.reward_type]
             image = p.image_url
@@ -223,6 +223,7 @@ def _prize_rows(record, catalog, show_all):
 
 
 def _detail(record, catalog, now, notes, visual_notes):
+    region = CURRENT_REGION.get()
     rows = [InfoRow(f'卡池 ID {record.id}', (*period(record), f'资料状态：{state(record, now)}'),
                     kind='schedule', schedule=schedule(record, now, '卡池'))]
     flags = _pool_flags(record)
@@ -237,9 +238,9 @@ def _detail(record, catalog, now, notes, visual_notes):
             body.append(record.ticket_source)
         if record.ticket_sale:
             sale = record.ticket_sale
-            body.append(f'礼包销售时间　{moment(sale.start_at)} 至 {moment(sale.end_at)}（UTC+9）')
+            body.append(f'礼包销售时间　{moment(sale.start_at)} 至 {moment(sale.end_at)}（{region.zone_label}）')
         elif record.ticket_obtain_until:
-            body.append(f'可获取至 {moment(record.ticket_obtain_until)}（UTC+9）')
+            body.append(f'可获取至 {moment(record.ticket_obtain_until)}（{region.zone_label}）')
         if record.ticket_id:
             body.append(_ticket_period(record))
         rows.append(InfoRow(_ticket(record), tuple(body), record.ticket_image))
@@ -276,14 +277,15 @@ def _detail(record, catalog, now, notes, visual_notes):
     if show_all:
         refs.update(prize.card for prize in record.prizes)
     refs.update(CardRef(p.reward_type, p.reward_id) for p in record.offers if p.reward_type in (2, 3))
-    faces = tuple(CardFace(kind, c.id, c.title, c.thumbnail_url, c.rarity, getattr(c, 'card_type', None))
+    faces = tuple(CardFace(kind, c.id, c.title, c.thumbnail_url, c.rarity, getattr(c, 'card_type', None),
+                           c.localized.get('title', {}))
                   for kind, collection in ((2, catalog.cards), (3, catalog.support_cards))
                   for c in collection if CardRef(kind, c.id) in refs)
     tickets = tuple(g for g in catalog.gachas if g.category == 'ticket' and any(
         p.currency_type == 1 and g.ticket_id == p.reward_id and p.ticket_pool_id in (None, g.id)
         for p in record.offers))
-    sheet = GachaSheet((record,), '', catalog.cache_state == 'stale', faces, events, tickets, show_all)
-    return answer((InfoView(record.title, '日服 · 卡池详情', record.image_url, tuple(rows),
+    sheet = GachaSheet((record,), '', catalog.cache_state == 'stale', faces, events, tickets, show_all, region.code)
+    return answer((InfoView(record.title, f'{region.label} · 卡池详情', record.image_url, tuple(rows),
                             notes, 'detail', presentation='gacha', visual_footer=visual_notes, gacha_sheet=sheet),))
 
 
@@ -298,10 +300,11 @@ def _list_row(record, now):
 
 def execute_gacha(query, repository, *, now=None):
     tokens = query.strip().split(None, 1)
-    region = unicodedata.normalize('NFKC', tokens[0]).casefold() if tokens else ''
-    if region in OTHER_SERVERS:
-        return InfoAnswer('卡池查询目前提供日服资料。\n' + HELP, 'invalid_arguments')
-    if region in {'jp', '日服'}:
+    region = CURRENT_REGION.get()
+    token = unicodedata.normalize('NFKC', tokens[0]).casefold() if tokens else ''
+    if token in REGION_ALIASES:
+        if REGION_ALIASES[token] != region.code:
+            return InfoAnswer('请一次指定一个区服。\n' + HELP, 'invalid_arguments')
         tokens = tokens[1].split(None, 1) if len(tokens) == 2 else []
     head = tokens[0] if tokens else '列表'
     mode = MODES.get(head, 'search')
@@ -369,20 +372,20 @@ def execute_gacha(query, repository, *, now=None):
         visual_notes += (coverage,)
     if not records:
         label = '当前时间窗内没有符合条件的卡池。' if mode == 'current' else '没有找到符合条件的卡池。'
-        return answer((InfoView('日服 · 卡池', label, footer=(*notes, HELP)),), 'no_results')
+        return answer((InfoView(f'{region.label} · 卡池', label, footer=(*notes, HELP)),), 'no_results')
     if mode == 'search' and len(records) == 1:
         return _detail(records[0], catalog, now, notes, visual_notes)
 
     rows = (_list_row(record, now) for record in records)
-    subtitle = f'共 {len(records)} 个 · 日本时间 UTC+9'
+    subtitle = f'共 {len(records)} 个 · {region.zone_label}'
     if category:
         subtitle += f' · {CATEGORY_NAMES[category]}'
     if id_filter and is_range:
         subtitle += f' · ID {low}到{high}'
-    view = list_view(f'日服 · {TITLES[mode]}', rows, subtitle=subtitle, notes=notes,
+    view = list_view(f'{region.label} · {TITLES[mode]}', rows, subtitle=subtitle, notes=notes,
                      presentation='gacha', visual_footer=visual_notes)
     heading = {'list': '卡池', 'recent': '最近卡池'}.get(mode, TITLES[mode])
     if mode == 'recent' and state(records[0], now) == '已结束':
         heading = '最近结束'
-    sheet = GachaSheet(records, heading, catalog.cache_state == 'stale')
+    sheet = GachaSheet(records, heading, catalog.cache_state == 'stale', region=region.code)
     return answer((replace(view, gacha_sheet=sheet),))
