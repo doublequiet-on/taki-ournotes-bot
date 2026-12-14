@@ -9,7 +9,7 @@ import math
 from ..sources.haneoka.catalog_assets import record_attribute_url
 from concurrent.futures import ThreadPoolExecutor
 
-from ..query.card_catalog import labels, rarity_name, TYPES
+from ..query.card_catalog import card_source, labels, rarity_name, TYPES
 from .card_visuals import _lines, _paste, _text
 from ..data import localized_text
 from .member_list_visuals import _frame, tag_layout
@@ -47,7 +47,7 @@ def render_list(cards, query, locale="zh", footer=""):
         layouts.append(groups)
     row_heights = [max(242 + sum(g[3] for g in groups) for groups in layouts[i:i+3]) for i in range(0, len(cards), 3)]
     bottom = top + sum(h + 20 for h in row_heights)
-    source = "Haneoka JP" if cards and all(c.catalog.get("source") == "haneoka" for c in cards) else "Project Yume"
+    source = card_source(cards[0]) if cards and all(c.catalog.get("source") == "haneoka" for c in cards) else "Project Yume"
     notes = _lines(footer, 912, 23) + ["技能 Lv.5 · 本页仅展示基础效果，成员条件加成见 ID 详情", "资料与卡面：" + source]
     image, draw = _canvas(1000, bottom + len(notes) * 33 + 40, "SNAP · 支援卡列表")
     _text(draw, [footer.splitlines()[0] if footer else f"本页 {len(cards)} 张"], 40, 148, 25)
@@ -122,7 +122,7 @@ def render_detail(card, locale="zh"):
         [("上游收录时间：" + _time(card.start_at), 23, MUTED)]))
     art_top = 148 + heading[2] + 24
     start = art_top + ah + 52
-    source = "Haneoka JP" if card.catalog.get("source") == "haneoka" else "Project Yume"
+    source = card_source(card)
     note = ["资料与完整卡面：" + source] + (["详情使用上次有效缓存。"] if card.catalog.get("detail_stale") else [])
     height = start + sum(b[2] + 20 for b in blocks) + len(note) * 32 + 48
     if height > 12000:

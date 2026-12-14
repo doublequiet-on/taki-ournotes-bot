@@ -145,7 +145,7 @@ class Work:
     knowledge_topic_id: str | None = None
     image_deadline: float = float('inf')
     image_bytes: int = 0
-    ranking_region: Region | None = None
+    query_region: Region | None = None
     ranking_owner: str | None = None
     preference_reply: replies.PreparedReply | None = None
 
@@ -448,16 +448,17 @@ class Backend:
             direct = request.trigger == 'command' and not chat and not mixed_modes
             argument = preference_argument(commands[0]) if direct and len(commands) == 1 else None
             multiline_ask = request.trigger == 'ask' and len(commands) > 1
-            ranking = (direct or multiline_ask) and any(
-                c.split(None, 1)[0] in RANKING_HEADS for c in commands[:self.settings.multi_command_limit])
+            regional = (direct or multiline_ask) and any(
+                replies.regional_command(c) for c in commands[:self.settings.multi_command_limit])
             change = '' if argument == '重置' else REGION_ALIASES.get(argument)
             self.ledger.admit(admitted, self.runtime, delivery, self.clock(), region_change=change)
-            if ranking or argument is not None:
+            if regional or argument is not None:
                 personal_region = self.ledger.personal_region(request.context_id)
                 region, source = effective_region(personal_region, request.policy.group_region, request.kind == 'c2c')
-                if ranking:
-                    work.ranking_region = region
-                    work.ranking_owner = request.context_id
+                if regional:
+                    work.query_region = region
+                    if personal_region or any(c.split(None, 1)[0] in RANKING_HEADS for c in commands):
+                        work.ranking_owner = request.context_id
                 else:
                     invalid = bool(argument and change is None)
                     work.preference_reply = replies.PreparedReply(
@@ -530,6 +531,15 @@ class Backend:
         return version, id(catalog.source_snapshot), catalog.metadata.get('data_version'), catalog.metadata.get('text_version')
 
     async def prepare_command(self, work, content):
+        if work.query_region is None or not replies.regional_command(content):
+            return await self._prepare_scoped_command(work, content)
+        token = CURRENT_REGION.set(work.query_region)
+        try:
+            return await self._prepare_scoped_command(work, content)
+        finally:
+            CURRENT_REGION.reset(token)
+
+    async def _prepare_scoped_command(self, work, content):
         if getattr(work,'mixed_modes',False):
             return replies.PreparedReply("查询和聊天请分开发送",business_status="invalid_argument")
         if replies.explicit_chat(content,allow_leading_mentions=self.query_runtime is None) and not work.chat:
@@ -552,20 +562,15 @@ class Backend:
                 return await self.gate.prepare(content, self.query_repository(), self.parser)
         repository = self.query_repository()
         if not replies.is_ai_request(content):
-            if work.ranking_region and content.split(None, 1)[0] in RANKING_HEADS:
-                if self.arena_history_path is not None:
-                    # Some sources return the shared repository even for a direct query.
-                    request = work.request
-                    repository = copy(repository)
-                    repository.arena_history = ArenaHistory(
-                        self.arena_history_path, enabled=True, clock=self.clock,
-                        scope=(request.instance_id, request.app_id, request.platform, request.kind, request.conversation_id),
-                        access='authorized' if request.catalog_grant is not None else 'public')
-                token = CURRENT_REGION.set(work.ranking_region)
-                try:
-                    return await self.gate.prepare(content, repository, self.parser)
-                finally:
-                    CURRENT_REGION.reset(token)
+            if (work.query_region and content.split(None, 1)[0] in RANKING_HEADS
+                    and self.arena_history_path is not None):
+                # Some sources return the shared repository even for a direct query.
+                request = work.request
+                repository = copy(repository)
+                repository.arena_history = ArenaHistory(
+                    self.arena_history_path, enabled=True, clock=self.clock,
+                    scope=(request.instance_id, request.app_id, request.platform, request.kind, request.conversation_id),
+                    access='authorized' if request.catalog_grant is not None else 'public')
             return await self.gate.prepare(content, repository, self.parser)
         before = replies.catalog_version(repository)
         outcome = await self.gate.run(self.parser.prepare_local, content, repository)

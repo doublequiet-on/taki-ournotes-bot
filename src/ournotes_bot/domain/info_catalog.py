@@ -62,6 +62,7 @@ class GachaItem:
     image_url: str
     count: int
     rate: float | None
+    names: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

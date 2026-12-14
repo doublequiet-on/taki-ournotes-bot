@@ -1,13 +1,13 @@
 """Bind visible members, level gains and event bonuses to a single catalog publication."""
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 from math import floor
 from struct import pack, unpack
 from ..sources.haneoka.catalog_text import language
-from ..sources.haneoka.info_catalog import event_banner_path
+from ..sources.haneoka.catalog_assets import event_banner_path
 from ..sources.haneoka.schedule_notices import notice_period
 from ..rendering.member_html.facts import attributes
+from ..domain.regions import CURRENT_REGION
 
-JST = timezone(timedelta(hours=9))
 
 def attr(n):
     return 'attr-' + ['', 'Red', 'Blue', 'Green', 'Yellow', 'Purple'][n] + '.png'
@@ -19,7 +19,7 @@ def band_name(b, i, locale):
     return language(i['bands'][str(b)]['bandName'], locale)
 
 def day(stamp):
-    return datetime.fromtimestamp(stamp / 1000, JST)
+    return datetime.fromtimestamp(stamp / 1000, CURRENT_REGION.get().tz)
 
 # The reviewed member themes display five training and rank stages. Checking
 # only a contiguous prefix would misreport a truncated table as the maximum.
@@ -88,12 +88,12 @@ def localized_name(row, peer, locale):
         return row['title'][0]
     return language(peer['title'], locale)
 
-def dates(eid, e):
+def dates(eid, e, server):
     lo, hi = (e['startAt'][0] // 1000, e['endAt'][0] // 1000)
-    note = notice_period('jp', e['eventType'], eid, e['title'][0], lo, hi)
+    note = notice_period(server, e['eventType'], eid, e['title'][0], lo, hi)
     if note:
         lo, hi = (note.start_at, note.end_at)
-    return {name: datetime.fromtimestamp(ts, JST).isoformat() for name, ts in [('startAt', lo), ('endAt', hi)]}
+    return {name: datetime.fromtimestamp(ts, CURRENT_REGION.get().tz).isoformat() for name, ts in [('startAt', lo), ('endAt', hi)]}
 
 def relates(k, c, b, j, i, gacha, asset, locale, identity):
     ident = int(k)
@@ -123,7 +123,7 @@ def relates(k, c, b, j, i, gacha, asset, locale, identity):
         marks = dict(attributes=[dict(name=attributes[a], image=attr(a)) for a in attrs], bands=[dict(name=band_name(a, i, locale), image=emblem(a)) for a in bands])
         banner = event_banner_path(j, identity, z)
         ev = dict(id=eid, name=localized_name(e, i['events'].get(z), locale), role='加成', cardBonuses=bonuses,
-                  banner=asset(f'event-{z}.png', banner), targets=marks, **dates(eid, e))
+                  banner=asset(f'event-{z}.png', banner), targets=marks, **dates(eid, e, identity.get('server', 'jp')))
         pt = [r['raw']['_eventPoint'] for r in e['rewards'] if r['resourceType'] == 2 and r['resourceId'] == ident]
         if pt:
             ev.update(isReward=True, rewardLabel=f'累计 {min(pt):,} PT 获得本卡')

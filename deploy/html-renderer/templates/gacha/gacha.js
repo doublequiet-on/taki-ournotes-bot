@@ -18,7 +18,7 @@ function recruitHeader(g){
  const compact=g.ticket.deals?.length||g.ticket.sale
  const tag=g.limited?'<span class="gh-limit">限定</span>':''
  const state=g.state&&g.state!=='时间未确认'?'<span class="gh-status'+(g.state==='开放中'?' now-open':'')+'">'+g.state+'</span>':''
- const meta='<div class="gh-meta"><b>#'+g.id+'</b><span>'+g.type+'</span>'+tag+'<span class="gh-zone">日服'+(g.start||g.end?' UTC+9':'')+'</span>'+state+'</div>'
+ const meta='<div class="gh-meta"><b>#'+g.id+'</b><span>'+g.type+'</span>'+tag+'<span class="gh-zone">'+view.server+(g.start||g.end?' '+view.zone:'')+'</span>'+state+'</div>'
  const title='<h1>'+(compact?ticketTitle(g):catalogueName(g))+'</h1>'
  const name=['pass','ad'].includes(g.category)&&g.draws.length===1&&g.draws[0].limitCount&&cycle(g.draws[0].resetType)?'<div class="gh-caption">'+title+frequency(g.draws[0])+'</div>':title
  const stamp=(term,s)=>s?'<div class="gh-time"><span>'+term+'</span><time>'+s.slice(0,10)+' <b>'+s.slice(11)+'</b></time></div>':''
@@ -41,15 +41,15 @@ function mix(g){
   const cells=Object.keys(kinds).map(k=>{
    const r=g.groups.find(x=>x.kind===k&&x.rarity===i)
    if(!r)return '<td colspan="2"></td>'
-   if(g.campaign)return `<td class="card-count" colspan="2">${r.count} 张</td>`
+   if(!r.prob)return `<td class="card-count" colspan="2">${r.count} 张</td>`
    return `<td>${r.count} 张</td><td>${r.prob}</td>`
   }).join('')
   return `<tr><td>${gradeMark(i)}</td>${cells}</tr>`
  }).join('')
- const composition=g.groups.filter(r=>r.kind!=='Item').reduce((value,r)=>value+parseFloat(r.prob),0)
+ const composition=g.groups.filter(r=>r.kind!=='Item'&&r.prob).reduce((value,r)=>value+parseFloat(r.prob),0)
  const last=g.minimum?`<tfoot><tr><td colspan="5"><div class="minimum">十连第 10 抽${gradeMark(3)}及以上</div></td></tr></tfoot>`:''
  const head='<thead><tr><th></th><th colspan="2">成员卡</th><th colspan="2">留影卡</th></tr></thead>'
- return block(g.items.length?'卡牌':'全池构成',g.items.length?Number(composition.toFixed(4))+'%':'','<table class="mix">'+head+'<tbody>'+rows+'</tbody>'+last+'</table>')
+ return block(g.items.length?'卡牌':'全池构成',g.items.length&&g.category!=='ticket'?Number(composition.toFixed(4))+'%':'','<table class="mix">'+head+'<tbody>'+rows+'</tbody>'+last+'</table>')
 }
 const colorName={Red:'红色',Blue:'蓝色',Green:'绿色',Yellow:'黄色',Purple:'紫色'}
 function cardArt(p){
@@ -153,6 +153,11 @@ function ticketPeriod(label,t){
 function ticketBand(g){
  const t=g.ticket
  if(t.obtain)return campaign(g)
+ if(t.id){
+  const cost=g.draws.map(d=>'<span>'+d.price+' 券 '+d.drawCount+' 抽</span>').join('')
+  return '<div class="ticket-stack"><div class="ticket-get"><div class="ticket-badge">'+img(t.src)+
+    '<span>#'+t.id+'</span></div><div class="obtain">'+cost+'</div></div></div>'
+ }
  if(!t.sale&&!t.deals?.length)return ''
  const rows=[...t.deals,...(t.sale?[null]:[])].map(deal=>{
   const title=deal?img('assets/sp.png')+'SP 贴纸交换所':t.name
@@ -191,7 +196,7 @@ function catalogueName(g){
 }
 function poolStamp(kind,stamp){
  if(!stamp)return ''
- return '<div class="gl-time"><span>'+kind+'</span><time datetime="'+stamp.replaceAll('/','-').replace(' ','T')+'+09:00">'+stamp.slice(0,10)+' <b>'+stamp.slice(11)+'</b></time></div>'
+ return '<div class="gl-time"><span>'+kind+'</span><time datetime="'+stamp.replaceAll('/','-').replace(' ','T')+view.utcOffset+'">'+stamp.slice(0,10)+' <b>'+stamp.slice(11)+'</b></time></div>'
 }
 function poolLine(g){
  const full=g.state==='开放中'
@@ -206,7 +211,7 @@ function poolLine(g){
 }
 function poolIndex(entries){
  const name=view.heading
- return '<div class="gl-title"><h1>'+name+'</h1><span>'+entries.length+' 池</span><span class="gl-srv">日服 UTC+9</span></div>'+entries.map(poolLine).join('')
+ return '<div class="gl-title"><h1>'+name+'</h1><span>'+entries.length+' 池</span><span class="gl-srv">'+view.server+' '+view.zone+'</span></div>'+entries.map(poolLine).join('')
 }
 const pool=view.detail
 sheet.className=view.list?'directory':'pool '+pool.category+(pool.rest.length?' roster':'')+

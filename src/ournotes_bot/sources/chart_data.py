@@ -33,12 +33,13 @@ class ChartData:
     release_id: str = ""
     source_id: str = ""
     cache_state: str = ""
+    server: str = "jp"
 
     def notice(self, locale: str) -> str:
         if self.source != "haneoka":
             return ""
         suffix = {"zh": "（旧缓存）", "ja": "（旧キャッシュ）", "en": " (stale cache)"}
-        return "Haneoka JP" + (suffix.get(locale, suffix["zh"]) if self.cache_state == "stale" else "")
+        return "Haneoka " + self.server.upper() + (suffix.get(locale, suffix["zh"]) if self.cache_state == "stale" else "")
 
 
 def load_chart_data(song: Song, chart: Chart, cache_dir: Path | None = None, *, source="moenotes") -> ChartData:

@@ -9,7 +9,7 @@ from ..sources.haneoka.catalog_assets import record_attribute_url
 from datetime import datetime, timezone, timedelta
 import math
 
-from ..query.card_catalog import TYPES, rarity_name
+from ..query.card_catalog import TYPES, card_source, rarity_name
 from .card_visuals import _lines, _paste, _text
 from ..data import localized_text
 from .member_list_visuals import _frame
@@ -89,7 +89,7 @@ def render(card, locale="zh"):
                  if titles.get(lang) and titles[lang] != localized_text(card, "title", locale)]
     alternate.append(("上游收录时间：" + _time(card.start_at), 23, MUTED))
     blocks.append(_section("名称与时间", alternate))
-    note = "资料与完整卡面：" + ("Haneoka JP" if card.catalog.get("source") == "haneoka" else "Project Yume")
+    note = "资料与完整卡面：" + card_source(card)
     if card.catalog.get("detail_stale"):
         note += "\n详情使用上次有效缓存。"
     notes = _lines(note, 896, 22)

@@ -1,9 +1,10 @@
-"""JP availability dates and event-specific attributes, from one catalog snapshot."""
+"""Regional availability dates and event-specific attributes, from one catalog snapshot."""
 from datetime import datetime, timedelta, timezone
 
 _JST = timezone(timedelta(hours=9))
 
-# JP launch roster, checked against the original title and all four game levels.
+# Launch roster, checked against the JP and intl titles and all four game levels.
+# Global release date: https://haneoka.org/intl/es/announcements/2251799813785253/
 # https://wikiwiki.jp/on_database/楽曲リスト
 # Day precision only: https://prtimes.jp/main/html/rd/p/000009767.000014827.html
 # The master uses a January placeholder for these songs. Never apply by date alone.
@@ -97,16 +98,15 @@ _EVENT_TITLES = {
 }
 
 
-def _date(timestamp):
-    return datetime.fromtimestamp(timestamp, _JST).strftime('%Y/%m/%d %H:%M')
-
-
-def availability(row, charts, events, activities):
-    """Use only JP links matched by ID and raw start in convert_info.
+def availability(row, charts, events, activities, *, zone=None, server='jp'):
+    """Use only same-server links matched by ID and raw start in convert_info.
 
     The announcement time, if any, controls display and first play. A link
     alone does not imply that the song was available before normal release.
     """
+    def _date(timestamp):
+        return datetime.fromtimestamp(timestamp, zone or _JST).strftime('%Y/%m/%d %H:%M')
+
     ident = row['musicId']
     dates = row.get('publishedAt')
     published = dates[0] if isinstance(dates,list) and dates else None
@@ -128,7 +128,8 @@ def availability(row, charts, events, activities):
         bands = tuple(dict.fromkeys(b for v in bonuses for b in v.bonus_band_names))
         colors = tuple(dict.fromkeys(v.bonus_attribute for v in bonuses if v.bonus_attribute))
         original = event.names.get('ja') or event.title
-        title = _EVENT_TITLES.get((event.id, original, event.start_at, event.end_at), event.title)
+        title = (_EVENT_TITLES.get((event.id, original, event.start_at, event.end_at), event.title)
+                 if server == 'jp' else event.title)
         linked.append(dict(id=event.id, title=title, titles={**event.names, 'zh': title}, image=event.image_url,
                            mode='演出试炼' if event.trial_songs else '挑战演出',
                            start=_date(window.start_at), end=_date(window.end_at),

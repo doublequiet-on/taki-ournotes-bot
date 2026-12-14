@@ -265,7 +265,8 @@ class LinuxBackendTests(unittest.TestCase):
         self.assertIn("human_status_only", printer.call_args.args[0])
 
     def ci_rows(self):
-        return {"workflow_runs": [{"id": 123, "run_number": 12, "run_attempt": 2,
+        repo = {"id": 1388384844, "full_name": "doublequiet-on/taki-ournotes-bot"}
+        return {"workflow_runs": [{"repository": repo, "head_repository": repo, "id": 123, "run_number": 12, "run_attempt": 2,
             "head_sha": B, "head_branch": "main", "event": "push", "name": "Checks",
             "path": ".github/workflows/checks.yml", "status": "completed", "conclusion": "success"}]}, {
             "total_count": 2, "jobs": [{"name": name, "head_sha": B, "run_id": 123,
@@ -341,9 +342,21 @@ class LinuxBackendTests(unittest.TestCase):
             with self.assertRaisesRegex(Rejected, "ci_required_job_failed"):
                 self.backend.check_ci(B)
 
+    def test_transferred_repository_is_accepted_only_with_original_id(self):
+        runs, jobs = self.ci_rows()
+        repo = {"id": 1388384844, "full_name": "haneoka-gakuen/taki-ournotes-bot"}
+        runs["workflow_runs"][0].update(repository=repo, head_repository=repo)
+        with patch.object(self.backend, "_json", side_effect=[runs, jobs]) as api:
+            self.backend.check_ci(B)
+        self.assertIn("/repositories/1388384844/", api.call_args_list[0].args[0])
+        runs["workflow_runs"][0]["head_repository"] = dict(repo, id=42)
+        with patch.object(self.backend, "_json", side_effect=[runs]):
+            with self.assertRaisesRegex(Deferred, "ci_missing"):
+                self.backend.check_ci(B)
+
     def sole_run_evidence(self):
         runs, jobs = self.ci_rows()
-        repo = {"full_name": "doublequiet-on/taki-ournotes-bot"}
+        repo = {"id": 1388384844, "full_name": "haneoka-gakuen/taki-ournotes-bot"}
         run = dict(runs["workflow_runs"][0], repository=repo, head_repository=repo,
                    workflow_id=91, check_suite_id=71)
         suite = {"id": 71, "head_sha": B, "head_branch": "main", "app": {"slug": "github-actions"},

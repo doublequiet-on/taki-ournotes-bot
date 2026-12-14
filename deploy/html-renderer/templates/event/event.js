@@ -108,11 +108,11 @@ function playlistTrack(t){
  }).join('')+'</div>'
  return '<div class="track short">'+photo(t.cover,t.title,'cover')+'<div class="song">'+info+'<div class="types">'+a+'</div></div>'+levels+'</div>'
 }
-function linkedPool(p,zone){
+function linkedPool(p){
  const title=p.title.split(/\s+/u).map(s=>'<span>'+s+'</span>').join(' ')
  const period=(term,value)=>'<div class="pool-time"><span>'+term+'</span>'+(value?'<time>'+value.slice(0,10)+' <b>'+value.slice(11)+'</b></time>':'<span>时间未知</span>')+'</div>'
  return '<div class="linked">'+(p.banner?photo(p.banner,p.title,'banner'):'<span class="banner unknown">暂无图像</span>')+
-  '<div class="pool-name"><div class="variation">'+(p.id?idTag(p.id):'')+'<span>'+p.category+'</span></div><strong lang="'+(zone==='UTC+8'?'zh-Hans':'ja')+'">'+title+'</strong></div>'+
+  '<div class="pool-name"><div class="variation">'+(p.id?idTag(p.id):'')+'<span>'+p.category+'</span></div><strong lang="'+(/[ぁ-ヿ]/u.test(p.title)?'ja':'zh-Hans')+'">'+title+'</strong></div>'+
   '<div class="window">'+period('开始',p.start)+period('结束',p.end)+'</div></div>'
 }
 function detail(e){
@@ -122,11 +122,11 @@ function detail(e){
  ${rewards(e.rewards)}
  ${e.tracks.length?`<section class="playlist"><h2>${trial?'试炼':'挑战'}曲</h2>
  <div class="songs">${e.tracks.map(playlistTrack).join('')}</div></section>`:''}
- ${e.pools.length?`<section class="linked-pools adjacent"><h2>关联卡池 <span>${e.zone}</span></h2>${e.pools.map(p=>linkedPool(p,e.zone)).join('')}</section>`:''}`
+ ${e.pools.length?`<section class="linked-pools adjacent"><h2>关联卡池 <span>${e.zone}</span></h2>${e.pools.map(linkedPool).join('')}</section>`:''}`
 }
 function eventDate(s){
  if(!s)return '<span>时间未知</span>'
- return '<time datetime="'+s.replaceAll("/","-").replace(" ","T")+'+09:00">'+s.slice(0,10)+'<b>'+s.slice(11)+'</b></time>'
+ return '<time datetime="'+s.replaceAll("/","-").replace(" ","T")+view.utcOffset+'">'+s.slice(0,10)+'<b>'+s.slice(11)+'</b></time>'
 }
 function percent(n){
  return '<strong class="rate"><span>+</span>'+n+'<span>%</span></strong>'

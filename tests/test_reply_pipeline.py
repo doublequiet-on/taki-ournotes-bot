@@ -849,7 +849,8 @@ class EasterEggTests(unittest.TestCase):
 
     def test_original_image_without_repository_or_ai(self):
         import hashlib
-        for content in ("/查卡 947", "查卡 947", "／查卡 947", "<@!12345> /查卡  947", " /查卡\t947 "):
+        for content in ("/查卡 947", "查卡 947", "／查卡 947", "<@!12345> /查卡  947", " /查卡\t947 ",
+                        "/查卡 港服 947", "/查卡 jp 947"):
             with self.subTest(content=content), patch(
                 "ournotes_bot.application.replies.resolve_command", side_effect=AssertionError("normal query called")
             ), patch("ournotes_bot.application.replies.catalog_version", side_effect=AssertionError("catalog called")):

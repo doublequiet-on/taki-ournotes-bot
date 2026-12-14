@@ -3,12 +3,11 @@
 # Output: Shared labels, card references and complete text/image views.
 # Pos: Query / Information helpers; no source or platform I/O.
 # Effects: None.
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 
 from ..data import normalize
+from ..domain.regions import CURRENT_REGION
 from .contracts.info import InfoAnswer, InfoRow, InfoSchedule, InfoView, info_text
-
-JP_ZONE = timezone(timedelta(hours=9))
 
 
 def text_value(values):
@@ -24,12 +23,15 @@ def unavailable(label):
 
 
 def moment(value):
-    return datetime.fromtimestamp(value, JP_ZONE).strftime('%Y-%m-%d %H:%M') if value is not None else '未确认'
+    return datetime.fromtimestamp(value, CURRENT_REGION.get().tz).strftime('%Y-%m-%d %H:%M') if value is not None else '未确认'
 
 
 def period(record):
     record = record.notice or record
-    return (f'开始：{moment(record.start_at)}', f'结束：{moment(record.end_at)}', '时间按日本时间（UTC+9）显示。')
+    region = CURRENT_REGION.get()
+    zone = '日本时间' if region.code == 'jp' else region.label + '时间'
+    return (f'开始：{moment(record.start_at)}', f'结束：{moment(record.end_at)}',
+            f'时间按{zone}（{region.zone_label}）显示。')
 
 
 def state(record, now):
@@ -49,7 +51,7 @@ def schedule(record, now, kind):
 
 
 def footer(catalog, *, diagnostics=True):
-    notes = ['资料来源：Haneoka 日服']
+    notes = [f'资料来源：Haneoka {CURRENT_REGION.get().label}']
     if diagnostics:
         notes.append(f"资料版本：{catalog.metadata.get('data_version', '未确认')}")
     fetched = catalog.metadata.get('cached_at') or catalog.last_successful_sync_at

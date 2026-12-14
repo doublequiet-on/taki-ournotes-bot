@@ -8,6 +8,7 @@ import unicodedata
 
 from ..data import CHARACTER_GROUPS, character_identity, normalize, resolve_character_alias
 from ..domain.info_catalog import character_options
+from ..domain.regions import CURRENT_REGION
 from .contracts.info import InfoAnswer, InfoRow, InfoView
 from .entity_lexicon import (information_alias_targets, information_character_aliases,
                              character_name_variants, band_name_variants)
@@ -109,7 +110,7 @@ def _detail(person, catalog, people):
     rows.extend((InfoRow('成员卡', (_card_count(catalog.cards, person.id),), command=f'/查卡 角色ID={person.id}',kind='links'),
                  InfoRow('留影卡', (_card_count(catalog.support_cards, person.id), '含多人留影卡；每张卡只计一次。'),
                           command=f'/查留影卡 角色ID={person.id}',kind='links')))
-    return answer((InfoView(display, f'日服 · {person.band}', person.image_url or person.face_url,
+    return answer((InfoView(display, f'{CURRENT_REGION.get().label} · {person.band}', person.image_url or person.face_url,
                             tuple(rows), footer(catalog), 'character', presentation='character', characters=(person,)),))
 
 

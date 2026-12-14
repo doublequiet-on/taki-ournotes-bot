@@ -13,7 +13,7 @@ import re
 
 from ...domain.info_catalog import (ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT, ActivityCalendar, ActivityFact, ActivityInfo, CardRef,
                                     CharacterInfo, GachaInfo, InfoCatalog, TrialSong, activity_ranking_modes)
-from .catalog_assets import asset_url, attribute_url
+from .catalog_assets import asset_url, attribute_url, event_banner_path
 from .catalog_text import LANGUAGES, localized, original, translated
 from .activity_details import project_details
 from .gacha_details import with_gacha_details
@@ -51,20 +51,6 @@ def _image(path, release):
         return asset_url(path, release)
     except ValueError:
         return ""
-
-
-def event_banner_path(document, identity, key):
-    """Read a live event image or its same-release, same-event cache projection."""
-    image = document['events'][key].get('image')
-    if image:
-        return image
-    banners = document.get('event-banners')
-    if isinstance(banners, dict) and banners.get('identity') == identity and isinstance(banners.get('entries'), dict):
-        path = banners['entries'].get(key)
-        if isinstance(path, str) and re.fullmatch(
-                rf'/assets/jp/Assets/AddressableResources/Image/Event/0*{key}/Banner/[A-Za-z0-9_-]+\.(?:png|webp)', path):
-            return path
-    return ""
 
 
 def _time(value):
@@ -160,7 +146,7 @@ def _event_songs(document, event, start, release):
 
 def character_flags(roster, identity):
     pinned = roster.get("identity") if isinstance(roster, dict) else None
-    if (not isinstance(pinned, dict) or pinned.get("server") != "jp"
+    if (not isinstance(pinned, dict) or pinned.get("server") not in {"jp", "intl"}
             or any(pinned.get(k) != identity.get(k) for k in ("server", "releaseId", "sourceId"))
             or roster.get("status") != "complete" or roster.get("sourceTable") != "MasterCharacter"):
         raise ValueError("unverified character roster")
@@ -258,21 +244,24 @@ def _event_details(server, document, identity, row, start, end, *, jp_notices=No
                 pt_cards=pt, exchange_cards=exchange, featured_cards=tuple(sorted(featured)))
 
 
-def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
-    jp, other = documents["jp"], documents["intl"]
-    release = identity_jp["releaseId"]
-    common = dict(release=release, source_id=identity_jp["sourceId"], fetched_at=fetched_at)
+def convert_info(documents, identity, fetched_at, identity_intl=None):
+    server = identity.get("server", "jp")
+    if server not in {"jp", "intl"}:
+        raise ValueError("unsupported catalog region")
+    document, other = documents[server], documents["intl"]
+    release = identity["releaseId"]
+    common = dict(release=release, source_id=identity["sourceId"], fetched_at=fetched_at)
     characters, gachas, activities, available = [], [], [], set()
-    people, ready = _rows(jp, "characters")
+    people, ready = _rows(document, "characters")
     flags = {}
-    if jp.get("masterCharacterRoster") is not None:
+    if document.get("masterCharacterRoster") is not None:
         try:
-            flags = character_flags(jp["masterCharacterRoster"], identity_jp)
+            flags = character_flags(document["masterCharacterRoster"], identity)
         except ValueError:
             logger.warning("角色可用标志未通过同版校验，保留原人物资料")
     if ready:
         available.add("characters")
-    bands, _ = _rows(jp, "bands")
+    bands, _ = _rows(document, "bands")
     other_people, _ = _rows(other, "characters")
     other_bands, _ = _rows(other, "bands")
     text_fields = ("nickname", "englishName", "bandPart", "voiceActor", "description", "catchCopy",
@@ -311,9 +300,9 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
 
     for resource, label in (("gacha", "gachas"), ("events", "activities")):
         if resource == "events":
-            gachas = with_gacha_details(gachas, jp, identity_jp, _time, lambda path: _image(path, release))
+            gachas = with_gacha_details(gachas, document, identity, _time, lambda path: _image(path, release))
             jp_notices = {str(pool.id): pool.notice for pool in gachas if pool.notice}
-        rows, ready = _rows(jp, resource)
+        rows, ready = _rows(document, resource)
         if ready:
             available.add(label)
         peers, _ = _rows(other, resource)
@@ -328,7 +317,7 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
             start_at, end_at = _time(row.get("startAt")), _time(row.get("endAt"))
             if start_at is not None and end_at is not None and start_at >= end_at:
                 raise ValueError("invalid information catalog time interval")
-            image = event_banner_path(jp, identity_jp, key) if resource == 'events' else row.get('image')
+            image = event_banner_path(document, identity, key) if resource == 'events' else row.get('image')
             base = dict(id=ident, title=names["zh"] or f"{ident}", names=names,
                         image_url=_image(image, release), start_at=start_at,
                         end_at=end_at, description=_text(row, peer, "description", matched), **common)
@@ -348,7 +337,7 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
                 limited = row.get("limited")
                 if limited is not None and type(limited) is not bool:
                     raise ValueError("invalid gacha limited flag")
-                notice = notice_period('jp', category, ident, names['ja'], start_at, end_at)
+                notice = notice_period(server, category, ident, names['ja'], start_at, end_at)
                 gachas.append(GachaInfo(**base, display_condition=condition, category=category, limited=limited,
                     notice=notice,
                     pickup_cards=_card_refs([r for r in featured if r.get("pickup") is True]),
@@ -377,15 +366,15 @@ def convert_info(documents, identity_jp, fetched_at, identity_intl=None):
                 if music_id is not None:
                     music_id = _integer(music_id)
                 activities.append(ActivityInfo(**base, display_end_at=_time(row.get("displayEndAt")),
-                    **_event_details('jp', jp, identity_jp, row, start_at, end_at, jp_notices=jp_notices),
+                    **_event_details(server, document, identity, row, start_at, end_at, jp_notices=jp_notices),
                     detail_image_url=_image(row.get('backgroundImage'),release),logo_url=_image(row.get('logo'),release),
                     bonus_cards=_card_refs(targets), reward_cards=_card_refs(rewards),
                     pickup_cards=_card_refs(pickups), song_ids=(music_id,) if music_id else (),
                     available_relations=frozenset(relations)))
     calendars = {}
     if 'activities' in available:
-        calendars['jp'] = ActivityCalendar(tuple(activities), release, identity_jp['sourceId'], fetched_at)
-    if identity_intl is not None and 'events' in other:
+        calendars[server] = ActivityCalendar(tuple(activities), release, identity['sourceId'], fetched_at)
+    if server == 'jp' and identity_intl is not None and 'events' in other:
         # Convert the intl calendar from its own timestamps and pinned identity.
         # JP data is never used to fill a missing international event date.
         rows, _ = _rows(other, 'events')

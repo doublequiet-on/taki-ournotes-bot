@@ -23,6 +23,21 @@ MISSION_PATH = re.compile(r"/runtime/(?:jp|intl)/unity/Assets/AddressableResourc
     r"LiveAtlas\.spriteatlasv2/Icon_gekisou_(?:combo|luck|just)--Sprite--?[0-9]+\.png")
 
 
+def event_banner_path(document, identity, key):
+    """Read a live event image or its same-release, same-event cache projection."""
+    image = document['events'][key].get('image')
+    if image:
+        return image
+    banners = document.get('event-banners')
+    if (identity.get('server', 'jp') == 'jp' and isinstance(banners, dict)
+            and banners.get('identity') == identity and isinstance(banners.get('entries'), dict)):
+        path = banners['entries'].get(key)
+        if isinstance(path, str) and re.fullmatch(
+                rf'/assets/jp/Assets/AddressableResources/Image/Event/0*{key}/Banner/[A-Za-z0-9_-]+\.(?:png|webp)', path):
+            return path
+    return ""
+
+
 def attribute_url(marks, color, release, server="jp"):
     name = {1: "Red", 2: "Blue", 3: "Green", 4: "Yellow", 5: "Purple"}.get(color)
     path = marks.get(f"CardType-{name}.png") if isinstance(marks, dict) else None
