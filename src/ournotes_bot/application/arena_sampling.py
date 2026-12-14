@@ -10,7 +10,7 @@ from ..domain.public_queries import PublicQueryError
 from ..domain.query_cancellation import thread_cancel_event
 from ..domain.query_policy import public_query_access
 from ..query.arena_history import read_arena_page
-from ..sources.arena_store import record_arena_sample
+from ..sources.arena_store import PAUSE_BYTES, WARN_BYTES, arena_free_bytes, record_arena_sample
 from ..sources.haneoka.public_queries import PublicQueries
 from ..sources.haneoka.transport import public_http_scope
 
@@ -31,6 +31,13 @@ class ArenaSampler:
         self.write_lock = Lock()
 
     def sample_arena(self):
+        free = arena_free_bytes(self.path)
+        if free < PAUSE_BYTES:
+            logger.warning("Arena sampling paused: free_bytes=%d below 4 GiB", free)
+            return {"code": "low_disk", "pages": {}, "interval_seconds": self.interval,
+                    "regions": {}, "free_bytes": free, "disk_warning": True}
+        if free < WARN_BYTES:
+            logger.warning("Arena sampling disk warning: free_bytes=%d below 5 GiB", free)
         stop = thread_cancel_event.get() or Event()
         # PublicQueries allows 25s per HTTP call. Avoid starting a page too late to finish the round.
         deadline = time.monotonic() + self.interval - 25
@@ -42,7 +49,14 @@ class ArenaSampler:
         if failures:
             logger.warning("Arena sampling incomplete counts=%s", regions)
         code = "partial" if failures else "fresh" if counts["stored"] else "cached" if counts["duplicate"] else "empty"
-        return {"code": code, "pages": dict(counts), "interval_seconds": self.interval, "regions": regions}
+        ending_free = arena_free_bytes(self.path)
+        if counts["low_disk"] or ending_free < PAUSE_BYTES:
+            code = "low_disk"
+        if ending_free < WARN_BYTES <= free:
+            logger.warning("Arena sampling disk warning: free_bytes=%d below 5 GiB", ending_free)
+        free = ending_free
+        return {"code": code, "pages": dict(counts), "interval_seconds": self.interval, "regions": regions,
+                "free_bytes": free, "disk_warning": free < WARN_BYTES or code == "low_disk"}
 
     def _region(self, region, stop, deadline):
         counts = Counter()

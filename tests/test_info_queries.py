@@ -966,6 +966,7 @@ class PublicQueryContractTests(unittest.TestCase):
         from ournotes_bot.application.arena_sampling import ArenaSampler
         from ournotes_bot.domain.public_queries import PublicQueryError, PublicSnapshot
         from ournotes_bot.query.arena_history import read_arena
+        from ournotes_bot.sources import arena_store
         from ournotes_bot.sources.arena_store import ArenaHistory
 
         now = 1_800_000_000_123
@@ -984,7 +985,10 @@ class PublicQueryContractTests(unittest.TestCase):
                                   snapshot_id=str(now), time_kind='source_observed', freshness='fresh')
 
         source = SimpleNamespace(arena=lambda region: catalog, board=board)
-        with tempfile.TemporaryDirectory() as folder, patch('ournotes_bot.application.arena_sampling.Event') as stop:
+        space = SimpleNamespace(free=5*1024**3)
+        with (tempfile.TemporaryDirectory() as folder,
+              patch('ournotes_bot.application.arena_sampling.Event') as stop,
+              patch.object(arena_store.shutil, 'disk_usage', return_value=space)):
             stop.return_value.is_set.return_value = stop.return_value.wait.return_value = False
             path = Path(folder)/'arena-history-v1.sqlite3'
             sampler = ArenaSampler(path, 'bot', 'app', ('jp',), 300, clock=lambda: now/1000)
@@ -1014,6 +1018,96 @@ class PublicQueryContractTests(unittest.TestCase):
                 saved = query('c')
             self.assertEqual([len(t.points) for t in saved.trends], [2, 2])
             self.assertTrue(all(row.ap is None and row.state == 'historical' for row in saved.rows))
+
+            space.free -= 1
+            with self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING'):
+                warning = sampler.sample_arena()
+            self.assertTrue(warning['disk_warning'])
+            self.assertEqual(warning['pages'], {'stored': 10})
+            now += 300000
+            space.free = 4*1024**3 - 1
+            before, count = path.read_bytes(), len(starts)
+            with self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING'):
+                self.assertEqual(sampler.sample_arena()['code'], 'low_disk')
+            self.assertEqual(len(starts), count)
+            self.assertEqual(len(query('c').trends[0].points), 4)
+            self.assertEqual(path.read_bytes(), before)
+            space.free += 1
+            with self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING'):
+                self.assertEqual(sampler.sample_arena()['pages'], {'stored': 10})
+            space.free = 5*1024**3
+            self.assertFalse(sampler.sample_arena()['disk_warning'])
+            now += 300000
+            with (patch.object(arena_store, 'arena_free_bytes', side_effect=[space.free, 4*1024**3-1]),
+                  self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING')):
+                stopped = sampler.sample_arena()
+            self.assertEqual(stopped['code'], 'low_disk')
+            self.assertEqual(stopped['pages'], {'stored': 1, 'low_disk': 1})
+            self.assertEqual(sampler.sample_arena()['pages'], {'stored': 9, 'duplicate': 1})
+
+    def test_arena_hour_blocks_preserve_times_states_conflicts_and_expire_only_due_tokens(self):
+        from contextlib import closing
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.sources import arena_store as store
+
+        start = 1_800_000_000_000
+        ttl = 30 * 86_400_000
+        season = dict(seasonId=2, startAt=start, endAt=start + 7200000)
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, 'arena_free_bytes', return_value=6*1024**3):
+            path = Path(folder)/'history.sqlite3'
+            now = start + 7200000
+            history = store.ArenaHistory(path, enabled=True, clock=lambda: now/1000,
+                                         scope=('bot', 'app', 'qq', 'group', 'one'), access='public')
+
+            def write(i, snap=None, ap=2**53-1):
+                t = start + i*60000
+                values = [(1, ap, 'value'), (1, ap, 'value'), (None, None, 'missing'),
+                          (4, 0, 'source_zero'), (5, None, 'null')] if i != 6 else []
+                slots = tuple(ArenaSlot(ArenaRow(j, rank, 'private', score, t, state), str(j) if j<=2 else None)
+                              for j, (rank, score, state) in enumerate(values, 1))
+                page = ArenaPage(2, 1, t, snap or str(i), slots)
+                return store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page, t+1000)
+
+            def read(lo=0, hi=120):
+                return sorted(history.exchange('jp', 1, [season], (1, 2, 3, 4, 5), (), race=True,
+                                               start_ms=start + lo*60000, end_ms=start + hi*60000),
+                              key=lambda p: p.observed_ms)
+
+            for i in (2, 0, 1, *range(3, 14), 60):
+                self.assertEqual(write(i), 'stored')
+            self.assertEqual(write(0), 'duplicate')
+            with closing(sqlite3.connect(path)) as db, db:
+                self.assertEqual(db.execute('SELECT count(*) FROM arena_windows').fetchone()[0], 3)
+            pages = read(1, 12)
+            self.assertEqual([p.observed_ms for p in pages], [start + i*60000 for i in range(1, 13)])
+            self.assertEqual(pages[5].slots, ())
+            self.assertEqual([s.row.state for s in pages[0].slots],
+                             ['value', 'value', 'missing', 'source_zero', 'null'])
+            self.assertEqual(pages[0].slots[1].row.rank, 1)
+            self.assertEqual(pages[0].slots[0].score, 2**53-1)
+            self.assertIsNone(pages[0].slots[0].row.name)
+            self.assertEqual(len(pages[0].slots[0].profile), 64)
+            self.assertEqual(write(61, snap='1'), 'conflict')
+            self.assertEqual(write(13, ap=9), 'conflict')
+            for i in (1, 13, 61):
+                self.assertEqual(read(i, i)[0].slots[0].row.state, 'conflict')
+            now = start + ttl + 1000
+            old, _, fresh = read(0, 2)
+            self.assertIsNone(old.slots[0].profile)
+            self.assertEqual(fresh.slots[0].profile, pages[0].slots[0].profile)
+            self.assertEqual(old.slots[0].score, 2**53-1)
+            store.expire_arena_players(path, (now+7200000)/1000)
+            with closing(sqlite3.connect(path)) as db, db:
+                self.assertEqual(db.execute('SELECT count(players) FROM observations').fetchone()[0], 0)
+                db.execute("UPDATE arena_windows SET scores=x'1234'")
+            with self.assertRaises(PublicQueryError) as caught:
+                read()
+            self.assertEqual(caught.exception.status, 'storage_error')
 
     def test_arena_stage_and_cutoff_have_distinct_modes_and_preserve_rank_scope(self):
         from types import SimpleNamespace
