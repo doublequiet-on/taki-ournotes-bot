@@ -5,7 +5,7 @@
 # Effects: Reads chart source once; expected source failures retain existing text semantics.
 from dataclasses import dataclass
 from ..data import Song, Chart, localized_text, note_text
-from ..sources.chart_data import ChartDataError, load_chart_score, load_chart_data
+from ..sources.chart_data import ChartData, ChartDataError, load_chart_score, load_chart_data
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,7 @@ class ChartReply:
     locale: str
     notice: str
     text: str
+    chart_version: tuple[str, str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -27,11 +28,20 @@ class SongReply:
     band_logos: tuple[str, ...]
     text: str
     notice: str = ""
+    chart_version: tuple[str, str, str] | None = None
+
+
+def _chart_version(chart: ChartData | None) -> tuple[str, str, str] | None:
+    if (chart is not None and chart.cache_state in ("fresh", "cached")
+            and chart.release_id and chart.source_id):
+        return chart.server, chart.release_id, chart.source_id
+    return None
 
 
 def prepare_chart_reply(song,charts,source,locale,*,game_levels=False,load_score=load_chart_score,load_data=load_chart_data):
     preview=next((c for c in charts if c.difficulty=='EXPERT'),charts[-1] if charts else None)
-    score=None;notice=''
+    score = captured = None
+    notice = ''
     if preview:
         try:
             if source=='moenotes':score=load_score(song,preview)
@@ -44,12 +54,15 @@ def prepare_chart_reply(song,charts,source,locale,*,game_levels=False,load_score
         text += f' · {notice}'
     if charts:
         text += '\n' + ' / '.join(f'{c.difficulty} Lv.{c.level if game_levels else c.display_level:g} · {note_text(c.notes)}' for c in charts)
-    return ChartReply(song,tuple(charts),score,preview.difficulty if preview else None,locale,notice,text)
+    return ChartReply(song,tuple(charts),score,preview.difficulty if preview else None,locale,notice,text,
+                      _chart_version(captured))
 
 
 def prepare_song_reply(song,source,locale,*,game_levels=False,load_score=load_chart_score,load_data=load_chart_data):
     from ..rendering.labels import label as ui_label
-    score=None;notice='';selected=next((c for c in song.charts if c.difficulty=='EXPERT'),None)
+    score = captured = None
+    notice = ''
+    selected = next((c for c in song.charts if c.difficulty == 'EXPERT'), None)
     if selected:
         try:
             if source=='moenotes':score=load_score(song,selected)
@@ -81,7 +94,7 @@ def prepare_song_reply(song,source,locale,*,game_levels=False,load_score=load_ch
     for label,rows in [('得分奖励',song.catalog.get('score_rewards',[])),('EXPERT 连击奖励',song.catalog.get('combo_rewards',{}).get('expert',[]))]:
         text+='\n'+label+'：'+' / '.join(str(row['tier'])+' '+(row['label'].get(locale) or row['label'].get('ja') or '道具')+' ×'+str(row['count']) for row in rows)
     if notice:text+='\n'+notice
-    return SongReply(song,score,locale,tuple(logos),text,notice)
+    return SongReply(song,score,locale,tuple(logos),text,notice,_chart_version(captured))
 
 
 def captured_catalog_notice(result, locale='zh'):

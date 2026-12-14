@@ -10,12 +10,15 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from ournotes_bot.application import replies
 from ournotes_bot.application.backend import Backend, create_app
 from ournotes_bot.application.backend_protocol import CAPABILITY, PROTOCOL, ProtocolError, digest
 from ournotes_bot.application.notice_gateway import NoticeGateway
 from ournotes_bot.application.notice_reports import NoticeStore
 from ournotes_bot.application.replies import PreparedReply
 from ournotes_bot.config import Settings
+from ournotes_bot.domain.query_policy import ExecutionPolicy
+from ournotes_bot.domain.regions import REGIONS
 from ournotes_bot.query.continuation import QueryContext
 
 
@@ -48,6 +51,40 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.005)
         await asyncio.wait_for(wait_for_status_change(), timeout=3)
         self.assertEqual(self.backend.ledger.request(request_id)["status"], "prepared")
+
+    async def test_only_the_same_pending_public_queries_share_a_capture(self):
+        gate = self.backend.gate = replies.QueryGate(1, 5)
+
+        async def query(group="one", region="jp", revision=0, grant=None):
+            request = SimpleNamespace(kind="group", trigger="command", catalog_grant=grant,
+                                      scope={"group": group}, gateway_epoch="e",
+                                      policy=ExecutionPolicy(group_revision=revision))
+            work = SimpleNamespace(request=request, query_region=REGIONS[region],
+                                   chat=False, preference_reply=None)
+            return await self.backend.prepare_command(work, "查卡 88")
+
+        def prepare(*args):
+            batch = replies._RENDER_BATCH.get()
+            return object() if batch is None else batch.capture("same", object, time.monotonic() + 3)
+
+        with patch.object(replies.html_sheet, "enabled", return_value=True), \
+             patch.object(replies, "prepare_reply", prepare):
+            async with gate._workers:
+                tasks = [asyncio.create_task(coro) for coro in (
+                    query(), query(), query(group="other"), query(region="tw"),
+                    query(revision=1), query(grant="authorized"))]
+                await asyncio.sleep(0)
+                self.assertEqual(gate._pending, len(tasks))
+                self.assertIn("稍后重试", (await query()).text)
+                tasks[1].cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await tasks[1]
+                tasks[1] = asyncio.create_task(query())
+                await asyncio.sleep(0)
+            first, queued, *others = await asyncio.gather(*tasks)
+            self.assertIs(first, queued)
+            self.assertEqual(len({first, *others, await query()}), 6)
+            self.assertEqual(gate._render_batches, {})
 
     async def test_freshness_edges_stale_arrival_and_reread_execute_only_first_admission(self):
         for seq, age in ((1, -1), (2, 298000)):

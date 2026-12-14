@@ -28,7 +28,7 @@ from ..query.continuation import (QueryContext, catalog_version,
                                   capture_context, execute_followup, parse_operation)
 from ..query.entity_lexicon import alias_scope
 from ..query.song_metrics import parse_band_ranking_question
-from ..domain.query_policy import CURRENT_POLICY, continuation_allowed
+from ..domain.query_policy import CURRENT_CONTENT_DEADLINE, CURRENT_POLICY, continuation_allowed
 from .runtime_tasks import finish_thread
 from ..domain.query_images import MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
 from ..rendering.image_output import encode_query_image
@@ -39,6 +39,7 @@ from ..visuals import (render_card, render_card_list, render_chart, render_song_
 
 logger = logging.getLogger("ournotes_bot.replies")
 PRIVATE_IMAGE_OUTPUT = ContextVar("private_image_output", default=False)
+_RENDER_BATCH = ContextVar("render_batch", default=None)
 CHAT_TOO_LONG = '这次没能把完整回答精简到一条消息里'
 
 
@@ -355,7 +356,32 @@ class QueryGate:
         self._capacity = concurrency + queue_limit
         self._pending = 0
         self._lock = asyncio.Lock()
+        self._render_batches = {}
         self.redact = redact
+
+    @contextmanager
+    def public_render_batch(self, scope):
+        """Admit peers before they queue for a worker. Only the event loop owns this map."""
+        if not html_sheet.enabled():
+            yield
+            return
+        batch, users = self._render_batches.get(scope, (None, 0))
+        if batch is None or batch.done.is_set():
+            batch, users = html_sheet.RenderBatch(), 0
+        self._render_batches[scope] = batch, users + 1
+        token = _RENDER_BATCH.set(batch)
+        try:
+            yield
+        finally:
+            _RENDER_BATCH.reset(token)
+            # An early rejection or cancellation cannot evict a busy producer.
+            # Peers already waiting for a worker retain their own references.
+            current, users = self._render_batches.get(scope, (None, 0))
+            if current is batch:
+                if users == 1 or batch.done.is_set():
+                    del self._render_batches[scope]
+                else:
+                    self._render_batches[scope] = batch, users - 1
 
     async def prepare(self, content: str, repository: SongRepository,
                       ai_parser: LocalQueryParser) -> PreparedReply | None:
@@ -810,8 +836,15 @@ def _art_bytes(url, size=None):
     return encoded_visual_asset(url, fetch=fetch)
 
 
-def _capture(sheet):
-    return html_sheet.render_html(sheet, private=PRIVATE_IMAGE_OUTPUT.get())
+def _capture(sheet, *, candidate=None, locale=None, catalog=None, chart_version=()):
+    private = PRIVATE_IMAGE_OUTPUT.get()
+    batch = _RENDER_BATCH.get()
+    if (batch is None or private or CURRENT_POLICY.get().haneoka_unpublished
+            or candidate is None or chart_version is None
+            or getattr(catalog, 'cache_state', None) not in ('fresh', 'cached')):
+        return html_sheet.render_html(sheet, private=private)
+    identity = (CURRENT_REGION.get().code, locale, candidate.version, chart_version)
+    return html_sheet.render_html(sheet, batch=batch, identity=identity, deadline=CURRENT_CONTENT_DEADLINE.get())
 
 
 def _game_levels(result):
@@ -855,7 +888,8 @@ def complete_list_reply(result,repository,locale,candidate):
             from ..rendering.readable_pages import ImagePart
             records = tuple(c for g in rows(cards, characters=characters, bands=bands) for c in g.cards)
             sheet = build_card_list(cards, locale, load=_art_bytes, full_catalog=not label, **options)
-            parts, ranges = (ImagePart(_capture(sheet), 0, len(records)),), ((0, len(records)),)
+            image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog)
+            parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
             parts, records, ranges = render_list(cards, label, locale, load=visual_asset, **options)
     elif songs:
@@ -865,7 +899,8 @@ def complete_list_reply(result,repository,locale,candidate):
             from ..rendering.song_html import build_song_list
             from ..rendering.readable_pages import ImagePart
             sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice)
-            parts, ranges = (ImagePart(_capture(sheet), 0, len(records)),), ((0, len(records)),)
+            image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if notice else repository)
+            parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
             parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice)
     else:return None
@@ -938,7 +973,8 @@ def complete_detail_reply(result,repository,locale,candidate):
             # belongs on the artwork, consistent with the two list templates.
             warning = notice if result.catalog and result.catalog.cache_notice.strip() else ""
             sheet = build_member_detail(card, catalog.source_snapshot, locale, load=_art_bytes, notice=warning)
-        return PreparedReply(text, _capture(sheet) if sheet else None, context=candidate)
+        image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog) if sheet else None
+        return PreparedReply(text, image, context=candidate)
     parts = render(card, locale, load=visual_asset,notice=notice)
     pages = tuple(PreparedReply(text, p.image, context=candidate) for p in parts)
     return pages[0] if len(pages) == 1 else PreparedReply(text, pages=pages, context=candidate)
@@ -996,7 +1032,8 @@ def complete_chart_reply(result, repository, locale, candidate):
         if html_sheet.enabled():
             from ..rendering.song_html import build_chart
             sheet = build_chart(*args, load=_art_bytes, **options)
-            pages = (_capture(sheet),) if sheet else ()
+            pages = (_capture(sheet, candidate=candidate, locale=locale, catalog=repository,
+                              chart_version=prepared.chart_version),) if sheet else ()
         else:
             pages = render(*args, load=visual_asset, **options)
     except Exception as exc:
@@ -1025,7 +1062,8 @@ def song_detail_reply(result,repository,locale,candidate):
     if html_sheet.enabled():
         from ..rendering.song_html import build_song_detail
         sheet = build_song_detail(*args, load=_art_bytes, **options)
-        image = _capture(sheet) if sheet else None
+        image = _capture(sheet, candidate=candidate, locale=locale, catalog=repository,
+                         chart_version=prepared.chart_version) if sheet else None
     else:
         image = render(*args, load=visual_asset, **options)
     return PreparedReply(prepared.text if image else '暂无资料',image,context=candidate)

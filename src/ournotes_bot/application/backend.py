@@ -562,15 +562,23 @@ class Backend:
                 return await self.gate.prepare(content, self.query_repository(), self.parser)
         repository = self.query_repository()
         if not replies.is_ai_request(content):
+            request = work.request
             if (work.query_region and content.split(None, 1)[0] in RANKING_HEADS
                     and self.arena_history_path is not None):
                 # Some sources return the shared repository even for a direct query.
-                request = work.request
                 repository = copy(repository)
                 repository.arena_history = ArenaHistory(
                     self.arena_history_path, enabled=True, clock=self.clock,
                     scope=(request.instance_id, request.app_id, request.platform, request.kind, request.conversation_id),
                     access='authorized' if request.catalog_grant is not None else 'public')
+            if (request.kind == 'group' and request.trigger == 'command'
+                    and request.catalog_grant is None and work.query_region is not None):
+                # Only the rendering opportunity is shared. The request, query
+                # snapshot, permission checks and delivery remain per message.
+                scope = (*request.scope.values(), request.gateway_epoch, request.policy,
+                         work.query_region, content)
+                with self.gate.public_render_batch(scope):
+                    return await self.gate.prepare(content, repository, self.parser)
             return await self.gate.prepare(content, repository, self.parser)
         before = replies.catalog_version(repository)
         outcome = await self.gate.run(self.parser.prepare_local, content, repository)
