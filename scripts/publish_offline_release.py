@@ -11,17 +11,18 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from deploy.offline_bundle import ASSET, KNOWLEDGE_ASSET, digest, inspect_bundle, inspect_dependency_bundle
+from deploy.offline_bundle import (ASSET, KNOWLEDGE_ASSET, GITHUB_REPO_ID, GITHUB_REPO_NAMES,
+                                   digest, inspect_bundle, inspect_dependency_bundle)
 from deploy.koishi_control import COMBINATION_ASSET, inspect_combination_archive
 
-REPO = "doublequiet-on/taki-ournotes-bot"
-API = "https://api.github.com/repos/" + REPO
-
-
 def publish(bundle, commit, *, combination=None, knowledge=None):
+    repo = os.environ.get("GITHUB_REPOSITORY")
     if (os.environ.get("GITHUB_EVENT_NAME") != "push" or os.environ.get("GITHUB_REF") != "refs/heads/main"
-            or os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_SHA") != commit):
+            or repo not in GITHUB_REPO_NAMES or os.environ.get("GITHUB_REPOSITORY_ID") != str(GITHUB_REPO_ID)
+            or os.environ.get("GITHUB_SHA") != commit):
         raise SystemExit("Publisher requires this repository's exact main push")
+    api_base = "https://api.github.com/repos/" + repo
+    uploads = "https://uploads.github.com/repos/" + repo + "/"
     expected = digest(bundle)
     inspect_bundle(bundle, commit, expected)
     payloads = [(ASSET, bundle, expected)]
@@ -36,7 +37,7 @@ def publish(bundle, commit, *, combination=None, knowledge=None):
         payloads.append((KNOWLEDGE_ASSET, knowledge, sha))
     token = os.environ["GH_TOKEN"]
     def api(path, body=None, *, binary=False):
-        url = path if path.startswith("https://uploads.github.com/repos/" + REPO + "/") else API + path
+        url = path if path.startswith(uploads) else api_base + path
         raw = body if binary else (json.dumps(body).encode() if body is not None else None)
         request = urllib.request.Request(url, data=raw, headers={
             "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
@@ -53,7 +54,7 @@ def publish(bundle, commit, *, combination=None, knowledge=None):
     ref = api("/git/ref/tags/" + tag)
     if ref is None:
         ref = api("/git/refs", {"ref": "refs/tags/" + tag, "sha": commit})
-    if ref.get("object") != {"type": "commit", "sha": commit, "url": API + "/git/commits/" + commit}:
+    if ref.get("object") != {"type": "commit", "sha": commit, "url": api_base + "/git/commits/" + commit}:
         raise SystemExit("Existing tag does not point directly at the expected commit")
     release = api("/releases/tags/" + tag)
     if release is None:
@@ -71,7 +72,7 @@ def publish(bundle, commit, *, combination=None, knowledge=None):
                 raise SystemExit("Refusing to overwrite an existing asset")
             print("Identical published bundle already exists:", tag, name)
             continue
-        url = "https://uploads.github.com/repos/" + REPO + "/releases/" + str(release["id"]) + "/assets?name=" + name
+        url = uploads + "releases/" + str(release["id"]) + "/assets?name=" + name
         asset = api(url, path.read_bytes(), binary=True)
         if asset.get("digest") != "sha256:" + sha:
             raise SystemExit("Uploaded asset digest was not confirmed")
