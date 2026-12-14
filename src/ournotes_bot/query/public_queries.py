@@ -232,7 +232,7 @@ def _race_times(request, season):
     return candidates[0]
 
 
-def _arena_records(request, repository, season, catalog, capture):
+def _arena_records(request, repository, season, catalog, capture, now):
     from .arena_history import read_arena
 
     options = {}
@@ -249,7 +249,7 @@ def _arena_records(request, repository, season, catalog, capture):
     return read_arena(repository.public_queries, region=request.region, band=request.band,
                       season=season, view=request.view, positions=positions, target=request.target,
                       store=getattr(repository, 'arena_history', None), capture=capture,
-                      max_gap_ms=3_600_000, **options)
+                      max_gap_ms=3_600_000, now_ms=min(int(now), season['endAt']), **options)
 
 
 def _plots(result):
@@ -259,7 +259,6 @@ def _plots(result):
         title = '前十竞速 · 暂无历史'
         yield InfoRow(title, plot=RankingPlot(title, result.region, (), None, None))
         return
-    previous = None
     for kind, title in titles.items():
         trends = [t for t in result.trends if t.kind == kind]
         if not trends:
@@ -277,14 +276,15 @@ def _plots(result):
         start = 0 if elapsed else min((t.start_ms for t in trends if t.start_ms is not None), default=None)
         end = (max((p[0] for line in curves for p in line.points), default=None) if elapsed else
                max((t.end_ms for t in trends if t.end_ms is not None), default=None))
-        if kind == 'day' and previous == (start, end) and start is not None:
-            continue
-        previous = (start, end)
-        if not any(t.has_history for t in trends):
+        has_history = any(t.has_history for t in trends)
+        if has_history and (kind in ('season', 'day') or kind == 'race' and result.start_ms is None):
+            # An unobserved prefix can otherwise squeeze a new history into a single pixel.
+            start = min(line.points[0][0] for line in curves if line.points)
+        if not has_history:
             title += ' · 暂无历史'
         # Text replies cannot show the surviving points on a historical-only plot.
         details = ()
-        if kind == 'race' and any(row.state == 'stale' for row in result.rows):
+        if kind == 'race' and any(row.state in ('stale', 'historical') for row in result.rows):
             details = tuple(f'T{t.position} · 末次观测 {stamp(t.points[-1].observed_ms, result.region)}'
                             f' · AP {t.points[-1].ap}' for t in trends if t.points)
         yield InfoRow(title, details, plot=RankingPlot(title, result.region, tuple(curves), start, end, elapsed))
@@ -345,6 +345,12 @@ def _arena_standings(request, result):
         yield InfoRow('部分取数失败', tuple(
             (f'T{first}～T{first+99}' if first else '历史库') + ' · ' + reasons.get(code, '暂不可用')
             for first, code in result.errors))
+    if any(p.break_before for t in result.trends for p in t.points[1:]):
+        yield InfoRow('走势说明', ('缺测或相隔超过 1 小时的观测已断开。',))
+    if result.view in ('overview', 'lines') and any(row.state == 'historical' for row in result.rows):
+        yield InfoRow('走势说明', ('未取得当前榜页的档位只显示已保存的走势。',))
+    if result.view == 'race' and result.start_ms is None and any(t.has_history for t in result.trends):
+        yield InfoRow('走势说明', ('缺少时段起点的观测，只显示已有走势。',))
     if result.rows and result.view != 'seasons':
         groups = {}
         for row in result.rows:
@@ -411,7 +417,7 @@ def execute_arena(query, repository, *, now=None, command=None):
             def capture(page, positions):
                 players.update(project(page, positions, saved, request.view in {'overview', 'lines'}))
 
-            records = _arena_records(request, repository, season, catalog, capture if enrich else None)
+            records = _arena_records(request, repository, season, catalog, capture if enrich else None, now)
             players = {row.position: players[row.position] for row in records.rows
                        if row.position in players and row.state != 'conflict'
                        and (records.view != 'race' or row.observed_ms == records.end_ms)}

@@ -1,9 +1,9 @@
 # L3
-# Input: Validated official Arena pages from the current foreground query.
-# Output: Scope-bound observations for requested seasons and windows.
+# Input: Validated official Arena pages from direct queries or the public sampler.
+# Output: Private query history plus public observations for the same instance and app.
 # Pos: Sources / optional local Arena history, separate from event databases.
-# Effects: Foreground observations and local expiry only when explicitly enabled.
-from contextlib import closing
+# Effects: SQLite writes and local expiry only when explicitly enabled.
+from contextlib import closing, contextmanager
 import hashlib
 import hmac
 import json
@@ -13,9 +13,11 @@ import secrets
 import shutil
 import sqlite3
 import time
+import zlib
 
 from ..domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
 from ..domain.public_queries import PublicQueryError
+from .history_compression import envelope, unenvelope
 
 
 _IDENTITY_MS = 30 * 86_400_000
@@ -72,33 +74,93 @@ def expire_arena_players(path, now):
         logging.getLogger(__name__).warning("Arena player expiry failed type=%s", type(exc).__name__)
 
 
-def _record(db, board, key, page, now):
+@contextmanager
+def _transaction(path, min_bytes, now, *, timeout=0.15):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(path.parent).free < min_bytes:
+            raise PublicQueryError("low_disk", "本地空间不足，激奏历史暂不可用。")
+        with closing(sqlite3.connect(path, timeout=timeout)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            secret = _open(db)
+            _prune(db, now - _IDENTITY_MS)
+            yield db, secret
+    except PublicQueryError:
+        raise
+    except (sqlite3.Error, OSError, ValueError, TypeError, RecursionError) as exc:
+        raise PublicQueryError("storage_error", "本地激奏历史暂不可用。") from exc
+
+
+def _board(secret, scope, region, band, sid):
+    key = hmac.digest(secret, _encode((*scope, region, band, sid)).encode(), "sha256")
+    return hashlib.sha256(key).hexdigest(), key
+
+
+def _samples(instance, app):
+    # A different tuple length makes this disjoint from every conversation/permission scope.
+    return "arena-samples-v1", instance, app
+
+
+def _token(key, profile):
+    return hmac.digest(key, profile.encode("ascii"), "sha256").hex()
+
+
+def _payload(values, sampled):
+    # Only the new public namespace uses checksummed compressed payloads. Keep v1 conversations
+    # byte-compatible so an older backend can still read, append and expire player records.
+    text = _encode(values)
+    if not sampled:
+        return text
+    raw = text.encode()
+    if len(raw) > 65536:
+        raise PublicQueryError("invalid_source", "激奏榜页数据过大。")
+    return envelope(raw)
+
+
+def _text(value):
+    return unenvelope(value).decode() if isinstance(value, bytes) else value
+
+
+def _record(db, board, key, page, now, *, sampled=False):
     scores, players = [], []
     for slot in page.slots:
         row = slot.row
         scores.append((row.rank, row.ap, row.state))
         if page.first == 1:
-            token = hmac.digest(key, slot.profile.encode("ascii"), "sha256").hex() if slot.profile else None
-            players.append((token, row.name if row.position <= 10 else None))
+            token = _token(key, slot.profile) if slot.profile else None
+            players.append((token, row.name if not sampled and row.position <= 10 else None))
     snapshot = hashlib.sha256(page.snapshot_id.encode()).hexdigest() if page.snapshot_id else None
-    db.execute("""INSERT INTO observations (board, first_pos, observed, received, snapshot, scores, players)
+    written = db.execute("""INSERT INTO observations (board, first_pos, observed, received, snapshot, scores, players)
                   VALUES (?, ?, ?, ?, ?, ?, ?)
                   ON CONFLICT(board,first_pos,observed) DO UPDATE SET conflict=1
                   WHERE scores <> excluded.scores
                      OR (players IS NOT NULL AND players IS NOT excluded.players)""",
-               (board, page.first, page.observed_ms, now, snapshot, _encode(scores),
-                _encode(players) if players else None))
+               (board, page.first, page.observed_ms, now, snapshot, _payload(scores, sampled),
+                _payload(players, sampled) if players else None)).rowcount
     if snapshot:
         db.execute("""UPDATE observations SET conflict=1
                       WHERE board=? AND first_pos=? AND snapshot=? AND EXISTS (
                           SELECT 1 FROM observations WHERE board=? AND first_pos=? AND snapshot=? AND observed<>?
                       )""", (board, page.first, snapshot, board, page.first, snapshot, page.observed_ms))
+    if sampled:
+        if db.execute("SELECT conflict FROM observations WHERE board=? AND first_pos=? AND observed=?",
+                      (board, page.first, page.observed_ms)).fetchone()[0]:
+            return "conflict"
+        return "stored" if written else "duplicate"
 
 
-def _decode(sid, first, record, positions, race):
+def record_arena_sample(path, instance, app, region, band, page, now):
+    """Only the background task writes this namespace. Never persist public names or raw IDs."""
+    # A background commit may wait for a foreground season read without delaying the user.
+    with _transaction(path, 512 * 1024 * 1024, now, timeout=2) as (db, secret):
+        board, key = _board(secret, _samples(instance, app), region, band, page.season_id)
+        return _record(db, board, key, page, now, sampled=True)
+
+
+def _decode(sid, first, record, positions, race, aliases=None):
     observed, snapshot, values, identities, conflict = record
     scores = json.loads(values)
-    players = json.loads(identities) if identities is not None else None
+    players = json.loads(_text(identities)) if identities is not None else None
     if (not isinstance(scores, list) or len(scores) > 100 or type(observed) is not int
             or players is not None and (not isinstance(players, list) or len(players) != len(scores))):
         raise ValueError("invalid stored Arena page")
@@ -124,6 +186,12 @@ def _decode(sid, first, record, positions, race):
                 if (player is not None and (not isinstance(player, str) or len(player) != 64)
                         or name is not None and not isinstance(name, str)):
                     raise ValueError("invalid stored Arena identity")
+                if aliases is not None:
+                    player = aliases.get(player)
+        # Long races can span thousands of first pages. Only the ten end players can
+        # contribute to the result. Preserve even an empty frame so it breaks the line.
+        if aliases is not None and player is None:
+            continue
         slots.append(ArenaSlot(ArenaRow(p, rank, name, ap, observed, state), player))
     return ArenaPage(sid, first, observed, snapshot, tuple(slots))
 
@@ -145,34 +213,60 @@ class ArenaHistory:
             return pages
         if not pages and not self.path.exists():
             return ()
+        now = int(self._clock() * 1000)
+        batches, scopes = [], []
+        windows = sorted({(p - 1) // 100 * 100 + 1 for p in positions})
+        with _transaction(self.path, self._min_bytes, now) as (db, secret):
+            for season in seasons:
+                sid = season["seasonId"]
+                board, key = _board(secret, self._scope, region, band, sid)
+                shared, public_key = _board(secret, _samples(*self._scope[:2]), region, band, sid)
+                aliases = {}
+                for page in pages:
+                    if page.season_id == sid:
+                        _record(db, board, key, page, now)
+                        if race:
+                            # Translate only identities actually present in this trusted end page.
+                            aliases = {_token(public_key, s.profile): _token(key, s.profile)
+                                       for s in page.slots if s.row.position <= 10 and s.profile}
+                lower = start_ms if start_ms is not None else season["startAt"]
+                upper = end_ms if end_ms is not None else season["endAt"]
+                scopes.append((sid, board, shared, lower, upper, aliases))
+            # Release the writer before fetching potentially several seasons. Each aligned
+            # window has an independent source timestamp and needs only a short read lock.
+            db.commit()
+            for sid, board, shared, lower, upper, aliases in scopes:
+                for first in windows:
+                    rows = db.execute("""SELECT observed,snapshot,scores,
+                        CASE WHEN ? AND received<=? THEN players END, conflict, board
+                        FROM observations WHERE board IN (?,?) AND first_pos=? AND observed BETWEEN ? AND ?""",
+                        (race, now, board, shared, first, lower, upper)).fetchall()
+                    batches.append((sid, first, shared, rows, aliases))
+        # Decode outside the write lock, particularly for full-season charts.
+        result = []
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            if shutil.disk_usage(self.path.parent).free < self._min_bytes:
-                raise PublicQueryError("low_disk", "本地空间不足，激奏历史暂不可用。")
-            with closing(sqlite3.connect(self.path, timeout=0.15)) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                secret = _open(db)
-                now = int(self._clock() * 1000)
-                _prune(db, now - _IDENTITY_MS)
-                result = []
-                for season in seasons:
-                    sid = season["seasonId"]
-                    scope = _encode((*self._scope, region, band, sid)).encode()
-                    key = hmac.digest(secret, scope, "sha256")
-                    board = hashlib.sha256(key).hexdigest()
-                    for page in pages:
-                        if page.season_id == sid:
-                            _record(db, board, key, page, now)
-                    lower = start_ms if start_ms is not None else season["startAt"]
-                    upper = end_ms if end_ms is not None else season["endAt"]
-                    for first in sorted({(p - 1) // 100 * 100 + 1 for p in positions}):
-                        records = db.execute("""SELECT observed,snapshot,scores,
-                            CASE WHEN ? AND received<=? THEN players END, conflict
-                            FROM observations WHERE board=? AND first_pos=? AND observed BETWEEN ? AND ?
-                            ORDER BY observed""", (race, now, board, first, lower, upper))
-                        result.extend(_decode(sid, first, row, positions, race) for row in records)
-                return result
-        except PublicQueryError:
-            raise
-        except (sqlite3.Error, OSError, ValueError, TypeError, RecursionError) as exc:
+            for sid, first, shared, rows, aliases in batches:
+                if race and not pages:
+                    # A historical-only race has no live IDs to bridge the two HMAC namespaces.
+                    # Keep one complete source, preferring the one covering both requested ends.
+                    def coverage(public):
+                        times = {r[0] for r in rows if (r[5] == shared) == public and not r[4] and r[3]}
+                        return (end_ms in times, len(times) > 1, start_ms in times, len(times), max(times, default=0))
+                    public = coverage(True) > coverage(False)
+                    rows = [r for r in rows if (r[5] == shared) == public]
+                local = {r[0]: r for r in rows if r[5] != shared}
+                private_aliases = {player: player for player in aliases.values()}
+                for row in rows:
+                    sampled = row[5] == shared
+                    other = local.get(row[0])
+                    scores = _text(row[2])
+                    if sampled and other and (row[1], scores) == other[1:3] and not row[4]:
+                        continue
+                    record = (row[0], row[1], scores, row[3], row[4])
+                    match = None
+                    if race and pages and row[0] != end_ms:
+                        match = aliases if sampled else private_aliases
+                    result.append(_decode(sid, first, record, positions, race, match))
+        except (ValueError, TypeError, RecursionError, zlib.error) as exc:
             raise PublicQueryError("storage_error", "本地激奏历史暂不可用。") from exc
+        return result

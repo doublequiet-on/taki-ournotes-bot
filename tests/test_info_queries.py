@@ -958,6 +958,63 @@ class ActivityAnnouncementTests(unittest.TestCase):
 
 class PublicQueryContractTests(unittest.TestCase):
 
+    def test_first_arena_query_reads_public_samples_but_not_other_conversations(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.application.arena_sampling import ArenaSampler
+        from ournotes_bot.domain.public_queries import PublicQueryError, PublicSnapshot
+        from ournotes_bot.query.arena_history import read_arena
+        from ournotes_bot.sources.arena_store import ArenaHistory
+
+        now = 1_800_000_000_123
+        season = dict(seasonId=7, startAt=now-172800000, endAt=now+86400000, leagues=[dict(bandId=1)])
+        catalog = PublicSnapshot(json.dumps({'entries': {'7': season}}).encode(), now/1000, 'arena')
+        starts = []
+
+        def board(request, sid):
+            starts.append(request.first)
+            rows = [dict(position=p, rank=p, point=20000-p, pointState='value')
+                    for p in range(request.first, request.last+1)]
+            data = dict(region=request.region, seasonId=sid, bandId=1, provider='official',
+                        start=request.first, end=request.last, rows=rows, observedAtMs=now)
+            return PublicSnapshot(json.dumps(data).encode(), now/1000, 'board', provider='official',
+                                  game_region=request.region, observed_ms=now, server_ms=now,
+                                  snapshot_id=str(now), time_kind='source_observed', freshness='fresh')
+
+        source = SimpleNamespace(arena=lambda region: catalog, board=board)
+        with tempfile.TemporaryDirectory() as folder, patch('ournotes_bot.application.arena_sampling.Event') as stop:
+            stop.return_value.is_set.return_value = stop.return_value.wait.return_value = False
+            path = Path(folder)/'arena-history-v1.sqlite3'
+            sampler = ArenaSampler(path, 'bot', 'app', ('jp',), 300, clock=lambda: now/1000)
+            sampler.sources['jp'] = source
+            self.assertEqual(sampler.sample_arena()['pages'], {'stored': 10})
+            self.assertEqual(starts, list(range(1, 1001, 100)))
+            self.assertEqual(sampler.sample_arena()['pages'], {'duplicate': 10})
+            now += 300000
+            self.assertEqual(sampler.sample_arena()['pages'], {'stored': 10})
+
+            def query(chat, app='app'):
+                history = ArenaHistory(path, scope=('bot', app, 'qq', 'group', chat), access='public',
+                                       enabled=True, clock=lambda: now/1000)
+                return read_arena(source, region='jp', band=1, season=season, store=history,
+                                  view='lines', positions=(300, 800), max_gap_ms=3600000)
+
+            now += 300000
+            first = query('a')
+            self.assertEqual([(t.kind, t.position) for t in first.trends], [('day', 300), ('day', 800)])
+            for trend in first.trends:
+                self.assertEqual([p.break_before for p in trend.points], [True, False, False])
+            now += 300000
+            self.assertEqual(len(query('b').trends[0].points), 3)
+            self.assertEqual(len(query('a').trends[0].points), 4)
+            self.assertEqual(len(query('a', 'other').trends[0].points), 1)
+            with patch.object(source, 'board', side_effect=PublicQueryError('data_unavailable', 'offline')):
+                saved = query('c')
+            self.assertEqual([len(t.points) for t in saved.trends], [2, 2])
+            self.assertTrue(all(row.ap is None and row.state == 'historical' for row in saved.rows))
+
     def test_arena_stage_and_cutoff_have_distinct_modes_and_preserve_rank_scope(self):
         from types import SimpleNamespace
         from ournotes_bot.query.public_queries import execute_arena, parse_arena

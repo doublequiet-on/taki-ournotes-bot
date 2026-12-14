@@ -2,23 +2,33 @@
 # Input: A selected Arena season, injected board reader and authorized PublicSnapshots.
 # Output: Current positions, measured AP trends, same-season races and season comparisons.
 # Pos: Query / Arena history. No command parsing, rendering or platform dependencies.
-# Effects: Foreground board reads and optional scoped local storage. No sampling.
-from dataclasses import replace
+# Effects: Foreground board reads and optional scoped storage. Background reads use the same validation.
+from dataclasses import dataclass, replace
 import json
 import re
 from typing import Iterable
 
 from ..domain.arena_history import ArenaPage, ArenaResult, ArenaRow, ArenaSlot, Point, SeasonComparison, Trend
 from ..domain.public_queries import ArenaRequest, PublicQueryError, PublicSnapshot
+from .ranking_positions import ARENA_POSITIONS
 
 
-OVERVIEW = (1, 2, 3, 10, 50, 100, 200, 500, 1000)
+OVERVIEW = ARENA_POSITIONS
 _HOUR = 3_600_000
 _DAY = 24 * _HOUR
 
 
 _Frame = dict[int, ArenaSlot]
 _Timeline = dict[int, _Frame]
+
+
+@dataclass(frozen=True)
+class _Observation:
+    snapshot: PublicSnapshot
+    slots: _Frame
+    observed_ms: int | None
+    issue: str | None
+    page: ArenaPage | None
 
 
 def _page(position):
@@ -92,7 +102,16 @@ def _capture(snapshot, region, band, catalog, expected=None):
         return None
     stamp, issue = _time_state(snapshot, data, season)
     slots = _slots(data, stamp, issue)
-    return season["seasonId"], first, stamp, issue, slots
+    page = None if issue else ArenaPage(season["seasonId"], first, stamp, snapshot.snapshot_id, tuple(slots.values()))
+    return _Observation(snapshot, slots, stamp, issue, page)
+
+
+def read_arena_page(source, region, band, season, first) -> _Observation:
+    """Read one aligned public window. Only a trusted observation is eligible for history."""
+    sid = season["seasonId"]
+    request = ArenaRequest(region=region, band=band, mode="榜单", first=first, last=first + 99)
+    snapshot = source.board(request, sid)
+    return _capture(snapshot, region, band, {str(sid): season}, (first, sid))
 
 
 def _merge(pages, seasons, positions, race):
@@ -119,7 +138,7 @@ def _merge(pages, seasons, positions, race):
     return {sid: dict(sorted(timeline.items())) for sid, timeline in timelines.items()}
 
 
-def _collect(source, region, band, seasons, positions, history, view, start_ms, end_ms, duration_ms, store, capture):
+def _collect(source, region, band, seasons, positions, history, view, start_ms, end_ms, duration_ms, store, capture, now_ms):
     race = view == "race"
     current = seasons[0]["seasonId"]
     catalog = {str(s["seasonId"]): s for s in seasons}
@@ -128,40 +147,48 @@ def _collect(source, region, band, seasons, positions, history, view, start_ms, 
         if store is not None:
             raise PublicQueryError("invalid_arguments", "不能向会话历史库混入外部快照。")
         item = _capture(snapshot, region, band, catalog)
-        if item is not None:
-            sid, first, stamp, issue, slots = item
-            if stamp is not None and issue is None:
-                pages.append(ArenaPage(sid, first, stamp, snapshot.snapshot_id, tuple(slots.values())))
+        if item is not None and item.page is not None:
+            pages.append(item.page)
     if end_ms is None:
         for first in sorted({_page(p) for p in positions}):
-            request = ArenaRequest(region=region, band=band, mode="榜单", first=first, last=first + 99)
             try:
-                snapshot = source.board(request, current)
-                _, _, stamp, issue, slots = _capture(snapshot, region, band, catalog, (first, current))
+                item = read_arena_page(source, region, band, seasons[0], first)
             except PublicQueryError as exc:
                 errors.append((first, exc.status))
                 continue
-            if capture and (not race or issue is None):
-                capture(snapshot, positions)
+            if capture and (not race or item.issue is None):
+                capture(item.snapshot, positions)
             for p in positions:
-                if _page(p) == first and (p in slots or not race):
-                    live[p] = slots.get(p, ArenaSlot(ArenaRow(p, observed_ms=stamp, state="absent"), None))
-            if issue is None:
-                pages.append(ArenaPage(current, first, stamp, snapshot.snapshot_id, tuple(slots.values())))
+                if _page(p) == first and (p in item.slots or not race):
+                    live[p] = item.slots.get(p, ArenaSlot(ArenaRow(p, observed_ms=item.observed_ms, state="absent"), None))
+            if item.page is not None:
+                pages.append(item.page)
     if race and live and live[1].row.state == "stale":
         end_ms = live[1].row.observed_ms
         start_ms = max(seasons[0]["startAt"], end_ms - duration_ms)
-    if store is not None and (pages or end_ms is not None):
+    if store is not None and (pages or end_ms is not None or view in ("overview", "lines")):
         if end_ms is None and view in ("overview", "race", "near", "board"):
-            end_ms = max(page.observed_ms for page in pages)
+            times = [page.observed_ms for page in pages]
+            if view == "overview":
+                times.extend(slot.row.observed_ms for slot in live.values() if slot.row.observed_ms is not None)
+            end_ms = max(times, default=now_ms)
             span = duration_ms if race else _DAY if view == "overview" else 0
-            start_ms = max(seasons[0]["startAt"], min(page.observed_ms for page in pages) - span)
+            if end_ms is not None:
+                start_ms = max(seasons[0]["startAt"], min(times, default=end_ms) - span)
         try:
             pages = store.exchange(region, band, seasons, positions, pages, race=race,
                                    start_ms=start_ms, end_ms=end_ms)
         except PublicQueryError as exc:
             errors.append((0, exc.status))
     timelines = _merge(pages, seasons, positions, race)
+    if errors and view in ("overview", "lines"):
+        # Keep a saved curve during a board outage. The last sample isn't a live AP or player.
+        for p in positions:
+            if p not in live:
+                last = next((t for t in reversed(timelines[current]) if p in timelines[current][t]
+                             and timelines[current][t][p].score is not None), None)
+                if last is not None:
+                    live[p] = ArenaSlot(ArenaRow(p, observed_ms=last, state="historical"), None)
     for p, slot in live.items():
         merged = timelines[current].get(slot.row.observed_ms, {}).get(p)
         if merged is not None and merged.row.state == "conflict":
@@ -223,9 +250,12 @@ def _fixed(positions, live, season, timeline, view, target, max_gap):
     if view in ("overview", "lines"):
         start = season["startAt"]
         end = max((r.observed_ms for r in rows if r.observed_ms is not None), default=None)
-        ranges = [("season", start)] if view == "lines" else []
-        if view == "overview" or end is not None and end - start > _DAY:
-            ranges.append(("day", max(start, end - _DAY) if end is not None else start))
+        recent = max(start, end - _DAY) if end is not None else start
+        ranges = [("day", recent)]
+        # A season chart adds information only if it contains observations before the daily window.
+        if view == "lines" and any(stamp < recent and any(slot.score is not None for slot in frame.values())
+                                   for stamp, frame in timeline.items()):
+            ranges.insert(0, ("season", start))
         for kind, begin in ranges:
             for row in rows:
                 samples = _scores(timeline, row.position)
@@ -264,6 +294,11 @@ def _players(frame):
     return found
 
 
+def _latest_finish(timeline, begin, end):
+    return next((t for t in reversed(timeline) if begin <= t <= end
+                 and any(p <= 10 and slot.score is not None for p, slot in timeline[t].items())), None)
+
+
 def _race(result, season, timeline, live, begin, end, duration, target, max_gap):
     historical_only = False
     if end is None:
@@ -274,8 +309,7 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
         if current.state == "stale":
             historical_only = True
             begin = end - duration
-            end = next((t for t in reversed(timeline) if begin <= t <= current.observed_ms
-                        and any(p <= 10 and slot.score is not None for p, slot in timeline[t].items())), None)
+            end = _latest_finish(timeline, begin, end)
         elif current.state not in ("value", "source_zero", "null", "missing"):
             end = None
         else:
@@ -284,6 +318,11 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
             rows = tuple(ArenaRow(p, observed_ms=slot.row.observed_ms, state=slot.row.state)
                          for p, slot in live.items())
             return replace(result, rows=rows, status="data_unavailable")
+    elif end not in timeline:
+        # Explicit periods are minute-aligned, while real snapshots include milliseconds.
+        # Show the observed part without reporting a substitute finish or a net gain.
+        historical_only = True
+        end = _latest_finish(timeline, begin, end)
     finish = timeline.get(end, {})
     if not any(p <= 10 and slot.row.state != "conflict" for p, slot in finish.items()):
         return replace(result, status="no_history")
@@ -300,7 +339,7 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
             samples.append((stamp, match.score if match else None))
         trends.append(_series("race", season, p, begin, end, samples, max_gap))
         if historical_only:
-            rows.append(ArenaRow(p, name=slot.row.name, observed_ms=end, state="stale"))
+            rows.append(ArenaRow(p, name=slot.row.name, observed_ms=end, state="stale" if live else "historical"))
             continue
         initial = frames.get(begin, {}).get(identity)
         start_ap = initial.score if initial else None
@@ -315,7 +354,8 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
     nets = [r.net for r in rows if r.net is not None]
     ranked = tuple(replace(r, net_rank=1 + sum(n > r.net for n in nets)) if r.net is not None else r
                    for r in rows)
-    status = "success" if len(nets) == len(rows) else "partial" if nets or result.errors else "no_history"
+    partial = nets or result.errors or any(t.has_history for t in trends)
+    status = "success" if len(nets) == len(rows) else "partial" if partial else "no_history"
     return replace(result, rows=ranked, status=status, trends=tuple(trends),
                    start_ms=begin if any(s.score is not None for s in timeline.get(begin, {}).values()) else None,
                    end_ms=end)
@@ -323,7 +363,7 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
 
 def read_arena(source, *, region, band, season, view="overview", positions=(), target=None,
                seasons=(), history: Iterable[PublicSnapshot] = (), duration_ms=_HOUR,
-               start_ms=None, end_ms=None, max_gap_ms=None, store=None, capture=None) -> ArenaResult:
+               start_ms=None, end_ms=None, max_gap_ms=None, store=None, capture=None, now_ms=None) -> ArenaResult:
     selected = _selection(view, positions, target)
     explicit = start_ms is not None or end_ms is not None
     if (region not in ("jp", "tw", "kr", "en") or type(band) is not int
@@ -341,7 +381,7 @@ def read_arena(source, *, region, band, season, view="overview", positions=(), t
                     and s["endAt"] < season["startAt"] and any(l["bandId"] == band for l in s["leagues"])}
         scoped += tuple(sorted(previous.values(), key=lambda s: s["startAt"], reverse=True)[:2])
     live, timelines, errors = _collect(source, region, band, scoped, selected, history, view,
-                                       start_ms, end_ms, duration_ms, store, capture)
+                                       start_ms, end_ms, duration_ms, store, capture, now_ms)
     timeline = timelines[sid]
     result = ArenaResult(view, region, band, sid, "success", target=target, errors=errors)
     if errors and not live:

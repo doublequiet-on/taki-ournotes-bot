@@ -52,6 +52,14 @@ def read_flag(name: str, default: bool) -> bool:
     return default
 
 
+def sampling_servers(name: str) -> tuple[str, ...]:
+    codes = (s.strip().lower() for s in os.getenv(name, "jp,hk,kr,en").split(","))
+    servers = tuple(dict.fromkeys("tw" if s == "hk" else s for s in codes))
+    if not servers or any(s not in {"jp", "tw", "kr", "en"} for s in servers):
+        raise ValueError(f"{name} must use jp,hk,kr,en")
+    return servers
+
+
 def haneoka_token_file() -> Path | None:
     value = os.getenv("OURNOTES_HANEOKA_TOKEN_FILE", "").strip()
     return Path(value).expanduser() if value else None
@@ -137,6 +145,9 @@ class Settings:
     hermes_compact_standby: bool = False
     haneoka_token_file: Path | None = None
     arena_history_enabled: bool = False
+    arena_sampling_enabled: bool = False
+    arena_sampling_servers: tuple[str, ...] = ("jp", "tw", "kr", "en")
+    arena_sampling_interval: int = 300
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -160,10 +171,10 @@ class Settings:
         history_file = Path(configured_history) if configured_history else raw_cache.with_name("moenotes-history-v1.sqlite3")
         if configured_history and not history_file.is_absolute():
             history_file = CONFIG_ROOT / history_file
-        servers = tuple(dict.fromkeys("tw" if s.strip().lower() == "hk" else s.strip().lower()
-                                      for s in os.getenv("OURNOTES_CUTOFF_SAMPLING_SERVERS", "jp,hk,kr,en").split(",")))
-        if not servers or any(s not in {"jp", "tw", "kr", "en"} for s in servers):
-            raise ValueError("OURNOTES_CUTOFF_SAMPLING_SERVERS must use jp,hk,kr,en")
+        arena_history = read_flag("OURNOTES_ARENA_HISTORY", False)
+        arena_sampling = read_flag("OURNOTES_ARENA_SAMPLING", False)
+        if arena_sampling and not arena_history:
+            raise ValueError("OURNOTES_ARENA_SAMPLING requires OURNOTES_ARENA_HISTORY")
         cutoff_source = os.getenv("OURNOTES_CUTOFF_SOURCE", "haneoka").strip()
         cutoff_score_display_limit = int(os.getenv("OURNOTES_CUTOFF_SCORE_DISPLAY_LIMIT", "30000000"))
         if cutoff_score_display_limit <= 0:
@@ -231,11 +242,14 @@ class Settings:
             reply_order=read_flag("OURNOTES_REPLY_ORDER", True),
             update_notices=read_flag("OURNOTES_UPDATE_NOTICES", True),
             ai_metrics_file=metrics_file,
-            arena_history_enabled=read_flag("OURNOTES_ARENA_HISTORY", False),
+            arena_history_enabled=arena_history,
+            arena_sampling_enabled=arena_sampling,
+            arena_sampling_servers=sampling_servers("OURNOTES_ARENA_SAMPLING_SERVERS"),
+            arena_sampling_interval=max(60, int(os.getenv("OURNOTES_ARENA_SAMPLING_INTERVAL", "300"))),
             cutoff_history_enabled=read_flag("OURNOTES_CUTOFF_HISTORY", True),
             cutoff_history_file=history_file,
             cutoff_sampling_enabled=read_flag("OURNOTES_CUTOFF_SAMPLING", False),
-            cutoff_sampling_servers=servers,
+            cutoff_sampling_servers=sampling_servers("OURNOTES_CUTOFF_SAMPLING_SERVERS"),
             cutoff_sampling_interval=max(60, int(os.getenv("OURNOTES_CUTOFF_SAMPLING_INTERVAL", "300"))),
             cutoff_history_min_free_mb=max(0, int(os.getenv("OURNOTES_CUTOFF_MIN_FREE_MB", "512"))),
             cutoff_source=cutoff_source,

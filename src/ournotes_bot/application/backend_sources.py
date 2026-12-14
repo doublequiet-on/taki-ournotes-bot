@@ -37,7 +37,7 @@ IMAGE_FILES = ('../domain/query_images.py', '../rendering/image_output.py')
 CODE_FILES += IMAGE_FILES
 QUERY_CODE_FILES += IMAGE_FILES
 ARENA_HISTORY_FILES = ('../config.py', '../sources/arena_store.py', '../domain/arena_history.py',
-                       '../query/arena_history.py')
+                       '../query/arena_history.py', '../sources/history_compression.py', 'arena_sampling.py')
 CODE_FILES += ARENA_HISTORY_FILES
 QUERY_CODE_FILES += ARENA_HISTORY_FILES
 HANEOKA_ACCESS_FILES = ('../sources/haneoka/catalog_access.py', '../sources/haneoka/catalog.py',

@@ -129,6 +129,10 @@ class Chart:
                     if series.highlight:
                         c.draw.line(xy, BASE, c.px(16), joint='curve')
                     c.draw.line(xy, color, c.px(10 if series.highlight else 6 if not self.event else 5), joint='curve')
+                if not self.event:
+                    for previous, (x, py), following in zip(points, points[1:], points[2:]):
+                        if x - previous[0] >= 30 and following[0] - x >= 30:
+                            c.draw.ellipse(c.xy(x-6, py-6, x+6, py+6), color, BASE, c.px(2))
                 for x, py in {points[0], points[-1]}:
                     radius = 9 if not self.event else 7
                     c.draw.ellipse(c.xy(x-radius, py-radius, x+radius, py+radius), color, BASE, c.px(2))

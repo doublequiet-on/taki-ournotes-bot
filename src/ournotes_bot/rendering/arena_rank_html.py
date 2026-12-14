@@ -44,7 +44,7 @@ def _folios(sheet, allowed, load_profile, files):
 def _notices(view, result):
     notes = []
     for row in view.rows:
-        if row.title == "部分取数失败":
+        if row.title in ("部分取数失败", "走势说明"):
             notes.extend(row.body)
         if row.title == "未取得可信的结束榜":
             notes.append(row.title)
@@ -57,11 +57,8 @@ def _notices(view, result):
     return notes
 
 
-def _plots(view, mode):
+def _plots(view):
     plots = [row.plot for row in view.rows if row.plot]
-    if (mode == "single" and len(plots) > 1 and all(p.lines == plots[-1].lines for p in plots[:-1])
-            and all(len(line.points) <= 1 for line in plots[-1].lines)):
-        plots = plots[-1:]
     # A plot is a captured set of observations, including explicit breaks.
     # No resampling, time rounding or player matching in the browser.
     return [{"day": plot.title.startswith("近"), "start": plot.start_ms, "end": plot.end_ms,
@@ -94,6 +91,7 @@ def build_arena_rank(view, load, load_profile) -> HtmlSheet:
     for r in result.rows:
         p = r.position
         row = {"position": p, "rank": r.rank, "name": r.name, "point": r.ap,
+               "observed": r.observed_ms,
                "hour": r.delta_1h, "day": r.delta_24h, "gap": r.gap,
                "start": r.start_ap, "net": r.net, "gainRank": r.net_rank,
                "new": r.entry == "new", "show": p in eligible}
@@ -113,6 +111,6 @@ def build_arena_rank(view, load, load_profile) -> HtmlSheet:
         "seasons": [{"id": s.season_id, "start": s.start_ms, "end": s.end_ms,
                      "same": s.same_ap, "sync": s.same_ms, "gap": s.gap, "last": s.last_ap}
                     for s in result.comparisons],
-        "plots": _plots(view, mode), "notes": _notices(view, result),
+        "plots": _plots(view), "notes": _notices(view, result),
     }
     return HtmlSheet("arena-rank", model, files, 500, 3)
