@@ -821,6 +821,12 @@ def query_cards(query, repository, *, support=False, art=False, direct_command=F
                           status="ambiguous" if isinstance(exc, CharacterAmbiguity) else "invalid_arguments")
 
 
+def card_source(card):
+    if card.catalog.get("source") != "haneoka":
+        return "Project Yume"
+    return "Haneoka INTL" if card.catalog.get("server") == "intl" else "Haneoka JP"
+
+
 def detail_text(card, locale="zh"):
     support = isinstance(card, SupportCard)
     live, gek = labels(card)
@@ -857,8 +863,7 @@ def detail_text(card, locale="zh"):
                      (relation["name"].get(locale) or relation["name"].get("ja") or "未知"))
     if not card.skills:
         lines.append("技能详情暂不可用；不代表无技能。")
-    source = "Haneoka JP" if card.catalog.get("source") == "haneoka" else "Project Yume"
-    lines.append(source + " 公开资料 · 卡面为公开 full 版本")
+    lines.append(card_source(card) + " 公开资料 · 卡面为公开 full 版本")
     if card.catalog.get("detail_stale"):
         lines.append("详情使用上次有效缓存。")
     return "\n".join(lines)

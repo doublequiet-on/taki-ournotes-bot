@@ -4,7 +4,7 @@
 # Pos: Query / Contracts; no source, rendering or platform dependencies.
 # Effects: None.
 """Captured text, tables and time series for information replies."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 from ...domain.arena_history import ArenaPlayer, ArenaResult
 from ...domain.info_catalog import ActivityInfo, CharacterInfo, GachaInfo
@@ -105,6 +105,7 @@ class CardFace:
     image: str
     rarity: int | None
     attribute: int | None
+    names: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -125,6 +126,7 @@ class GachaSheet:
     events: tuple[ActivityInfo, ...] = ()
     tickets: tuple[GachaInfo, ...] = ()
     show_all: bool = False
+    region: str = "jp"
 
 
 @dataclass(frozen=True)

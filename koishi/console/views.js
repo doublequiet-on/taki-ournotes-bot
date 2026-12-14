@@ -267,7 +267,7 @@ function groupRegion(s) {
   const code=saved?.region||'';
   return h('section',[
     h('h3','群默认服'),
-    h('p','榜线和激奏舞台优先按本次指定或个人主服查询。'),
+    h('p','查卡池、活动、卡牌、歌曲、角色、舞台和榜线时，本次指定优先，其次用个人主服，再用本群默认服。'),
     groups?.policyStale||!groups?.regions?h('p','群默认服暂不可用。'):
       !groups.region_editable?h('p',options.find(([key])=>key===code)[1]+' · 仅所有者可修改'):
       h('form',{key:id+':'+(saved?.revision||0),onSubmit:event=>{

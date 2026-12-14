@@ -139,7 +139,7 @@ def directory(c, view):
         number = f'#{r.id}'
         c.text(192, y + 20, number, 12, BLUE, space=40)
         c.text(198 + min(40, width(number, 12)), y + 20, mode(r), 10.8, PALE, space=43)
-        c.text(338, y + 20, '日服 UTC+9', 10, PALE, align='r')
+        c.text(338, y + 20, f'{sheet.server} {zone(sheet)}', 10, PALE, align='r', space=93)
         c.text(377, y + 20, state, 10.6, MINT if state == '进行中' else PALE, align='r')
         for i, name in enumerate(lines):
             c.text(192, y + 44 + i * 19, name, 14, space=185)

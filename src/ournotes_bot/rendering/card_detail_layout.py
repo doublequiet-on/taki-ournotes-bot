@@ -6,9 +6,10 @@
 import re
 from contextlib import ExitStack, contextmanager
 from .labels import label as ui_label
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from PIL import ImageOps
 from ..data import SupportCard, localized_text
+from ..domain.regions import CURRENT_REGION
 from .haneoka_theme import Canvas, MUTED, ACCENT, SOFT, SURFACE, frame, lines, font, prepared_render_assets
 from .readable_pages import render_parts
 from .image_output import _release_image_memory
@@ -222,11 +223,11 @@ def _render(card,locale,load,shared,game_names,fitted_logo,notice=''):
                     c.paragraph(498,y+90,name,528,40,52,bold=True)
                     def date(value):
                         try:
-                            dt=datetime.fromisoformat(value).astimezone(timezone(timedelta(hours=9)))
+                            dt=datetime.fromisoformat(value).astimezone(CURRENT_REGION.get().tz)
                             return dt.strftime('%m/%d %H:%M') if dt.year>1970 else ui_label('未获取',locale)
                         except (ValueError,TypeError):return ui_label('未获取',locale)
                     c.text(498,y+max(218,90+len(lines(name,528,40,True))*52+24),ui_label('活动加成卡',locale) if relation['kind']=='相关活动' else 'Pick Up',32,ACCENT)
-                    c.text(54,y+bh-40,date(relation['start'])+' — '+date(relation['end'])+'  (UTC+09:00)',32,MUTED)
+                    c.text(54,y+bh-40,date(relation['start'])+' — '+date(relation['end'])+f'  ({CURRENT_REGION.get().zone_label})',32,MUTED)
                 else:c.text(54,y+40,ui_label('技能详情未获取',locale),32,MUTED)
                 y+=bh
             for i,line in enumerate(notice_lines):c.text(54,height-footer_h+30+i*34,line,24,ACCENT)

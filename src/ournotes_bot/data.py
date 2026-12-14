@@ -563,6 +563,20 @@ class SongRepository:
             view._detail_cards, view._detail_support_cards = {}, {}
             return view
 
+    def for_query_region(self, region):
+        """Project only the already selected public or authorized query snapshot."""
+        view = self.capture_query_view()
+        if region.catalog == 'jp':
+            return view
+        if view._source_publication is None or view._catalog_repository is None:
+            raise DataError('No regional catalog published')
+        result = view._catalog_repository.regional_result(
+            view._source_publication, region, stale=view.cache_state == 'stale')
+        local = copy(view)
+        metadata = {**view.metadata, **result[1]}
+        local._set_publication(view._source_publication, result[0], metadata, result.info, view.cache_state)
+        return local.capture_query_view()
+
     def for_query_access(self, allow_unpublished: bool):
         """Select an already published catalog without waiting for source I/O."""
         if self.data_source != 'haneoka':

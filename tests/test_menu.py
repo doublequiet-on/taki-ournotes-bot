@@ -77,7 +77,7 @@ class MenuLimitsTests(unittest.TestCase):
         self.assertEqual(
             {item["name"] for item in PANEL_ITEMS},
             {"查谱面", "查曲", "查榜线", "查卡", "查留影卡", "查", "聊", "数据状态", "帮助", "介绍",
-             "继续", "详情", "查活动", "一图流", "查卡池", "查角色", "查激奏舞台", "查激奏榜线"},
+             "继续", "详情", "主服务器", "查活动", "一图流", "查卡池", "查角色", "查激奏舞台", "查激奏榜线"},
         )
         for item in PANEL_ITEMS:
             self.assertLessEqual(display_width(item["name"]), 14)
@@ -91,7 +91,7 @@ class MenuLimitsTests(unittest.TestCase):
             "查曲", "查谱面", "查榜线", "查卡", "查留影卡", "查卡面",
             "查留影卡面", "查", "聊", "数据状态", "查激奏舞台", "查激奏榜线",
             "帮助",
-            "继续", "详情", "查活动", "一图流", "查卡池", "查角色",
+            "继续", "详情", "主服务器", "查活动", "一图流", "查卡池", "查角色",
         })
         for item in GROUP_PANEL_ITEMS:
             self.assertIn("/" + item["name"], HELP_TEXTS["zh"])

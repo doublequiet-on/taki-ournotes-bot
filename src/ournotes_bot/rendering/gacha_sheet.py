@@ -3,6 +3,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from ..domain.info_catalog import TRIAL_EVENT, CardRef
+from ..domain.regions import REGIONS
 from ..query.contracts.info import CardFace
 from .event_gacha_layout import (BASE, BLUE, CATEGORY, KINDS, MINT, PALE, RARITY, WHITE,
                                  batches, dates, stamp, width, wrap)
@@ -12,7 +13,22 @@ def percent(rate):
     return f'{(Decimal(str(rate)) * 100).normalize():f}%' if rate is not None else ''
 
 
-def identity(c, pool, schedule, cy, detail):
+def recruitment_zone(sheet):
+    region = REGIONS[sheet.region]
+    return region, int(region.tz.utcoffset(None).total_seconds() / 3600)
+
+
+def guaranteed_lineup(pool):
+    # The approved four-card ticket layout displays the whole lineup in the
+    # showcase. It is independent of notices and never changes pickup flags.
+    size = pool.pool_size
+    return bool(pool.category == 'ticket' and pool.limited and pool.ticket_id
+                and len(pool.draws) == 1 and pool.draws[0].count == pool.draws[0].price == 1
+                and size and size.all_ssr and size.members == 2 and size.total == len(pool.prizes) == 4
+                and not pool.items and 'pickup_cards' in pool.available_relations and not pool.pickup_cards)
+
+
+def identity(c, pool, schedule, cy, detail, region):
     x = 13 if detail else 177
     size = 12.5 if detail else 10.5
     ident = f'#{pool.id}'
@@ -32,22 +48,25 @@ def identity(c, pool, schedule, cy, detail):
     elif state:
         c.text(377, cy, state, size, PALE, align='r')
     if detail:
-        c.text(314 if state else 377, cy, '日服 UTC+9' if any(dates(pool)) else '日服', size, PALE, align='r')
+        window = pool.notice or pool
+        zone = f'{region.label} {region.zone_label}' if window.start_at is not None or window.end_at is not None else region.label
+        c.text(314 if state else 377, cy, zone, size, PALE, align='r', space=116)
 
 
 def directory(c, view):
     sheet = view.gacha_sheet
-    y = c.directory(sheet.heading, f'{len(sheet.records)} 池', '日服 UTC+9')
+    region, offset = recruitment_zone(sheet)
+    y = c.directory(sheet.heading, f'{len(sheet.records)} 池', f'{region.label} {region.zone_label}')
     for pool, row in zip(sheet.records, view.rows, strict=True):
         lines = wrap(pool.title, 200, 13.5)
-        window = [(k, v) for k, v in zip(('开始', '结束'), dates(pool)) if v]
+        window = [(k, v) for k, v in zip(('开始', '结束'), dates(pool, offset)) if v]
         body = 18 + 18.4 * len(lines) + 18.6 * len(window) + (5 if window else 0)
         h = max(65, body) + 22
         opened = row.schedule.status == '时间窗内'
         c.gradient(0, y, 390, h, '#22304e' if opened else '#22213d', '#1b213b' if opened else '#1d1d35')
         c.picture(pool.image_url, 13, y + h/2 - 32.5, 152, 65, '暂无图像')
         cy = y + (h-body)/2 + 8
-        identity(c, pool, row.schedule, cy, False)
+        identity(c, pool, row.schedule, cy, False, region)
         for line in lines:
             cy += 18.4
             c.text(177, cy+3, line, 13.5, space=200)
@@ -68,11 +87,11 @@ def short_title(pool):
     return name
 
 
-def header(c, pool, schedule):
+def header(c, pool, schedule, region):
     c.gradient(0, 0, 390, 36, '#263f6f', '#3b3256')
     c.stripes(0, 0, 390, 36)
     c.line(0, 36, 390, '#6994ac')
-    identity(c, pool, schedule, 18, True)
+    identity(c, pool, schedule, 18, True, region)
     c.gradient(0, 37, 390, 168, '#323450', '#211f39', True)
     c.picture(pool.image_url, 13, 46, 364, 156, '暂无图像')
     title = short_title(pool)
@@ -128,7 +147,7 @@ def limit(offer, many=False):
     return f'{cycle}{"各 " if many else ""}{offer.limit} 次'
 
 
-def ticket(c, pool, events, y):
+def ticket(c, pool, events, y, offset):
     deals = [p for p in pool.offers if p.currency_type == 1 and p.reward_id == pool.ticket_id]
     if pool.ticket_from_event and pool.ticket_obtain_until:
         c.gradient(13, y, 364, 42, '#2a3459', '#24233f')
@@ -139,7 +158,7 @@ def ticket(c, pool, events, y):
             event = events[0]
             label = '演出试炼' if event.event_type_id == TRIAL_EVENT else '活动'
             c.text(367, y+21, f'第 {event.id} 期{label}', 13, PALE, align='r', space=210)
-        return two_dates(c, y+42, ('活动结束', '活动券截止'), (stamp(pool.ticket_obtain_until), dates(pool)[1]))
+        return two_dates(c, y+42, ('活动结束', '活动券截止'), (stamp(pool.ticket_obtain_until, offset), dates(pool, offset)[1]))
     if pool.ticket_sale:
         name = short_title(pool).removesuffix('招募') + '礼包'
         lines = wrap(name, 289, 13.1)
@@ -148,7 +167,7 @@ def ticket(c, pool, events, y):
         c.picture(pool.ticket_image, 22, y+h/2-20, 45, 40)
         for i, line in enumerate(lines):
             c.text(79, y+h/2+(i-(len(lines)-1)/2)*20, line, 13.1, space=289)
-        y = period(c, y+h+4, '销售', dates(pool.ticket_sale))
+        y = period(c, y+h+4, '销售', dates(pool.ticket_sale, offset))
     for deal in deals:
         c.gradient(13, y, 364, 48, '#2a3459', '#24233f')
         c.picture(pool.ticket_image, 22, y+4, 45, 40)
@@ -160,10 +179,10 @@ def ticket(c, pool, events, y):
         c.text(304, y+24, f'{deal.cost} 枚', 14.2, align='r', space=57)
         label = ('限换 ' + limit(deal)) if deal.limit else '不限次'
         c.text(367, y+24, label, 12.7, PALE, align='r', space=58)
-        y = period(c, y+52, '兑换', dates(deal))
+        y = period(c, y+52, '兑换', dates(deal, offset))
     if deals or pool.ticket_sale:
-        return period(c, y, '用券', dates(pool))
-    return two_dates(c, y, ('开始', '结束'), dates(pool))
+        return period(c, y, '用券', dates(pool, offset))
+    return two_dates(c, y, ('开始', '结束'), dates(pool, offset))
 
 
 def grade(c, rarity, x, cy, size=23):
@@ -240,15 +259,10 @@ def grid(c, y, cards, n):
 
 
 def lineup(c, y, pool, faces, show_all):
-    size = pool.pool_size
-    # Only the announced four-card ticket lineups use the editorial heading
-    # for their complete roster. Never mutate pickup flags or derive odds from it.
-    complete = size and size.all_ssr and size.total == len(pool.prizes)
-    announced = pool.notice and pool.notice.notice_id in (128, 130) and pool.category == 'ticket'
-    four = announced and complete and size.total == 4 and not pool.pickup_cards
+    four = guaranteed_lineup(pool)
     ordered = sorted(pool.prizes, key=lambda p: p.card)
     picks = [p for p in ordered if four or p.card in pool.pickup_cards]
-    y = showcase(c, y, picks, faces, with_rates=not (announced or pool.ticket_from_event), actual=not four)
+    y = showcase(c, y, picks, faces, with_rates=pool.category != 'ticket', actual=not four)
     if not show_all:
         return y
     others = defaultdict(list)
@@ -266,7 +280,7 @@ def composition(c, y, pool):
     rates = {(r.resource_type, r.rarity): r for r in pool.rates if r.resource_type in KINDS}
     if not rates or (pool.category == 'ticket' and pool.pool_size and pool.pool_size.all_ssr):
         return y
-    hint = percent(Decimal(sum(r.weight for r in rates.values()))/10000) if pool.items else ''
+    hint = percent(Decimal(sum(r.weight for r in rates.values()))/10000) if pool.items and pool.category != 'ticket' else ''
     rarities = sorted({k[1] for k in rates})
     tens = [d for d in pool.draws if d.count == 10]
     minimum = (tens and pool.pickup_cards and '10回目は確定枠' in pool.slot_rule
@@ -290,7 +304,7 @@ def composition(c, y, pool):
             if not entry:
                 continue
             x = 149 + 149*i
-            if pool.ticket_from_event:
+            if pool.category == 'ticket':
                 c.text(x, y+15, f'{entry.count} 张', 14.4, align='m')
             else:
                 c.text(x-15, y+15, f'{entry.count} 张', 13.5, PALE, False, 'r', 59)
@@ -309,10 +323,11 @@ def items(c, y, pool):
     if not rewards:
         return y
     names = {'メンバーEXP': '成员经验', 'スナップEXP': '留影经验', 'コイン': '金币'}
-    same = (len(rewards) > 1 and rewards[0].rate is not None and all(p.rate == rewards[0].rate for p in rewards))
+    odds = pool.category != 'ticket'
+    same = odds and len(rewards) > 1 and rewards[0].rate is not None and all(p.rate == rewards[0].rate for p in rewards)
     totals = [r.weight for r in pool.rates if r.resource_type == 1]
     hint = '每种 ' + percent(rewards[0].rate) + '   ' if same else ''
-    if totals:
+    if totals and odds:
         hint += percent(Decimal(sum(totals))/10000)
     y = c.title(y+5, '道具', hint, height=44)
     for row in batches(rewards, 3):
@@ -322,7 +337,7 @@ def items(c, y, pool):
             c.picture(prize.image_url, x-29, y+2, 58, 58, '暂无图像')
             lines = wrap(names.get(prize.title, prize.title) or f'#{prize.id}', 113, 13.4)
             lines.append(f'×{prize.count}')
-            if not same and prize.rate is not None:
+            if odds and not same and prize.rate is not None:
                 lines.append(percent(prize.rate))
             for j, value in enumerate(lines):
                 c.text(x, y+75+j*22, value, 13.4, space=113, align='m')
@@ -357,13 +372,13 @@ def use_by(c, y, value):
     return y
 
 
-def coupons(c, y, offers, tickets):
+def coupons(c, y, offers, tickets, offset):
     y = price_bar(c, y, 'SP 贴纸', violet=True, logo=True)
     links = []
     for offer in offers:
         pools = [t for t in tickets if t.ticket_id == offer.reward_id and offer.ticket_pool_id in (None, t.id)]
         links.extend((offer, t) for t in pools or (None,))
-    ends = {dates(t)[1] if t else '' for _, t in links}
+    ends = {dates(t, offset)[1] if t else '' for _, t in links}
     for offer, t in links:
         title = (t.title.split(' SP贴纸交换所招募券专用 ')[-1].removesuffix('招募').replace('SSR', 'SSR ')
                  if t else offer.title)
@@ -380,7 +395,7 @@ def coupons(c, y, offers, tickets):
         y += h
         c.line(18, y, 372)
         if len(ends) > 1 and t:
-            y = use_by(c, y, dates(t)[1])
+            y = use_by(c, y, dates(t, offset)[1])
     return use_by(c, y, ends.pop()) if len(ends) == 1 else y
 
 
@@ -424,13 +439,13 @@ def points(c, y, offers, faces, compact):
     return y
 
 
-def exchange(c, y, sheet, faces):
+def exchange(c, y, sheet, faces, offset):
     pool = sheet.records[0]
     shops = defaultdict(list)
     for offer in pool.offers:
         if pool.category == 'ticket' and not pool.ticket_from_event and offer.reward_id == pool.ticket_id:
             continue
-        shops[offer.currency_type, offer.shop_id, dates(offer)].append(offer)
+        shops[offer.currency_type, offer.shop_id, dates(offer, offset)].append(offer)
     if not shops:
         return y
     ends = {period[1] for _, _, period in shops}
@@ -446,18 +461,18 @@ def exchange(c, y, sheet, faces):
         if kind == 7:
             y = points(c, y, offers, faces, compact)
         else:
-            y = coupons(c, y, offers, sheet.tickets)
+            y = coupons(c, y, offers, sheet.tickets, offset)
         y += 9
     return y
 
 
-def related(c, y, events):
+def related(c, y, events, offset):
     if not events:
         return y
     y = c.title(y, '关联活动')
     for event in events:
         lines = wrap(f'#{event.id}  {event.title}', 199, 13.3)
-        window = [(k, v) for k, v in zip(('开始', '结束'), dates(event)) if v]
+        window = [(k, v) for k, v in zip(('开始', '结束'), dates(event, offset)) if v]
         h = max(64, 19*len(lines)+22*len(window))
         c.picture(event.image_url, 18, y+h/2-31, 142, 62, '暂无图像')
         for i, line in enumerate(lines):
@@ -484,12 +499,13 @@ def layout(c, view):
         if p.reward_type in KINDS:
             ref = CardRef(p.reward_type, p.reward_id)
             faces.setdefault(ref, CardFace(ref.resource_type, ref.id, '', p.image_url, None, None))
-    y = header(c, pool, view.rows[0].schedule)
-    y = ticket(c, pool, sheet.events, y)
+    region, offset = recruitment_zone(sheet)
+    y = header(c, pool, view.rows[0].schedule, region)
+    y = ticket(c, pool, sheet.events, y, offset)
     y = lineup(c, y, pool, faces, sheet.show_all)
     y = composition(c, y, pool)
     y = items(c, y, pool)
-    y = exchange(c, y, sheet, faces)
+    y = exchange(c, y, sheet, faces, offset)
     if pool.category != 'ticket' or pool.ticket_from_event:
-        y = related(c, y, sheet.events)
+        y = related(c, y, sheet.events, offset)
     return y + 13

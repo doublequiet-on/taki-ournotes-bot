@@ -1,4 +1,4 @@
-# L3: Ranking and stage regions, local time and direct-command arguments.
+# L3: Query regions, local time and direct-command arguments.
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta, timezone
@@ -30,12 +30,37 @@ REGIONS = {
 REGION_ALIASES = {
     'jp': 'jp', '日服': 'jp', 'kr': 'kr', '韩服': 'kr', '韓服': 'kr',
     'en': 'en', '英服': 'en', 'tw': 'tw', 'hk': 'tw', 'intl': 'tw',
-    '港澳台服': 'tw', '港澳臺服': 'tw', '国服': 'tw', '國服': 'tw',
+    '港服': 'tw', '港澳台服': 'tw', '港澳臺服': 'tw', '国服': 'tw', '國服': 'tw',
     '台服': 'tw', '臺服': 'tw', '国际服': 'tw', '國際服': 'tw',
 }
 CURRENT_REGION = ContextVar('taki_ranking_default', default=REGIONS['jp'])
 RANKING_HEADS = frozenset({'查榜线', '榜线', '查榜線', '榜線', '查激奏舞台', '查激奏榜线', '查竞技场'})
 REGION_USAGE = '请用 /主服务器 日服、港澳台服、韩服或英服，或用 /主服务器 重置。'
+
+
+def catalog_arguments(command: str) -> tuple[Region, str]:
+    """Only a leading selector is special. Preserve spelling and quoted titles."""
+    args = command.split(None, 1)
+    head, rest = args[0], args[1] if len(args) > 1 else ''
+    chosen = None
+    while rest:
+        parts = rest.split(None, 1)
+        token = unicodedata.normalize('NFKC', parts[0]).casefold()
+        alias = re.sub(r'^(?:server|服务器|伺服器)[=:]', '', token)
+        code = REGION_ALIASES.get(alias)
+        if not code:
+            if alias != token:
+                raise ValueError('本次查询可指定日服、港澳台服、韩服或英服。')
+            break
+        if chosen and chosen != code:
+            raise ValueError('请一次指定一个区服。')
+        chosen = code
+        rest = parts[1] if len(parts) > 1 else ''
+    if not chosen:
+        return CURRENT_REGION.get(), command
+    if head.casefold() in {'查活动', 'event', 'イベント'} and not rest:
+        rest = '当前'
+    return REGIONS[chosen], (head + ' ' + rest).rstrip()
 
 
 def preference_argument(command: str) -> str | None:

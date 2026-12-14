@@ -1,5 +1,5 @@
 # L3
-# Input: Release-pinned JP gacha batches, point history and SP exchanges.
+# Input: Release-pinned, single-server gacha batches, point history and SP exchanges.
 # Output: Compact optional cache projection and immutable pool-specific facts.
 # Pos: Sources / Haneoka information catalog.
 # Effects: Logs invalid pool or exchange data. The catalog owner handles transport and persistence.
@@ -9,7 +9,7 @@ import logging
 
 from ...domain.info_catalog import CardRef, GachaDraw, GachaOffer, GachaPoolSize, GachaPrize, GachaRate, GachaItem
 from .catalog_records import integer
-from .catalog_text import language
+from .catalog_text import language, localized
 from .schedule_notices import jp_exchange_period, jp_sp_pool, jp_sp_product, jp_sp_ticket, jp_terms
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def _pool(record, detail, documents, image):
     if ticket is not None:
         ticket = integer(ticket, 1)
     prizes, pickups, known = {}, set(record.pickup_cards), True
-    items = tuple(GachaItem(integer(key, 1), language(name), image(path), integer(count, 1), _rate(rate))
+    items = tuple(GachaItem(integer(key, 1), language(name), image(path), integer(count, 1), _rate(rate), localized(name))
                   for key, name, path, count, rate in detail.get('items', ()))
     counts = Counter()
     item_rates = Counter()
@@ -161,10 +161,40 @@ def _offers(shops, currency_type, parse_time, image):
                              start, end, name, image(reward.get('image')))
 
 
+def _intl_tickets(records, shops, offers, parse_time):
+    # Link a product to its unique same-catalogue ticket. No JP shop numbers or
+    # notice windows apply. A pool with an event ticket need not award SP seals.
+    tickets = [r for r in records if r.category == 'ticket' and r.ticket_id]
+    counts = Counter(r.ticket_id for r in tickets)
+    by_item = {r.ticket_id: r for r in tickets if counts[r.ticket_id] == 1}
+    result = {}
+    for offer in offers:
+        ticket = by_item.get(offer.reward_id)
+        if not ticket:
+            continue
+        linked = replace(offer, ticket_pool_id=ticket.id)
+        result.setdefault(ticket.id, []).append(linked)
+        shop = shops[str(offer.shop_id)]
+        name = language(shop['currency'].get('name', []), 'ja')
+        start = parse_time(shop.get('startAt'))
+        if not start or start != ticket.start_at:
+            continue
+        # Use the exact original currency name and raw opening, before any
+        # correction to the star pool. Time or a shared featured card alone
+        # cannot prove that a ticket belongs in a particular pool's shop.
+        pools = [r for r in records if r.category == 'stars' and r.names.get('ja')
+                 and name == r.names['ja'] + ' SPシール' and r.start_at == start]
+        if len(pools) == 1:
+            result.setdefault(pools[0].id, []).append(linked)
+    return result
+
+
 def with_gacha_details(records, documents, identity, parse_time, image):
     data = documents.get('gacha-details')
-    if identity.get('server') != 'jp' or not isinstance(data, dict) or data.get('identity') != identity:
+    server = identity.get('server')
+    if server not in ('jp', 'intl') or not isinstance(data, dict) or data.get('identity') != identity:
         return records
+    jp = server == 'jp'
     pools = data.get('pools', {})
     updated = []
     for record in records:
@@ -173,15 +203,20 @@ def with_gacha_details(records, documents, identity, parse_time, image):
                 record = _pool(record, pools[str(record.id)], documents, image)
         except INVALID:
             logger.warning('卡池 %d 详情无效，沿用列表资料', record.id)
-        updated.append(jp_terms(record))
-    tickets = {r.ticket_id: r.id for r in updated if jp_sp_ticket(r)}
+        updated.append(jp_terms(record) if jp else record)
+    tickets = {r.ticket_id: r.id for r in updated if jp and jp_sp_ticket(r)}
     for section, kind in (('points', 7), ('sp', 1)):
         if section not in data:
             continue
+        links = {}
         try:
-            offers = tuple(replace(p, notice=jp_exchange_period(p),
-                                   ticket_pool_id=tickets.get(p.reward_id) if jp_sp_product(p) else None)
-                           for p in _offers(data[section], kind, parse_time, image))
+            offers = tuple(_offers(data[section], kind, parse_time, image))
+            if jp:
+                offers = tuple(replace(p, notice=jp_exchange_period(p),
+                                       ticket_pool_id=tickets.get(p.reward_id) if jp_sp_product(p) else None)
+                               for p in offers)
+            elif kind == 1:
+                links = _intl_tickets(updated, data[section], offers, parse_time)
         except INVALID:
             logger.warning('卡池兑换资料无效，跳过 %s', section)
             continue
@@ -191,6 +226,8 @@ def with_gacha_details(records, documents, identity, parse_time, image):
                 related = tuple(p for p in offers if p.currency_id == record.id
                                 and (p.reward_type == 17 or str(p.reward_id) in
                                      documents.get('cards' if p.reward_type == 2 else 'support-cards', {})))
+            elif not jp:
+                related = tuple(links.get(record.id, ()))
             elif jp_sp_pool(record):
                 related = tuple(p for p in offers if jp_sp_product(p) and p.reward_id in tickets)
                 if len(tickets) < 2:

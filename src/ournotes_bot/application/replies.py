@@ -18,7 +18,8 @@ from ..sources.chart_data import ChartDataError, load_chart_data, load_chart_sco
 from ..commands import (CommandResult, handle_command, locale_for, page_notice,
                        page_slice, resolve_command, split_commands, split_joined_info_head)
 from ..config import QQ_PASSIVE_REPLY_LIMIT, REPLY_ORDER_TIMEOUT_SECONDS
-from ..data import SongRepository
+from ..data import DataError, SongRepository
+from ..domain.regions import CURRENT_REGION, RANKING_HEADS, REGIONS, catalog_arguments
 from ..rendering import html_sheet
 from ..i18n import tr
 from ..sources.haneoka.song_traits import describe as describe_song_traits
@@ -93,6 +94,15 @@ def command_kind(content: str) -> str:
     return {'帮助': 'help', 'help': 'help', '查卡': 'card', '查曲': 'song',
             '查谱面': 'chart', '查榜线': 'cutoff', '榜线': 'cutoff', '查榜線': 'cutoff', '榜線': 'cutoff',
             '查活动': 'event', '一图流': 'event'}.get(head, 'other')
+
+
+def regional_command(text: str) -> bool:
+    from ..commands import ALIASES
+    parts = text.lstrip('/／').split(None, 1)
+    head = parts[0].casefold() if parts else ''
+    joined = split_joined_info_head(head)
+    return (head in ALIASES or head in RANKING_HEADS or bool(joined and joined[0] == "查角色")
+            or head in {'查角色', '查卡池', '查活动', 'event', 'イベント', '一图流'})
 
 
 def catalog_command(text: str) -> bool:
@@ -576,12 +586,59 @@ def _captured_query(repository, *, enabled=True):
 def prepare_reply(content: str, repository: SongRepository,
                    ai_parser: LocalQueryParser, *, log_content: bool = True, outcome=None,
                    catalog_before=None) -> PreparedReply | None:
-    infographic = infographic_reply(content)
-    if infographic is not None:
-        return infographic
-    with _captured_query(repository, enabled=not is_ai_request(content)) as view:
-        return _prepare_reply(content, view, ai_parser, log_content=log_content,
-                              outcome=outcome, catalog_before=catalog_before)
+    commands = split_commands(content)
+    direct = len(commands) == 1 and regional_command(commands[0])
+    if not direct or commands[0].split(None, 1)[0] in RANKING_HEADS:
+        with _captured_query(repository, enabled=not is_ai_request(content)) as view:
+            return _prepare_reply(content, view, ai_parser, log_content=log_content,
+                                  outcome=outcome, catalog_before=catalog_before)
+    try:
+        region, command = catalog_arguments(commands[0])
+    except ValueError as exc:
+        return PreparedReply(str(exc), business_status='invalid_arguments',
+                             parse_origin='direct', processing_route='direct')
+    temporary = region != CURRENT_REGION.get()
+    token = CURRENT_REGION.set(region)
+    try:
+        infographic = infographic_reply(command)
+        if infographic is not None:
+            return infographic
+        with _captured_query(repository) as view:
+            if region.catalog != 'jp' and not re.fullmatch(r'查卡\s+947', command):
+                view = _regional_view(view, region)
+                if isinstance(view, PreparedReply):
+                    return view
+            prepared = _prepare_reply(command, view, ai_parser, log_content=log_content,
+                                      outcome=outcome, catalog_before=catalog_before)
+            if temporary and prepared is not None:
+                return _pin_link_region(prepared, region.code)
+            return prepared
+    finally:
+        CURRENT_REGION.reset(token)
+
+
+def _regional_view(repository, region):
+    select = getattr(repository, 'for_query_region', None)
+    if callable(select):
+        try:
+            return select(region)
+        except DataError as exc:
+            logger.warning('区服资料不可用 region=%s error=%s', region.code, type(exc.__cause__).__name__)
+    return PreparedReply(f'{region.label}暂无资料', business_status='data_unavailable',
+                         parse_origin='direct', processing_route='direct')
+
+
+_COPYABLE = re.compile(r'(?m)(^\s*| · )(/(?:查卡池|查活动|查角色|查卡|查留影卡|查曲|查谱面|查卡面|查留影卡面)) (?=(?:角色ID=)?\d+\b)')
+
+
+def _pin_link_region(reply, code):
+    # Keep explicit cross-server selections when the player copies a numeric link.
+    def pin(text):
+        return _COPYABLE.sub(lambda m: f'{m[1]}{m[2]} {code} ', text)
+
+    return replace(reply, text=pin(reply.text), image_commands=tuple(map(pin, reply.image_commands)),
+                   fallback_texts=tuple(map(pin, reply.fallback_texts)),
+                   pages=tuple(_pin_link_region(page, code) for page in reply.pages))
 
 
 def infographic_reply(content):
@@ -591,6 +648,10 @@ def infographic_reply(content):
     if commands[0] != '一图流':
         return PreparedReply('用法：/一图流', business_status='invalid_arguments',
                              parse_origin='direct', processing_route='direct')
+    region = CURRENT_REGION.get()
+    if region.catalog != 'jp':
+        return PreparedReply(f'{region.label}暂无一图流。日服请用 /一图流 日服。',
+                             business_status='data_unavailable', parse_origin='direct', processing_route='direct')
     from ..config import runtime_data_dir
     from ..sources.activity_infographic_store import ActivityInfographicStore
     try:
@@ -700,8 +761,17 @@ def prepare_followup(context, operation, repository):
         return PreparedReply('本次查询的图片已经全部发送。',context=context)
     if not isinstance(context, QueryContext):
         return PreparedReply('这条结果没有可选实体，请发送完整查询。')
-    with _captured_query(repository, enabled=context.meta is None) as view:
-        return _prepare_selected_followup(context, operation, view, origin)
+    region = REGIONS[context.region]
+    token = CURRENT_REGION.set(region)
+    try:
+        with _captured_query(repository, enabled=context.meta is None) as view:
+            if context.meta is None and region.catalog != 'jp':
+                view = _regional_view(view, region)
+                if isinstance(view, PreparedReply):
+                    return view
+            return _prepare_selected_followup(context, operation, view, origin)
+    finally:
+        CURRENT_REGION.reset(token)
 
 
 def _prepare_selected_followup(context, operation, repository, origin):

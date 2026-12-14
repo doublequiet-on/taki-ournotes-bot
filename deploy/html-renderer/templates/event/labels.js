@@ -13,6 +13,7 @@ function renderLabels(root,locale){
   const index=locale==='ja'?0:1
   const labels={
     "日服":["日本版","JP"],"抽":["回","draws"],"港澳台服":["香港・マカオ・台湾版","HK/TW/MO"],
+    "韩服":["韓国版","KR"],"英服":["英語版","EN"],
     "活动":["イベント","Events"],"活动候选":["イベント候補","Matches"],"历史活动":["過去のイベント","Past events"],
     "卡池":["ガチャ","Gacha"],"当前卡池":["開催中のガチャ","Open gacha"],"最近卡池":["最近のガチャ","Recent gacha"],
     "卡池候选":["ガチャ候補","Matches"],"历史卡池":["過去のガチャ","Past gacha"],"最近结束":["終了直後","Recently ended"],
@@ -39,8 +40,9 @@ function renderLabels(root,locale){
     const node=walk.currentNode, text=node.textContent.trim()
     if(!text||node.parentElement.closest('.eventname,.song strong,.pool-name strong,.recruit h1,article h2,figcaption,.event-layout h3,.summary h1'))continue
     let value=Object.hasOwn(labels,text)?labels[text][index]:text
-    if(value.startsWith("日服 UTC"))value=value.replace("日服",labels["日服"][index])
-    if(value.startsWith("港澳台服 UTC"))value=value.replace("港澳台服",labels["港澳台服"][index])
+    if(node.parentElement.matches('.zone,.region')){
+      value=value.replace(/^(日服|港澳台服|韩服|英服)(?= UTC)/,name=>labels[name][index])
+    }
     if(node.parentElement.closest('.obtain'))value=value.replace(/礼包$/,index?' pack':'パック')
     if(node.parentElement.closest('.campaign .ticket-badge')&&/^\d+ 张$/.test(text))value=text.replace(" 张",index?" tickets":"枚")
     if(node.parentElement.closest('.access-count'))value=value.replace(/^每周 /,index?'Weekly ':'毎週 ').replace(/^每日 /,index?'Daily ':'毎日 ').replace(/(\d+) 次，每次 (\d+) 抽$/,index?'$1 × $2 draws':'$1回 × $2連')
