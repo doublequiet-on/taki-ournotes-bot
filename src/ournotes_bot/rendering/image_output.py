@@ -134,7 +134,8 @@ def encode_image(image: Image.Image, *, close_input: bool = False,
     """Compatible bytes API; PNG-first requires an explicit strategy argument."""
     return encode_image_result(image, close_input=close_input, preserve_size=preserve_size,
                                max_pixels=max_pixels, max_edge=max_edge,
-                               quality_steps=quality_steps, strategy=strategy).data
+                               quality_steps=quality_steps, strategy=strategy,
+                               _abort_over_budget=True).data
 
 
 def _scale_copy(working, size):
@@ -155,10 +156,25 @@ def _scale_copy(working, size):
         raise
 
 
+class _ByteBudgetExceeded(Exception):
+    """An intermediate JPEG profile cannot fit, even before its final write."""
+
+
+class _BoundedBytesIO(io.BytesIO):
+    def __init__(self, limit: int):
+        super().__init__()
+        self._limit = limit
+
+    def write(self, data):
+        if self.tell() + len(data) > self._limit:
+            raise _ByteBudgetExceeded
+        return super().write(data)
+
+
 def encode_image_result(image: Image.Image, *, close_input: bool = False,
                  preserve_size: bool = False, max_pixels: int | None = None,
                  max_edge: int | None = None, quality_steps: tuple[int, ...] = (95, 90, 88),
-                 strategy: str = "legacy") -> EncodedImage:
+                 strategy: str = "legacy", _abort_over_budget: bool = False) -> EncodedImage:
     """Borrow by default; per-render dimensions never relax the shared byte cap."""
     original = image.size
     working = image
@@ -222,14 +238,23 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
         for attempt in range(8):
             # A private copy comes from a JPEG/PNG master. Test the smallest
             # full-size profile first when the canvas alone exceeds 120 MB.
-            probe = strategy in ("private", "sheet-private") and working.width * working.height >= _LARGE_CANVAS
+            large = working.width * working.height >= _LARGE_CANVAS
+            probe = large and strategy in ("private", "sheet-private")
             fallback = None
             choices = profiles[-1:] + profiles[:-1] if probe else profiles
+            # The last size drives scaling. Private probes and diagnostic callers
+            # also need complete encodings, including failed quality profiles.
+            early_stop = _abort_over_budget and large and strategy == "sheet" and not preserve_size
             for index, (quality, subsampling) in enumerate(choices):
-                with io.BytesIO() as out:
-                    optimized = working.width * working.height < _LARGE_CANVAS
+                optimized = not large
+                bounded = early_stop and index < len(choices) - 1
+                with (_BoundedBytesIO(byte_limit) if bounded else io.BytesIO()) as out:
                     try:
                         working.save(out, format="JPEG", quality=quality, subsampling=subsampling, optimize=optimized)
+                    except _ByteBudgetExceeded:
+                        attempts.append(EncodingAttempt("JPEG", (("quality", quality), ("subsampling", subsampling),
+                                                                  ("optimize", optimized)), None, "byte_budget"))
+                        continue
                     except OSError as exc:
                         attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), None, type(exc).__name__))
                         if not optimized:
