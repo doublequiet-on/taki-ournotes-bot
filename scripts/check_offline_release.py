@@ -53,6 +53,8 @@ def verify(bundle: Path, commit: str, knowledge: Path | None = None):
                 '--require-hashes', '--no-deps', '-r', extra/'requirements.lock')
             run(python, '-I', '-c', 'import onnxruntime,tokenizers,numpy')
         run(python, "-m", "pip", "check")
+        if env.get("TAKI_BUILD_STRIPJPEG") == "1":
+            run(python, "-I", "-c", "import _taki_stripjpeg")
         run(python, "-I", code / "scripts/check_installed_query_upgrade.py")
         run(python, "-I", "-m", "ournotes_bot.main", "--help")
         env["PYTHONPATH"] = str(code / "src")

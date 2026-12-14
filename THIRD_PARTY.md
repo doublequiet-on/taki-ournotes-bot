@@ -25,6 +25,8 @@ Haneoka 默认主资料：`OURNOTES_DATA_SOURCE=haneoka` 使用[公开 Catalog �
 - **QQ 官方机器人**：使用 QQ 开放平台接口；需要部署者自己的 AppID、AppSecret 和相应权限。不得提交这些凭据。
 - **Python 依赖**：`qq-botpy`、`Pillow`、`aiohttp`、`httpx[http2]` 由各自的许可证授权。在线源码安装由包管理器获取；Linux离线包实际携带锁定wheelhouse，组合包另含Node、gateway与Console及其依赖，不能概括为“不打包依赖”。各wheel/npm包及原生库的LICENSE/NOTICE须按实际候选保留核验；Node完整LICENSE、Console固定版本与补丁材料见[发行材料](docs/RELEASE_MATERIALS.md)及[来源清单](deploy/licenses/SOURCES.md)。根MIT不替代第三方条件。
 
+- **Linux 分条编码**使用宿主的 libjpeg-turbo 和 LZ4。应用 wheel 包含[本项目的扩展](native/stripjpeg.c)，动态链接这两个系统库。扩展的构建与启用方式见[离线部署说明](deploy/LINUX_OFFLINE.md)。
+
 本项目为非官方社区工具，与游戏版权方、QQ 平台及上述数据服务均无隶属关系。如需就素材展示提出调整，可通过 Bilibili @Adeliae 联系维护者。
 
 ## 歌曲颜色与激奏顺序

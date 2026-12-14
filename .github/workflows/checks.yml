@@ -100,6 +100,8 @@ jobs:
 
   offline-linux-bundle:
     runs-on: ubuntu-24.04
+    env:
+      TAKI_BUILD_STRIPJPEG: "1"
     outputs:
       artifact_name: ${{ steps.offline-tests.outputs.artifact_name }}
     steps:
@@ -111,6 +113,8 @@ jobs:
           python-version: '3.12'
       - name: Install system font
         run: bash scripts/install_ci_fonts.sh
+      - name: Install strip codec headers
+        run: sudo apt-get install -y --no-install-recommends libjpeg-turbo8-dev liblz4-dev
       - name: Build locked Linux bundle
         run: python scripts/build_offline_release.py --output "$RUNNER_TEMP/offline-release"
       - name: Build locked knowledge dependency sidecar
@@ -121,7 +125,7 @@ jobs:
         id: offline-tests
         run: |
           # Local authenticated HTTP fixtures need lo; the namespace still has no external interface.
-          sudo unshare --net -- /bin/bash -c 'set -e; ip link set lo up; exec "$@"' -- "$(command -v python)" scripts/check_offline_release.py \
+          sudo --preserve-env=TAKI_BUILD_STRIPJPEG unshare --net -- /bin/bash -c 'set -e; ip link set lo up; exec "$@"' -- "$(command -v python)" scripts/check_offline_release.py \
             "$RUNNER_TEMP/offline-release/taki-linux-x86_64-cp312.zip" "$(git rev-parse HEAD)" \
             --knowledge "$RUNNER_TEMP/offline-release/taki-knowledge-linux-x86_64-cp312.zip" \
             --github-output "$GITHUB_OUTPUT"
