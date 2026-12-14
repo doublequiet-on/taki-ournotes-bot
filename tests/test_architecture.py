@@ -164,7 +164,9 @@ class ArchitectureTests(unittest.TestCase):
         from scripts.update_bot import ci_passed
 
         sha = "a" * 40
-        run = {"id": 123, "head_sha": sha, "head_branch": "main", "event": "push",
+        repo = {"id": 1388384844, "full_name": "haneoka-gakuen/taki-ournotes-bot"}
+        run = {"id": 123, "repository": repo, "head_repository": repo,
+               "head_sha": sha, "head_branch": "main", "event": "push",
                "name": "Checks", "path": ".github/workflows/checks.yml", "run_number": 1,
                "run_attempt": 1, "status": "completed", "conclusion": "failure"}
         get = Mock(return_value={"workflow_runs": [run]})
