@@ -5,6 +5,7 @@ from dataclasses import replace
 import io
 import hashlib
 import tempfile
+from collections import OrderedDict
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -13,9 +14,55 @@ from PIL import Image, ImageChops, ImageDraw
 
 from ournotes_bot.data import Card, Chart, Skill, Song, SupportCard
 from ournotes_bot import visuals
+from ournotes_bot.domain.query_policy import CURRENT_POLICY, ExecutionPolicy
+from ournotes_bot.rendering import song_html
 
 
 class VisualTests(unittest.TestCase):
+    @staticmethod
+    def png(colour):
+        with Image.new('RGB', (18, 12), colour) as image, io.BytesIO() as stream:
+            image.save(stream, format='PNG')
+            return stream.getvalue()
+
+    def test_encoded_art_rechecks_changed_files_and_never_reuses_unpublished_decodes(self):
+        first, second = self.png("red"), self.png("blue")
+        url = "https://fixture.invalid/jacket"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(visuals, 'runtime_data_dir', return_value=Path(tmp)), \
+             patch.object(visuals, '_VERIFIED_ART', OrderedDict()), patch.object(Image, 'open', wraps=Image.open) as decode:
+            fetch = Mock(return_value=first)
+            self.assertEqual(visuals.encoded_visual_asset(url, fetch=fetch), first)
+            self.assertEqual(visuals.encoded_visual_asset(url, fetch=fetch), first)
+            self.assertEqual(decode.call_count, 1)
+            target, = (Path(tmp) / "asset-cache").glob("*.png")
+            target.write_bytes(second)
+            self.assertEqual(visuals.encoded_visual_asset(url, fetch=fetch), second)
+            token = CURRENT_POLICY.set(ExecutionPolicy(haneoka_unpublished=True))
+            try:
+                self.assertEqual(visuals.encoded_visual_asset(url, fetch=fetch), second)
+            finally:
+                CURRENT_POLICY.reset(token)
+            self.assertEqual(decode.call_count, 3)
+            fetch.return_value = b"broken"
+            target.write_bytes(b"broken")
+            self.assertIsNone(visuals.encoded_visual_asset(url, fetch=fetch))
+            self.assertEqual(len(visuals._VERIFIED_ART), 2)
+
+    def test_song_thumbnail_budget_keys_on_original_bytes_and_size(self):
+        red, blue = self.png("red"), self.png("blue")
+        with patch.object(song_html, '_covers', OrderedDict()), patch.object(song_html, '_cover_bytes', 0):
+            cover = song_html._cover_thumbnail
+            first = cover(red, (9, 6))
+            self.assertIs(cover(red, (9, 6)), first)
+            self.assertNotEqual(cover(red, (6, 4)), first)
+            with patch.object(song_html, '_COVER_BUDGET', len(first) + 10):
+                last = cover(blue, (9, 6))
+                self.assertNotEqual(last, first)
+                self.assertEqual((len(song_html._covers), song_html._cover_bytes), (1, len(last)))
+            with patch.object(song_html, '_COVER_BUDGET', 1):
+                self.assertEqual(cover(red, (9, 6)), first)
+                self.assertEqual(list(song_html._covers.values()), [last])
+
     def test_tracker_activity_art_is_admitted_by_application_and_cached_after_decode(self):
         from ournotes_bot.application.replies import visual_asset
         from ournotes_bot.sources import moenotes_events as source

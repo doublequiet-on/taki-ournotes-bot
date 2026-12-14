@@ -1,17 +1,55 @@
 """HTML bindings for the reviewed song and full-score artwork."""
+from collections import OrderedDict
+from hashlib import sha256
 from io import BytesIO
+from threading import Lock
 from urllib.parse import urlsplit
 import math
 
 from PIL import Image
 
 from ..data import localized_text
+from ..domain.query_policy import CURRENT_POLICY
 from .html_sheet import HtmlSheet
 from .song_art import BANDS, COLORS, DIFFICULTIES, bpm_label, score_present
 from .song_detail_layout import fever_spans, judged_times, timeline
 
 _RANK = {3: "C", 4: "B", 5: "A", 6: "S", 7: "SS"}
 _TASKS = {"COMBO", "JUST", "LUCK"}
+
+_COVER_BUDGET = 8 * 1024 * 1024
+_covers = OrderedDict()
+_cover_bytes = 0
+_cover_lock = Lock()
+
+
+def _encode_png(image: Image.Image, size: tuple[int, int] | None) -> bytes:
+    with image, BytesIO() as stream:
+        if size is not None:
+            image.thumbnail(size, Image.Resampling.LANCZOS)
+        image.save(stream, format="PNG", compress_level=2)
+        return stream.getvalue()
+
+
+def _cover_thumbnail(raw: bytes, size: tuple[int, int]) -> bytes:
+    """Retain only small, encoded derivatives after resolving the current artwork."""
+    global _cover_bytes
+    if CURRENT_POLICY.get().haneoka_unpublished:
+        return _encode_png(Image.open(BytesIO(raw)), size)
+    key = sha256(raw).digest(), size
+    with _cover_lock:
+        if key in _covers:
+            _covers.move_to_end(key)
+            return _covers[key]
+    blob = _encode_png(Image.open(BytesIO(raw)), size)
+    with _cover_lock:
+        # Another worker may have produced the same thumbnail during the resize.
+        if key not in _covers and len(blob) <= _COVER_BUDGET:
+            while _cover_bytes + len(blob) > _COVER_BUDGET or len(_covers) >= 128:
+                _cover_bytes -= len(_covers.popitem(last=False)[1])
+            _covers[key] = blob
+            _cover_bytes += len(blob)
+    return blob
 
 
 def _asset(assets, load, url, name, size, *, thumbnail=False):
@@ -20,16 +58,10 @@ def _asset(assets, load, url, name, size, *, thumbnail=False):
     path = "/live/" + name + ".png"
     if path not in assets:
         result = load(url, size)
-        if thumbnail and isinstance(result, bytes) and result:
-            result = Image.open(BytesIO(result))
         if isinstance(result, bytes) and result:
-            assets[path] = result
+            assets[path] = _cover_thumbnail(result, size) if thumbnail else result
         elif isinstance(result, Image.Image):
-            with result, BytesIO() as stream:
-                if thumbnail:
-                    result.thumbnail(size, Image.Resampling.LANCZOS)
-                result.save(stream, format="PNG", compress_level=2)
-                assets[path] = stream.getvalue()
+            assets[path] = _encode_png(result, size if thumbnail else None)
         else:
             return ""
     return path
