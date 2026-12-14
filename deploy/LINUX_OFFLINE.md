@@ -189,3 +189,14 @@ sudo /usr/bin/python3 -E -s -B /usr/local/lib/taki-updater/linux_backend.py stat
 首次成功后不设置旧格式的 `previous`，因此不能直接 `rollback` 到迁移前版本。后续同合同普通升级仍可建立自己的兼容回退点。备份沿用既有保留规则，不能当成随意回退账本或撤销记录的许可。修复自身再次失败时仍按停服、向前修复处理；生产可用性、真实平台回执及客户端收到须分别验收。
 
 采集器在已有定时任务中每五分钟记录一次后端 cgroup 当前内存、峰值、high 事件及 OOM kill 计数、服务 InvocationID、可用空间、单份备份预算及最近一次归档下限估算。最近一天的最多 288 个样本保存在 `/run/taki-ops/resources-v1.json`。跨服务重启按 InvocationID 区分，无法读取的观测记为 null。新版本图片准备会对下载内容与上次清单候选逐字节比较，相同内容可共用 inode，更新仍原子替换各自的 URL 路径。
+
+## GitHub repository transfer
+
+Keep the repository public and retain immutable GitHub repository ID `1388384844`.
+Before transferring, review and install `linux_backend.py` and `offline_bundle.py`
+together using the existing controller backup and update-lock procedure. A normal
+application release does not replace either trusted controller file. Confirm both
+old-name and new-name fixtures pass, then verify actual repository ID, main SHA,
+checks and download metadata after the transfer. The publisher accepts either
+approved name only for that repository ID. Update named consumers and remotes
+afterward; do not recreate the old repository path.

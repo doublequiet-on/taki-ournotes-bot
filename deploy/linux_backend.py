@@ -29,15 +29,14 @@ import urllib.request
 from datetime import datetime, timezone
 
 try:
-    from .offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle
+    from .offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle, GITHUB_READ_API, GITHUB_REPO_ID, GITHUB_REPO_NAMES
     from .linux_updater import Deferred, Engine, LockBusy, Rejected, Release, RunResult, SHA_RE, atomic_json
 except ImportError:  # Direct execution from the installed, root-owned directory.
-    from offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle
+    from offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle, GITHUB_READ_API, GITHUB_REPO_ID, GITHUB_REPO_NAMES
     from linux_updater import Deferred, Engine, LockBusy, Rejected, Release, RunResult, SHA_RE, atomic_json
 
 
-REPO = "doublequiet-on/taki-ournotes-bot"
-API = "https://api.github.com/repos/" + REPO
+API = GITHUB_READ_API
 GIB = 1024 ** 3
 MAX_DOWNLOAD = 32 * 1024 ** 2
 MAX_EXTRACTED = 256 * 1024 ** 2
@@ -45,6 +44,11 @@ MAX_OUTPUT = 2 * 1024 ** 2
 JOBS = {"test-and-package (3.10)", "test-and-package (3.12)", "offline-linux-bundle"}
 READY = re.compile(r"ournotes_bot\.qq\b.*机器人 .+ 已上线")
 ERROR = re.compile(r"\b(?:ERROR|CRITICAL|Traceback|ModuleNotFoundError|ImportError)\b")
+
+
+def _taki_repository(repo: object) -> bool:
+    return (isinstance(repo, dict) and repo.get("id") == GITHUB_REPO_ID
+            and isinstance(repo.get("full_name"), str) and repo["full_name"] in GITHUB_REPO_NAMES)
 
 
 def offline_ci_artifact_name(bundle_hash: str, knowledge_hash: str) -> str:
@@ -421,13 +425,13 @@ class LinuxBackend:
         suite = rows[0]
         if (not isinstance(suite, dict) or suite.get("id") != candidate["check_suite_id"]
                 or suite.get("head_sha") != commit or suite.get("head_branch") != "main"
-                or (suite.get("repository") or {}).get("full_name") != REPO
+                or not _taki_repository(suite.get("repository"))
                 or (suite.get("app") or {}).get("slug") != "github-actions"):
             raise Deferred("ci_missing")
         current = self._json(API + f"/actions/runs/{candidate['id']}")
         if (not self._main_checks_run(current, commit)
-                or (current.get("repository") or {}).get("full_name") != REPO
-                or (current.get("head_repository") or {}).get("full_name") != REPO
+                or not _taki_repository(current.get("repository"))
+                or not _taki_repository(current.get("head_repository"))
                 or any(current.get(k) != candidate[k] for k in ("id", "check_suite_id", "workflow_id", "run_number"))
                 or type(current.get("run_attempt")) is not int or current["run_attempt"] <= 0
                 or (current.get("status"), current.get("conclusion")) != (suite.get("status"), suite.get("conclusion"))):
@@ -449,12 +453,14 @@ class LinuxBackend:
             if len(matches) != 1:
                 raise Deferred("ci_missing")
             candidate = matches[0]
-            if ((candidate.get("repository") or {}).get("full_name") != REPO
+            if (not _taki_repository(candidate.get("repository"))
                     or any(type(candidate.get(k)) is not int or candidate[k] <= 0
                            for k in ("id", "check_suite_id", "workflow_id", "run_number"))):
                 raise Deferred("ci_missing")
             run = self._sole_ci_run(commit, candidate)
         else:
+            raise Deferred("ci_missing")
+        if not _taki_repository(run.get("repository")) or not _taki_repository(run.get("head_repository")):
             raise Deferred("ci_missing")
         if run.get("status") != "completed":
             raise Deferred("ci_pending")

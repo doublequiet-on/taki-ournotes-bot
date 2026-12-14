@@ -173,6 +173,21 @@ class CombinationArchiveTests(unittest.TestCase):
             cache=self.root/'cache'
             result=b.get_bundle(cache,COMMIT,api,downloader=download,asset_name=COMBINATION_ASSET,inspector=inspect_combination_archive)
             self.assertEqual(result[1],sha)
+            asset = release['assets'][0]
+            old_url = asset['browser_download_url']
+            asset['browser_download_url'] = old_url.replace('doublequiet-on/', 'haneoka-gakuen/')
+            def org_download(url, target, expected, **kwargs):
+                self.assertEqual(url, asset['browser_download_url'])
+                self.assertEqual(kwargs['fallback_url'],
+                                     'https://api.github.com/repositories/1388384844/releases/assets/12?download=1')
+                download(url, target, expected, **kwargs)
+            b.get_bundle(self.root/'org', COMMIT, api, downloader=org_download,
+                             asset_name=COMBINATION_ASSET, inspector=inspect_combination_archive)
+            asset['browser_download_url'] = old_url.replace('doublequiet-on/', 'other/')
+            with self.assertRaisesRegex(b.Rejected, 'bundle_asset_invalid'):
+                b.get_bundle(self.root/'wrong-org', COMMIT, api, downloader=lambda *a, **k: self.fail('unexpected download'),
+                             asset_name=COMBINATION_ASSET, inspector=inspect_combination_archive)
+            asset['browser_download_url'] = old_url
             self.assertEqual(b.get_bundle(cache,COMMIT,lambda _:self.fail('network on cache hit'),asset_name=COMBINATION_ASSET,inspector=inspect_combination_archive),result)
             result[0].unlink()
             release['assets'][0]['digest']='sha256:'+'f'*64
@@ -190,17 +205,20 @@ class PublicationTests(unittest.TestCase):
             assets=[{'name':b.ASSET,'state':'uploaded','digest':'sha256:'+digest}]
             def api(request,**kwargs):
                 if '/git/ref/' in request.full_url:
-                    row={'object':{'type':'commit','sha':COMMIT,'url':p.API+'/git/commits/'+COMMIT}}
+                    row={'object':{'type':'commit','sha':COMMIT,'url':'https://api.github.com/repos/'+env['GITHUB_REPOSITORY']+'/git/commits/'+COMMIT}}
                 elif '/releases/tags/' in request.full_url:
                     row={'id':123,'draft':False,'tag_name':'linux-'+COMMIT,'assets':assets}
                 else:
                     name=request.full_url.split('?name=')[1];uploaded.append(name)
                     row={'digest':'sha256:'+hashlib.sha256(request.data).hexdigest()}
                 return io.BytesIO(json.dumps(row).encode())
-            env={'GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/main','GITHUB_REPOSITORY':p.REPO,'GITHUB_SHA':COMMIT,'GH_TOKEN':'fixture'}
+            env={'GITHUB_EVENT_NAME':'push','GITHUB_REF':'refs/heads/main','GITHUB_REPOSITORY':'haneoka-gakuen/taki-ournotes-bot','GITHUB_REPOSITORY_ID':'1388384844','GITHUB_SHA':COMMIT,'GH_TOKEN':'fixture'}
             with patch.dict(os.environ,env),patch.object(p,'inspect_bundle'), \
                  patch.object(p,'inspect_combination_archive',return_value={'python_sha256':digest}), \
                  patch.object(p,'inspect_dependency_bundle'),patch.object(p.urllib.request,'urlopen',side_effect=api):
+                with patch.dict(os.environ, {'GITHUB_REPOSITORY_ID': '42'}):
+                    with self.assertRaisesRegex(SystemExit, 'exact main push'):
+                        p.publish(bundle,COMMIT,combination=combo,knowledge=knowledge)
                 p.publish(bundle,COMMIT,combination=combo,knowledge=knowledge)
                 self.assertEqual(uploaded,[COMBINATION_ASSET,b.KNOWLEDGE_ASSET])
                 assets[0]['digest']='sha256:'+'f'*64
@@ -400,7 +418,7 @@ class BundleTests(unittest.TestCase):
             return release if suffix.startswith("/releases/") else {"object": {"type": "commit", "sha": COMMIT}}
         def downloader(url, target, expected, **kwargs):
             self.assertEqual(expected, sha)
-            self.assertEqual(kwargs["fallback_url"], "https://api.github.com/repos/doublequiet-on/taki-ournotes-bot/releases/assets/123?download=1")
+            self.assertEqual(kwargs["fallback_url"], "https://api.github.com/repositories/1388384844/releases/assets/123?download=1")
             self.assertEqual(kwargs["size"], path.stat().st_size)
             target.write_bytes(path.read_bytes())
         with patch.object(b.os, "name", "nt"):

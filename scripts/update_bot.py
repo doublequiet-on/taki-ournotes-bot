@@ -24,7 +24,8 @@ import time
 import urllib.request
 import uuid
 
-REPOSITORY = "doublequiet-on/taki-ournotes-bot"
+REPOSITORIES = ("doublequiet-on/taki-ournotes-bot", "haneoka-gakuen/taki-ournotes-bot")
+GITHUB_READ_API = "https://api.github.com/repositories/1388384844"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 HIDDEN = 0x08000000 if os.name == "nt" else 0
 
@@ -97,7 +98,7 @@ def validation_env():
 
 
 def api(path):
-    request = urllib.request.Request("https://api.github.com/repos/" + REPOSITORY + path,
+    request = urllib.request.Request(GITHUB_READ_API + path,
                                      headers={"User-Agent": "Taki-Updater", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
@@ -284,7 +285,7 @@ class Updater:
         if self.git("status", "--porcelain", "--untracked-files=all"):
             raise Paused("本地有未提交修改或新文件，已暂停更新，不会覆盖")
         if self.git("remote", "get-url", "origin") not in {
-            f"https://github.com/{REPOSITORY}.git", f"git@github.com:{REPOSITORY}.git"}:
+            url for repo in REPOSITORIES for url in (f"https://github.com/{repo}.git", f"git@github.com:{repo}.git")}:
             raise Paused("origin 与预期仓库不一致，已暂停")
         commit = self.git("rev-parse", "HEAD")
         if not SHA.fullmatch(commit):

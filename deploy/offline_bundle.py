@@ -29,6 +29,11 @@ try:
 except ImportError:
     from linux_updater import Deferred, Rejected, atomic_json
 
+# GitHub keeps this repository ID across the ownership transfer.
+GITHUB_REPO_ID = 1388384844
+GITHUB_REPO_NAMES = frozenset({"doublequiet-on/taki-ournotes-bot", "haneoka-gakuen/taki-ournotes-bot"})
+GITHUB_READ_API = f"https://api.github.com/repositories/{GITHUB_REPO_ID}"
+
 TARGET = "linux-x86_64-cp312"
 ASSET = "taki-" + TARGET + ".zip"
 KNOWLEDGE_ASSET = "taki-knowledge-" + TARGET + ".zip"
@@ -368,10 +373,12 @@ def get_bundle(cache: Path, commit: str, api, *, downloader=download,
     asset = assets[0]
     asset_id = asset.get("id")
     value = asset.get("digest", "")
-    url = "https://github.com/doublequiet-on/taki-ournotes-bot/releases/download/" + tag + "/" + asset_name
+    url = asset.get("browser_download_url")
+    allowed_urls = {f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"
+                    for repo in GITHUB_REPO_NAMES}
     if (not isinstance(value, str) or not value.startswith("sha256:") or not SHA256.fullmatch(value[7:])
             or type(asset_id) is not int or asset_id <= 0
-            or asset.get("browser_download_url") != url or type(asset.get("size")) is not int or not 0 < asset["size"] <= LIMIT):
+            or not isinstance(url, str) or url not in allowed_urls or type(asset.get("size")) is not int or not 0 < asset["size"] <= LIMIT):
         raise Rejected("bundle_asset_invalid")
     if expected is not None and expected != value[7:]:
         raise Rejected("bundle_asset_changed")
@@ -382,7 +389,7 @@ def get_bundle(cache: Path, commit: str, api, *, downloader=download,
             stream.write(expected + "\n")
             stream.flush()
             os.fsync(stream.fileno())
-    fallback = "https://api.github.com/repos/doublequiet-on/taki-ournotes-bot/releases/assets/" + str(asset_id) + "?download=1"
+    fallback = GITHUB_READ_API + "/releases/assets/" + str(asset_id) + "?download=1"
     downloader(url, target, expected, fallback_url=fallback, size=asset["size"], progress=report)
     inspector(target, commit, expected)
     report(dict(stage="verified", route="cache", received_bytes=target.stat().st_size,
