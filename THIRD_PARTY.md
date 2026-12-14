@@ -6,7 +6,9 @@ Haneoka 默认主资料：`OURNOTES_DATA_SOURCE=haneoka` 使用[公开 Catalog �
 
 本仓库只授权本项目自行编写的代码。MIT 许可证不涵盖游戏名称、商标、美术、音视频、歌词、谱面、上游 MasterData、QQ 平台或第三方软件。
 
-发布者 Bilibili @Adeliae 将本机器人作为非商业社区工具运营，不以游戏素材牟利。该声明不代表本仓库向他人授予游戏素材或数据的使用许可，也不改变代码的 MIT 许可证；使用者应分别遵守相关权利方及上游服务的要求。
+Taki 是非官方社区工具。Haneoka 团队维护网站、账号系统和资料接口。Taki 的代码托管在 [Haneoka 的 GitHub 组织](https://github.com/haneoka-gakuen)下，由 [doublequiet-on](https://github.com/doublequiet-on) 负责开发和维护。
+
+doublequiet-on 以非商业方式运营 Taki 个人版，不以游戏素材牟利。其他部署者各自负责其 QQ 服务。使用代码或访问资料接口不会自动取得游戏素材和数据的再分发许可，使用者应遵守相应权利方和上游服务的要求。
 
 - **Project Yume（显式旧主资料来源）**：歌曲、卡牌资料与图片从 [bdon.yatta.moe](https://bdon.yatta.moe/) 的公开文件读取。仓库不附带下载结果；网站可访问不等于授予素材再分发许可，部署者应确认上游的使用规则与素材权利。
 - **MoeNotes（显式旧谱面来源）**：查询完整音符谱面图时，从 [MoeNotes](https://github.com/StarMoe-org/moenotes) 当前公开资产服务 `assets.bdon.moe` 按需读取谱面 JSON，并在本机短期缓存；无法读取时只显示等级和 Note 数。谱面文件及游戏内容的权利仍归原权利方。
@@ -25,7 +27,7 @@ Haneoka 默认主资料：`OURNOTES_DATA_SOURCE=haneoka` 使用[公开 Catalog �
 - **QQ 官方机器人**：使用 QQ 开放平台接口；需要部署者自己的 AppID、AppSecret 和相应权限。不得提交这些凭据。
 - **Python 依赖**：`qq-botpy`、`Pillow`、`aiohttp`、`httpx[http2]` 由各自的许可证授权。在线源码安装由包管理器获取；Linux离线包实际携带锁定wheelhouse，组合包另含Node、gateway与Console及其依赖，不能概括为“不打包依赖”。各wheel/npm包及原生库的LICENSE/NOTICE须按实际候选保留核验；Node完整LICENSE、Console固定版本与补丁材料见[发行材料](docs/RELEASE_MATERIALS.md)及[来源清单](deploy/licenses/SOURCES.md)。根MIT不替代第三方条件。
 
-本项目为非官方社区工具，与游戏版权方、QQ 平台及上述数据服务均无隶属关系。如需就素材展示提出调整，可通过 Bilibili @Adeliae 联系维护者。
+如需调整 Taki 展示的素材，可在 [Taki Issues](https://github.com/haneoka-gakuen/taki-ournotes-bot/issues) 向 doublequiet-on 反馈。这里的内容公开可见，请只提供查询指令、素材编号等可公开的信息。
 
 ## 歌曲颜色与激奏顺序
 
