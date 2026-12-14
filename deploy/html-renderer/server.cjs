@@ -64,7 +64,8 @@ async function readRequest(socket) {
   return { template, model, width, scale, pictures }
 }
 async function writeFrame(socket, buffer) {
-  check(!socket.destroyed && buffer.length > 0 && buffer.length <= 32_000_000, 'response-size')
+  check(!socket.destroyed, 'disconnected')
+  check(buffer.length > 0 && buffer.length <= 32_000_000, 'response-size')
   const length = Buffer.allocUnsafe(4)
   length.writeUInt32BE(buffer.length)
   socket.write(length)
@@ -138,6 +139,9 @@ async function capture(context, sheet, socket) {
   const tileWidth = Math.round(dx * dpr), tileHeight = Math.round(dy * dpr)
   check(width * height <= 128_000_000 && width > 0 && height > 0 && tileWidth * tileHeight <= 8_000_000, 'budget')
   check(Math.ceil(box.w / dx) * Math.ceil(box.h / dy) <= 512, 'tile-limit')
+  // Only the large-sheet path always recompresses the lossless tiles as JPEG.
+  // Smaller sheets may send a PNG or select the codec from the tile byte count.
+  const optimizeForSpeed = width * height >= 32_000_000
   await writeFrame(socket, Buffer.from(JSON.stringify({protocol: VERSION, ok:true, width, height, tileWidth, tileHeight})))
   for (let y = 0; y < box.h; y += dy) {
     for (let x = 0; x < box.w; x += dx) {
@@ -147,7 +151,7 @@ async function capture(context, sheet, socket) {
         await page.evaluate(tile => window.takiPaint(tile), {x, y, w, h})
       }
       const { data } = await cdp.send('Page.captureScreenshot', {
-        format:'png', captureBeyondViewport:true, fromSurface:true,
+        format:'png', captureBeyondViewport:true, fromSurface:true, optimizeForSpeed,
         clip: {x:box.x + x, y:box.y + y, width:w, height:h, scale:1},
       })
       const bytes = Buffer.from(data, 'base64')

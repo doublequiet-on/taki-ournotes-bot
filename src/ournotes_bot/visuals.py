@@ -15,6 +15,8 @@ import hashlib
 import math
 import os
 import tempfile
+import threading
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import lru_cache
@@ -375,6 +377,10 @@ def _fixed_icon_bytes(url: str, referer: str) -> bytes:
         return raw
 
 
+_VERIFIED_ART = OrderedDict()
+_VERIFIED_ART_LOCK = threading.Lock()
+
+
 def encoded_visual_asset(url: str, *, fetch=None) -> bytes | None:
     """Original, decoded-and-checked file for a browser, using the normal artwork cache."""
     return _asset(url, (0, 0), encoded=True, fetch=fetch) if url else None
@@ -391,6 +397,15 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
     def decode(raw):
         if len(raw) > 6_000_000:
             raise ValueError("asset size limit")
+        # Always resolve and read the asset first. Only a successful full decode
+        # of these very bytes may be reused, never a URL or an access decision.
+        digest = None
+        if encoded and isinstance(raw, bytes) and not CURRENT_POLICY.get().haneoka_unpublished:
+            digest = hashlib.sha256(raw).digest()
+            with _VERIFIED_ART_LOCK:
+                if digest in _VERIFIED_ART:
+                    _VERIFIED_ART.move_to_end(digest)
+                    return raw
         with Image.open(io.BytesIO(raw)) as image:
             if image.width * image.height > 20_000_000:
                 raise ValueError("asset pixel limit")
@@ -398,6 +413,11 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             if encoded:
                 if image.format not in {"PNG", "JPEG", "WEBP"} or getattr(image, "is_animated", False):
                     raise ValueError("unsupported browser image")
+                if digest is not None:
+                    with _VERIFIED_ART_LOCK:
+                        _VERIFIED_ART[digest] = None
+                        if len(_VERIFIED_ART) > 1024:
+                            _VERIFIED_ART.popitem(last=False)
                 return raw
             if native:
                 return image.convert("RGBA")
@@ -906,8 +926,6 @@ def render_catalog(answer, locale: str = "zh") -> bytes | None:
 
 # Native-scale renderers reuse small decoded release-pinned artwork. Return owned
 # copies so concurrent callers can close/paste without mutating cached images.
-from collections import OrderedDict
-import threading
 import time
 import weakref
 _NATIVE_ASSETS = OrderedDict()

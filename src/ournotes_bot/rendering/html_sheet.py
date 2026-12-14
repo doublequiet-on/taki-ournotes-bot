@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 import io
 import json
 import os
@@ -127,7 +128,44 @@ def _combine(stream, end, private):
                 canvas.close()
 
 
-def render_html(sheet: HtmlSheet, *, private=False) -> bytes:
+class RenderBatch:
+    """Share one successful capture among requests admitted while it was pending."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._key = None
+        self._image = None
+        self.done = threading.Event()
+
+    def capture(self, key, produce, end):
+        with self._changed:
+            while self._key == key and self._image is None:
+                self._changed.wait(_remaining(end))
+            _remaining(end)
+            if self._key == key:
+                return self._image
+            owner = self._key is None
+            if owner:
+                self._key = key
+        if not owner:
+            return produce()
+        image = None
+        try:
+            image = produce()
+            return image
+        finally:
+            # A failed producer keeps its own error. One still-live peer may
+            # take over with its own deadline, including peers in the gate queue.
+            with self._changed:
+                if image is None:
+                    self._key = None
+                else:
+                    self._image = image
+                    self.done.set()
+                self._changed.notify_all()
+
+
+def render_html(sheet: HtmlSheet, *, private=False, batch=None, identity=None, deadline=None) -> bytes:
     """Send one typed result and its resolved assets. No credential or URL lookup."""
     if sheet is None:
         raise HtmlRenderError("No template for incomplete query")
@@ -136,7 +174,21 @@ def render_html(sheet: HtmlSheet, *, private=False) -> bytes:
         raise HtmlRenderError("Renderer socket must be a local absolute path")
     header = _metadata(sheet)
     end = time.monotonic() + 100
-    if not _SLOT.acquire(timeout=30):
+    if batch is not None and identity is not None and not private:
+        # The header includes the ordered names and lengths of every asset, the
+        # model, template, scale and width. Never merge by command or URL alone.
+        digest = sha256(header)
+        for blob in sheet.assets.values():
+            digest.update(blob)
+        if deadline is not None:
+            end = min(end, deadline)
+        return batch.capture((endpoint, identity, digest.digest()),
+                             lambda: _render(endpoint, header, sheet, end, private), end)
+    return _render(endpoint, header, sheet, end, private)
+
+
+def _render(endpoint, header, sheet, end, private):
+    if not _SLOT.acquire(timeout=min(30, _remaining(end))):
         raise TimeoutError("HTML renderer busy")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
