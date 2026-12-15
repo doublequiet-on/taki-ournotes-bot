@@ -252,9 +252,12 @@ class CatalogTests(unittest.TestCase):
         for region in REGIONS.values():
             private = selected.for_query_region(region)
             public = selected.for_query_access(False).for_query_region(region)
+            common = next(s for s in private.songs if s.id == 100091)
+            self.assertFalse(common.catalog["chart_source"].get("memory_only"))
             for command in ("/查曲 Fixture Solo", "/查谱面 Fixture Solo EX"):
                 song, = resolve_command(command, private).songs
                 self.assertEqual(song.catalog["chart_source"]["identity"], authorized["identities"]["intl"])
+                self.assertTrue(song.catalog["chart_source"]["memory_only"])
                 self.assertFalse(resolve_command(command, public).songs)
         self.assertNotIn(b"Fixture Solo", self.path.read_bytes())
         self.assertNotIn(100014, {s.id for s in regional_catalog(selected.capture_catalog()).songs})

@@ -128,6 +128,19 @@ class HaneokaChartTests(unittest.TestCase):
         with self.assertRaises(ChartDataError):
             self.load()
 
+    def test_restricted_song_uses_neither_public_disk_cache_nor_stale_fallback(self):
+        self.load()
+        cached = self.path().read_bytes()
+        self.song = replace(self.song, catalog={"chart_source": {
+            "identity": IDENTITY, "song": self.responses.song, "memory_only": True}})
+        with patch.object(source, "_read", side_effect=AssertionError("read public chart")), \
+             patch.object(source, "_save", side_effect=AssertionError("wrote private metadata")):
+            self.assertEqual(self.load().score, SCORE["score"])
+            self.fetch.side_effect = OSError("offline")
+            with self.assertRaises(ChartDataError):
+                self.load()
+        self.assertEqual(self.path().read_bytes(), cached)
+
     def test_four_difficulties_use_returned_paths_and_preserve_entire_score(self):
         for index, chart in enumerate(self.charts):
             with self.subTest(difficulty=chart.difficulty):

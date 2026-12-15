@@ -375,7 +375,7 @@ def _visible_snapshot(snapshot):
     return {**snapshot, "documents": {key: _visible_relations(doc) for key, doc in snapshot["documents"].items()}}
 
 
-def validate(saved, now, *, stale=False):
+def validate(saved, now, *, stale=False, public_snapshot=None):
     if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("source") != SOURCE:
         raise ValueError("foreign Catalog cache")
     fetched = validate_timestamp(saved, now)
@@ -392,7 +392,7 @@ def validate(saved, now, *, stale=False):
             for k, row in rows.items():
                 if k != str(integer(row[key], 1)):
                     raise ValueError("Catalog row identity mismatch")
-    return _convert_publication(saved, fetched, stale=stale)
+    return _convert_publication(saved, fetched, stale=stale, public_snapshot=public_snapshot)
 
 
 _RECORD_RESOURCES = ("songs", "cards", "support-cards")
@@ -423,16 +423,27 @@ def _shared_guide(saved, server, stamp, info, *, stale, zone):
                  cards, supports)
         records = tuple(sorted((*rows, *more), key=lambda item: item.id)
                         for rows, more in zip(records, extra, strict=True))
-    return CatalogRecords(records), info
+    return records, info
 
 
-def _convert_publication(saved, fetched, *, stale, region=None):
+def _convert_publication(saved, fetched, *, stale, region=None, public_snapshot=None):
     """Build a shared guide alongside the requested server's operations."""
     server = region.catalog if region else 'jp'
     ident = saved["identities"][server]
     stamp = datetime.fromtimestamp(fetched, timezone.utc).isoformat()
     info = convert_info(saved["documents"], ident, stamp, saved["identities"]["intl"])
     records, info = _shared_guide(saved, server, stamp, info, stale=stale, zone=region.tz if region else None)
+    if public_snapshot is not None:
+        # A publicly downloadable score can still carry a restricted title in
+        # its cache envelope. Only persist rows verified in the public release.
+        same_release = public_snapshot.get("identities") == saved["identities"]
+        for song in records[0]:
+            source = song.catalog["chart_source"]
+            edition, key = source["identity"]["server"], str(song.id)
+            if (not same_release or public_snapshot["documents"][edition]["songs"].get(key)
+                    != saved["documents"][edition]["songs"][key]):
+                source["memory_only"] = True
+    records = CatalogRecords(records)
     return CatalogResult(records, {"source": f"{ORIGIN}/api/v1/servers/{server}/", "data_source": "haneoka",
                      "data_version": ident["releaseId"], "catalog_server": server,
                      "text_version": saved["identities"]["intl"]["releaseId"], "cached_at": stamp,
@@ -698,7 +709,8 @@ class CatalogRepository:
 
     def _new_publication(self, snapshot, *, stale=False, authorized=False):
         snapshot = _visible_snapshot(snapshot)
-        result = validate(snapshot, self.clock(), stale=stale)
+        result = validate(snapshot, self.clock(), stale=stale,
+                          public_snapshot=(self.saved or {}) if authorized else None)
         self._derived_builds += 1
         publication = CatalogPublication(snapshot, hashlib.sha256(encoded(snapshot)).hexdigest(),
                                          {} if authorized else {stale: result}, authorized)
@@ -743,7 +755,8 @@ class CatalogRepository:
         sibling = publication.variants.get((region.catalog, stale))
         try:
             if sibling is None:
-                result = _convert_publication(snapshot, snapshot["fetched_at"], stale=stale, region=region)
+                result = _convert_publication(snapshot, snapshot["fetched_at"], stale=stale, region=region,
+                                              public_snapshot=(self.saved or {}) if publication.authorized else None)
             else:
                 result = self._retime_songs(snapshot, region, sibling)
         except (KeyError, ValueError, TypeError, OverflowError) as exc:
