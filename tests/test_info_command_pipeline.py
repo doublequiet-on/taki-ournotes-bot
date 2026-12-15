@@ -160,7 +160,9 @@ class InfographicPipelineTests(unittest.TestCase):
             self.assertEqual(InfographicCanvas.date(clock, display.start_ms), f'2026-12-09 {hour}:00:00')
 
     def test_repeated_cards_share_art_and_keep_attribute_and_badge_on_top(self):
+        from io import BytesIO
         from PIL import Image
+        from ournotes_bot.rendering.haneoka_theme import game_assets
         from ournotes_bot.domain.regions import REGIONS
         from ournotes_bot.rendering.activity_infographic import InfographicCanvas
 
@@ -174,16 +176,17 @@ class InfographicPipelineTests(unittest.TestCase):
         canvas = InfographicCanvas(data, Mock(side_effect=load), REGIONS['tw'])
         self.addCleanup(canvas.image.close)
         card = {'rarity': 4, 'image': 'member', 'attribute': 1}
-        for x in (20, 220):
-            canvas.draw_card(card, x, 20, 108, 144)
-
-        def draw_badge(rarity, right, bottom, width, height):
-            canvas.image.putpixel((right-10, bottom-10), (0, 255, 0))
-
-        with patch.object(canvas, 'rarity_badge', side_effect=draw_badge) as badge:
-            canvas.paint_artwork()
+        with BytesIO() as stream:
+            with Image.new('RGBA', (25, 22), 'lime') as badge:
+                badge.save(stream, 'PNG')
+            with game_assets(lambda name: stream.getvalue() if name == 'RarityIconCenter_SSR.png' else None):
+                for x in (20, 220):
+                    self.assertEqual(canvas.draw_card(card, x, 20, 108, 144, '成员 87'), '成员 87')
+        with game_assets(lambda name: None):
+            self.assertEqual(canvas.draw_card(card, 420, 20, 108, 144, '成员 87'), '成员 87 SSR')
+        canvas.paint_artwork()
         self.assertEqual(canvas.load.call_count, 2)
-        self.assertEqual(badge.call_count, 2)
+        self.assertEqual(canvas.image.getpixel((513, 149))[:3], (0, 0, 255))
         for x in (20, 220):
             self.assertEqual(canvas.image.getpixel((x+16, 36))[:3], (255, 0, 0))
             self.assertEqual(canvas.image.getpixel((x+54, 92))[:3], (0, 0, 255))

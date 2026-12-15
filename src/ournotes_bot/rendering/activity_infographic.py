@@ -10,7 +10,7 @@ from ..domain.activity_infographic import (
     ITEM_LABELS, exchange_summary, reward_summary, source_date, source_name,
 )
 from .haneoka_theme import (
-    ACCENT, DIFFICULTIES, INK, LINE, MUTED, Canvas, frame, lines, prepared_render_assets,
+    ACCENT, DIFFICULTIES, INK, LINE, MUTED, Canvas, frame, lines, prepared_render_assets, rarity_icon,
 )
 from .image_output import encode_image, reclaim_after_render
 
@@ -54,8 +54,8 @@ class InfographicCanvas(Canvas):
                 image = assets[url, size]
                 if image is not None:
                     self.paste(image, x, y, *size, contain=True, radius=radius)
-        for rarity, right, bottom in self.badges:
-            self.rarity_badge(rarity, right, bottom, 40, 30)
+        for badge, right, bottom in self.badges:
+            self.image.paste(badge, (right-badge.width, bottom-badge.height), badge)
 
     def paragraph_row(self, title, value):
         self.text(LEFT, self.y + 22, title, 32, INK, True)
@@ -189,14 +189,19 @@ class InfographicCanvas(Canvas):
         self.item_grid(rows)
         self.y += 20
 
-    def draw_card(self, card, x, y, width, height):
+    def draw_card(self, card, x, y, width, height, label):
         border = frame(width, height, card['rarity'])
         self.image.paste(border, (x-4, y-4), border)
         self.art(card.get('image'), x, y, width, height)
         url = self.data.attribute(card.get('attribute'))
         if url:
             self.artwork.append((url, (28, 28), x+2, y+2, 0))
-        self.badges.append((card['rarity'], x+width-5, y+height-5))
+        rarity, badge = rarity_icon(card['rarity'], 40, 30)
+        if badge is not None:
+            self.badges.append((badge, x+width-5, y+height-5))
+        elif rarity:
+            label += ' ' + rarity
+        return label
 
     def challenge(self):
         data = self.data
@@ -233,16 +238,22 @@ class InfographicCanvas(Canvas):
                 names.append(self.name(character.get('name') or character.get('characterName')).split(' / ')[-1])
             heading = '共用阵容' if len(groups) == 1 else f'阵容 {group}'
             self.y = self.paragraph(LEFT, self.y+8, f'{heading} · 队长 {names[0]}', WIDTH, 33, 46, INK, True) + 12
-            caption = self.y + 166 + max(len(lines(name, 188, 31, True)) for name in names) * 42
-            for index, (member, snap, name) in enumerate(zip(members, snaps, names)):
+            name_y = self.y + 154
+            caption_y = name_y + max(len(lines(name, 188, 31, True)) for name in names) * 42 + 3
+            snapshot_y = caption_y
+            for index, (member, name) in enumerate(zip(members, names)):
                 x = LEFT+index*196
                 card = data.master['members'][member[1:]]
-                self.draw_card(card, x, self.y, 108, 144)
-                self.paragraph(x, self.y+154, name, 188, 31, 42, INK, True)
-                self.text(x, caption+12, f'成员 {member[1:]}', 31, MUTED)
-                self.draw_card(data.master['snapshots'][snap[1:]], x, caption+46, 144, 81)
-                self.text(x, caption+154, f'留影 {snap[1:]}', 31, MUTED)
-            self.y = caption + 190
+                label = self.draw_card(card, x, self.y, 108, 144, f'成员 {member[1:]}')
+                self.paragraph(x, name_y, name, 188, 31, 42, INK, True)
+                end = self.paragraph(x, caption_y, label, 188, 31, 42, MUTED)
+                snapshot_y = max(snapshot_y, end + 13)
+            for index, snap in enumerate(snaps):
+                x = LEFT+index*196
+                card = data.master['snapshots'][snap[1:]]
+                label = self.draw_card(card, x, snapshot_y, 144, 81, f'留影 {snap[1:]}')
+                end = self.paragraph(x, snapshot_y+87, label, 188, 31, 42, MUTED)
+                self.y = max(self.y, end + 15)
 
     def recruitment(self):
         pools = self.data.event.get('recruitments') or []
