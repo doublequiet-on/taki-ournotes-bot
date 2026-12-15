@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ..data import SongRepository
+from ..query.card_catalog import LIVE, MEMBER_LIVE
 from .query_terms import is_skill_placeholder
 from .. import structured_query
 from ..structured_query import QueryResult, QuerySpec
@@ -97,7 +98,7 @@ class Capability:
         arrays = {"colors": {1, 2, 3, 4, 5},
                   "missions": {"JUST", "COMBO", "LUCK"},
                   "rarities": {2, 3, 4, 10} if self.intent == "support_card" else {2, 3, 4, 20},
-                  "live_categories": {"score", "life", "judgement", "duration"} if self.intent == "support_card" else {"score", "life", "judgement"},
+                  "live_categories": LIVE if self.intent == "support_card" else MEMBER_LIVE,
                   "gekisou_categories": {"JUST", "COMBO", "LUCK"}}
         for key, values in arrays.items():
             if key not in arguments:
@@ -176,7 +177,7 @@ CAPABILITIES = {
             "query 是一个角色、乐队、成员卡名称、已知缩写或数字 ID；只有技能或稀有度条件时可以为空。",
             "skill_query 必须原样取自用户问题；skill_kind 只能是 leader、live、gekisou 或空字符串。",
             "优先 rarities 数组：R=2/SR=3/SSR=4，成员卡另有 BD=20，SNAP另有EX=10。旧 rarity 为单值2/3/4或null，不与 rarities 同用。",
-            "colors 为红1/蓝2/绿3/黄4/紫5数组；live_categories 为 score/life/judgement，SNAP 另有 duration；gekisou_categories 为 JUST/COMBO/LUCK。",
+            "colors 为红1/蓝2/绿3/黄4/紫5数组。live_categories 为 score/life/judgement。gekisou_categories 为 JUST/COMBO/LUCK。",
             "characters/bands 为原文明确列出的名称数组，同字段 OR，得意标签要求全部包含，不同字段 AND；query 只放实体，不得放筛选文本。成员卡 tags 使用来源得意标签 ID 数组，无法确认时不要猜。",
         ), True, True, True, False, False, _cards,
     ),
@@ -186,7 +187,7 @@ CAPABILITIES = {
         (
             "query 是一个角色、支援卡名称、已知缩写或数字 ID；查询全部或只有稀有度条件时可以为空。",
             "优先 rarities 数组：R=2/SR=3/SSR=4，成员卡另有 BD=20，SNAP另有EX=10。旧 rarity 为单值2/3/4或null，不与 rarities 同用。",
-            "colors 为红1/蓝2/绿3/黄4/紫5数组；live_categories 为 score/life/judgement，SNAP 另有 duration；gekisou_categories 为 JUST/COMBO/LUCK。",
+            "colors 为红1/蓝2/绿3/黄4/紫5数组。live_categories 为 score/life/judgement/duration/life_guard，LIFE回复用 life，LIFE减少无效用 life_guard。gekisou_categories 为 JUST/COMBO/LUCK。",
             "characters/bands 为原文明确列出的名称数组，同字段 OR，得意标签要求全部包含，不同字段 AND；query 只放实体，不得放筛选文本。成员卡 tags 使用来源得意标签 ID 数组，无法确认时不要猜。",
         ), True, False, True, False, False, _support_cards,
     ),

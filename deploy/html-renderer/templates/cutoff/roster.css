@@ -1,0 +1,115 @@
+/* 在有完整阵容的榜单里，额外的宽度留给五个编队位置。 */
+main.broad{
+  width:var(--sheet);padding:0 0 34px;
+  --sheet:1280px;--sheet-zoom:calc(var(--sheet) / 720px);--edge-x:22px;--rail:96px;
+  --mc:78px;--mh:104px;--sc:104px;--sh:58px;--gm:10px;--split:6px;
+  --cardlv:16px;--snaplv:16px;--icon:22px;--label:22px;
+}
+.broad .top{margin:0}
+.broad .mast{zoom:var(--sheet-zoom)}
+.broad .board{margin-inline:var(--edge-x);padding:21px 14px;min-height:105px}
+.broad .board h2{font:502 43px/1.3 var(--number)}
+.broad .board.track{grid-template-columns:100px minmax(0,1fr) max-content;grid-template-areas:"cover song stamp";gap:24px}
+.broad .track img,.broad .track .missing{width:100px;height:100px}
+
+
+.broad .track .cap,.broad .track .cap span{font-size:25px;line-height:34px}
+.broad .board.track>div:has(h2){gap:5px}
+.broad .board.track:before{inset:0;opacity:.58;filter:blur(10px)}
+.broad .plot{margin:28px 32px 46px}
+.broad .plot:last-child{margin-bottom:0}
+.broad .plot h3{font-size:37px;line-height:54px;gap:20px}
+.broad .plot h3 span{font-size:29px}
+.broad .plot svg text{font-size:29px}
+.broad .plot svg text.tag{font-size:35px}
+.broad .plot svg .trace{stroke-width:4.5}
+.broad .plot svg .lead{stroke-width:2.5}
+.broad .top+section{margin-top:16px}
+.broad section{margin-top:38px}
+.overviewRoster{padding-bottom:5px}
+.entry{
+  position:relative;display:grid;
+  grid-template-columns:var(--rail) minmax(0,1fr) calc(5 * var(--sc) + 4 * var(--gm));align-items:center;
+  padding:calc(16px + (var(--rows,157px) - 157px)*.15) var(--edge-x);
+  background-image:linear-gradient(90deg,color-mix(in srgb,var(--tone) 7%,transparent),transparent 20%);
+  font-variant-numeric:tabular-nums
+}
+
+.entry>.slot{display:grid;place-items:center;align-content:center;color:var(--tone);font-weight:488;line-height:1.3;font-size:30.36px;letter-spacing:-.6px}
+.entry>.slot.podium{font-size:29px;gap:2px}
+.entry>.slot .medal{width:74px;height:74px}
+.entry>.slot small{font-size:var(--label);line-height:1.2}
+.record{
+  display:grid;grid-template-columns:88px minmax(0,1fr) 242px;
+  grid-template-areas:"face name score" "face pid h1" "stats stats h24";
+  grid-template-rows:auto minmax(36px,auto) minmax(36px,auto);
+  align-items:center;gap:5px 14px;padding:0 32px 0 6px
+}
+.record .face{grid-area:face;position:relative;width:88px;height:88px;align-self:end}
+.record .face .sigil{width:25px;height:25px;inset:1px auto auto 1px}
+.record .face .cardLv{font-size:18px;left:5px;bottom:3px}
+.record .face .growth{--badge:24px}
+.record .name{grid-area:name;min-width:0;font-size:34px;font-weight:506;overflow-wrap:anywhere;line-height:1.33}
+.record .score{grid-area:score;justify-self:end;font-size:47px;letter-spacing:-.7px;line-height:1.28;font-weight:548}
+.record .pid{grid-area:pid;color:#adbbd7;font-size:21px;font-weight:430;line-height:1.45;overflow-wrap:anywhere}
+.record .traits{grid-area:stats;display:flex;gap:0 18px;flex-wrap:wrap;align-items:baseline;color:#ccd6ec;font:422 22px/1.45 var(--number)}
+.record .traits>span{white-space:nowrap}
+.record .name,.record .score,.record .pid,.record .traits,.record .bump .cell{align-self:baseline}
+.record .bump{display:contents;font-size:21px;line-height:1.3;color:#c2cde2}
+.record .bump .cell{grid-area:h1;display:flex;gap:10px;align-items:baseline;justify-content:space-between;white-space:nowrap}
+.record .bump .cell[data-period="近 24 小时"]{grid-area:h24}
+.bump .cell>span:first-child{font-weight:409;color:#b9c6de}
+.bump .cell>span:last-child{font-size:29px;line-height:1.32;font-weight:484}
+.bump .plus{color:#96e3d0}
+.bump .minus{color:#ffabb8}
+.bump .flat{color:#dde2f2}
+.record:not(:has(.bump)){grid-template-areas:"face name score" "face pid score" "stats stats score";grid-template-rows:auto auto auto;row-gap:2px}
+.record:not(:has(.bump)) .score{align-self:center}
+.record:not(:has(.bump)) .traits{margin-top:9px;align-self:center}
+.record:not(:has(.face)) :is(.name,.pid){grid-column:1/3}
+.roster{display:grid;gap:var(--split)}
+.deck{display:grid;grid-template-columns:repeat(5,var(--sc));justify-items:center;gap:var(--gm)}
+.pic{display:block;position:relative;isolation:isolate;width:var(--mc);height:var(--mh);--badge:var(--icon)}
+.pic.s{width:var(--sc);height:var(--sh);--badge:calc(var(--icon) + 2px)}
+.pic img{display:block;position:absolute;inset:0;object-fit:fill;width:100%;height:100%}
+.pic .photo{inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);object-fit:cover}
+.pic .attr{inset:1px auto auto 1px;width:var(--badge);height:var(--badge)}
+.pic .rim{z-index:1}
+.pic:has(.cardLv,.growth):after,.record .face:has(.growth):after{content:"";position:absolute;inset:51% 2px 2px;background:linear-gradient(transparent,#080821c7);pointer-events:none}
+.cardLv{position:absolute;left:3px;bottom:2px;z-index:2;color:#fff;font-size:var(--cardlv);letter-spacing:-.15px;line-height:1.25;font-weight:585;text-shadow:0 1px 2px #090a1c,0 0 2px #090a1c}
+.pic.s .cardLv{font-size:var(--snaplv);left:4px}
+.pic img.growth,.record .face .growth{inset:auto 2px 2px auto;width:var(--badge,var(--icon));height:var(--badge,var(--icon));z-index:2;object-fit:contain;filter:drop-shadow(0 1px 1px #0d0c1b88)}
+.roster .empty{background:#262843;box-shadow:inset 0 0 0 1px #7886a84a}
+.pic .fallback{font-size:var(--label);display:grid;height:100%;place-items:center;color:#d3def3;box-shadow:inset 0 0 0 1px #899bb16b}
+.entry.target{background-color:#1c394c;box-shadow:inset 0 0 0 3px var(--edge)}
+.entry.target>.slot{color:#a0f3f0}
+.entry .score small{font:433 34px/1.25 var(--number);color:#d5e8fb}
+.overviewRoster .repeat{display:flex;align-items:center;padding:7px 27px;gap:18px;background:#252a46}
+.overviewRoster .repeat:after{content:"";height:1px;flex:1;background:linear-gradient(90deg,#929fc255,#879ccb08)}
+.overviewRoster .context{display:flex;align-items:center;gap:16px;font-size:26px;line-height:38px;font-weight:462;color:#e2e7f6}
+.overviewRoster .context img{width:38px;height:38px;border:1px solid #aac0de}
+.overviewRoster .entry:nth-child(even of .entry){background-color:#839fdf0d}
+.overviewRoster .entry.target{background-color:#1c394c}
+.broad.list .record .bump .cell,.broad.near .record .bump .cell{grid-row:2/4;align-self:center}
+.broad.list .record .bump,.broad.near .record .bump{font-size:21px}
+.entry .record:has(.pid.long) .pid{grid-column:1/3;grid-row:3}
+.entry .record:has(.pid.long) .traits{grid-row:4}
+.entry .record:has(.pid.long) .face{grid-row:1/2;align-self:center}
+.entry .record:has(.pid.long) .name{grid-row:1}
+.entry .record .cell.large{flex-wrap:wrap;gap:0 7px;justify-content:flex-end}
+.entry .record .cell.large>span:first-child{width:100%;text-align:right}
+.entry .record .score[data-long]{font-size:37px}
+.entry .record .name{min-width:0}
+.broad.dense{
+ --sheet:1200px;--rail:90px;--edge-x:20px;--mc:62px;--mh:82px;--sc:90px;--sh:50px;
+ --split:4px;--gm:10px;--cardlv:13px;--snaplv:14px;--icon:18px
+}
+.dense .entry{padding-block:calc(8px + (var(--longRows,104px) - 104px) * .1)}
+.dense .record{grid-template-columns:80px minmax(0,1fr) 237px;grid-template-rows:auto minmax(34px,auto) minmax(34px,auto);row-gap:3px;padding-right:28px}
+.dense .record .face{width:80px;height:80px}
+.dense .record .face .growth{--badge:22px}
+.dense .record .name{font-size:32px}
+.dense .record .score{font-size:44px}
+.dense .record .traits,.dense .record .pid{font-size:20px}
+.dense .record .bump .cell>span:last-child{font-size:27px}
+.dense .slot .medal{width:68px;height:68px}

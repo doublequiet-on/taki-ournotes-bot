@@ -6,7 +6,9 @@ Haneoka 默认主资料：`OURNOTES_DATA_SOURCE=haneoka` 使用[公开 Catalog �
 
 本仓库只授权本项目自行编写的代码。MIT 许可证不涵盖游戏名称、商标、美术、音视频、歌词、谱面、上游 MasterData、QQ 平台或第三方软件。
 
-发布者 Bilibili @Adeliae 将本机器人作为非商业社区工具运营，不以游戏素材牟利。该声明不代表本仓库向他人授予游戏素材或数据的使用许可，也不改变代码的 MIT 许可证；使用者应分别遵守相关权利方及上游服务的要求。
+Taki 是非官方社区工具。Haneoka 团队维护网站、账号系统和资料接口。Taki 的代码托管在 [Haneoka 的 GitHub 组织](https://github.com/haneoka-gakuen)下，由 [doublequiet-on](https://github.com/doublequiet-on) 负责开发和维护。
+
+doublequiet-on 以非商业方式运营 Taki 个人版，不以游戏素材牟利。其他部署者各自负责其 QQ 服务。使用代码或访问资料接口不会自动取得游戏素材和数据的再分发许可，使用者应遵守相应权利方和上游服务的要求。
 
 - **Project Yume（显式旧主资料来源）**：歌曲、卡牌资料与图片从 [bdon.yatta.moe](https://bdon.yatta.moe/) 的公开文件读取。仓库不附带下载结果；网站可访问不等于授予素材再分发许可，部署者应确认上游的使用规则与素材权利。
 - **MoeNotes（显式旧谱面来源）**：查询完整音符谱面图时，从 [MoeNotes](https://github.com/StarMoe-org/moenotes) 当前公开资产服务 `assets.bdon.moe` 按需读取谱面 JSON，并在本机短期缓存；无法读取时只显示等级和 Note 数。谱面文件及游戏内容的权利仍归原权利方。
@@ -25,7 +27,7 @@ Haneoka 默认主资料：`OURNOTES_DATA_SOURCE=haneoka` 使用[公开 Catalog �
 - **QQ 官方机器人**：使用 QQ 开放平台接口；需要部署者自己的 AppID、AppSecret 和相应权限。不得提交这些凭据。
 - **Python 依赖**：`qq-botpy`、`Pillow`、`aiohttp`、`httpx[http2]` 由各自的许可证授权。在线源码安装由包管理器获取；Linux离线包实际携带锁定wheelhouse，组合包另含Node、gateway与Console及其依赖，不能概括为“不打包依赖”。各wheel/npm包及原生库的LICENSE/NOTICE须按实际候选保留核验；Node完整LICENSE、Console固定版本与补丁材料见[发行材料](docs/RELEASE_MATERIALS.md)及[来源清单](deploy/licenses/SOURCES.md)。根MIT不替代第三方条件。
 
-本项目为非官方社区工具，与游戏版权方、QQ 平台及上述数据服务均无隶属关系。如需就素材展示提出调整，可通过 Bilibili @Adeliae 联系维护者。
+如需调整 Taki 展示的素材，可在 [Taki Issues](https://github.com/haneoka-gakuen/taki-ournotes-bot/issues) 向 doublequiet-on 反馈。这里的内容公开可见，请只提供查询指令、素材编号等可公开的信息。
 
 ## 歌曲颜色与激奏顺序
 
@@ -53,16 +55,28 @@ Lv.5：61队长为蓝色成员表演+102%、夢限大みゅーたいぷ成员表
 
 短事实夹具 `tests/fixtures/haneoka_member_new_cards.json` 保留本次卡牌、Lv.5效果及所引用的公开条件，不含第三方实现代码。BD框配色参考用户提供的生日卡截图，为自行绘制渐变，不复制官方卡框资产。
 
-### 维护者提供的彩蛋图片
+### 彩蛋图片
 
-`src/ournotes_bot/platforms/qq/assets/card-947.jpg` 为维护者在本次需求中提供的原始截图，仅用于 QQ 完整指令 `/查卡 947` 的固定图片回复，不进入 Our Notes 卡牌目录或查询事实。截图中的游戏角色与素材权利归原权利方，不代表本项目的代码许可覆盖这些素材。
+`src/ournotes_bot/platforms/qq/assets/card-947.png` 是维护者提供的 Tsugu 原图，由本机版本 `c7443b56874597be2bddaee7787c36325ace8806` 执行 `render.cmd card 947` 生成，仅用于 QQ 完整指令 `/查卡 947` 的固定图片回复，不进入 Our Notes 卡牌目录或查询事实。图中的游戏角色与素材权利归原权利方，不代表本项目的代码许可覆盖这些素材。
 
+`src/ournotes_bot/platforms/qq/assets/no-car.png` 来自贡献者提供的“没有车”表情，使用 imagegen 去除黑色背景后保存为透明 PNG。机器人收到“有车吗”或 `ycm` 等问法时会回复这张图。
 
 ## 统一美工素材
 
 Noto Sans SC 与 Roboto 字体以 SIL Open Font License 1.1 分发，许可证在 `rendering/assets/*-OFL.txt`。仅字体随包分发；字体来源分别为 Google Fonts 的 ofl/notosanssc 与 ofl/roboto。
 
-游戏稀有度、觉醒图标固定于 Haneoka JP release `r-d9e6e6e773a4bd9e090b`；原 note atlas/config 来自公开 `haneoka-gakuen/cassiopeia-plugin-our-notes` 提交 `cb2b6e470b6e99f30bfa81a88520cbd1c26055dd` 的 `src/assets/note-skins/skin001.*`。该上游代码为 MPL-2.0，不能据此推定游戏素材授权。项目仅保存 URL／校验和，运行时下载，不将游戏图片、atlas 或上游配置加入发行包。本地 note 绘制器为独立实现。
+游戏稀有度、觉醒图标固定于 Haneoka JP release `r-d9e6e6e773a4bd9e090b`；原 note atlas/config 来自公开 `haneoka-gakuen/cassiopeia-plugin-our-notes` 提交 `cb2b6e470b6e99f30bfa81a88520cbd1c26055dd` 的 `src/assets/note-skins/skin001.*`。该上游代码为 MPL-2.0，不能据此推定游戏素材授权。项目仅保存 URL／校验和，运行时下载，不将游戏图片、atlas 或上游配置加入发行包。未设置 HTML 服务时使用的 Pillow 音符绘制器为独立实现。
+
+### HTML 谱面的音符层
+
+[谱面适配文件](deploy/html-renderer/templates/chart/cassiopeia.js) 按 [MPL-2.0](deploy/html-renderer/MPL-2.0.txt) 提供源码。它使用以下公开版本的几何、节点类型、自动补间和长条画法，移除了框架依赖，直接读取 Taki 传入的谱面字段。
+
+- [Cassiopeia](https://github.com/haneoka-gakuen/cassiopeia/tree/cda415ba147285e4cdc320bea1f53258432c3f11/src/core) 的坐标与缓动。
+- [Our Notes 插件](https://github.com/haneoka-gakuen/cassiopeia-plugin-our-notes/tree/5492fc91ae4b8bbbaf067fd307d5a0735ed78d9a/src) 的音符、配色与皮肤描述。
+- [Cassiopeia UI](https://github.com/haneoka-gakuen/cassiopeia-ui-vue/tree/af125332a69001fdb126c7f85714b1c331a8e9f7/src/vue) 的整谱音符映射和长条画法。
+- [Cassiopeia 渲染器](https://github.com/haneoka-gakuen/cassiopeia-renderer-three/tree/407dda7fa00f0597d00a1fe5c9e5c4c92f86cefa/src/render) 的皮肤布局用于离线制备素材。
+
+第一套音符皮肤用上述版本的 `drawFlatNote` 离线生成。仅提交坐标和摘要，图集由部署方另行提供，游戏素材权利仍归原权利方。
 
 `visual_skill_contracts.json` 为本项目确认的中文短摘要及机制指纹，不包含上游 Master 或上游程序实现。机制变化不沿用旧摘要。字体缓存、原创渐变边框及布局由本项目实现。
 ## 可选本地知识嵌入

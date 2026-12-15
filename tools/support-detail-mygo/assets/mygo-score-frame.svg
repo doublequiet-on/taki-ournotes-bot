@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 356 100" preserveAspectRatio="none" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- The two verticals begin at the two ends of the staff. -->
+  <path d="M2.3 0 Q2 25 2.4 49 T2 98.4 M354.5 0 Q354.05 38 354.55 66 L354.5 98.2"
+        stroke="#78919a" opacity=".43" stroke-width=".9" vector-effect="non-scaling-stroke"/>
+  <path d="M2 98.4 Q79 98.1 157 98.7 T277 98.6 L354.5 98.2"
+        stroke="#78919a" opacity=".9" stroke-width="1.05" vector-effect="non-scaling-stroke"/>
+</svg>

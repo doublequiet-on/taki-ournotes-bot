@@ -50,7 +50,7 @@ const Page={setup() {
   if(recovery.current)releaseState(recovery.current);
   const s=sessionState();s.restoreEdits(recovery.snapshot||takeRecovery());recovery.snapshot=null;recovery.current=s;
   const media=window.matchMedia('(max-width: 760px)');
-  const password=ref(''),tab=ref('overview'),drawer=ref(false),groupOpen=ref(false),groupPane=ref('proactive'),groupFilter=ref(''),narrow=ref(media.matches),theme=ref(''),storageAvailable=ref(true),recoveryWarning=ref(recoveryReadError),params=reactive({});recoveryReadError=false;
+  const password=ref(''),ownerPassword=ref(''),tab=ref('overview'),drawer=ref(false),groupOpen=ref(false),groupPane=ref('proactive'),groupFilter=ref(''),narrow=ref(media.matches),theme=ref(''),storageAvailable=ref(true),recoveryWarning=ref(recoveryReadError),params=reactive({});recoveryReadError=false;
   try{theme.value=localStorage.getItem('taki.console.theme')||'';}catch{}
   let timer,ticks=0,currentRequest=null,polling=false,inspectorTrigger=null,focusedRequest=null;
   const open=id => {inspectorTrigger=document.activeElement;focusedRequest=null;if(currentRequest!==id)s.detail.value=null;currentRequest=id;selectTab('requests');const url=new URL(window.location.href);url.searchParams.set('request_id',id);window.history.replaceState(null,'',url);void s.load(s.detail,'requests/detail',id);};
@@ -172,8 +172,10 @@ const Page={setup() {
   })[tab.value]();
   return () => h(resolveComponent('k-layout'),{},{default:() => h('main',{class:'taki-console','data-theme':theme.value||undefined},[
     !s.logged.value?h('div',{class:'login-screen'},[
-      h('form',{onSubmit:async e => {e.preventDefault();await s.login(password.value);password.value='';const id=new URL(window.location.href).searchParams.get('request_id');if(s.logged.value&&/^[a-f0-9]{64}$/.test(id||''))open(id);ticks=0;void poll();}},[
-        portrait('login-portrait'),h('h1','Taki'),h('label',['管理员密码',h('input',{type:'password',autocomplete:'current-password',value:password.value,onInput:e => password.value=e.target.value})]),h('button',{type:'submit',disabled:s.busy.value},s.busy.value?'正在登录…':'登录'),h('small','请输入为此机器人设置的控制台密码。'),s.message.value&&h('p',{role:'status'},s.message.value)])]):h('div',{class:'console-layout'},[
+      h('form',{onSubmit:async e => {e.preventDefault();const login=s.login(password.value,ownerPassword.value);password.value='';ownerPassword.value='';await login;const id=new URL(window.location.href).searchParams.get('request_id');if(s.logged.value&&/^[a-f0-9]{64}$/.test(id||''))open(id);ticks=0;void poll();}},[
+        portrait('login-portrait'),h('h1','Taki'),h('label',['管理员密码',h('input',{type:'password',autocomplete:'current-password',value:password.value,onInput:e => password.value=e.target.value})]),
+        h('label',['所有者口令（仅修改群默认服时填写）',h('input',{type:'password',autocomplete:'off',value:ownerPassword.value,onInput:e=>ownerPassword.value=e.target.value})]),
+        h('button',{type:'submit',disabled:s.busy.value},s.busy.value?'正在登录…':'登录'),h('small','请输入为此机器人设置的控制台密码。'),s.message.value&&h('p',{role:'status'},s.message.value)])]):h('div',{class:'console-layout'},[
       drawer.value&&h('button',{class:'drawer-scrim','aria-label':'关闭导航',onClick:closeDrawer}),
       h('aside',{class:['console-sidebar',drawer.value&&'is-open'],role:narrow.value&&drawer.value?'dialog':undefined,'aria-modal':narrow.value&&drawer.value?'true':undefined,'aria-label':narrow.value&&drawer.value?'导航':undefined},[
         h('div',{class:'sidebar-brand'},[portrait('brand-image'),h('div',[h('strong','Taki'),h('small','私有运维控制台')])]),

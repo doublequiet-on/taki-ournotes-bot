@@ -18,7 +18,7 @@ from ..sources.moenotes_events import SERVERS, display_time, zone_label
 from .event_cutoff_visuals import (CutoffPage, _art, _lines, _text, _header_layout,
                                     _draw_header, _footer_lines)
 
-COLORS = ("#bd4769", "#367fb0", "#3c896d", "#9c69ba", "#a36d25")
+COLORS = ("#bd4769", "#367fb0", "#3c896d", "#9c69ba", "#a36d25", "#247879", "#d05824", "#4258ae", "#b5449d", "#647427")
 _DRAW_SLOT = threading.BoundedSemaphore(1)
 
 
@@ -245,14 +245,14 @@ def _column_plot(canvas, draw, answer, board, x, top, width, axis, caption, boun
     return _text(draw, caption, x + 16, top + 288, 18, v.MUTED, 27)
 
 
-def _overview(answer, assets, preview_label):
+def _overview(answer, assets, preview_label, columns=3):
     width = 960
     _, measure = v._background(width, 20, v.RENDER_SCALE)
     header = _header_layout(answer, width, measure, preview_label)
     footer = _footer_lines(answer, measure, width)
     times = [p.time_ms for _, view in answer.histories for p in view.points]
     bounds = (min(times), max(times)) if times else (0, 0)
-    groups = [answer.boards[index:index + 3] for index in range(0, len(answer.boards), 3)]
+    groups = [answer.boards[index:index + columns] for index in range(0, len(answer.boards), columns)]
     pages = []
     for page_number, group in enumerate(groups, 1):
         column_width = (width - 40 - 16 * (len(group) - 1)) // len(group)
@@ -262,6 +262,8 @@ def _overview(answer, assets, preview_label):
         subset = replace(answer, boards=tuple(group))
         text = (f'第 {page_number}/{len(groups)} 页\n' if len(groups) > 1 else '') + subset.text
         if height > 2300 or width * height * v.RENDER_SCALE**2 > 12_000_000 or len(text) > 1800:
+            if columns > 1:
+                return _overview(answer, assets, preview_label, columns-1)
             raise ValueError('complete overview exceeds existing image/text budget')
         canvas, draw = v._background(width, height, v.RENDER_SCALE)
         _draw_header(canvas, draw, answer, assets, width, header, preview_label, '歌曲榜线 · 观测趋势')

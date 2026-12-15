@@ -1,0 +1,55 @@
+/* The sheet extends into the existing gutter so the five level values keep
+   the same measure as the card title. Only the paper and tape are tilted. */
+main[data-band-id="5"] .ikka-setlist {
+  position: relative;
+  isolation: isolate;
+  display: flow-root;
+}
+
+.ikka-setlist::before, .ikka-setlist::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.ikka-setlist::before {
+  z-index: -1;
+  inset: 5px -7px -3px;
+  transform: rotate(-.32deg);
+  background: #fffaed url("./setlist-stock.svg") left top / 100% 100% no-repeat;
+  border: .65px solid #8b83614d;
+  box-shadow: .5px 1px .5px #756a493b, 1.3px 2.6px 3.8px #453e2b24;
+}
+.ikka-setlist::after {
+  z-index: 1;
+  width: 48px;
+  height: 14.5px;
+  top: -2px;
+  right: -4px;
+  transform: rotate(11deg);
+  background: url("./setlist-tape.svg") center / 100% 100% no-repeat;
+  filter: saturate(.84) brightness(1.02) drop-shadow(.25px .8px .55px #2e392b3d);
+}
+main[data-band-id="5"] .lyric-page:has(.ikka-setlist) > header {
+  border-bottom-color: transparent;
+}
+
+/* Overrides the individual frames of the orange sleeve and the straight rules
+   of the MV edition. Each divider is attached to the following article. */
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .ikka-setlist .skills article {
+  position: relative;
+  min-width: 0;
+  padding: 0 0 10px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  box-shadow: none;
+}
+.ikka-setlist article + article::before {
+  content: "";
+  position: absolute;
+  inset: -8px 1px auto 0;
+  height: 1.7px;
+  background: linear-gradient(90deg, #426051 0 6%, #5c6c5c 6% 59%, #7b8672 70%, #a1a48f 88%, transparent);
+  clip-path: polygon(0 33%, 5% 9%, 20% 24%, 41% 16%, 64% 35%, 81% 21%, 95% 44%, 100% 41%, 98% 67%, 82% 57%, 75% 80%, 61% 64%, 30% 77%, 11% 79%, 3% 97%, 0 85%);
+  pointer-events: none;
+}

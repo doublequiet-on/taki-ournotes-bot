@@ -163,12 +163,16 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
 
 
 class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
-    async def test_completed_continue_is_idempotent_and_retains_selection(self):
+    async def send_multipart(self, commands, message=None):
+        # Song queries now return one complete image. Exercise continuation
+        # receipts with an explicit two-part result, independent of layout.
         from ournotes_bot.rendering.readable_pages import ImagePart
-        from ournotes_bot.query.continuation import QueryContext
         with patch('ournotes_bot.rendering.song_layout.render_list',
                    return_value=((ImagePart(b'first',0,1),ImagePart(b'second',1,35)),((0,1),(1,35)))):
-            initial = await self.send(['/查曲 MyGO'])
+            return await self.send(commands,message)
+
+    async def test_completed_continue_is_idempotent_and_retains_selection(self):
+        initial = await self.send_multipart(['/查曲 MyGO'])
         self.assertEqual(initial._api.post_group_message.await_count,2)
         cursor = self.store.get(self.key)
         self.assertEqual((cursor.sent,cursor.total,cursor.remaining),(2,2,()))
@@ -193,9 +197,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         # Exercise native complete-list preparation and receipts without fetching
         # real assets for the synthetic song IDs used by this fixture.
         for target, options in (
-            # Force a real pixel-budget split instead of depending on an
-            # implementation-specific preferred page height.
-            ('ournotes_bot.rendering.song_layout.MAX_IMAGE_PIXELS', {'new':1760*3600}),
+            ('ournotes_bot.application.replies.load_chart_score', {'side_effect':ChartDataError('fixture has no chart')}),
             ('ournotes_bot.application.replies.visual_asset', {'return_value':None}),
             ('ournotes_bot.sources.haneoka.game_assets.asset_bytes', {'return_value':None}),
             ('ournotes_bot.application.replies.load_chart_data', {'side_effect':ChartDataError('fixture has no chart')})):
@@ -224,7 +226,9 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         return message
 
     async def test_successful_receipt_then_followup_and_user_isolation(self):
-        await self.send(["/查曲 MyGO"])
+        initial = await self.send(["/查曲 MyGO"])
+        self.assertEqual(initial._api.post_group_message.await_count,1)
+        self.assertEqual(len(self.current_query().visible),35)
         self.assertEqual(self.current_query().page, 1)
         other = await self.send(["/问 下一页"], self.message("u2"))
         self.assertEqual(other._api.post_group_message.await_args.kwargs["content"], MISSING)
@@ -235,7 +239,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_failure_and_exception_receipts_do_not_commit(self):
         for receipt in ({}, {"code": 1}, {"id": ""}):
-            await self.send(["/查曲 MyGO"], self.message(receipt=receipt))
+            await self.send_multipart(["/查曲 MyGO"], self.message(receipt=receipt))
             cursor = self.store.get(self.key)
             if receipt.get("code"):
                 self.assertIsNone(cursor)  # Explicit rejection is safe to retry.
@@ -265,7 +269,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(message._api.post_group_message.await_args.kwargs["msg_type"], 0)
 
     async def test_multiple_lists_and_same_message_chain(self):
-        await self.send(["/查曲 MyGO", "/查曲 100001"])
+        await self.send_multipart(["/查曲 MyGO", "/查曲 100001"])
         self.assertIsNone(self.current_query())
         self.assertFalse(self.store.get(self.key).remaining)
         message = await self.send(["/查曲 MyGO", "/问 下一页"])
@@ -422,6 +426,48 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['parts'][0]['kind'],'image')
         self.assertFalse(plan.get('processing_hint',False))
         return plan
+
+    async def test_group_catalog_access_requires_a_boolean_and_preserves_public_retries(self):
+        from ournotes_bot.application.backend_protocol import ProtocolError, Request, digest
+        old = self.request('public', 1)
+        public = {**old, 'policy': {**old['policy'], 'haneoka_unpublished': False}}
+        for value in (1, 0, None, 'false', 'true', {}):
+            with self.subTest(value=value), self.assertRaisesRegex(ProtocolError, 'policy_value'):
+                await self.backend.submit({**old, 'policy': {**old['policy'], 'haneoka_unpublished': value}})
+        with self.assertRaisesRegex(ProtocolError, 'policy_shape'):
+            await self.backend.submit({**old, 'policy': {**old['policy'], 'unknown': True}})
+        plan = await self.prepare(old)
+        self.assertEqual((await self.backend.submit(public))['delivery_id'], plan['delivery_id'])
+        private = {**old, 'policy': {**old['policy'], 'haneoka_unpublished': True}}
+        with self.assertRaisesRegex(ProtocolError, 'request_conflict'):
+            await self.backend.submit(private)
+        self.assertTrue(Request.parse(private, 'fixture', 'app', self.now).policy.haneoka_unpublished)
+        c2c = {**private, 'kind':'c2c', 'conversation_id':'u1',
+               'request_id':digest(['fixture','app','qq','c2c','u1','u1','public'])}
+        for request in (c2c, {**private, 'trigger':'observation'}):
+            self.assertFalse(Request.parse(request, 'fixture', 'app', self.now).policy.haneoka_unpublished)
+
+    async def test_group_revocation_stops_pending_images_and_previously_confirmed_pages(self):
+        from ournotes_bot.application.backend_protocol import ProtocolError
+        private = self.request('restricted', 1)
+        private['policy']['haneoka_unpublished'] = True
+        image = b'\x89PNG\r\n\x1a\nfixture'
+        pages = tuple(PreparedReply('page', image=image, context=self.context()) for _ in range(6))
+        self.backend.gate.prepare.return_value = PreparedReply('', pages=pages, context=self.context())
+        plan = await self.prepare(private)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        second = plan['parts'][1]['id']
+        self.assertEqual(self.backend.image(plan['delivery_id'], second, 'e1'), image)
+        followup = self.quote('restricted-followup', 2, plan, body='/继续', user='u2')
+        followup['policy'].update(haneoka_unpublished=False, group_revision=1)
+        blocked = await self.prepare(followup)
+        self.assertFalse(blocked['send_allowed'])
+        self.assertEqual(blocked['parts'], [])
+        self.assertFalse((await self.backend.submit(private))['send_allowed'])
+        with self.assertRaisesRegex(ProtocolError, 'inactive_delivery'):
+            self.backend.image(plan['delivery_id'], second, 'e1')
+        self.assertTrue(self.event(plan, 'ack')['duplicate'])
 
     async def test_group_images_use_five_slots_without_synthetic_intro_or_page_loss(self):
         pages=tuple(PreparedReply('page-'+str(i),image=b'fixture',context=self.context()) for i in range(6))

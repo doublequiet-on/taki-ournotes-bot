@@ -322,9 +322,18 @@ class PageAssetScopeTests(unittest.TestCase):
         return tuple(replace(base,id=i,thumbnail_url=f'art-{i}',catalog=catalog) for i in range(count))
 
     def test_maximal_candidate_bounds_assets_for_16_160_800_cards(self):
+        from ournotes_bot.rendering import readable_pages
+        # The long-image budget fits all 800 fixture cards. Exercise two
+        # multi-page sizes under each budget to check the ownership bound.
+        self.check_asset_peaks((16, 160, 800, 1600, 3200))
+        with patch.object(readable_pages, 'MAX_IMAGE_EDGE', 8192), \
+                patch.object(readable_pages, 'MAX_IMAGE_PIXELS', 12_000_000):
+            self.check_asset_peaks((16, 160, 800))
+
+    def check_asset_peaks(self, counts):
         for support in (False,True):
             peaks=[]
-            for count in (16,160,800):
+            for count in counts:
                 with self.subTest(support=support,count=count),self.assets() as (state,load):
                     parts,records,ranges=layout.render_list(self.cards(count,support),'all',load=load)
                     self.assertEqual([c.id for c in records],list(range(count)))
@@ -334,8 +343,10 @@ class PageAssetScopeTests(unittest.TestCase):
                     self.assertEqual(state['page_loads'][0],ranges[0][1]+2)
                     self.assertEqual(len(state['game']),5)
                     self.assertEqual(len(set(state['game'])),5)
+                    if count >= counts[-2]:
+                        self.assertGreater(len(parts), 1)
                     peaks.append(state['peak_bytes'])
-            self.assertEqual(peaks[1],peaks[2],'owned bytes must stop growing beyond one full candidate')
+            self.assertEqual(peaks[-2],peaks[-1],'owned bytes must stop growing beyond one full candidate')
 
     def test_continued_headers_and_three_locales_use_prepared_keys(self):
         for support in (False,True):

@@ -60,6 +60,11 @@ export function sessionState() {
       model:modelDirty.value?{role:modelRole.value,draft:copy(modelDraft.value),guard:copy(modelGuard.value),conflict:modelConflict.value}:null,
       jobs:copy([...pendingJobs]),controls:copy([...pendingControls]),probes:copy([...pendingProbes]),trusted:copy([...pendingTrusted])};
   }
+  function policyDraft(policy) {
+    const draft=structuredClone(toRaw(policy)||{label:'',queries:'inherit',notifications:'inherit',natural_query:'inherit'});
+    draft.haneoka_unpublished=draft.haneoka_unpublished===true;
+    return draft;
+  }
   function restoreEdits(snapshot) {
     if(!snapshot||snapshot.schema!==1)return;
     reauthNotice=snapshot.notice||'';
@@ -69,7 +74,7 @@ export function sessionState() {
     if(snapshot.proactive){proactiveEdit.value=snapshot.proactive;groupId.value=snapshot.proactive.group_id;}
     if(snapshot.chat){chatEdit.value=snapshot.chat;groupId.value=snapshot.chat.group_id;}
     if(snapshot.global){draft.value=snapshot.global.draft;guard.value=snapshot.global.guard;dirty.value=true;conflict.value=!!snapshot.global.conflict;}
-    if(snapshot.group){groupId.value=snapshot.group.id;groupDraft.value=snapshot.group.draft;groupRevision.value=snapshot.group.revision;groupDirty.value=true;
+    if(snapshot.group){groupId.value=snapshot.group.id;groupDraft.value=policyDraft(snapshot.group.draft);groupRevision.value=snapshot.group.revision;groupDirty.value=true;
       groupEpochBeforeDisconnect=snapshot.group.epoch;groupRecoveryBlocked.value=true;}
     if(snapshot.model){modelRole.value=['fallback','proactive'].includes(snapshot.model.role)?snapshot.model.role:'primary';modelDraft.value=snapshot.model.draft;modelGuard.value=snapshot.model.guard;modelDirty.value=true;modelConflict.value=!!snapshot.model.conflict;}
     for(const [map,entries] of [[pendingWeb,snapshot.webOperations],[pendingProactive,snapshot.proactiveOperations],[pendingChat,snapshot.chatOperations],[pendingJobs,snapshot.jobs],[pendingControls,snapshot.controls],[pendingProbes,snapshot.probes],[pendingTrusted,snapshot.trusted]])
@@ -84,6 +89,7 @@ export function sessionState() {
   async function load(target,method,...args) {
     const token=generation, seq=(sequences.get(target)||0)+1; sequences.set(target,seq);
     try {
+      if(method==='groups/list'&&groupId.value)args=[{...args[0],selected:groupId.value}];
       const value=await rpc(method,...args);
       if(token!==generation || seq!==sequences.get(target))return;
       const backendMissing=method==='overview'&&value.backend?.sections?.backend?.availability==='unavailable';
@@ -110,12 +116,13 @@ export function sessionState() {
       if(token!==generation||seq!==sequences.get(target))return;
       if(unauthorized(error))return;
       failed.add(target); stale.value=true; readMessage.value='读取失败，保留上次数据和草稿。会话过期时请重新登录。';
+      if(target===groups&&target.value)target.value.policyStale=true;
       if(target.value?.sections)for(const item of Object.values(target.value.sections))item.stale=true;
     }
   }
-  async function login(password) {
+  async function login(password,ownerPassword) {
     busy.value=true;
-    try { await rpc('login',password); logged.value=true; message.value=reauthNotice;reauthNotice=''; await load(overview,'overview'); }
+    try { await rpc('login',password,...(ownerPassword?[ownerPassword]:[])); logged.value=true; message.value=reauthNotice;reauthNotice=''; await load(overview,'overview'); }
     catch { message.value='登录失败，请检查密码并稍后重试。'; }
     finally { busy.value=false; }
   }
@@ -128,7 +135,8 @@ export function sessionState() {
     try { const result=await rpc('settings/update',JSON.parse(submitted),guard.value);
       if(token!==generation)return;
       dirty.value=JSON.stringify(draft.value)!==submitted; conflict.value=false;
-      guard.value=result.guard; showMessage('settings',dirty.value?'已保存提交时的设置，后续编辑仍未保存。':'已保存生效；在途查询继续完成。'); await load(overview,'overview'); }
+      guard.value=result.guard; showMessage('settings',dirty.value?'已保存提交时的设置，后续编辑仍未保存。':'全局设置已保存。');
+      await Promise.all([load(overview,'overview'),groups.value&&load(groups,'groups/list')]); }
     catch(error) {if(token!==generation||unauthorized(error))return;dirty.value=true;conflict.value=true;showMessage('settings',error==='invalid_settings'?'设置格式不正确，请检查群 OpenID；草稿已保留。':'保存未确认。草稿已保留，请核对服务器当前值。');await load(overview,'overview');}
     finally { busy.value=false; }
   }
@@ -144,8 +152,10 @@ export function sessionState() {
       proactiveLimits.value=null;proactiveReadError.value='';proactiveMessage.value='';
       if(!proactiveEdit.value?.dirty)proactiveEdit.value=null;
     }
-    groupId.value=id;groupDraft.value=structuredClone(toRaw(groups.value?.policy?.groups?.[id])||{label:'',queries:'inherit',notifications:'inherit',natural_query:'inherit'});
+    const policies=groups.value?.policy?.groups;
+    groupId.value=id;groupDraft.value=policyDraft(policies&&Object.hasOwn(policies,id)?policies[id]:null);
     groupRevision.value=groups.value?.policy?.revision;groupDirty.value=false;groupConflict.value=false;groupRecoveryBlocked.value=false;
+    if(changed&&groups.value?.sections?.groups&&!groups.value.sections.groups.data?.some(row=>row.group_id===id))void load(groups,'groups/list');
     noticeTarget.value=null;if(changed){chatGroup.value=null;memory.value=null;memoryIds.value='';chatSettings.value=null;chatUserId.value='';chatUserLabel.value='';}
     groupUsage.value=null;
     if(/^[A-Za-z0-9_-]{1,128}$/.test(id))void load(noticeTarget,'ops/notice-target',id);
@@ -202,6 +212,20 @@ export function sessionState() {
       showMessage('groups','交流设置未确认，草稿已保留：'+String(error?.message||error));await refreshChatSettings(edit.group_id);
     }finally{busy.value=false;}
   }
+  async function saveRegion(id,region,revision) {
+    if(busy.value||groupId.value!==id||!groups.value?.region_editable||groups.value.policyStale)return;
+    const token=generation;
+    busy.value=true;
+    try {
+      await rpc('groups/region',{group_id:id,region,revision});
+      if(token===generation&&groupId.value===id)showMessage('groups','已保存本群默认服。个人主服和查询权限保持不变。');
+    }catch(error){
+      if(token!==generation||unauthorized(error))return;
+      if(groupId.value===id)showMessage('groups','群默认服保存未确认，请核对所有者权限和最新设置。');
+    }finally{
+      if(token===generation){await load(groups,'groups/list');busy.value=false;}
+    }
+  }
   async function saveGroup() {
     if(groupRecoveryBlocked.value){showMessage('groups','网关状态尚未确认或已变化，请核对群草稿后继续。');return;}
     const token=generation, id=groupId.value, submitted=JSON.stringify(groupDraft.value);
@@ -212,7 +236,7 @@ export function sessionState() {
       if(groupId.value===id){
         groupRevision.value=result.revision;groupDirty.value=JSON.stringify(groupDraft.value)!==submitted;groupConflict.value=false;
       }
-      showMessage('groups',groupDirty.value?'已保存提交时的群策略，后续编辑仍未保存。':'群策略已保存。新查询使用新规则，在途查询继续完成。');
+      showMessage('groups',groupDirty.value?'已保存提交时的群策略，后续编辑仍未保存。':'群策略已保存。发送前会再次核对未公开资料权限。');
       await load(groups,'groups/list');
     }catch(error){if(token!==generation||unauthorized(error))return;if(groupId.value===id){groupDirty.value=true;groupConflict.value=true;}
       showMessage('groups',['invalid_group_id','invalid_group_policy'].includes(error)?'群 OpenID 或策略格式不正确，备注最多80字；草稿已保留。':'群策略保存未确认或版本冲突。草稿已保留，请先核对服务器值。');await load(groups,'groups/list');}
@@ -266,7 +290,7 @@ export function sessionState() {
       }
       const result=await rpc(targetId?'ops/controls/restore':'ops/controls/start',pendingControls.get(key));if(token!==generation)return;
       if(result.state!=='intent')pendingControls.delete(key);
-      showMessage(page,result.state==='applied'?(result.no_change?'当前设置无需变更。':'管理操作已生效，在途查询继续完成。'):'操作结果需要核对：'+result.state);
+      showMessage(page,result.state==='applied'?(result.no_change?'当前设置无需变更。':'管理操作已生效。'):'操作结果需要核对：'+result.state);
       await Promise.all([load(controls,'ops/controls'),load(overview,'overview'),load(groups,'groups/list'),load(audit,'ops/audit')]);
     }catch(error){if(token!==generation||unauthorized(error))return;
       const reason=String(error?.message||error);
@@ -453,5 +477,5 @@ export function sessionState() {
   }
   return {proactiveReadError,proactiveMessage,chatSettings,chatEdit,chatUserId,chatUserLabel,chatReadError,refreshChatSettings,saveChatSettings,addExcludedUser,removeExcludedUser,webEdit,saveWeb,proactiveLimits,proactiveEdit,refreshProactiveLimits,saveProactiveLimits,library,libraryKind,libraryText,libraryPreview,libraryConfirmed,refreshLibrary,selectLibrary,libraryAction,budgetModel,budgetEdit,refreshBudget,saveBudget,modelRole,refreshModel,selectModelRole,chat,chatGroup,memory,memoryIds,updateMemory,model,modelDraft,modelGuard,modelKey,modelDirty,modelConflict,groupUsage,trusted,saveModel,probeModel,trustedRequest,
     jobs,jobDetail,audit,host,noticeTarget,controls,startControl:(action,ids)=>controlRequest(action,ids),restoreControl:id=>controlRequest('restore',[],id),startJob,exportDiagnostic,logged,busy,message,pageMessages,showMessage,readMessage,stale,dirty,conflict,overview,requests,detail,sources,metrics,groups,notices,draft,guard,rpc,load,login,logout,save,
-    groupId,groupDraft,groupRevision,groupDirty,groupConflict,groupRecoveryBlocked,selectGroup,saveGroup,suspend,captureEdits,restoreEdits,invalidate(){generation++;}};
+    groupId,groupDraft,groupRevision,groupDirty,groupConflict,groupRecoveryBlocked,selectGroup,saveGroup,saveRegion,suspend,captureEdits,restoreEdits,invalidate(){generation++;}};
 }

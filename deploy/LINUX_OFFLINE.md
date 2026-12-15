@@ -118,7 +118,9 @@ main／CI 元数据的 HTTP 响应读取中断（含 IncompleteRead）由适配�
 
 网络下载和验证均在停止旧进程之前。候选安装与测试保持无网络、无真实凭据、独立数据目录、资源限制和非 root 用户。共享数据前向／回退兼容审批、停服前备份、进程健康检查与事务回退继续生效。代码回退不还原共享游戏缓存、额度或历史数据库。
 
-备份大小预算分别约束本次代码／环境归档和停服后的共享数据归档，缺省每个文件最多2 GiB。受信控制器JSON可显式设置 `backup_file_budget_bytes`，只接受2–5 GiB（2147483648–5368709120）的整数，bool、字符串、浮点、null和越界值拒绝。历史归档不计入本次文件预算。备份前至少保留4 GiB可用空间，写入期间/结束后至少保留2 GiB。候选准备目录按整目录2 GiB计算。
+备份大小预算分别约束本次代码／环境归档和停服后的共享数据归档，缺省每个文件最多2 GiB。受信控制器JSON可显式设置 `backup_file_budget_bytes`，只接受2–8 GiB（2147483648–8589934592）的整数，bool、字符串、浮点、null和越界值拒绝。历史归档不计入本次文件预算。备份前至少保留4 GiB可用空间，写入期间/结束后至少保留2 GiB。候选准备目录按整目录2 GiB计算。
+
+`backup_keep_sets` 缺省保留两组，仅接受整数 `1` 或 `2`。每组含代码和环境归档、停服后的共享数据归档及清单。切换期间仍要容纳新旧两组。更新器持锁清理时，先按生成时间核对最新清单的目标版本及已记录的前一版本，并检查两份 tar 的成员路径和结束标记。候选失败、清单不匹配或归档异常时保留旧组。此检查不代替恢复演练。回退代码不自动恢复共享数据。
 
 代码归档完成、服务停止之前，只读盘点共享data树：排除任意层级.env及根data/haneoka-asset-cache，不跟随链接，以文件有效载荷、512字节头/填充与tar记录计算下界。已知超过单份预算或下界加2 GiB空闲无法满足时，在backing_up阶段拒绝，不停旧服务。长路径扩展头和盘点后增长仍可能使实际归档更大；停服后仍可能因归档超限而失败。此盘点不是一致性快照。快照失败不公布data_archive，保留原业务数据/既有归档；普通事务按既有流程恢复旧代码并健康检查，forward_only迁移仍暂停，不重开旧数据读者。
 
@@ -189,3 +191,14 @@ sudo /usr/bin/python3 -E -s -B /usr/local/lib/taki-updater/linux_backend.py stat
 首次成功后不设置旧格式的 `previous`，因此不能直接 `rollback` 到迁移前版本。后续同合同普通升级仍可建立自己的兼容回退点。备份沿用既有保留规则，不能当成随意回退账本或撤销记录的许可。修复自身再次失败时仍按停服、向前修复处理；生产可用性、真实平台回执及客户端收到须分别验收。
 
 采集器在已有定时任务中每五分钟记录一次后端 cgroup 当前内存、峰值、high 事件及 OOM kill 计数、服务 InvocationID、可用空间、单份备份预算及最近一次归档下限估算。最近一天的最多 288 个样本保存在 `/run/taki-ops/resources-v1.json`。跨服务重启按 InvocationID 区分，无法读取的观测记为 null。新版本图片准备会对下载内容与上次清单候选逐字节比较，相同内容可共用 inode，更新仍原子替换各自的 URL 路径。
+
+## GitHub repository transfer
+
+Keep the repository public and retain immutable GitHub repository ID `1388384844`.
+Before transferring, review and install `linux_backend.py` and `offline_bundle.py`
+together using the existing controller backup and update-lock procedure. A normal
+application release does not replace either trusted controller file. Confirm both
+old-name and new-name fixtures pass, then verify actual repository ID, main SHA,
+checks and download metadata after the transfer. The publisher accepts either
+approved name only for that repository ID. Update named consumers and remotes
+afterward; do not recreate the old repository path.

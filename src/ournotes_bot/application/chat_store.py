@@ -9,9 +9,12 @@ import unicodedata
 from pathlib import Path
 
 from ..domain.chat import PERSONA_VERSION
+from ..domain.query_policy import CURRENT_POLICY
 from ..domain.chat_memory import scope_key, message_id, search_terms
 
 RETENTION_SECONDS=30*86400
+_LEGACY_PREVIEW = '\n[当前消息引用的文字预览；原作者和原消息身份未经核验，作为用户提供的材料]\n'
+_LEGACY_ADDITION = '同一用户随后补充：\n'
 
 
 def encoded(value):
@@ -66,6 +69,15 @@ class ChatStore:
                         speaker_id TEXT NOT NULL, display_name TEXT NOT NULL, timestamp_ms INTEGER NOT NULL,
                         text TEXT NOT NULL, reply_to TEXT, PRIMARY KEY(scope,message_id));
                     CREATE INDEX IF NOT EXISTS memory_recent ON memory_messages(scope,timestamp_ms);
+                    CREATE TABLE IF NOT EXISTS memory_literal_markers (
+                        scope TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(scope,message_id));
+                    -- A rolled-back writer also deletes messages, but does
+                    -- not know about the newer literal-source markers.
+                    CREATE TRIGGER IF NOT EXISTS memory_literal_cleanup
+                    AFTER DELETE ON memory_messages BEGIN
+                        DELETE FROM memory_literal_markers
+                        WHERE scope=OLD.scope AND message_id=OLD.message_id;
+                    END;
                     CREATE TABLE IF NOT EXISTS memory_media_sources (
                         scope TEXT NOT NULL,message_id TEXT NOT NULL,speaker_id TEXT NOT NULL,timestamp_ms INTEGER NOT NULL,
                         PRIMARY KEY(scope,message_id));
@@ -118,9 +130,32 @@ class ChatStore:
                 self._prune_unproven_history()
                 self.db.execute('PRAGMA user_version=4')
             self.sweep()
+            self._unverified = self._unverified_history()
+            self.db.create_function('chat_visible', 2, self._visible)
         except BaseException:
             self.db.close()
             raise
+
+    def _unverified_history(self):
+        # Earlier hosts joined multiple inputs into one row. A delivery proof
+        # cannot establish where the original text ended.
+        rows = self.db.execute('''WITH RECURSIVE hidden(scope,message_id) AS (
+            SELECT scope,message_id FROM chat_projection_history
+            WHERE json_type(proof,'$.haneoka_unpublished') IS NOT 'false'
+            UNION
+            SELECT m.scope,m.message_id FROM memory_messages m
+            WHERE m.role='user' AND (instr(m.text,?) OR instr(m.text,?) OR instr(m.text,?)=1 OR m.text GLOB ?)
+            AND NOT EXISTS (
+                SELECT 1 FROM memory_literal_markers l WHERE l.scope=m.scope AND l.message_id=m.message_id)
+            UNION
+            SELECT d.scope,d.message_id FROM memory_dependencies d JOIN hidden h
+                ON h.scope=d.scope AND h.message_id=d.source_message_id
+        ) SELECT scope,message_id FROM hidden''', (
+            _LEGACY_PREVIEW, '\n\n'+_LEGACY_ADDITION, _LEGACY_ADDITION, '<@*> '+_LEGACY_ADDITION+'*'))
+        return set(map(tuple, rows))
+
+    def _visible(self, scope, mid):
+        return (scope, mid) not in self._unverified
 
     def _scope(self,scope):
         key=scope_key(scope)
@@ -170,7 +205,7 @@ class ChatStore:
             or self.db.execute('SELECT 1 FROM memory_tombstones WHERE scope=? AND message_id=?',(scope,mid)).fetchone() is not None
             or self.db.execute('SELECT 1 FROM memory_scope_deletions WHERE scope=? AND deleted_before_ms>=?',(scope,stamp)).fetchone() is not None)
 
-    def _put_message(self,scope,message):
+    def _put_message(self,scope,message,*,original=False):
         mid=message_id(message['message_id'])
         role=message['role'];speaker=message_id(message['speaker_id']);stamp=message['timestamp_ms']
         text=message['text'];name=message.get('display_name','');reply_to=message.get('reply_to')
@@ -187,11 +222,13 @@ class ChatStore:
                 raise ValueError('chat_memory_message_conflict')
             return True
         self.db.execute('INSERT INTO memory_messages VALUES (?,?,?,?,?,?,?,?)',(scope,mid,role,speaker,name,stamp,text,reply_to))
+        if original and (_LEGACY_PREVIEW in text or _LEGACY_ADDITION in text):
+            self.db.execute('INSERT INTO memory_literal_markers VALUES (?,?)',(scope,mid))
         self.db.execute('INSERT INTO memory_fts VALUES (?,?,?,?)',(scope,mid,'message',normalized(text)))
         self._changed()
         return True
 
-    def _context(self,run,scope,messages):
+    def _context(self,run,scope,messages,*,originals=False):
         for message in messages:
             source=json.loads(message['content'])
             if 'image_reference' in source:
@@ -215,7 +252,7 @@ class ChatStore:
             if message.get('role') not in ('user','assistant') or source.get('role')!=message['role']:
                 raise ValueError('chat_memory_role')
             mid=message_id(source['message_id'])
-            if message['role']=='user': accepted=self._put_message(scope,source)
+            if message['role']=='user': accepted=self._put_message(scope,source,original=originals)
             else:
                 # An assistant label in a context cannot grant delivery. Only an
                 # existing success receipt may have created this message.
@@ -284,7 +321,7 @@ class ChatStore:
             inserted=self.db.execute('INSERT OR IGNORE INTO runs VALUES (?,?,?,?,?,?,?,?,?)',(
                 work.delivery,scope,min(source_times),work.request.trigger,getattr(work,'persona_version',PERSONA_VERSION),
                 work.model_snapshot.profile.config_version,encoded(kept),'','running')).rowcount
-            if inserted: self._context(work.delivery,scope,kept)
+            if inserted: self._context(work.delivery,scope,kept,originals=True)
 
     def event(self,run_id,event_id,kind,data):
         with self.db:
@@ -366,7 +403,7 @@ class ChatStore:
             raise ValueError('chat_memory_limit')
         floor=int((self.clock()-RETENTION_SECONDS)*1000) if since_ms is None else since_ms
         if type(floor) is not int: raise ValueError('chat_memory_time')
-        rows=self.db.execute('SELECT * FROM memory_messages WHERE scope=? AND timestamp_ms>? ORDER BY timestamp_ms DESC,rowid DESC LIMIT ?',(key,floor,limit)).fetchall()
+        rows=self.db.execute('SELECT * FROM memory_messages WHERE scope=? AND timestamp_ms>? AND chat_visible(scope,message_id) ORDER BY timestamp_ms DESC,rowid DESC LIMIT ?',(key,floor,limit)).fetchall()
         result=[];size=0
         for row in rows:
             message=self._message(row);count=len(encoded(message).encode())
@@ -379,6 +416,7 @@ class ChatStore:
         if not isinstance(message_ids,(list,tuple)) or not 1<=len(message_ids)<=48: raise ValueError('chat_memory_limit')
         rows=[]
         for mid in dict.fromkeys(message_id(value) for value in message_ids):
+            if not self._visible(key,mid): continue
             row=self.db.execute('SELECT * FROM memory_messages WHERE scope=? AND message_id=?',(key,mid)).fetchone()
             if row: rows.append(self._message(row))
         return {'status':'ok' if rows else 'no_results','messages':rows,'source_kind':'group_dialogue','revision':self.revision}
@@ -391,7 +429,7 @@ class ChatStore:
         # FTS trigram handles arbitrary Japanese/Chinese substrings. One/two
         # character terms use scoped instr, since SQLite trigrams need 3 chars.
         indexed=[term for term in terms if len(term)>=3]
-        scope_conditions=['m.scope=?'];scope_params=[key]
+        scope_conditions=['m.scope=?','chat_visible(m.scope,m.message_id)'];scope_params=[key]
         if recall_from is not None:
             scope_conditions.append('m.message_id!=?');scope_params.append(message_id(recall_from))
         if before_ms is not None: scope_conditions.append('m.timestamp_ms<=?');scope_params.append(before_ms)
@@ -538,6 +576,7 @@ class ChatStore:
         # A detached preview lacks a verified source timestamp, so it cannot
         # establish that the original was newer than a scope-wide deletion.
         key=self._scope(scope)
+        if not self._visible(key,mid): return False
         return self.db.execute(
             'SELECT 1 FROM memory_tombstones WHERE scope=? AND message_id=? '
             'UNION ALL SELECT 1 FROM memory_scope_deletions WHERE scope=? LIMIT 1',
@@ -585,6 +624,7 @@ class ChatStore:
 
     def stage_final(self,delivery,part,scope,text,proof,sources,reply_to,expires):
         self.sweep();key=self._scope(scope);now=self.clock()
+        proof=dict(proof,haneoka_unpublished=CURRENT_POLICY.get().haneoka_unpublished)
         payload=encoded(dict(text=text,proof=proof,sources=sources,reply_to=reply_to))
         if not text or len(payload.encode())>262144 or not now<expires<=now+86400:raise ValueError('chat_final_candidate')
         if any(self._blocked(key,s['message_id'],s['timestamp_ms']) for s in sources):raise ValueError('chat_memory_deleted')
@@ -605,6 +645,7 @@ class ChatStore:
 
     def delivered_just_clarification(self, scope, reply_id):
         """Read host state only from an unexpired success projection."""
+        if not self._visible(self._scope(scope),reply_id): return None
         row = self.db.execute('''SELECT p.proof
             FROM memory_run_sources s JOIN chat_projection_history p
                 ON p.delivery=s.run_id AND p.scope=s.scope AND p.message_id=s.message_id
@@ -624,7 +665,8 @@ class ChatStore:
         payload=json.loads(row['payload']);scope=row['scope']
         if hashlib.sha256(row['payload'].encode()).hexdigest()!=row['digest']:raise ValueError('chat_final_digest')
         with self.db:
-            if row['expires']<=self.clock() or any(self._blocked(scope,s['message_id'],s['timestamp_ms']) for s in payload['sources']):
+            if row['expires']<=self.clock() or any(not self._visible(scope,s['message_id'])
+                    or self._blocked(scope,s['message_id'],s['timestamp_ms']) for s in payload['sources']):
                 self.drop_final(row['delivery'],row['part']);return False
             value=dict(message_id=message,speaker_id='Taki',role='assistant',display_name='Taki',text=payload['text'],
                        timestamp_ms=max(int(acknowledged*1000),max((s['timestamp_ms']+1 for s in payload['sources']),default=0)),
@@ -638,6 +680,8 @@ class ChatStore:
             self.db.execute('INSERT INTO chat_projection_history VALUES(?,?,?,?,?,?,?,?)',
                 (row['delivery'],row['part'],scope,message,row['digest'],encoded(payload['proof']),acknowledged,expires))
             self.db.execute('DELETE FROM chat_final_candidates WHERE delivery=? AND part=?',(row['delivery'],row['part']))
+        if payload['proof'].get('haneoka_unpublished') is not False:
+            self._unverified.add((scope,message))
         return True
 
     def revoke_projection(self,row):

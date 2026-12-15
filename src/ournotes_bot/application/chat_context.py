@@ -62,6 +62,10 @@ class ChatContext:
         self.add(self.scope(request),ChatMessage(request.message_id,request.user_id,question,request.timestamp_ms,
                  reply_to=request.reference['message_id'] if request.reference else None,display_name=request.sender_name))
 
+    def refresh(self,request):
+        self.revisions.pop(self.scope(request),None)
+        self._restore(request)
+
     def delivered(self,request,message_id,text):
         self.add(self.scope(request),ChatMessage(message_id,'Taki',text,int(self.clock()*1000),'assistant',request.message_id))
 

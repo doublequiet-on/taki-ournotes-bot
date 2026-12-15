@@ -1,0 +1,960 @@
+body {
+  background: #14080f;
+}
+
+.ave-stage {
+  display: inline-block;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 25px 12px 19px;
+  vertical-align: top;
+  background-image:
+    url("/ave/auditorium-arch.svg"),
+    radial-gradient(ellipse 73% 46% at 42% 108%, #91113492, transparent 86%),
+    radial-gradient(ellipse at 24% 104%, #8c27496b, transparent 65%),
+    linear-gradient(110deg, #0d091897, #240d1c80 48%, #100a17bd),
+    url("/ave/velvet.jpg");
+  background-position: center top, center, center, center, center;
+  background-size: 100% 52px, cover, cover, cover, cover;
+  background-repeat: no-repeat;
+}
+
+.ave-stage::before,
+.ave-stage::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  top: -4px;
+  background: url("/ave/gathered-velvet.png") top left / 100% 100% no-repeat;
+}
+
+/* Framed clear of the top-left wordmark even when 5 members wrap to 3 lines. */
+.ave-stage::before {
+  left: -6px;
+  width: 122px;
+  aspect-ratio: 238 / 233;
+  filter: brightness(0.76) saturate(1.18) drop-shadow(2px 4px 4px #05040bcc);
+}
+
+.ave-stage::after {
+  right: -6px;
+  width: 118px;
+  aspect-ratio: 238 / 233;
+  transform: scaleX(-1);
+  filter: brightness(0.64) saturate(1.16) drop-shadow(2px 4px 4px #05040bcc);
+}
+
+.ave-apron {
+  position: absolute;
+  inset: auto 0 0;
+  height: 48px;
+  pointer-events: none;
+  background: url("/ave/stage-apron.svg") center bottom / 100% 100% no-repeat;
+  filter: brightness(0.89) saturate(0.86);
+}
+
+.ave-book {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  padding: 8px 6px 8px;
+  background:
+    radial-gradient(ellipse 31% 12% at 18% 100%, #d9666024, transparent 93%),
+    radial-gradient(ellipse 48% 45% at 24% 101%, #8d153e59, transparent 85%),
+    linear-gradient(90deg, #1d050c78, transparent 18%, transparent 65%, #1f060e8a),
+    radial-gradient(ellipse 100% 108% at 38% 107%,
+      #7f1234 0%, #6d102d 20%, #530e24 41%, #3c0c1d 59%,
+      #2a0c17 76%, #1f0a13 89%, #18080e 100%);
+  border: 1px solid #69515e;
+  box-shadow:
+    0 -1px 0 #8d717c,
+    1px 2px 0 #472f3b,
+    2px 4px 0 #2f1e29,
+    3px 7px 6px #140b14b8,
+    5px 12px 18px #050309cc;
+}
+
+.ave-print {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ave-print::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 108px;
+  opacity: 0.12;
+  background: url("/ave/velvet.jpg") 52% 76% / 100% 390%;
+  mask-image: linear-gradient(0deg, #000, transparent 92%);
+}
+
+.ave-print::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.09;
+  mix-blend-mode: soft-light;
+  background: radial-gradient(circle at 50% 50%, #ead6d6 0.38px, transparent 0.65px) 0 0 / 2.4px 2.4px;
+}
+
+.ave-border {
+  position: absolute;
+  inset: 5px;
+  border: 0.75px solid #bd8f8b65;
+  box-shadow: inset 0 0 0 1.2px #270f203d;
+}
+
+.ave-fold {
+  position: absolute;
+  inset-block: 0;
+  left: 466px;
+  width: 52px;
+  margin-left: -26px;
+  opacity: 0.72;
+  background: linear-gradient(90deg, transparent, #0a071033 36%, #100c156e 54%, #0008 56%, #b39aa248 58%, transparent 86%);
+}
+
+/* Balanced 1014px landscape booklet spread (504px : 510px) matching millsage/Ikka visual ratio & ~4.95px@360 legibility */
+main[data-band-id="2"] {
+  --text: #ede4e3;
+  --heading: #f5e9e2;
+  --secondary: #d9c5cd;
+  --gilt: #dfbc82;
+  --ave-serif: "Ave Serif SC", "Noto Sans SC Variable", "Roboto Variable", serif;
+  --ave-incised: "Ave Incised", "Ave Serif SC", "Roboto Variable", "Noto Sans SC Variable", serif;
+  width: 1014px;
+  grid-template-columns: 504px 510px;
+  color: var(--text);
+}
+
+main[data-band-id="2"] .leaf.left {
+  padding: 10px 14px 10px 15px;
+  gap: 11px;
+}
+
+main[data-band-id="2"] .leaf.right {
+  padding: 10px 15px 10px 14px;
+  gap: 7px;
+}
+
+/* Header: bright crisp wordmark flush with hero-mount left rail, clear of velvet drape */
+main[data-band-id="2"] .identity-head {
+  padding: 0 0 6px 0;
+  border-bottom: 1px solid #966e7c66;
+}
+
+main[data-band-id="2"] .band-wordmark {
+  height: 29px;
+  filter: brightness(1.22) contrast(1.06) drop-shadow(0 0 5px #fff1ea44) drop-shadow(0 1px 3px #09040a);
+}
+
+main[data-band-id="2"] .members-line {
+  font-family: var(--ave-serif);
+  font-size: 15.5px;
+  line-height: 1.38;
+  color: #f5ece8;
+}
+
+main[data-band-id="2"] .member-alias {
+  font-family: var(--ave-incised);
+  font-size: 14.5px;
+  letter-spacing: 0.02em;
+  color: #e9c99e;
+}
+
+main[data-band-id="2"] .member-slash,
+main[data-band-id="2"] .member-sep {
+  color: #bea0aa;
+}
+
+main[data-band-id="2"] .hero-mount {
+  padding: 3px;
+  background: linear-gradient(120deg, #735867, #281723 14%, #1c1420 80%, #593848);
+  border: 1px solid #a8835e78;
+  box-shadow: inset 0 0.7px #c2a39c88, 0 3px 9px #0a040cb0;
+}
+
+main[data-band-id="2"] .title-block {
+  padding-bottom: 7px;
+  border-bottom: 1px solid #966e7c66;
+}
+
+main[data-band-id="2"] .title-block h1 {
+  font-family: var(--ave-serif);
+  font-weight: 760;
+  font-size: 32px;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  color: #f9ebdc;
+  text-shadow: 0 0.6px #6d4333, 0 1.6px 2px #130a11b0;
+}
+
+main[data-band-id="2"] .jp-title {
+  font-family: "Ave Mincho", "Ave Serif SC", "Noto Sans JP Variable", serif;
+  font-size: 14.5px;
+  letter-spacing: 0.048em;
+  color: #d9c1ca;
+}
+
+main[data-band-id="2"] .meta-row {
+  color: var(--secondary);
+  font-size: 14.5px;
+}
+
+main[data-band-id="2"] .card-id {
+  font-family: var(--sans);
+  font-weight: 540;
+  letter-spacing: 0.015em;
+  color: var(--secondary);
+}
+
+main[data-band-id="2"] .category-badge {
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-size: inherit;
+  font-weight: 540;
+}
+
+main[data-band-id="2"] .category-badge.is-perm {
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+}
+
+main[data-band-id="2"] .left-tables {
+  padding: 14px 15px 15px;
+  border: 1px solid #a47e5b80;
+  background:
+    radial-gradient(ellipse 90% 110% at 8% 115%, #781f3d44, transparent 68%),
+    linear-gradient(155deg, #2d0d1ac8, #1e0a13d8 55%, #2a0d1ac0);
+  box-shadow:
+    inset 0 0 0 1px #52293866,
+    inset 0 1px 0 #e6c69538,
+    0 2px 6px #0a040c88;
+  gap: 14px;
+}
+
+main[data-band-id="2"] .left-tables h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--ave-serif);
+  font-size: 16.5px;
+  font-weight: 640;
+  letter-spacing: 0.04em;
+  color: #f3d9cf;
+  margin-bottom: 5px;
+}
+
+main[data-band-id="2"] .left-tables h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, #c39b6b8c, #a6856422);
+}
+
+main[data-band-id="2"] .stats-table thead th,
+main[data-band-id="2"] .growth-table thead th {
+  font-size: 14.5px;
+  font-weight: 580;
+  color: #dac5ce;
+  border-bottom: 1px solid #9c798866;
+  padding: 2px 4px 4px;
+}
+
+main[data-band-id="2"] .stats-table thead th:nth-child(2) {
+  color: #eca0ac;
+  border-bottom-color: #c95d7080;
+}
+
+main[data-band-id="2"] .stats-table thead th:nth-child(3) {
+  color: #9ecce8;
+  border-bottom-color: #5b9bc480;
+}
+
+main[data-band-id="2"] .stats-table thead th:nth-child(4) {
+  color: #edd095;
+  border-bottom-color: #cfa85d80;
+}
+
+main[data-band-id="2"] .stats-table tbody th,
+main[data-band-id="2"] .stats-table tbody td {
+  font-size: 16px;
+  padding: 8px 4px;
+  color: #e4d8dc;
+  border-bottom: 1px solid #8a697733;
+}
+
+main[data-band-id="2"] .stats-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+main[data-band-id="2"] .stats-table .is-max-row {
+  background: #7c1c3b4a;
+}
+
+main[data-band-id="2"] .stats-table .is-max-row th {
+  color: #fae4c6;
+  font-weight: 680;
+}
+
+main[data-band-id="2"] .stats-table .is-max-row td {
+  font-weight: 720;
+  color: #fff3e4;
+}
+
+main[data-band-id="2"] .growth-table tbody th {
+  font-size: 14.5px;
+  font-weight: 540;
+  color: #e1d2d8;
+}
+
+main[data-band-id="2"] .growth-table tbody td {
+  font-size: 15px;
+  color: #f0e6e9;
+  padding: 7.5px 4px;
+}
+
+/* Gilt-bordered champagne-crimson Rank 5 peak column matching right-page Lv.5 highlights */
+main[data-band-id="2"] .growth-table :is(th, td).is-max {
+  background: linear-gradient(180deg, #b9884e34, #7c1f3c5a);
+  box-shadow: inset 0.75px 0 0 #d9b17477, inset -0.75px 0 0 #d9b17477;
+  color: #fff2d6;
+  font-weight: 720;
+}
+
+main[data-band-id="2"] .growth-table thead th.is-max {
+  box-shadow: inset 0.75px 0.75px 0 #d9b17477, inset -0.75px 0 0 #d9b17477;
+}
+
+main[data-band-id="2"] .growth-table tbody tr:last-child td.is-max {
+  box-shadow: inset 0.75px 0 0 #d9b17477, inset -0.75px -0.75px 0 #d9b17477;
+}
+
+main[data-band-id="2"] .growth-table tbody tr + tr :is(th, td) {
+  border-top: 1px solid #8a697733;
+}
+
+/* Quiet antique-gold colophon ornament centered gracefully inside the lower-left crimson footlight pool */
+main[data-band-id="2"] .left-tail-fleuron {
+  margin-block: auto;
+  padding: 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  opacity: 0.72;
+}
+
+main[data-band-id="2"] .left-tail-fleuron::before,
+main[data-band-id="2"] .left-tail-fleuron::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #c69f6e88, transparent);
+}
+
+main[data-band-id="2"] .left-tail-fleuron i {
+  display: block;
+  width: 68px;
+  height: 17px;
+  background: url("/ave/fleuron.svg") center / contain no-repeat;
+  filter: brightness(1.45) sepia(0.35);
+}
+
+/* Right page: Section heading */
+main[data-band-id="2"] .section-head {
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+main[data-band-id="2"] .section-head h2 {
+  font-family: var(--ave-serif);
+  font-size: 19px;
+  font-weight: 660;
+  letter-spacing: 0.04em;
+  color: #f3d9cf;
+}
+
+main[data-band-id="2"] .section-head::after {
+  content: "";
+  order: 1;
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, #d7b278cc, #c39b6b77 70%, #c39b6b33 100%);
+}
+
+main[data-band-id="2"] .range-tag {
+  order: 2;
+  font-family: var(--ave-incised);
+  font-size: 14.5px;
+  letter-spacing: 0.03em;
+  color: #e6d0b8;
+}
+
+main[data-band-id="2"] .skills-list {
+  gap: 7px;
+}
+
+main[data-band-id="2"] .skill-card {
+  position: relative;
+  padding: 7px 10px 7px;
+  border: 1px solid;
+  border-color: #dfbc82 #996c47 #80583e #c49a69;
+  background:
+    radial-gradient(ellipse 97% 136% at 0 120%, #781f3d48, transparent 66%),
+    linear-gradient(107deg, #341724, #2c101d 12%, #27111d 66%, #371524);
+  box-shadow:
+    inset 0 0 0 0.8px #422b27,
+    inset 0 0 0 1.8px #b89564,
+    inset 0 0 0 2.6px #6b4b34,
+    inset 1.2px 2.2px 5px 2px #10081080,
+    0 0.65px #d3a671,
+    0 2px 4px #1408109c;
+}
+
+main[data-band-id="2"] .skill-card::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  background: url("/ave/skill-gilt.svg") center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+main[data-band-id="2"] .skill-role {
+  background: #1c0b1496;
+  border: 0.8px solid #cfa87388;
+  color: #eed6b4;
+  border-radius: 2px;
+  font-size: 14.5px;
+  font-weight: 580;
+  letter-spacing: 0.03em;
+}
+
+main[data-band-id="2"] .skill-title-wrap h3 {
+  font-family: var(--ave-serif);
+  color: #fbf0e8;
+}
+
+main[data-band-id="2"] .skill-suffix {
+  color: #e1c6d0;
+}
+
+main[data-band-id="2"] .skill-copy {
+  margin-top: 4px;
+  gap: 3.5px;
+  color: #f2eae6;
+}
+
+main[data-band-id="2"] .skill-copy b {
+  color: #f4d6a4;
+}
+
+/* Compact inline band-member condition with refined antique-gold hairline */
+main[data-band-id="2"] .member-cond {
+  padding: 3.5px 8px;
+  border-left: 1.8px solid #cfa873cc;
+  background: #19071072;
+  color: #f6e8e4;
+}
+
+main[data-band-id="2"] .member-cond .copy-line {
+  display: inline;
+}
+
+main[data-band-id="2"] .member-cond .copy-line + .copy-line {
+  margin-left: 7px;
+}
+
+main[data-band-id="2"] .cond-tag {
+  color: #f3ce94;
+}
+
+main[data-band-id="2"] .tier-table {
+  margin-top: 6px;
+  background: linear-gradient(90deg, #180d1666, #22111b6e 72%, #36182666);
+  border-block: 1px solid #b6936a55;
+  box-shadow: inset 0 1px 1.6px #14091260;
+}
+
+main[data-band-id="2"] .tier-table thead th {
+  font-size: 14.5px;
+  color: #dac4cd;
+  border-bottom: 1px solid #a8876644;
+  padding: 2.5px 3px;
+}
+
+main[data-band-id="2"] .tier-table thead th.is-max {
+  color: #fff2d6;
+  font-weight: 700;
+  background: linear-gradient(180deg, #b9884e38, #7c1f3c5c);
+  box-shadow: inset 0.75px 0.75px 0 #d9b17488, inset -0.75px 0 0 #d9b17488;
+}
+
+main[data-band-id="2"] .tier-table tbody th {
+  font-size: 14.5px;
+  color: #e6d6dc;
+  padding-left: 6px;
+}
+
+main[data-band-id="2"] .tier-table tbody td {
+  color: #f2eaec;
+  border-left: 1px solid #a8876628;
+}
+
+main[data-band-id="2"] .tier-table tbody tr + tr :is(th, td) {
+  border-top: 1px solid #a887662b;
+}
+
+main[data-band-id="2"] .tier-table tbody td.is-max {
+  background: linear-gradient(180deg, #b9884e42, #7c1f3c5c);
+  box-shadow: inset 0 0 0 0.75px #d9b17488;
+  color: #fff2d6;
+}
+
+main[data-band-id="2"] .relations-list {
+  gap: 8px;
+}
+
+main[data-band-id="2"] .events-group > .rel-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+main[data-band-id="2"] .event-entry {
+  --poster-type: #f1e9eb;
+  --poster-secondary: #d4c5cf;
+  --poster-rule: #795f6c;
+  position: relative;
+  border: 7px solid #704634;
+  border-image: url("/ave/event-walnut-frame.svg") 18 round;
+  background:
+    radial-gradient(ellipse 80% 45% at 10% 108%, #51162885, transparent 88%),
+    linear-gradient(111deg, #27151f, #1a131d 62%, #201720);
+  color: var(--poster-type);
+  box-shadow: 0 1px 1px #271822, 2px 4px 6px #12081177;
+}
+
+main[data-band-id="2"] .playbill-head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 5px 9px 6px;
+  background:
+    radial-gradient(ellipse 88% 130% at 78% 121%, #a21439 0%, #74112e 31%, #4c112680 67%, transparent 92%),
+    linear-gradient(112deg, #160f1b, #34101f 54%, #260e1b);
+  border-bottom: 1.5px solid #9c7d68;
+}
+
+main[data-band-id="2"] .playbill-head::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 54px;
+  aspect-ratio: 477 / 517;
+  top: -12px;
+  right: -2px;
+  opacity: 0.44;
+  background: url("/ave/alea-emblem.svg") center / contain no-repeat;
+  filter: grayscale(0.55) brightness(1.22);
+  pointer-events: none;
+}
+
+main[data-band-id="2"] .playbill-masthead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 60px;
+  margin-bottom: 4px;
+  color: #dfc7cd;
+  font-family: var(--ave-serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+main[data-band-id="2"] .playbill-masthead::after {
+  content: "";
+  order: 1;
+  flex: 1;
+  height: 3px;
+  border-block: 0.6px solid #ac8d738c;
+}
+
+main[data-band-id="2"] .playbill-masthead .rel-id {
+  order: 2;
+  font-family: var(--ave-incised);
+  letter-spacing: 0.05em;
+  font-size: 14.5px;
+  color: #f5dcb9;
+}
+
+main[data-band-id="2"] .playbill-hero {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  column-gap: 11px;
+  align-items: center;
+}
+
+main[data-band-id="2"] .playbill-hero[data-has-banner="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+main[data-band-id="2"] .playbill-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+main[data-band-id="2"] .playbill-head h3 {
+  margin-right: 46px;
+  font-family: var(--ave-serif);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.16;
+  color: #faf0f1;
+}
+
+main[data-band-id="2"] .playbill-head h3.has-poster-tag {
+  margin-right: 46px;
+}
+
+main[data-band-id="2"] .playbill-head h3.has-poster-tag .poster-lead {
+  display: inline;
+  margin-right: 5px;
+  font-family: var(--ave-incised);
+  font-style: italic;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: #ebd6dc;
+}
+
+main[data-band-id="2"] .playbill-head .poster-tag {
+  display: inline;
+  font-family: var(--ave-serif);
+  font-style: normal;
+  font-weight: 700;
+  font-size: 18.5px;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+main[data-band-id="2"] .playbill-head .event-dates {
+  display: block;
+  font-size: 14.5px;
+  color: #e2ced4;
+}
+
+main[data-band-id="2"] .playbill-body {
+  padding: 4px 9px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+main[data-band-id="2"] .event-banner-wrap {
+  width: 144px;
+}
+
+main[data-band-id="2"] .event-banner {
+  box-shadow: 0 0 0 1px #c39b6b88, 0 2px 5px #09040c99;
+}
+
+main[data-band-id="2"] .event-targets {
+  color: var(--poster-secondary);
+  font-size: 14.5px;
+}
+
+main[data-band-id="2"] .event-scope {
+  color: #e2d4da;
+  font-family: var(--ave-serif);
+  font-size: 14.5px;
+  padding-top: 1px;
+  border-top: 0;
+}
+
+main[data-band-id="2"] .bonus-table {
+  border-bottom: 2px double var(--poster-rule);
+}
+
+main[data-band-id="2"] .bonus-table thead th {
+  font-size: 14.5px;
+  color: #d6c5ce;
+  border-bottom: 1px solid #795f6c77;
+  padding: 2px 3px 3px;
+}
+
+main[data-band-id="2"] .bonus-table tbody tr.bonus-total {
+  background: #7d1b3a66;
+  color: #fcf0f2;
+}
+
+main[data-band-id="2"] .bonus-table tbody tr.bonus-total td {
+  font-weight: 660;
+}
+
+main[data-band-id="2"] .bonus-table tbody tr.bonus-total td.is-max {
+  color: #fde5b6;
+  font-weight: 740;
+}
+
+main[data-band-id="2"] .bonus-table tbody tr.bonus-sub {
+  color: #ded1d8;
+}
+
+main[data-band-id="2"] .bonus-table tbody tr.bonus-sub th {
+  position: relative;
+  padding-left: 11px;
+}
+
+main[data-band-id="2"] .bonus-table tbody tr.bonus-sub th::before {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 7px;
+  top: 5px;
+  left: 3px;
+  border: solid #9b7887;
+  border-width: 0 0 0.9px 0.9px;
+}
+
+main[data-band-id="2"] .bonus-table tbody td {
+  font-size: 14.5px;
+  padding: 3.5px 3px;
+  border-left: 0.65px solid #b19aaa36;
+}
+
+main[data-band-id="2"] .bonus-table tbody th {
+  font-size: 14.5px;
+  padding-left: 4px;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 7px;
+  align-items: stretch;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) > .rel-heading {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+main[data-band-id="2"] .gachas-group .rel-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-family: var(--ave-serif);
+  font-size: 17px;
+  letter-spacing: 0.05em;
+  color: #f3d9cf;
+}
+
+main[data-band-id="2"] .gachas-group .rel-heading::after {
+  content: "";
+  flex: 1;
+  height: 5px;
+  background: linear-gradient(90deg, #90748288, #bfa7b0);
+  clip-path: polygon(0 43%, calc(100% - 6px) 43%, calc(100% - 3px) 0, 100% 50%, calc(100% - 3px) 100%, calc(100% - 6px) 57%, 0 57%);
+}
+
+main[data-band-id="2"] .gacha-entry {
+  --stub: 44px;
+  --paper-fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='78' height='78'%3E%3Cfilter id='f' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72 .64' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='2.5 0 0 0 -.75 2.5 0 0 0 -.75 2.5 0 0 0 -.75 0 0 0 0 .13'/%3E%3C/filter%3E%3Cpath fill='%23808080' filter='url(%23f)' d='M0 0h78v78H0z'/%3E%3C/svg%3E");
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--stub) minmax(0, 1fr);
+  column-gap: 0;
+  padding: 0;
+  border-block: 1px solid;
+  border-color: #e1c48e #a28456 #80623f;
+  background:
+    var(--paper-fibre) 0 0 / 48px 48px,
+    linear-gradient(110deg, #ad8d60, #c7ac7e 26%, #d5be97 54%, #c2a77b 80%, #b4986c);
+  background-blend-mode: soft-light, normal;
+  box-shadow: inset 0 1px 1px #ffebbd77, inset 0 -1px 1px #6a482e44, 0 2px 5px #0b040c80;
+  mask-image:
+    radial-gradient(circle at var(--stub) 0, transparent 3.4px, #000 3.9px),
+    radial-gradient(circle at var(--stub) 100%, transparent 3.4px, #000 3.9px);
+  mask-composite: intersect;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry {
+  --stub: 37px;
+}
+
+main[data-band-id="2"] .gacha-entry::before {
+  content: "";
+  position: absolute;
+  inset: 3px 6px 3px calc(var(--stub) + 150px);
+  z-index: 0;
+  opacity: 0.14;
+  background: url("/ave/ticket-engraving.svg") right center / contain no-repeat;
+  pointer-events: none;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry::before {
+  display: none;
+}
+
+main[data-band-id="2"] .gacha-entry::after {
+  content: "";
+  position: absolute;
+  inset: 2px 2px 2px calc(var(--stub) + 2px);
+  z-index: 2;
+  border: 0.7px solid;
+  border-color: #8e6b40 #f3dab0 #ebce99 #8d6d46;
+  pointer-events: none;
+}
+
+main[data-band-id="2"] .gacha-entry + .gacha-entry {
+  margin-top: 6px;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry + .gacha-entry {
+  margin-top: 0;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]):not([data-gacha-count="2"]) .gacha-entry:last-child:nth-of-type(odd) {
+  grid-column: 1 / -1;
+  --stub: 44px;
+}
+
+main[data-band-id="2"] .ticket-stub {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 5px 3px;
+  background:
+    var(--paper-fibre) 0 0 / 43px 43px,
+    repeating-linear-gradient(#694d33 0 2px, transparent 2px 4.5px) right 0.8px top 5px / 0.9px calc(100% - 10px) no-repeat,
+    repeating-linear-gradient(#f9e0a9 0 2px, transparent 2px 4.5px) right top 5.4px / 0.9px calc(100% - 10px) no-repeat,
+    linear-gradient(90deg, transparent 2px, #835f398c 2.2px 2.8px, #f8deb1b0 3px 3.6px, transparent 4px),
+    linear-gradient(122deg, #997549 0%, #d6b77e 22%, #b89258 40%, #bd9559 48%, #e6cc98 59%, #cfac72 70%, #a57f4b 89%, #c3a374);
+  background-blend-mode: soft-light, normal, normal, normal, normal;
+  color: #3d241c;
+  text-shadow: 0 0.5px #fff0c899;
+}
+
+main[data-band-id="2"] .ticket-stub::before,
+main[data-band-id="2"] .ticket-stub::after {
+  content: "";
+  position: absolute;
+  inset-inline: 4px 5px;
+  height: 6.5px;
+  background: url("/ave/ticket-engraving.svg") center / contain no-repeat;
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+main[data-band-id="2"] .ticket-stub::before {
+  top: 7px;
+}
+
+main[data-band-id="2"] .ticket-stub::after {
+  bottom: 7px;
+  transform: rotate(180deg);
+}
+
+main[data-band-id="2"] .stub-prefix {
+  font-family: var(--ave-incised);
+  font-size: 14.5px;
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+main[data-band-id="2"] .ticket-stub b {
+  font-family: var(--ave-incised);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #2c1711;
+}
+
+/* Horizontal single-row ticket body (used for 1-gacha or odd trailing ticket) */
+main[data-band-id="2"] .ticket-body {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  padding: 5px 9px 5px 8px;
+}
+
+main[data-band-id="2"] .ticket-body[data-has-banner="false"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+main[data-band-id="2"] .gacha-banner-wrap {
+  width: 144px;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry:not(:last-child:nth-of-type(odd)) .ticket-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 4px 5.5px 4.5px 5.5px;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry:not(:last-child:nth-of-type(odd)) .gacha-banner-wrap {
+  width: 100%;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry:not(:last-child:nth-of-type(odd)) .gacha-caption {
+  display: block;
+  line-height: 1.32;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry:not(:last-child:nth-of-type(odd)) .gacha-caption h3 {
+  display: inline;
+  font-size: 14.5px;
+  line-height: 1.32;
+  margin-right: 5px;
+}
+
+main[data-band-id="2"] .gachas-group:not([data-gacha-count="1"]) .gacha-entry:not(:last-child:nth-of-type(odd)) .gacha-role {
+  display: inline-block;
+  white-space: nowrap;
+  padding: 0;
+  line-height: inherit;
+}
+
+main[data-band-id="2"] .gacha-banner {
+  box-shadow: 0 -0.6px 0.4px #785b3c, 0 0.8px 0.5px #f5dfb7, 0 1px 3px #2b171855;
+}
+
+main[data-band-id="2"] .gacha-caption h3 {
+  font-family: var(--ave-serif);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #28131a;
+}
+
+main[data-band-id="2"] .gacha-role {
+  background: transparent;
+  color: #6b2234;
+  border: 0;
+  font-size: 14.5px;
+  font-weight: 660;
+}

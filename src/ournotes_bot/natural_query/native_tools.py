@@ -12,6 +12,7 @@ from ..domain.knowledge import KnowledgeScope
 from ..sources.json_validation import decode_json
 from ..structured_query import QuerySpec, QueryResult, answer_for, resolve_query
 from ..commands import resolve_command, handle_command
+from ..query.card_catalog import LIVE, MEMBER_LIVE
 from ..query.song_metrics import parse_meta_question, execute_many
 from ..query.field_query import parse_field_question
 from ..query.song_conditions import extract_song_conditions
@@ -41,7 +42,7 @@ PARAMETERS={
     'colors':array({'type':'integer','enum':[1,2,3,4,5]}),
     'mission_mode':enum(('', 'contains','all','pure','mixed','exact')),
     'missions':array(enum(('JUST','COMBO','LUCK'))),
-    'live_categories':array(enum(('score','life','judgement','duration'))),
+    'live_categories':array(enum(LIVE)),
     'gekisou_categories':array(enum(('JUST','COMBO','LUCK'))),
     **{key:array(string()) for key in ('tags','characters','bands')},
 }
@@ -52,7 +53,7 @@ META_SCHEMA=obj({
     'band_ids':array({'type':'integer','minimum':1},5),
     'filters':array(obj({'field':enum(METRIC_FIELDS),'op':enum(('eq','in','gte','lte')),
                         'value':{'anyOf':[{'type':'number'},{'type':'string'},array({'type':['integer','string']},100)]}},('field','op','value')),8),
-    'order_by':array(obj({'field':enum(METRIC_FIELDS),'direction':enum(('asc','desc'))},('field','direction')),3),
+    'order_by':array(obj({'field':enum((*METRIC_FIELDS, 'max_level')),'direction':enum(('asc','desc'))},('field','direction')),3),
     'limit':{'type':'integer','minimum':1,'maximum':50},
 })
 
@@ -72,8 +73,11 @@ class Tool:
 TOOLS={}
 for capability in CAPABILITIES.values():
     name=capability.id.replace('.','_')
+    parameters={k:PARAMETERS[k] for k in capability.allowed_parameters}
+    if capability.intent=='card':
+        parameters['live_categories']=array(enum(MEMBER_LIVE))
     TOOLS[name]=Tool(name,capability.description+'；条件须保留原句，缺省 page=1。',
-                     obj({k:PARAMETERS[k] for k in capability.allowed_parameters}),capability.id)
+                     obj(parameters),capability.id)
 TOOLS.update({
     'site_search':Tool('site_search',
         '查 Haneoka 目录与公告。固定目录仅日服，公告支持日服和国际服英文。query取原问关键词，无词填空串。'
@@ -94,7 +98,7 @@ TOOLS.update({
     'visible_result':Tool('visible_result','解释或简化已成功发送的上一回答（说简单点、没懂）；只使用其仍有效的原始证据。新问题、纠错或切换区服应重新检索。',obj({}),'visible'),
     'conversation_reply':Tool('conversation_reply','简短致谢/告别，或确实缺少对象的指代请求才澄清。问偏好不是缺少查询对象。不能作为不会回答时的通用出口；不回答游戏事实。仅选择固定回复类型。',
         obj({'intent':enum(('thanks','goodbye','clarify'))},('intent',)),'conversation'),
-    'song_metrics':Tool('song_metrics','歌曲级末判定时长、等级、Note、NPS、BPM 的全库筛选和排序；默认日服。时长无需难度，未指定可省略 difficulty 或填 null；等级、Note、NPS、BPM 需要明确难度。保留原句条件，不补猜。覆盖不全时只报告已知范围。',
+    'song_metrics':Tool('song_metrics','歌曲级末判定时长、等级、Note、NPS、BPM 的全库筛选和排序；默认日服。时长和每首歌最高谱面等级（max_level）可省略 difficulty 或填 null；指定难度的等级（level）、Note、NPS、BPM 需要明确难度。保留原句条件，不补猜。覆盖不全时只报告已知范围。',
                        obj({'queries':{**array(META_SCHEMA,4),'minItems':1}},('queries',)),'meta',('jp','intl')),
     'field_query':Tool('field_query','查询原句明确要求的单个歌曲、卡或角色字段；字段由程序解析。',obj({}),'field'),
     'event_cutoff':Tool('event_cutoff','查询原句中的活动挑战歌曲榜线观测及历史；不预测、不宣称终榜。',obj({}),'cutoff',('jp','tw','kr','en')),
@@ -139,9 +143,10 @@ def validate_call(call,registry=None):
     return tool,args
 
 
-_JP_SERVER = r'(?:日服|\bjp\b)'
-_INTL_SERVER = r'(?:国际服|國際服|台服|臺服|\bintl\b)'
-_OTHER_SERVER = r'(?:港服|韩服|美服|欧服|\b(?:tw|hk|kr|en)\b)'
+_SCOPE_DATE = re.compile(r'(?<!\d)\d{4}\s*(?:[-/]\s*\d+\s*[-/]\s*\d+|年\s*\d+\s*月\s*\d+\s*[日号號])')
+_JP_SERVER = r'(?:日服|(?a:\bjp\b))'
+_INTL_SERVER = r'(?:国际服|國際服|台服|臺服|(?a:\bintl\b))'
+_OTHER_SERVER = r'(?:港服|韩服|美服|欧服|(?a:\b(?:tw|hk|kr|en)\b))'
 _SERVER_TERM = rf'(?:{_JP_SERVER}|{_INTL_SERVER}|{_OTHER_SERVER})'
 _ASK_TARGET = r'(?:(?:我|本人)?(?:(?:问|指|说)的是|(?:想|要)问)|(?:我|本人)问)'
 _QUERY_TARGET = re.compile(rf'{_ASK_TARGET}\s*(?P<region>{_SERVER_TERM})', re.I)
@@ -168,11 +173,16 @@ def _supported_server(text):
     return 'common' if jp and intl else 'intl' if intl else 'jp' if jp else None
 
 
+def _separate_dates(question):
+    return _SCOPE_DATE.sub(r' \g<0> ', question)
+
+
 def requested_server(question):
-    question = _DENIED_PAIR.sub(_affirmed_scope, question)
+    question = _DENIED_PAIR.sub(_affirmed_scope, _separate_dates(question))
     require(not re.search(_OTHER_SERVER,question,re.I),'knowledge_server_unsupported')
     # An explicitly forbidden substitute is not a requested second region.
-    region_question=re.sub(r'(?:不能|不要|不可|别)用(?:日服|国际服|國際服|台服|臺服)(?:资料|公告)?(?:代替|替代)', '', question)
+    region_question=re.sub(rf'(?:不能|不要|不可|别)用\s*(?:{_JP_SERVER}|{_INTL_SERVER})\s*'
+                           r'(?:资料|公告)?(?:代替|替代)', '', question, flags=re.I)
     return _supported_server(region_question)
 
 
@@ -221,13 +231,17 @@ def knowledge_server_correction(question):
 def chat_background_only(question, scoped):
     """A personal background must not override any remaining server condition."""
     return (scoped != question and not re.search(
-        _SERVER_TERM,scoped,re.I))
+        _SERVER_TERM,_separate_dates(scoped),re.I))
 
 
 def scope_mentions(question):
-    normalized=re.sub(r'(\d{4})年(\d{1,2})月(\d{1,2})日',
-                      lambda m:f'{int(m[1]):04d}-{int(m[2]):02d}-{int(m[3]):02d}',question)
-    dates=re.findall(r'\d{4}-\d{2}-\d{2}',normalized)
+    dates=[]
+    for token in _SCOPE_DATE.findall(question):
+        year,month,day=re.findall(r'\d+',token)
+        if ('-' in token and '/' in token) or len(month)>2 or len(day)>2:
+            dates.append(token)
+        else:
+            dates.append(f'{int(year):04d}-{int(month):02d}-{int(day):02d}')
     versions=[next(value for value in match if value) for match in re.findall(
         r'(?:版本\s*|\bv)(\d+\.\d+(?:\.\d+)?)(?![\d.])|'
         r'(\d+\.\d+(?:\.\d+)?)(?=\s*(?:版|版本))|'
@@ -358,7 +372,7 @@ def execute(tool,args,question,repository,*,entity_evidence:tuple[EntityEvidence
         require(not query or query in question,'query_entity_mismatch')
     require(kind not in ('help','status') or not query,'tool_arguments_invalid')
     command=heads[kind]+' '+query
-    result=resolve_command(command,repository)
+    result=resolve_command(command,repository,calendar_lookup=bool(current_event))
     text=handle_command(command,repository,resolved=result)
     require(bool(text),'invalid_argument')
     return ToolOutput((text,),(result,))

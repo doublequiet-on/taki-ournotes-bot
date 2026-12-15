@@ -83,12 +83,14 @@ class HaneokaCutoffTests(unittest.TestCase):
                                         clock=lambda: self.fixture.now)
         normalized = totals.capture(event, self.source.deadline())
         self.assertEqual(normalized.scores, (9007199254740993, None, 0, None))
+        self.assertEqual(normalized.display_ranks, (1, None, 1, 4))
         self.assertEqual(normalized.player_id(1), '123')
         self.assertEqual(normalized.fetched_ms, stamp - 1000)
         self.assertEqual(normalized.source_read_ms, stamp)
         self.assertEqual(totals.sample(event, self.source.deadline()), 'valid')
         self.assertEqual(totals.sample(event, self.source.deadline()), 'duplicate')
         self.assertEqual(store.latest(event).snapshot_id, 'official-1')
+        self.assertEqual(store.latest(event).display_ranks, ())
         self.assertEqual(store.read(event, (1,)).points[0].scores, (9007199254740993,))
         for field, value in (('region', 'tw'), ('eventId', '2'), ('provider', 'moenotes'),
                              ('challengeId', '11'), ('observedAtMs', None)):

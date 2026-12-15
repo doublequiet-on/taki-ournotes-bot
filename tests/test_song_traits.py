@@ -286,8 +286,11 @@ class SongTraitsTests(unittest.TestCase):
             self.assertIsNone(suggestion.context)
             exact = prepare_reply('/查曲 迷星叫', self.repo, parser)
             self.assertEqual(exact.business_status, 'success')
-            self.assertTrue(exact.image)
-            self.assertIn('迷星叫 · ID 100001', exact.text)
+            # Exact title resolution succeeds even when this offline fixture
+            # deliberately withholds the score and jacket.
+            self.assertEqual(resolve_command('/查曲 迷星叫', self.repo).songs, (base,))
+            self.assertIsNone(exact.image)
+            self.assertEqual(exact.text, '暂无资料')
             for term in ('迷星', '迷 叫', 'まよいうた'):
                 self.assertEqual(prepare_reply('/查曲 ' + term, self.repo, parser).business_status, 'success')
             for term in ('咬', '星咬', '星迷叫', '迷星A'):
@@ -481,7 +484,10 @@ class SongTraitsTests(unittest.TestCase):
         self.assertFalse(resolve_command('/查曲 蓝色 lv27.4', self.repo).songs)
         self.assertFalse(resolve_command('/查曲 蓝色 lv27.0', self.repo).songs)
         self.assertIn('lv=27.0', parse_filter('蓝色 lv27.0').query)
-        self.assertIn('27.5', handle_command('/查谱面 1 EX', self.repo))
+        self.assertIn('EXPERT Lv.27 · 200', handle_command('/查谱面 1 EX', self.repo))
+        self.assertIn('  27\n', handle_command('/查曲 迷星叫', self.repo))
+        natural = resolve_command('/查谱面 1 EX', self.repo, direct_song_keywords=False)
+        self.assertIn('EXPERT Lv.27.5 · 200', handle_command('/查谱面 1 EX', self.repo, resolved=natural))
         self.assertIn('激奏', handle_command('/帮助', self.repo))
         self.assertIn('Taki', handle_command('/介绍', self.repo))
         self.assertIn('歌曲颜色', handle_command('/数据状态', self.repo))

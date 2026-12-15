@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 474 144" preserveAspectRatio="none">
+  <title>millsage 474px 彩窗两侧铅条与金线边饰（与尖拱眉饰同轴无阶差）</title>
+  <defs>
+    <linearGradient id="strip" x2="0" y2="1">
+      <stop stop-color="#e1eef4"/>
+      <stop offset=".32" stop-color="#eee4f2"/>
+      <stop offset=".58" stop-color="#fff3e7"/>
+      <stop offset=".82" stop-color="#e4ebf3"/>
+      <stop offset="1" stop-color="#e1eef4"/>
+    </linearGradient>
+    <g id="jamb">
+      <!-- Outer soft bevel (x=1.5), iridescent stained-glass strip (x=2.5..6.8), lead came (x=7.6), warm brass fillet (x=10.6) -->
+      <path d="M1.5 0V144" stroke="#f4eff3" stroke-width="2.4"/>
+      <path d="M2.5 0H6.8V144H2.5Z" fill="url(#strip)"/>
+      <path d="M7.6 0V144" stroke="#95929d" stroke-width="1.2"/>
+      <path d="M10.6 0V144" stroke="#d8c6a6" stroke-width=".95"/>
+      <path d="M2.5 55L6.8 51M2.5 114L6.8 118" stroke="#aca3b1" stroke-width=".7"/>
+    </g>
+  </defs>
+  <use href="#jamb"/>
+  <use href="#jamb" transform="translate(474 144) rotate(180)"/>
+</svg>

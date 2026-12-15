@@ -11,6 +11,7 @@ import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 from PIL import Image
@@ -106,8 +107,10 @@ def store_artwork(path, raw, previous):
     atomic_write(path, raw)
 
 
-def prepare(saved,cache_dir,now,*,download=download_asset,workers=6,extra_urls=()):
+def prepare(saved,cache_dir,now,*,download=None,workers=6,extra_urls=()):
     cache=Path(cache_dir);cache.mkdir(parents=True,exist_ok=True)
+    if download is None:
+        download = partial(download_asset, cache_dir=cache)
     manifest=cache/'prepared-artwork-v1.json'
     prior={}
     if manifest.is_file():

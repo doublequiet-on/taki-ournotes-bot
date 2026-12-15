@@ -15,8 +15,10 @@ from .catalog_text import (UNKNOWN, LANGUAGES, description, effect_context, lang
                            mechanics, original, references, translated)
 from .chart_paths import chart_asset_url
 from .live_score import LIVE_TYPES, member_live_projection
+from .card_readings import tile_reading
 from .member_list_skill import member_leader_projection, member_list_skill_copy
 from .song_traits import SongTraits, MISSIONS, COLORS
+from .song_release import availability
 from .support_list_skill import support_list_skill_copy
 
 
@@ -49,7 +51,7 @@ def field(row, other, name, matched=True):
     return translated(row.get(name, []), (other or {}).get(name), matched=matched)
 
 
-def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
+def _prepare_skill(jp, other, jp_refs, other_refs):
     matched = False
     try:
         matched = (isinstance(other, dict) and jp.get("id") == other.get("id")
@@ -66,6 +68,11 @@ def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
             peer = other_refs["targets"].get(key, {})
             refs["targets"][key] = {**row, "name": translated(row.get("name", []), peer.get("name"),
                                                               matched=row.get("raw") == peer.get("raw"))}
+    return names, templates, refs
+
+
+def _render_skill(kind, jp, prepared, level):
+    names, templates, refs = prepared
     descriptions, complete, chinese_language = {}, True, "ja/en"
     for locale, index in LANGUAGES.items():
         selected = next((i for i in (index, 0, 1) if i < len(templates) and templates[i].strip()), None)
@@ -89,6 +96,10 @@ def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
         complete &= valid
     return Skill(kind, language(names) or "技能", descriptions["zh"],
                  {"name": localized(names), "description": descriptions}), complete, chinese_language
+
+
+def skill_record(kind, jp, other, jp_refs, other_refs, level=5):
+    return _render_skill(kind, jp, _prepare_skill(jp, other, jp_refs, other_refs), level)
 
 
 def level1(row, progression, support):
@@ -117,6 +128,8 @@ def category(kind, skill):
     # Explicit effect IDs, not Japanese prefixes or artwork; unknown mechanics stay unknown.
     score_types = {2000, 2004}
     if kind == "supportSkill":
+        if kinds == {3003}:
+            return "life_guard"
         # SNAP #76 applies score increases at cumulative PERFECT thresholds.
         score_types.add(2001)
     if kinds and kinds <= score_types:
@@ -139,13 +152,16 @@ def summary_skill(skill):
     return {**skill, "effects": effects}
 
 
-def convert(documents, identity_jp, fetched_at, *, stale=False):
-    jp, other = documents["jp"], documents["intl"]
-    refs, other_refs = references(jp["skill-reference"]), references(other["skill-reference"])
-    release, source_id = identity_jp["releaseId"], identity_jp["sourceId"]
+def convert(documents, source_identity, fetched_at, *, stale=False, activities=(), zone=None):
+    server = source_identity.get("server", "jp")
+    if server not in {"jp", "intl"}:
+        raise ValueError("unsupported catalog region")
+    document, other = documents[server], documents["intl"]
+    refs, other_refs = references(document["skill-reference"]), references(other["skill-reference"])
+    release, source_id = source_identity["releaseId"], source_identity["sourceId"]
 
     def names(resource, key, name, id_field, extra=()):
-        row = jp[resource].get(str(key))
+        row = document[resource].get(str(key))
         if row is None:
             return [], False
         identity(row, id_field, key)
@@ -153,7 +169,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
         return field(row, peer, name, matching(row, peer, id_field, extra)), True
 
     songs = []
-    for key, row in jp["songs"].items():
+    for key, row in document["songs"].items():
         song_id = integer(int(key), 1)
         identity(row, "musicId", song_id)
         peer = other["songs"].get(key)
@@ -178,7 +194,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
             if note_count is not None:
                 integer(note_count, 0, 1_000_000)
             charts.append(Chart(("EASY", "NORMAL", "HARD", "EXPERT")[index], integer(entry["playLevel"], 1, 99),
-                                float(display), note_count, chart_asset_url(entry["file"], release)))
+                                float(display), note_count, chart_asset_url(entry["file"], release, server)))
         if seen != {0, 1, 2, 3}:
             raise ValueError("incomplete song difficulties")
         color = row.get("musicType")
@@ -188,15 +204,18 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
         if not isinstance(missions, list) or not missions or any(type(m) is not int or m not in MISSIONS for m in missions):
             missions = None
         credits = {name: field(row, peer, name, matched) for name in ("composer", "lyricist", "arranger")}
+        charts.sort(key=lambda c: ("EASY", "NORMAL", "HARD", "EXPERT").index(c.difficulty))
         songs.append(Song(song_id, language(title), tuple(dict.fromkeys(t for t in title if t)), band["zh"],
                           *(language(credits[n]) for n in ("composer", "lyricist", "arranger")),
                           stamp(row.get("publishedAt")), asset_url(row["jacketUrl"], release),
-                          tuple(sorted(charts, key=lambda c: ("EASY", "NORMAL", "HARD", "EXPERT").index(c.difficulty))),
+                          tuple(charts),
                           {"title": localized(title), "band": band, **{k: localized(v) for k, v in credits.items()}},
                           SongTraits(color, tuple(MISSIONS[m] for m in missions) if missions else None, stale, release, source_id,
-                                     attribute_url(jp.get("ui-marks", {}), color, release)),
-                          {**song_visual_fields(row,jp,release), 'chart_source': {
-                              'identity': dict(identity_jp),
+                                     attribute_url(document.get("ui-marks", {}), color, release, server)),
+                          {**song_visual_fields(row,document,release),
+                           **availability(row, charts, document.get('events', {}), activities, zone=zone, server=server),
+                           'chart_source': {
+                              'identity': dict(source_identity),
                               'song': {**{key:row[key] for key in ('musicId','musicTitle','jacketUrl')},
                                        'difficulty':[{key:entry.get(key) for key in ('difficulty','difficultyName','scoreId','playLevel','noteCount','file')}
                                                      for entry in row['difficulty']]}}}))
@@ -204,12 +223,12 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
     member_refs = None
     try:
         from .haneoka_members import reference_index
-        member_refs = reference_index(jp["skill-reference"], jp["bands"])
+        member_refs = reference_index(document["skill-reference"], document["bands"])
     except (KeyError, ValueError, TypeError):
         pass
     cards, supports = [], []
     for support, resource, id_field in ((False, "cards", "cardId"), (True, "support-cards", "supportCardId")):
-        for key, row in jp[resource].items():
+        for key, row in document[resource].items():
             card_id = integer(int(key), 1)
             identity(row, id_field, card_id)
             raw = row.get("raw", {})
@@ -218,7 +237,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
             asset_id = integer(row.get("assetId"), 1)
             directory, prefix = ("SupportCard", "snap") if support else ("MemberCard", "member")
             for size in ("full", "thumbnail"):
-                expected = f"/assets/jp/Assets/AddressableResources/{directory}/{asset_id}/{prefix}_{size}.png"
+                expected = f"/assets/{server}/Assets/AddressableResources/{directory}/{asset_id}/{prefix}_{size}.png"
                 if row["images"][size] != expected:
                     raise ValueError("card image identity mismatch")
             peer = other[resource].get(key)
@@ -233,7 +252,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                 char, valid = names("characters", cid, "characterName", "characterId", ("bandId",))
                 character_names.append(char)
                 links_ready &= valid and bool(language(char))
-                band_id = jp["characters"].get(str(cid), {}).get("bandId")
+                band_id = document["characters"].get(str(cid), {}).get("bandId")
                 if band_id is not None and band_id not in band_ids:
                     band_id = integer(band_id, 1)
                     band_ids.append(band_id)
@@ -247,6 +266,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
             member_leader_type = None
             skill_levels = []
             skill_icons = []
+            tile_readings = []
             live_score_bands = None
             live_score_summary = ""
             just_window_by_skill = []
@@ -284,12 +304,13 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                     skill = by_id.get(skill_id)
                     if skill is None:
                         continue
-                    converted, valid, lang = skill_record(kind, skill, peer_by_id.get(skill_id), refs, other_refs)
+                    prepared = _prepare_skill(skill, peer_by_id.get(skill_id), refs, other_refs)
+                    converted, valid, lang = _render_skill(kind, skill, prepared, 5)
                     complete &= valid
                     skills.append(converted)
                     from .visual_skill_contracts import summary as reviewed_summary, automatic_summary
-                    levels = [skill_record(kind,skill,peer_by_id.get(skill_id),refs,other_refs,lv)
-                              for lv in range(1,5)] + [(converted, valid, lang)]
+                    levels = [_render_skill(kind, skill, prepared, lv) for lv in range(1, 5)]
+                    levels.append((converted, valid, lang))
                     short = reviewed_summary(skill, refs) or automatic_summary(levels)
                     cat = category(kind, skill)
                     if kind == "liveSkill":
@@ -326,6 +347,7 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                         )
                         if list_copy:
                             list_skill_copy[kind] = list_copy
+                    tile_readings.append(tile_reading(kind, skill, refs, live_score_bands) if valid else None)
                     compact_skills.append(short)
                     skill_levels.append([entry[0].localized['description'] for entry in levels])
                     skill_icons.append(asset_url(skill['icon'],release) if skill.get('icon') else '')
@@ -336,10 +358,10 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
             stats = [integer(row["stat"][name], 0, 100_000_000) for name in ("performance", "technique", "visual")]
             if stats != [raw.get("_" + name + "PowerMax") for name in ("performance", "technic", "visual")]:
                 raise ValueError("card stat identity mismatch")
-            lv1 = level1(row, jp["progression"], support)
-            catalog = {"source": "haneoka", "release": release, "source_id": source_id, "fetched_at": fetched_at,
+            lv1 = level1(row, document["progression"], support)
+            catalog = {"source": "haneoka", "server": server, "release": release, "source_id": source_id, "fetched_at": fetched_at,
                        "acquisition": row.get("type"),
-                       "attribute_icon": attribute_url(jp.get("ui-marks", {}), row.get("cardType"), release),
+                       "attribute_icon": attribute_url(document.get("ui-marks", {}), row.get("cardType"), release, server),
                        "character_ids": char_ids, "character_links_complete": links_ready, "band_ids": band_ids,
                        "bands": [language(b) for b in band_names], "categories": cats, "skill_evidence": evidence,
                        "skill_languages": skill_languages, "stats_level1": lv1, "skill_slots": slots,
@@ -353,15 +375,16 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
             # Renderers must not look up mutable character ordering or skill data.
             people = []
             for ident in char_ids:
-                person = jp['characters'].get(str(ident))
+                person = document['characters'].get(str(ident))
                 if person:
                     person_names, _ = names('characters', ident, 'characterName', 'characterId')
                     people.append({'id': ident, 'name': localized(person_names),
                                    'band': person.get('bandId'), 'order': person.get('displayOrder'),
+                                   'color': person.get('colorCode'),
                                    'face': asset_url(person['faceImage'], release) if person.get('faceImage') else ''})
             catalog['people'] = people
-            catalog['band_logos'] = [asset_url(jp['bands'][str(b)]['logo'], release)
-                                     for b in band_ids if jp['bands'].get(str(b), {}).get('logo')]
+            catalog['band_logos'] = [asset_url(document['bands'][str(b)]['logo'], release)
+                                     for b in band_ids if document['bands'].get(str(b), {}).get('logo')]
             catalog['resolved_skills'] = resolved
             if not support:
                 catalog["live_score_bands"] = [] if slots.get("liveSkill") == [0] else live_score_bands
@@ -374,17 +397,18 @@ def convert(documents, identity_jp, fetched_at, *, stale=False):
                 value and value.get('levels', {}).get('5') for value in compact_skills)
             catalog['skill_levels'] = skill_levels
             catalog['skill_icons'] = skill_icons
+            catalog['tile_readings'] = tile_readings
             group = row.get('supportCardLevelGroup' if support else 'memberCardLevelGroup')
             catalog['level_curve'] = [dict(level=e['level'], exp=e['exp'])
-                                      for e in jp['progression'].get('supportCardLevels' if support else 'memberCardLevels', [])
+                                      for e in document['progression'].get('supportCardLevels' if support else 'memberCardLevels', [])
                                       if e.get('group') == group]
-            catalog['level_limits'] = [e.get('raw',e) for e in jp['progression'].get('supportCardRanks' if support else 'memberCardLevelLimits', [])
+            catalog['level_limits'] = [e.get('raw',e) for e in document['progression'].get('supportCardRanks' if support else 'memberCardLevelLimits', [])
                                         if (e.get('raw',e).get('_group') == row.get('supportCardRankGroup') if support else
                                             e.get('raw',e).get('_rarity') == row['rarity'])]
-            catalog['player_levels'] = [dict(rank=e['rank'],exp=e['exp']) for e in jp['progression'].get('playerRanks',[])]
+            catalog['player_levels'] = [dict(rank=e['rank'],exp=e['exp']) for e in document['progression'].get('playerRanks',[])]
             relations=[]
             for relation_resource,label in (('events','相关活动'),('gacha','相关卡池')):
-                for rid,entry in jp.get(relation_resource,{}).items():
+                for rid,entry in document.get(relation_resource,{}).items():
                     linked = (any(e.get('raw',{}).get('_supportCardId' if support else '_memberCardId')==card_id
                                   for e in entry.get('effects',[])) if relation_resource=='events' else
                               any(e.get('resourceId')==card_id and e.get('resourceType')==(3 if support else 2)

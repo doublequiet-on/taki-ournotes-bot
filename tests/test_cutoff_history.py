@@ -67,7 +67,8 @@ class HistoryTests(unittest.TestCase):
             self.assertIsNotNone(project)
             self.assertEqual(project(("[0,null,17]",)), [(17, 0, 17, None)])
             self.assertIsNone(project((f"[1,{2**130},9]",)))
-            for encoded in (f"[1,{2**130},9]", "[1,2,9]", "[1,2,]"):
+            for encoded in (f"[1,{2**130},9]", "[1,2,9]", "[1,2,]", "[1,true,9]", "[1,-1,9]",
+                            json.dumps([1] * 101)):
                 with closing(sqlite3.connect(self.path)) as db, db:
                     db.execute("UPDATE observations SET scores=? WHERE source_ms=?", (encoded, NOW + 1200000))
                 with patch.dict(os.environ, {"OURNOTES_CUTOFF_NATIVE_LIBRARY": ""}):
@@ -79,6 +80,9 @@ class HistoryTests(unittest.TestCase):
                 elif encoded == "[1,2,]":
                     self.assertFalse(expected.points)
                     self.assertEqual(self.store.last_error, "storage_error")
+                elif encoded != f"[1,{2**130},9]":
+                    self.assertEqual(expected.points[1].quality, "invalid")
+                    self.assertEqual(expected.points[1].scores, (None,) * len(ranks))
 
     def test_dedup_flat_new_time_and_restart(self):
         b = board(self.evt)

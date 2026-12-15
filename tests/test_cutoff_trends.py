@@ -33,7 +33,7 @@ class TrendTests(unittest.TestCase):
         return execute_cutoff(parse_cutoff("/查榜线 " + query), self.repo)
 
     def test_matrix_and_canonical_public_server(self):
-        for query, count, ranks in (("", 3, (1, 2, 3, 10, 100)), ("100", 3, tuple(range(90,101))),
+        for query, count, ranks in (("", 3, (1, 2, 3, 10, 50, 100)), ("100", 3, tuple(range(90,101))),
                                     ("t37", 3, tuple(range(27,48))),
                                     ("t37,T10，T1 T37", 3, (1, 10, 37)),
                                     ("hk T100 T50 T3 T2 T1", 3, (1, 2, 3, 50, 100))):

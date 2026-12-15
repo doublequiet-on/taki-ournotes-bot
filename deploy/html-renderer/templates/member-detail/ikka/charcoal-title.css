@@ -1,0 +1,4 @@
+.wall-study[data-edition][data-floor] main[data-band-id="5"] .lyric-page header {
+  & h1 { color: #302e2c; text-shadow: none; }
+  & .jp { color: #575452; }
+}

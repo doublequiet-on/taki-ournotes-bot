@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 130" preserveAspectRatio="none">
+  <title>瓷白谱架的弧顶与下方承托槽</title>
+  <defs>
+    <linearGradient id="face" x2=".26" y2="1"><stop stop-color="#e3dce7"/><stop offset=".22" stop-color="#fffdfa"/><stop offset=".65" stop-color="#f7f3f6"/><stop offset="1" stop-color="#cfc6d1"/></linearGradient>
+    <linearGradient id="ledge" x2="0" y2="1"><stop stop-color="#fffffc"/><stop offset=".28" stop-color="#eee8e5"/><stop offset=".65" stop-color="#c8bdcb"/><stop offset="1" stop-color="#e6dee4"/></linearGradient>
+  </defs>
+  <path d="M7 117L9 15Q9 10 16 10H75Q98 10 108 5Q119-1 132 5Q146 10 165 10H224Q231 10 231 16L233 117Z" fill="url(#face)" stroke="#bdb3c2" stroke-width="1"/>
+  <path d="M15 17Q46 18 74 16Q100 16 112 9Q121 4 132 10Q147 17 169 16H225" stroke="white" stroke-width="1.5" fill="none"/>
+  <path d="M105 11Q118 9 121 5Q125 10 138 12" fill="none" stroke="#c7b8a3"/>
+  <path d="M4 118Q120 120 236 118L239 123Q120 128 1 123Z" fill="#fffdf8" stroke="#c2b4bf" stroke-width=".8"/>
+  <path d="M1 123Q120 127 239 123L237 127Q120 132 3 127Z" fill="url(#ledge)" stroke="#c6bbc4" stroke-width=".8"/>
+</svg>

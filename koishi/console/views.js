@@ -24,7 +24,7 @@ const names={meta:'歌曲 Meta',knowledge:'百科批准与索引',error_counts:'
   runtime:'运行身份',controller:'更新控制器',services:'系统单元',processes:'进程观察',disk:'空间门槛',sizes:'目录占用',backup_coverage:'备份覆盖',gateway_sha:'网关版本',current_sha:'控制器记录版本',previous_sha:'前一版本',observed_target:'最近观察目标',paused:'已暂停',paused_reason:'暂停原因',preparation_step:'准备阶段',retry_after:'最早重试时间',blocked_reason:'阻止原因',download:'下载进度',idle:'无活动事务',
   deployment_revision:'通知目标版本',report_status:'通知内容状态',targets:'已观察目标',claims_collected:'已采集领取状态',candidate_count:'候选群总量',time_semantics:'时间口径',ledger_status:'发送账本状态',claim:'领取状态',observation_times:'新增旁路观测',first_observed_at:'首次观测',last_observed_at:'最近观测',claimed:'已领取',sent:'已确认发送',sending:'结果待确认',pending:'待处理',lease_expired:'领取已过期',deployment_target_unknown:'当前通知目标未知',permission_denied:'平台不允许',permission_unknown:'平台许可未知',group_removed:'已离群',aborted:'已撤销',
   fresh:'刚同步',cached:'已验证缓存',stale:'旧缓存',unsaved:'已取得但未保存',c2c:'私聊',group:'群聊',
-  queries:'新查询',notifications:'主动通知',natural_query:'/问 模式',reasons:'查询限制原因',notification_reasons:'通知限制原因',
+  queries:'新查询',notifications:'主动通知',natural_query:'/问 模式',haneoka_unpublished:'允许查询未公开资料',reasons:'查询限制原因',notification_reasons:'通知限制原因',
   model_ceiling:'模型上限',backend_configuration_and_quota:'后端配置及额度',policy:'已保存策略',label:'群备注',
   inherit:'继承',allow:'允许',pause:'暂停',off:'关闭',local:'仅本地解析',model:'允许模型（受后端限制）',
   global_queries_disabled:'全局已暂停查询',global_group_excluded:'全局群范围不允许此群',group_queries_paused:'此群已暂停查询',
@@ -180,11 +180,18 @@ export function requestsView(s,open,params,search,more,group,close,selected,narr
           h('button',{type:'submit'},'下载用例 JSON')
         ])]),executionView(detail),technical('查看完整记录与阶段耗时',[h('p','各阶段采用各进程单调时钟，不跨进程相减。'),facts(detail)])]):h('section',{class:'inspector-empty'},selected?'正在读取查询详情':'选择一条记录查看详情')])]);
 }
+function groupQueryScope(effective) {
+  if(effective?.queries===false)return '查询暂停';
+  if(effective?.queries!==true)return '范围待确认';
+  return effective.haneoka_unpublished===true?'可查未公开':'仅公开';
+}
 const groupPanes=[['proactive','主动接话'],['conversation','交流与记忆'],['policy','查询策略']];
 export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane,filter,message) {
   const observed=s.groups.value?.sections?.groups,items=observed?.data||[];
   const value=s.groups.value?.policy,edit=s.groupDraft.value,id=s.groupId.value;
-  const current=items.find(item=>item.group_id===id);
+  const policyStale=s.groups.value?.policyStale;
+  const selected=s.groups.value?.selected;
+  const current=policyStale?undefined:items.find(item=>item.group_id===id)??(selected?.group_id===id?selected:undefined);
   const label=value?.groups?.[id]?.label||current?.policy?.label||'群 …'+id.slice(-6);
   const query=filter.value.trim().toLocaleLowerCase();
   const visible=items.filter(item=>!query||[item.group_id,item.policy?.label].some(text=>text?.toLocaleLowerCase().includes(query)));
@@ -202,7 +209,8 @@ export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane
   };
   return h('div',{class:'groups-page'},[
     h('div',{class:'page-heading'},[h('div',[h('h1','群管理'),h('p',{class:'page-intro'},'选群后查看主动接话、交流设置和查询策略。')])]),
-    observed?.stale&&h('p',{role:'alert'},'群观察读取失败：保留上次观察，配置规则仍取当前值。'),
+    policyStale?h('p',{role:'alert'},'群策略刷新失败，当前查询范围待确认。请刷新群记录。')
+      :observed?.stale&&h('p',{role:'alert'},'群观察读取失败：保留上次观察，配置规则仍取当前值。'),
     value?.reason_code&&h('p',{role:'alert'},'群策略不可用：新群查询及通知已限制，请检查配置文件。'),
     h('div',{class:'group-workspace'},[
       h('section',{class:'group-directory',inert:modal||undefined},[
@@ -217,7 +225,7 @@ export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane
           h('button',{class:'group-entry','aria-pressed':open&&id===item.group_id,disabled:s.busy.value,onClick:()=>openGroup(item.group_id)},[
             h('span',{class:'group-avatar'},(item.policy?.label||'群').slice(0,1)),
             h('span',{class:'group-copy'},[h('strong',item.policy?.label||'群 …'+item.group_id.slice(-6)),h('small',stamp(item.last_seen))]),
-            h('span',{class:'state-pill'},item.effective?.queries===true?'接收中':item.effective?.queries===false?'已暂停':'未知'),
+            h('span',{class:['state-pill',{'unpublished':!policyStale&&item.effective?.haneoka_unpublished===true}]},groupQueryScope(policyStale?undefined:item.effective)),
           ]),
           h('small',{class:'group-count'},'已受理 '+(item.accepted_requests??'未采集')+' 条'),
           button('查看此群请求',()=>requests(item.group_id)),
@@ -252,11 +260,45 @@ export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane
       s.notices.value?.sections?.notices?.data?.next_cursor&&button('下一页通知记录',()=>s.load(s.notices,'notices/list',{cursor:s.notices.value.sections.notices.data.next_cursor}))]),
   ]);
 }
+function groupRegion(s) {
+  const id=s.groupId.value, groups=s.groups.value;
+  const saved=Object.hasOwn(groups?.regions||{},id)?groups.regions[id]:null;
+  const options=[['','跟随系统（日服）'],['jp','日服'],['tw','港澳台服（国际服）'],['kr','韩服'],['en','英服']];
+  const code=saved?.region||'';
+  return h('section',[
+    h('h3','群默认服'),
+    h('p','查卡池、活动、卡牌、歌曲、角色、舞台和榜线时，本次指定优先，其次用个人主服，再用本群默认服。'),
+    groups?.policyStale||!groups?.regions?h('p','群默认服暂不可用。'):
+      !groups.region_editable?h('p',options.find(([key])=>key===code)[1]+' · 仅所有者可修改'):
+      h('form',{key:id+':'+(saved?.revision||0),onSubmit:event=>{
+        event.preventDefault();
+        const next=event.currentTarget.elements.region.value;
+        if(next!==code)void s.saveRegion(id,next||null,saved?.revision||0);
+      }},[
+        h('label',['本群默认服',h('select',{name:'region',disabled:s.busy.value},
+          options.map(([value,label])=>h('option',{value,selected:value===code},label)))]),
+        h('button',{type:'submit',class:'primary-button',disabled:s.busy.value},'保存群默认服'),
+      ]),
+  ]);
+}
 function groupPolicy(s,current,value,edit){
+  const saved=value?.groups?.[s.groupId.value]?.haneoka_unpublished===true;
   const choice=(key,title,options)=>h('label',[title,h('select',{'aria-label':title,value:edit[key],onChange:e=>{edit[key]=e.target.value;s.groupDirty.value=true;}},options.map(([value,label])=>h('option',{value},label)))]);
   return h('div',[
+    groupRegion(s),
     h('section',[
       h('h3','群查询与通知'),
+      h('div',{class:'inline-callout group-scope'},[
+        h('strong','当前查询范围 · '+groupQueryScope(current?.effective)),
+        h('label',{class:'toggle'},[
+          h('input',{type:'checkbox',checked:edit.haneoka_unpublished===true,'aria-describedby':'unpublished-risk',disabled:s.busy.value||!!value?.reason_code,
+            onChange:e=>{edit.haneoka_unpublished=e.target.checked;s.groupDirty.value=true;}}),
+          '允许本群查询未公开资料',
+        ]),
+        h('p',{id:'unpublished-risk'},'仅限 Haneoka 授权的资料。开启后，未公开的查询结果全群可见，可能被转发。聊天、模型和通知仍只用公开资料。'),
+        edit.haneoka_unpublished!==saved&&h('p',{role:'status'},edit.haneoka_unpublished?'尚未保存。保存后将为本群开启。':'尚未保存。保存后将为本群关闭。'),
+        edit.haneoka_unpublished&&current?.effective?.queries===false&&h('p','本群暂停查询。恢复后会按已保存的开关执行。'),
+      ]),
       h('label',['群备注（最多80字）',h('input',{value:edit.label,maxlength:80,onInput:e=>{edit.label=e.target.value;s.groupDirty.value=true;},'aria-label':'群备注'})]),
       h('div',{class:'form-grid'},[
         choice('queries','新查询',[['inherit','继承全局'],['allow','允许（受全局限制）'],['pause','暂停']]),
@@ -271,7 +313,7 @@ function groupPolicy(s,current,value,edit){
         button('放弃群草稿并载入服务器值',()=>{s.groupDirty.value=false;s.selectGroup(s.groupId.value);},s.busy.value||!s.groupDirty.value),
         h('button',{class:'primary-button',onClick:s.saveGroup,disabled:s.busy.value||!!value?.reason_code||s.groupRecoveryBlocked.value||!s.groupDirty.value},'保存群策略'),
       ]),
-      h('small','群策略与全局设置分别保存，已有查询保留接纳时规则。'),
+      h('small','保存只影响本群。关闭后，尚未发出的未公开资料将停止发送。'),
     ]),
     current&&technical('当前已生效规则',[section({availability:'available',observed_at:s.groups.value.generated_at,data:current.effective},'当前已生效规则')]),
     s.noticeTarget.value?.sections?.notice_target&&section(s.noticeTarget.value.sections.notice_target,'通知状态'),
@@ -286,7 +328,7 @@ export function settingsView(s) {
   const toggle=(key,text) => h('label',{class:'toggle'},[h('input',{type:'checkbox',checked:s.draft.value[key],onChange:e => {s.draft.value[key]=e.target.checked;s.dirty.value=true;}}),text]);
   return h('div',{class:'settings-workspace'},[h('section',{class:'settings-card'},[h('h2','查询与通知'),
     toggle('queriesEnabled','接收新查询'),toggle('privateEnabled','允许私聊'),toggle('groupsEnabled','允许群查询与通知'),toggle('notificationsEnabled','允许主动通知'),
-    h('small','关闭新查询不会中断已受理的回复；主动通知与回复查询分开控制。')]),
+    h('small','关闭新查询也会阻止尚未发出的未公开资料。主动通知单独控制。')]),
     h('section',{class:'settings-card'},[h('h2','群范围'),h('label',['允许的群 OpenID（每行一个，空白表示全部）',h('textarea',{rows:4,value:s.draft.value.groupAllowlist.join('\n'),onInput:e => {s.draft.value.groupAllowlist=e.target.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);s.dirty.value=true;}})]),
       h('small','OpenID 不是 QQ 群号。清空此列表会放开全局群范围，仍受分群规则和平台权限约束。')]),
     s.conflict.value && h('p',{role:'alert'},'服务器有新值或保存未确认。草稿保留，请核对服务器设置。'),

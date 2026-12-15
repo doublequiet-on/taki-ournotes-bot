@@ -1,0 +1,15 @@
+@font-face{font-family:"Roboto Variable";src:url(assets/Roboto.ttf);font-weight:100 900}
+@font-face{font-family:"Noto Sans SC Variable";src:url(assets/NotoSansSC.ttf);font-weight:100 900}
+:root {
+  --base:#1c1a32; --panel:#304177; --purple:#44365e; --paper:#fcfcfd; --dim:#d0d7ee;
+  --current:#55b2b7; --teal:#206269; --glint:#c3eef7; --edge:#93a3ce; --lane:#0d111e; --ex:#b24252;
+  font: 600 16px/1 "Roboto Variable","Noto Sans SC Variable",sans-serif;
+  color:var(--paper); font-variant-numeric:tabular-nums;
+}
+* {box-sizing:border-box}
+html,body {margin:0; background:var(--base)}
+#sheet {margin:0; width:1200px;background:var(--base)}
+#lanes {position:relative;overflow:hidden}
+canvas {display:block;position:absolute}
+
+#sheet .source-notice {font-size:16px;line-height:1.5;white-space:pre-wrap;padding:10px 28px;color:var(--dim)}

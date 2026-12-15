@@ -79,6 +79,11 @@ class HistoryView:
     total: int = 0
 
 
+def _valid_stored_scores(values):
+    return (isinstance(values, list) and len(values) <= 100
+            and all(n is None or type(n) is int and n >= 0 for n in values))
+
+
 def _selected_history_rows(rows, music_id):
     previous = None
     for stamp, received, encoded, quality, music in rows:
@@ -90,6 +95,8 @@ def _selected_history_rows(rows, music_id):
 def _python_history_scores(rows, ranks):
     for stamp, received, encoded, quality in rows:
         raw = json.loads(encoded)
+        if not _valid_stored_scores(raw):
+            quality, raw = 'invalid', []
         scores = tuple(raw[r - 1] if quality == "valid" and r <= len(raw) else None for r in ranks)
         yield stamp, received, scores, quality
 
@@ -504,8 +511,7 @@ class CutoffHistory:
                             scores = json.loads(encoded)
                         except (ValueError, TypeError):
                             reason = '分数记录损坏'
-                        if (not isinstance(scores, list) or len(scores) > 100
-                                or any(n is not None and (type(n) is not int or n < 0) for n in scores)):
+                        if not _valid_stored_scores(scores):
                             reason = '分数记录损坏'
                         elif not reason and not any(n is not None for n in scores):
                             reason = '没有可用分数'

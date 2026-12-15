@@ -119,7 +119,9 @@ class RuntimeTasks:
         self.repository.refresh()
         snapshot = self.repository.capture_catalog()
         log = logger.info if snapshot.cache_state in ('fresh','cached') else logger.warning
-        log('Catalog refresh state=%s songs=%d', snapshot.cache_state, len(snapshot.songs))
+        log('Catalog refresh state=%s songs=%d jp_release=%s intl_release=%s saved_at=%s',
+            snapshot.cache_state, len(snapshot.songs), snapshot.metadata.get('data_version'),
+            snapshot.metadata.get('text_version'), snapshot.last_successful_sync_at)
         return {'code':snapshot.cache_state}
 
     def watch_knowledge(self):

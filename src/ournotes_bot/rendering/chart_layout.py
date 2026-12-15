@@ -1,128 +1,87 @@
-# L3
-# Input: Validated source score, song and selected difficulty.
-# Output: Readable native-note columns with source-clock ticks and interval edges.
-# Pos: Rendering / Song; bottom-to-top, left-to-right with independent annotation gutters.
-# Effects: Pillow and injected artwork; measured native-size encoding, no data queries.
+"""One continuous score. All rails, meter lines and notes use the same tick scale."""
 import math
+from bisect import bisect_right
+from dataclasses import dataclass
 from functools import lru_cache
-from .labels import label as ui_label
-from PIL import Image,ImageDraw
-from ..data import localized_text
-from .haneoka_theme import Canvas,MUTED,DIFFICULTIES,ACCENT,lines,font,mission_label,left_logo,prepared_render_assets
-from .image_output import encode_image,ImageBudgetError
-from .note_skin import draw_note
 
-TRACK_WIDTH = 312
-COLUMN_PITCH = 460
-TRACK_LEFT = 660
-FEVER = '#bf568f'
-INTERVAL_WIDTH = 8
+from PIL import Image, ImageDraw, ImageOps
+
+from ..data import localized_text
+from .haneoka_theme import lines, prepared_render_assets
+from .image_output import canvas_budget, check_geometry, encode_image, ImageBudgetError
+from .labels import label as ui_label
+from .note_skin import draw_note
+from .song_art import (ICE, LINE, NIGHT, SOFT, TEXT, attribute, band_mark, bpm_label,
+                       difficulty, fit, mission, score_present, sheet, sleeve, wash)
+from .song_detail_layout import fever_spans, judged_times, seconds_at
+
+TRACK_WIDTH = 384
+COLUMN_PITCH = 720
+SIDEBAR = 864
+MARGIN = 84
+PX_PER_TICK = 144/480
 CHART_MAX_PIXELS = 96_000_000
 CHART_MAX_EDGE = 30_000
 
 
-@lru_cache(maxsize=4)
-def endpoint_sprite(kind, is_end):
-    """Local 4x coverage antialiasing keeps rounded contours crisp at native size."""
-    scale=4
-    mask=Image.new('L',(64*scale,64*scale));d=ImageDraw.Draw(mask)
-    box=lambda a:tuple(round((v+32)*scale) for v in a)
-    if kind=='skill':
-        d.rounded_rectangle(box((-28,-22,28,22)),16*scale,fill=255)
-        if is_end:d.rounded_rectangle(box((-24,-18,24,18)),12*scale,fill=0)
-    elif is_end:
-        d.rounded_rectangle(box((-14,-14,14,14)),6*scale,fill=255)
-    else:
-        points=[(32*scale,17*scale),(21*scale,43*scale),(43*scale,43*scale)]
-        d.polygon(points,fill=255)
-        d.line(points+[points[0]],fill=255,width=6*scale,joint='curve')
-        for x,y in points:d.ellipse((x-3*scale,y-3*scale,x+3*scale,y+3*scale),fill=255)
-    alpha=mask.resize((64,64),Image.Resampling.BOX);mask.close()
-    tile=Image.new('RGBA',(64,64),ACCENT if kind=='skill' else FEVER)
-    # A restrained top highlight gives all endpoint silhouettes the same finish.
-    base=tile.getpixel((32,32))[:3];surface=ImageDraw.Draw(tile)
-    for row in range(64):
-        light=.16*(1-row/63)
-        color=tuple(round(v+(255-v)*light) for v in base)
-        surface.line((0,row,63,row),fill=color+(255,))
-    tile.putalpha(alpha);alpha.close()
-    return tile
+@dataclass(frozen=True)
+class Column:
+    left: int
+    bottom: int
+    lo: float
+    hi: float
+
+    def y(self,tick):
+        return MARGIN if tick==self.hi else self.bottom-round((tick-self.lo)*PX_PER_TICK)
 
 
-def endpoint(c, cx, y, label, kind, is_end):
-    """Glyphs stay outside the rail; only their short leader touches the rail."""
-    color=ACCENT if kind=='skill' else FEVER
-    tile=endpoint_sprite(kind,is_end)
-    c.image.paste(tile,(round(cx)-32,round(y)-32),tile)
-    if kind=='skill':c.text(cx,y,label,26,color if is_end else 'white',True,'center')
-    else:c.text(cx,y+31,label,24,color,True,'center')
+def _stamp(seconds):
+    minutes, tenths = divmod(math.floor(seconds*10+.5),600)
+    return f'{minutes}:{tenths//10:02}.{tenths%10}'
 
 
-def continuation(c, cx, y, label, color, at_top, label_x=None):
-    # A gap with two diagonal strokes is a cut, never an endpoint.
-    c.draw.rectangle((cx-6,y-9,cx+6,y+9),fill='#fcf8fd')
-    for dy in (-5,5):c.draw.line((cx-8,y+dy+4,cx+8,y+dy-4),fill=color,width=3)
-    if label:c.text(cx if label_x is None else label_x,y+(30 if at_top else -30),label,26,color,True,'center')
+def _bars(events,end):
+    meter = sorted(events.get('sig',[]),key=lambda e:e['t'])
+    if not meter or meter[0]['t']>0:
+        meter.insert(0,{'t':0,'sig':[4,4]})
+    result = []
+    for i,change in enumerate(meter):
+        t = change['t']
+        numerator,denominator = change['sig']
+        if min(numerator,denominator)<=0 or denominator>1920:
+            raise ValueError('Meter is invalid or below one tick')
+        step = 1920/denominator
+        stop = min(end,meter[i+1]['t']) if i+1<len(meter) else end
+        while t<stop:
+            following = min(stop,t+step*numerator)
+            if following<=t or len(result)>=20000:
+                raise ImageBudgetError('Invalid score span')
+            result.append((t,following,step,len(result)))
+            t = following
+    return result
 
 
-def draw_legend(c, extra, locale, skill_durations=()):
-    y=104+extra
-    offset=560
-    c.text(offset+88,y,ui_label('技能 · 自定义' if skill_durations else '技能 · 5秒参考',locale),26,ACCENT)
-    c.text(offset+850,y,ui_label('激奏',locale),26,FEVER)
-    for kind,label,centers in (('skill','S1',(360,590)),('fever','G1',(1020,1250))):
-        for cx,is_end in zip(centers,(False,True)):
-            cx+=offset
-            endpoint(c,cx,y,label,kind,is_end)
-            c.text(cx+44,y,ui_label('结束' if is_end else '开始',locale),26,MUTED)
-    continuation(c,offset+1480,y,'',MUTED,True)
-    c.text(offset+1510,y,ui_label('跨栏延续',locale),26,MUTED)
-
-
-def time_markers(bpms, end_tick):
-    """Invert the existing millisecond source clock, including tempo changes."""
-    from .song_detail_layout import seconds_at
-    duration=seconds_at(end_tick,bpms)
-    if duration is None:return ()
-    result=[(0.0,0,False)]
-    for seconds in range(15,math.ceil(duration),15):
-        if seconds>=duration:break
-        low,high=0.0,float(end_tick)
-        for _ in range(48):
-            mid=(low+high)/2
-            if seconds_at(mid,bpms)<seconds:low=mid
-            else:high=mid
-        tick=high
-        if abs(tick-round(tick))<1e-6:tick=float(round(tick))
-        result.append((tick,seconds,False))
-    if duration==0:result.clear()
-    result.append((end_tick,math.floor(duration),True))
-    return tuple(result)
-
-
-def draw_times(c, markers, x, w, top, bottom, lo, hi, locale, *, occupied=()):
-    visible=[v for v in markers if lo<=v[0]<hi]
-    if not visible:return
-    ys=[bottom-(tick-lo)/4 for tick,_,_ in visible]
-    centers=[]
-    for y in ys:
-        cy=y
-        # Share the left gutter without covering endpoint or continuation labels.
-        blocked=list(occupied)+[(v,38) for v in centers]
-        for _ in range(len(blocked)+1):
-            conflicts=[(pos,gap) for pos,gap in blocked if abs(cy-pos)<gap]
-            if not conflicts:break
-            cy=min(pos-gap for pos,gap in conflicts)
-        if cy<top+18:
-            cy=max(top+18,y)
-            for pos,gap in sorted(blocked):
-                if abs(cy-pos)<gap:cy=pos+gap
-        centers.append(cy)
-    for (_,seconds,_),y,cy in zip(visible,ys,centers):
-        c.draw.line((x,y,x+w,y),fill='#646a7b',width=2)
-        c.text(x-24,cy,f'{seconds//60}:{seconds%60:02}',28,MUTED,False,'right')
-        if abs(cy-y)>1:
-            c.draw.line((x-20,cy,x-18,cy,x-18,y,x-16,y),fill='#777985',width=1)
+def _columns(events,notes,end):
+    bars = _bars(events,end)
+    if not bars:
+        return (),()
+    sig = events.get('sig',())
+    per_column = 8 if len(sig)==1 and tuple(sig[0]['sig'])==(3,4) else 11
+    count = math.ceil(len(bars)/per_column)
+    if len(events['bpm'])>1:
+        count = min(len(bars),max(7,math.floor(end/(per_column*1920)+.5)))
+    elif len(sig)==1:
+        # Remove only whole leading measures with no guide, note, trigger or fever.
+        excess = len(bars)%count
+        first = min([v['t'] for n in notes for v in n.get('node',[n])]
+                    +list(events.get('skill',()))+[a for a,_ in fever_spans(events)])
+        if bars[excess][0]<=first:
+            bars = bars[excess:]
+    start = bars[0][0]
+    boundary = [start+(end-start)*i/count for i in range(count+1)]
+    bottom = MARGIN+round((end-start)*PX_PER_TICK/count)
+    columns = tuple(Column(SIDEBAR+168+i*COLUMN_PITCH,bottom,boundary[i],boundary[i+1]) for i in range(count))
+    return columns,bars
 
 
 def skill_end_tick(start, bpms, duration=5):
@@ -139,180 +98,350 @@ def skill_end_tick(start, bpms, duration=5):
     return tick+remaining*tempo*480/60
 
 
-def draw_markers(c, events, x, w, top, bottom, lo, hi, *, end_tick=None, skill_durations=()):
-    """Real endpoints are half-open; cuts retain identity without endpoint caps."""
-    y=lambda tick:bottom-(tick-lo)/1920*480
-    from .song_detail_layout import fever_spans
-    skills=[(t,skill_end_tick(t,events.get('bpm',[]),skill_durations[i] if skill_durations else 5))
-            for i,t in enumerate(sorted(events.get('skill',[])))]
-    for kind,prefix,spans in (('skill','S',skills),('fever','G',fever_spans(events))):
-        color=ACCENT if kind=='skill' else FEVER
-        rail=x-16 if kind=='skill' else x+w+18
-        cx=x-56 if kind=='skill' else x+w+44
-        edge=x if kind=='skill' else x+w
-        limit=min(hi,end_tick) if end_tick is not None else hi
-        for i,(start,end) in enumerate(spans,1):
-            label=f'{prefix}{i}'
-            if end is not None:
-                a,b=max(start,lo),min(end,limit)
-                if a<b:
-                    c.draw.line((rail,y(a),rail,y(b)),fill=color,width=INTERVAL_WIDTH)
-                    for cut,at_top in ((lo,False),(limit,True)):
-                        if not start<cut<end:continue
-                        nearby=any(lo<=p<hi and (end_tick is None or p<=end_tick) and abs(y(p)-y(cut))<76 for p in (start,end))
-                        continuation(c,rail,y(cut),'' if nearby else label,color,at_top,
-                                     cx)
-            for point,is_end in ((start,False),(end,True)):
-                if point is None or not lo<=point<hi or (end_tick is not None and point>end_tick):continue
-                yy=y(point)
-                tip=cx+28 if kind=='skill' else cx-14
-                c.draw.line((tip,yy,edge,yy),fill=color,width=3)
-                endpoint(c,cx,yy,label,kind,is_end)
+
+def _sidebar(c,song,chart,score,cover,locale,mirror,durations,notice):
+    events = score['events']
+    bpms = events['bpm']
+    skills = sorted(events.get('skill',()))
+    spans = fever_spans(events)
+    tasks = song.traits.missions if song.traits and song.traits.missions else ()
+    hints = lines(notice,698,38) if notice else ()
+    pitch = 133 if c.height<3970 else 154
+    h = 2285+pitch*(len(skills)+max(len(tasks),len(spans)))+(257 if pitch==154 else 229)+55*len(hints)+24
+    rail = sheet(SIDEBAR,max(c.height,h))
+    wash(rail,(0,0,SIDEBAR,1210),['#48658f','#253252','#191b36','#2b274c'],vertical=True)
+    rail.draw.polygon([(0,0),(479,0),(0,952)],fill='#455b80')
+    sleeve(rail,cover,91,89,566)
+    title = localized_text(song,'title',locale)
+    color = song.traits.color if song.traits else None
+    if color:
+        attribute(rail,color,82,822,121)
+    x = 239 if color else 84
+    titles = lines(title,780-x,66,True) if len(title)>10 else (title,)
+    for j,v in enumerate(titles):
+        pitch_title = min(225//len(titles),88)
+        fit(rail,x,822+(j-(len(titles)-1)/2)*pitch_title,v,780-x,
+            158 if len(titles)==1 else max(1,pitch_title-5),TEXT,True)
+    rail.line(84,948,780,'#5b6681')
+    band_mark(rail,localized_text(song,'band',locale),84,1050,347,162)
+    fit(rail,780,1050,f'#{song.id}',325,66,SOFT,False,'right')
+    wash(rail,(0,1210,864,288),['#182949','#1a2240','#251e3b'])
+    rail.line(0,1210,864,'#719bb7')
+    rail.line(0,1498,864,LINE)
+    difficulty(rail,chart.difficulty,82,1354,344,106)
+    fit(rail,460,1354,chart.level,147,126,TEXT,True)
+    if mirror:
+        fit(rail,780,1354,{'ja':'ミラー','en':'Mirror'}.get(locale,'镜像'),148,64,ICE,True,'right')
+    for y,k,v in ((1670,'Note',chart.notes if chart.notes is not None else '?'),(1886,'BPM',bpm_label(bpms))):
+        rail.text(84,y,k,74,SOFT)
+        fit(rail,780,y,v,498,128,TEXT,True,'right')
+    rail.line(0,2040,864,LINE)
+    rail.text(84,2185,ui_label('技能',locale),75,TEXT,True)
+    if not durations:
+        label = {'ja':'各 5 秒','en':'5s each'}.get(locale,'每段 5 秒')
+        fit(rail,780,2185,label,454,75,SOFT,False,'right')
+    y = 2285
+    if skills:
+        wash(rail,(0,y,864,len(skills)*pitch),['#232440','#212039'])
+        for i,t in enumerate(skills):
+            cy = y+pitch//2
+            rail.text(84,cy,f'S{i+1}',71,ICE,True)
+            fit(rail,256 if durations else 780,cy,_stamp(seconds_at(t,bpms)),265,69,TEXT,False,
+                'left' if durations else 'right')
+            if durations:
+                fit(rail,780,cy,f'{durations[i]:g}s',196,76,TEXT,True,'right')
+            y += pitch
+    y += 157 if pitch==154 else 129
+    rail.text(84,y,ui_label('激奏段',locale),77,TEXT,True)
+    y += 100
+    for i in range(max(len(tasks),len(spans))):
+        wash(rail,(0,y,864,pitch),['#232440','#212039'])
+        cy = y+pitch//2
+        if i<len(tasks):
+            mission(rail,tasks[i],132,cy,100)
+            fit(rail,192,cy,tasks[i],195,56,TEXT,True)
+        if i<len(spans):
+            start,end = spans[i]
+            time = f'{_stamp(seconds_at(start,bpms))} – {_stamp(seconds_at(end,bpms))}'
+            fit(rail,780,cy,time,379,54,SOFT,False,'right')
+        y += pitch
+    for i,v in enumerate(hints):
+        rail.text(84,y+45+i*55,v,38,SOFT)
+    image = rail.image
+    if image.height>c.height:
+        image = ImageOps.contain(image,(SIDEBAR,c.height),Image.Resampling.LANCZOS)
+    c.image.paste(image,((SIDEBAR-image.width)//2,0))
+    c.draw.line((863,0,863,c.height),fill='#3f4c6d',width=2)
+
+
+def _positions(rows, bottom):
+    """Pool adjacent crowded readings, keeping their order and exact anchor ticks."""
+    groups = []
+    offset = 0
+    for index,(target,height,*_) in enumerate(rows):
+        offset += height/2
+        groups.append((target-offset,1))
+        offset += height/2
+        while len(groups)>1:
+            a,n = groups[-2]
+            b,m = groups[-1]
+            if a/n<=b/m:
+                break
+            groups[-2:] = [(a+b,n+m)]
+    i = 0
+    cursor = 0
+    for total,n in groups:
+        start = min(bottom+MARGIN-offset-5,max(5,total/n))
+        for _ in range(n):
+            yield round(start+cursor+rows[i][1]/2)
+            cursor += rows[i][1]
+            i += 1
+
+
+def _grid(c,col,bars,bpms,counts,last):
+    x = col.left
+    right = x+TRACK_WIDTH
+    wash(c,(x,MARGIN,TRACK_WIDTH,col.bottom-MARGIN),['#151e34','#0f1727','#101426','#0f1727','#151e34'])
+    for i in range(1,6):
+        c.draw.line((x+64*i,MARGIN,x+64*i,col.bottom),fill='#455278' if i==3 else '#26314a',width=2)
+    readings = []
+    for t,next_t,step,index in bars:
+        if t>=col.hi or next_t<=col.lo:
+            continue
+        if index%2:
+            ImageDraw.Draw(c.image,'RGBA').rectangle((x,col.y(min(next_t,col.hi)),right,col.y(max(t,col.lo))),
+                                                    fill=(100,137,203,12))
+        s = t+step
+        while s<min(next_t,col.hi):
+            if s>=col.lo:
+                y = col.y(s)
+                c.draw.line((x,y,right,y),fill='#35405d',width=2)
+                for a in (x,right-13):
+                    c.draw.line((a,y,a+13,y),fill='#7185a9',width=2)
+            s += step
+        if t<col.lo:
+            continue
+        y = col.y(t)
+        c.draw.line((x-9,y,right+9,y),fill='#62759c' if index%4 else '#9bb0d6',width=2 if index%4 else 3)
+        readings.append((y,40,t,None))
+    if last:
+        readings.append((MARGIN,40,col.hi,None))
+    if len(bpms)>1:
+        for row in bpms:
+            if col.lo<=row['t']<col.hi or (last and row['t']==col.hi):
+                y = col.y(row['t'])
+                c.draw.line((x,y,right,y),fill='#eec383',width=2)
+                readings.append((y,25,row['t'],row['bpm']))
+    c.draw.rectangle((x,MARGIN,right,col.bottom),outline='#8ea3c9',width=2)
+    readings.sort(key=lambda v:v[0])
+    occupied = []
+    for (y,h,t,bpm),cy in zip(readings,_positions(readings,col.bottom)):
+        occupied.append(cy)
+        if y!=cy:
+            c.draw.line((x,y,x-30,cy),fill='#98a8ca',width=2)
+            if not bpm:
+                c.draw.line((right,y,right+30,cy),fill='#98a8ca',width=2)
+        pad = 36 if y!=cy else 23
+        if bpm:
+            fit(c,x-pad,cy,f'{bpm:g} BPM',157-pad,21,'#ffd38c',True,'right')
+        else:
+            seconds = seconds_at(t,bpms)
+            fit(c,x-pad,cy,_stamp(seconds),152-pad,27,SOFT,True,'right')
+            if counts is not None:
+                fit(c,right+pad,cy,bisect_right(counts,seconds),150-pad,37,TEXT,True)
+    return occupied
+
+def _slashes(c,x,y,side,tint,span=11):
+    for offset in (11,22):
+        cy = y+offset*side
+        c.draw.line((x-span,cy+5,x+span,cy-5),fill=NIGHT,width=7)
+        c.draw.line((x-span,cy+5,x+span,cy-5),fill=tint,width=4)
+
+
+@lru_cache(maxsize=2)
+def _glow(is_skill):
+    w = TRACK_WIDTH if is_skill else 105
+    rgb = (29,154,171) if is_skill else (210,108,173)
+    strip = Image.new('RGBA',(w,1))
+    strip.putdata([(*rgb,round(34+95*(1-i/w)**4 if is_skill else 106*(i/w)**1.6)) for i in range(w)])
+    return strip
+
+
+def _interval(c,col,is_skill,number,name,start,end,occupied):
+    if start>=col.hi or end<=col.lo:
+        return
+    sy = col.y(max(start,col.lo))
+    ey = col.y(min(end,col.hi))
+    edge = col.left if is_skill else col.left+TRACK_WIDTH
+    side = -1 if is_skill else 1
+    rail = edge+7*side
+    tint = '#65d0df' if is_skill else '#efa3cf'
+    strip = _glow(is_skill)
+    shade = strip.resize((strip.width,max(1,sy-ey)),Image.Resampling.NEAREST)
+    c.image.paste(shade,(edge if is_skill else edge-strip.width,ey),shade)
+    c.draw.line((rail,sy,rail,ey),fill=tint,width=9)
+    for y,cut,direction in ((sy,start<col.lo,1),(ey,end>col.hi,-1)):
+        if cut:
+            _slashes(c,rail,y,direction,tint)
+        else:
+            c.draw.line((rail,y,edge-side*30,y),fill=tint,width=4)
+    if start<col.lo:
+        if is_skill:
+            c.text(edge-76,sy+39,f'S{number}',26,ICE,True,'center')
+        else:
+            mission(c,name,edge+40,sy+39,36)
+            fit(c,edge+65,sy+39,name,96,22,'#ecc4de',True)
+        return
+    # A short interval keeps its real endpoints. Move its label, never its rail.
+    target = sy-78
+    options = (target+delta*sign for delta in range(0,c.height,18) for sign in (-1,1))
+    lift = next((v for v in options if 35<=v<c.height-35 and all(abs(v-y)>=58 for y in occupied)),sy)
+    occupied.append(lift)
+    if sy-ey<108 or lift!=target:
+        c.draw.line((edge+12*side,sy,edge+16*side,sy,edge+16*side,lift),fill=tint,width=2)
+    fill = '#228198' if is_skill else '#a33c72'
+    left = edge-166 if is_skill else edge+12
+    wash(c,(left,lift-31,154,62),[NIGHT,fill] if is_skill else [fill,NIGHT])
+    c.draw.line((edge+12*side,lift-31,edge+12*side,lift+31),fill='#edfffd',width=4)
+    c.draw.polygon([(edge+12*side,lift-30),(edge+159*side,lift-30),(edge+12*side,lift-26)],fill=tint)
+    c.draw.polygon([(edge+12*side,lift+30),(edge+151*side,lift+30),(edge+12*side,lift+27)],fill=tint)
+    if is_skill:
+        fit(c,edge-88,lift,f'S{number} {name}s',144,34,TEXT,True,'center')
+    else:
+        mission(c,name,edge+44,lift,46)
+        fit(c,edge+72,lift,name,91,23,TEXT,True)
+
+
+def _edges(a,b,t,mirror):
+    u = (t-a['t'])/(b['t']-a['t'])
+    def proportion(mode):
+        return u*u if mode=='in' else u*(2-u) if mode=='out' else u
+    mode = a.get('ease')
+    l,r = mode if isinstance(mode,(list,tuple)) else (mode,mode)
+    x1 = a['pos']+(b['pos']-a['pos'])*proportion(l)
+    x2 = a['pos']+a['size']+(b['pos']+b['size']-a['pos']-a['size'])*proportion(r)
+    return (24-x2,24-x1) if mirror else (x1,x2)
+
+
+def _positioned(p):
+    return all(type(p.get(key)) in (float,int) for key in ('t','pos','size'))
+
+
+def _ribbons(c,col,notes,mirror,last):
+    # A single local surface per lane keeps the full-width tinted slide gradient
+    # without ever allocating another full-resolution score.
+    ribbon = Image.new('RGBA',(TRACK_WIDTH+4,col.bottom-MARGIN+4))
+    draw = ImageDraw.Draw(ribbon)
+    cuts = []
+    for n in notes:
+        if n.get('type') not in ('long','guide'):
+            continue
+        guide = n['type']=='guide'
+        seq = [node for node in n['node'] if _positioned(node)]
+        if not seq or seq[-1]['t']<col.lo or seq[0]['t']>=col.hi:
+            continue
+        points = []
+        for a,b in zip(seq,seq[1:]):
+            lo,hi = max(a['t'],col.lo),min(b['t'],col.hi)
+            if b['t']<=a['t']:
+                continue
+            for t,dir_y in ((col.lo,1),(col.hi,-1)):
+                if a['t']<t<=b['t'] and not (last and dir_y==-1):
+                    l,r = _edges(a,b,t,mirror)
+                    cuts.append(((l+r)*8+col.left,col.y(t),dir_y,guide))
+            if hi<=lo:
+                continue
+            for i in range(1 if points else 0,41):
+                t = lo+(hi-lo)*i/40
+                l,r = _edges(a,b,t,mirror)
+                points.append((l*16+2,r*16+2,col.y(t)-MARGIN+2))
+        if not points:
+            continue
+        def path(u):
+            return [(l+(r-l)*u,y) for l,r,y in points]
+        left,right = path(0),path(1)
+        if guide:
+            draw.polygon(left+right[::-1],fill=(171,154,241,60))
+        else:
+            previous = left
+            for i in range(24):
+                u = (i+.5)/24
+                edge = (1-u)**3+u**4
+                fill = (round(74+56*edge),round(118+103*(1-u)**3+35*u**4),round(235+20*edge),round(152+70*edge))
+                following = path((i+1)/24)
+                draw.polygon(previous+following[::-1],fill=fill)
+                previous = following
+        for side in (left,right):
+            draw.line(side,fill='#978ad5' if guide else '#b4deff',width=2,joint='curve')
+    c.image.paste(ribbon,(col.left-2,MARGIN-2),ribbon)
+    for x,y,side,guide in cuts:
+        _slashes(c,x,y,side,'#b8a4f2' if guide else '#72c6ff',15)
+
+
+def _notes(c,col,notes,mirror,last):
+    painted = set()
+    for n in notes:
+        if n.get('type')=='guide':
+            continue
+        seq = n.get('node',[n])
+        for j,p in enumerate(seq):
+            if not _positioned(p) or p.get('visible') is False:
+                continue
+            t = p['t']
+            if not (col.lo<=t<col.hi or last and t==col.hi):
+                continue
+            kind = p.get('type') or 'tap'
+            if kind=='flick':
+                direction = p.get('dir')
+                if mirror:
+                    direction = {'left':'right','right':'left'}.get(direction,direction)
+                if direction in ('left','right'):
+                    kind += '-'+direction
+            elif n.get('node') and kind!='trace':
+                kind = 'slide-start' if j==0 else 'slide-end' if j==len(seq)-1 else 'slide-node'
+            x = 24-p['pos']-p['size'] if mirror else p['pos']
+            key = (kind,x,t,p['size'])
+            if key in painted:
+                continue
+            painted.add(key)
+            draw_note(c,col.left+x*16+p['size']*8,col.y(t),p['size']*16,kind,p['size'])
 
 
 def render(song,charts,score,preview,locale='zh',*,load,notice='',mirror=False,skill_durations=()):
-    if skill_durations and score is not None and len(skill_durations) != len(score.get('events',{}).get('skill',[])):
+    selected = next((chart for chart in charts if chart.difficulty==preview),None)
+    if not selected or not score_present(score) or not song.jacket_url:
+        return ()
+    events,notes = score['events'],score['notes']
+    skills = sorted(events.get('skill',()))
+    if skill_durations and len(skill_durations)!=len(skills):
         raise ValueError('Skill-window count differs from source skill events')
-    # Auto control points have no drawable lane/width. As in the legacy chart
-    # renderer, connect the surrounding positioned anchors and omit that glyph.
-    def positioned(node):return all(type(node.get(k)) in (int,float) for k in ('t','pos','size'))
-    notes=[{**n,'node':[v for v in n.get('node',[]) if positioned(v)]} if n.get('type') in ('long','guide') else n
-           for n in (score or {}).get('notes',[]) if n.get('type') in ('long','guide') or positioned(n)]
-    nodes=[v for n in notes for v in (n.get('node',[]) if n.get('type') in ('long','guide') else [n])]
-    end_tick=max((v['t'] for v in nodes),default=0)
-    bars=math.ceil(end_tick/1920)+1
-    columns=math.ceil(bars/8) if nodes else 0
-    selected=next((c for c in charts if c.difficulty==preview),charts[-1] if charts else None)
-    requests={(song.jacket_url,(300,300))}
-    logos=song.catalog.get('band_logos',[])
-    if len(logos)==1:requests.add((logos[0],(230,100)))
-    if song.traits and song.traits.attribute_icon:requests.add((song.traits.attribute_icon,(64,64)))
-    icons=('skin001.json','skin001.png') if nodes else ()
-    missions=tuple(f'gekisou-{v.lower()}.png' for v in (song.traits.missions or ()) if v in ('COMBO','JUST','LUCK')) if song.traits else ()
-    def art(url,size):
-        key=(url,size)
-        return assets[key]
-    bpms=(score or {}).get('events',{}).get('bpm',[])
-    times=time_markers(bpms,end_tick) if nodes else ()
-    def paint():
-        width=max(2360,TRACK_LEFT+max(0,columns-1)*COLUMN_PITCH+TRACK_WIDTH+80)
-        titlelines=lines(localized_text(song,'title',locale),452,50,True)
-        bandlines=lines(localized_text(song,'band',locale),390,34)
-        tracktop=200;trackbottom=tracktop+3840
-        height=max(trackbottom+112,2400+len(titlelines)*72+len(bandlines)*50)
-        if width>CHART_MAX_EDGE or height>CHART_MAX_EDGE or width*height>CHART_MAX_PIXELS:
-            raise ImageBudgetError("Complete chart exceeds its native-size budget")
-        c=Canvas(width,height)
-        c.text(48,64,ui_label('谱面详情',locale),36,bold=True)
-        c.text(500,64,'Taki',30,ACCENT,True,'right')
-        c.paste(art(song.jacket_url,(300,300)),48,110,240,240,radius=18)
-        y=406
-        for line in titlelines:
-            c.text(48,y,line,50,bold=True);y+=62
-        logos=song.catalog.get('band_logos',[])
-        if len(logos)==1:
-            left_logo(c,art(logos[0],(230,100)),48,y+18,156,64);y+=74
-        for i,line in enumerate(bandlines):
-            c.text(48,y,line,34)
-            if i==0 and song.traits and song.traits.attribute_icon:
-                ax=48+font(34,False,line.isascii()).getlength(line)+14
-                c.paste(art(song.traits.attribute_icon,(64,64)),round(ax),y-24,48,48,True,trim=True)
-            y+=44
-        c.text(48,y+6,f'ID {song.id}',26,MUTED);y+=58
-        if selected:
-            bg,fg=DIFFICULTIES[selected.difficulty]
-            level=str(selected.level)
-            name_width=font(30,True,True).getlength(selected.difficulty)
-            badge_width=round(name_width+font(40,True,True).getlength(level)+64)
-            c.box((48,y,48+badge_width,y+68),bg,16)
-            c.text(68,y+34,selected.difficulty,30,fg,True)
-            c.text(48+badge_width-20,y+34,level,40,fg,True,'right');y+=98
-        c.line(48,y,500);y+=46
-        from .song_detail_layout import seconds_at
-        bpms=(score or {}).get('events',{}).get('bpm',[])
-        vals=[e['bpm'] for e in bpms if e.get('bpm')]
-        bpm=(f'{min(vals):g}' if min(vals)==max(vals) else f'{min(vals):.2f}–{max(vals):.2f}') if vals else ui_label('未获取',locale)
-        duration=seconds_at(max((v['t'] for v in nodes),default=0),bpms)
-        metrics=[('谱面时长',f'{int(duration)//60}:{int(duration)%60:02}' if duration else ui_label('未获取',locale)),('BPM',bpm),
-                 ('音符数',str(selected.notes) if selected and selected.notes is not None else ui_label('未获取',locale)),
-                 ('每秒音符数',f'{selected.notes/duration:.1f}' if selected and selected.notes and duration else ui_label('未获取',locale))]
-        reference=song.catalog.get('reference_metrics',{}).get(preview,{})
-        for label,key in (('技能覆盖率 · 参考','sr'),('倍率 · 参考','score'),('效率 · 参考','eff')):
-            value=reference.get(key)
-            metrics.append((label,f'{math.floor(value*100+.5)}%' if value is not None else ui_label('未获取',locale)))
-        for label,value in metrics:
-            c.text(48,y,ui_label(label,locale),26,MUTED)
-            c.text(48,y+42,value,44,bold=True);y+=108
-        c.text(48,y,ui_label('激奏类型',locale),26,MUTED);y+=52
-        missions=song.traits.missions if song.traits else None
-        if missions:
-            for value in missions:
-                mission_label(c,48,y,value,28,36);y+=52
-        else:c.text(48,y,ui_label('未获取',locale),38,MUTED);y+=52
-        if reference:
-            note=ui_label('参考指标未随覆盖时间重算' if skill_durations else 'Haneoka 理论参考 · 效率含 30 秒间隔',locale)
-            if 'canonical-full-combo-mismatch' in reference.get('warnings',[]):note+=ui_label(' · 源数据音符数不一致',locale)
-            y+=24
-            for line in lines(note,452,24):
-                c.text(48,y,line,24,MUTED);y+=36
-        c.draw.line((544,48,544,height-64),fill='#ded8e2',width=2)
-        c.text(TRACK_LEFT-12,46,ui_label('镜像谱面' if mirror else '完整谱面',locale),36,bold=True)
-        c.text(width-88,46,ui_label('下 → 上 · 左 → 右',locale),28,MUTED,align='right')
-        if not nodes:
-            c.text(TRACK_LEFT,tracktop+98,ui_label('完整谱面暂不可用',locale),30,MUTED);return c.image
-        draw_legend(c,0,locale,skill_durations)
-        if skill_durations:
-            c.text(48,y+12,ui_label("技能覆盖（秒）",locale),26,MUTED)
-            for i,duration in enumerate(skill_durations,1):
-                c.text(48,y+12+i*40,f"S{i} · {duration:g} s",28,ACCENT)
-        for col in range(columns):
-            x=TRACK_LEFT+col*COLUMN_PITCH;w=TRACK_WIDTH;lo=col*8*1920;hi=(col+1)*8*1920
-            c.text(x,tracktop-28,f'{col+1:02}',26,MUTED)
-            c.box((x-12,tracktop-4,x+w+12,trackbottom+14),'#141723',12)
-            draw_markers(c,(score or {}).get('events',{}),x,w,tracktop,trackbottom,lo,hi,end_tick=end_tick,skill_durations=skill_durations)
-            for lane in range(7):c.draw.line((x+lane*w/6,tracktop,x+lane*w/6,trackbottom),fill='#2c3145',width=1)
-            for beat in range(33):
-                yy=trackbottom-beat*120;c.draw.line((x,yy,x+w,yy),fill='#4b5066' if beat%4==0 else '#252b3c',width=2 if beat%4==0 else 1)
-            occupied=[]
-            for i,tick in enumerate(sorted((score or {}).get('events',{}).get('skill',[]))):
-                end=skill_end_tick(tick,bpms,skill_durations[i] if skill_durations else 5)
-                occupied.extend((trackbottom-(p-lo)/4,44) for p in (tick,end) if p is not None and lo<=p<hi and p<=end_tick)
-                if end is not None:
-                    if tick<lo<end:occupied.append((trackbottom-30,44))
-                    limit=min(hi,end_tick)
-                    if tick<limit<end:occupied.append((trackbottom-(limit-lo)/4+30,44))
-            draw_times(c,times,x,w,tracktop,trackbottom,lo,hi,locale,occupied=occupied)
-            # A per-column ribbon avoids allocating an entire multi-megapixel
-            # transparent canvas for every column.
-            ribbon=Image.new('RGBA',(w,3841));rd=ImageDraw.Draw(ribbon)
-            for n in notes:
-                if n.get('type') not in ('long','guide'):continue
-                for a,b in zip(n['node'],n['node'][1:]):
-                    if b['t']<=lo or a['t']>=hi or b['t']<=a['t']:continue
-                    lefts=[];rights=[];start=max(lo,a['t']);end=min(hi,b['t'])
-                    for step in range(33):
-                        t=start+(end-start)*step/32;u=(t-a['t'])/(b['t']-a['t'])
-                        f=1-(1-u)**2 if a.get('ease')=='out' else u*u if a.get('ease')=='in' else u
-                        pos=a['pos']+(b['pos']-a['pos'])*f;size=a['size']+(b['size']-a['size'])*f;y=3840-(t-lo)/1920*480
-                        left=24-pos-size if mirror else pos
-                        lefts.append((left/24*w,y));rights.append(((left+size)/24*w,y))
-                    rd.polygon(lefts+rights[::-1],fill=(93,111,233,75));rd.line(lefts,fill=(148,167,255,125),width=2);rd.line(rights,fill=(148,167,255,125),width=2)
-            c.image.paste(ribbon,(x,tracktop),ribbon);ribbon.close()
-            for n in notes:
-                if n.get('type')=='guide':continue
-                seq=n['node'] if n.get('type')=='long' else [n]
-                for i,node in enumerate(seq):
-                    if not lo<=node['t']<hi or node.get('visible') is False:continue
-                    kind='trace' if n.get('type')=='trace' else 'tap'
-                    if n.get('type')=='long':kind='slide-start' if i==0 else 'slide-end' if i==len(seq)-1 else 'slide-node'
-                    if node.get('type')=='flick' or n.get('type')=='flick':
-                        direction=node.get('dir',n.get('dir'))
-                        if mirror:direction={'left':'right','right':'left'}.get(direction,direction)
-                        kind='flick-left' if direction=='left' else 'flick-right' if direction=='right' else 'flick'
-                    draw_note(c,x+((24-node['pos']-node['size']/2) if mirror else (node['pos']+node['size']/2))/24*w,trackbottom-(node['t']-lo)/1920*480,node['size']/24*w,kind,node['size'])
-        c.text(TRACK_LEFT,trackbottom+66,f"{ui_label('列',locale)} 1–{columns} / {columns} · "+notice,24,MUTED)
-        return c.image
-    with prepared_render_assets(requests,load,icons+missions) as assets:
-        return (encode_image(paint(),close_input=True,preserve_size=True,
-                                 max_pixels=CHART_MAX_PIXELS,max_edge=CHART_MAX_EDGE,
-                                 quality_steps=(95,90,88,84,80,76,72)),)
+    end = max((v['t'] for n in notes for v in n.get('node',[n])),default=0)
+    columns,bars = _columns(events,notes,end)
+    if not columns:
+        return ()
+    width = SIDEBAR+COLUMN_PITCH*len(columns)
+    height = columns[0].bottom+MARGIN
+    check_geometry((width,height),max_pixels=CHART_MAX_PIXELS,max_edge=CHART_MAX_EDGE)
+    durations = skill_durations or (5,)*len(skills)
+    bpms = events['bpm']
+    tasks = song.traits.missions if song.traits and song.traits.missions else ()
+    counts = judged_times(score)
+    request = (song.jacket_url,(566,566))
+    with canvas_budget(width, height), prepared_render_assets([request],load,('skin001.json','skin001.png')) as assets:
+        if assets[request] is None:
+            return ()
+        c = sheet(width,height)
+        _sidebar(c,song,selected,score,assets[request],locale,mirror,skill_durations,notice)
+        for index,col in enumerate(columns):
+            last = index==len(columns)-1
+            if index:
+                c.draw.line((col.left-168,34,col.left-168,height-34),fill=LINE,width=2)
+            occupied = _grid(c,col,bars,bpms,counts,last)
+            left,right = occupied.copy(),occupied.copy()
+            for i,(start,duration) in enumerate(zip(skills,durations),1):
+                _interval(c,col,True,i,f'{duration:g}',start,skill_end_tick(start,bpms,duration),left)
+            for i,(start,stop) in enumerate(fever_spans(events)):
+                _interval(c,col,False,i+1,tasks[i] if i<len(tasks) else '—',start,stop,right)
+            _ribbons(c,col,notes,mirror,last)
+            _notes(c,col,notes,mirror,last)
+        return (encode_image(c.image,close_input=True),)

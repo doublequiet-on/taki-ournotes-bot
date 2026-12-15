@@ -1,0 +1,191 @@
+{
+  "id": 76,
+  "bandId": 2,
+  "bandName": "Ave Mujica",
+  "slug": "ave-mujica",
+  "wordmark": "wordmark-2.png",
+  "emblem": "band-2-emblem.png",
+  "art": "card-76-full.png",
+  "members": [
+    "Timoris / 八幡海铃",
+    "Mortis / 若叶睦",
+    "Amoris / 祐天寺若麦"
+  ],
+  "title": "幽灵之眼",
+  "originalTitle": "ゴースト・アイズ",
+  "category": "限定",
+  "startDate": "2026.10.28",
+  "attribute": {
+    "name": "翡翠",
+    "image": "attr-Green.png"
+  },
+  "stats": [
+    [
+      "Lv.1",
+      "12.60%",
+      "11.79%",
+      "17.08%"
+    ],
+    [
+      "Lv.90",
+      "31%",
+      "29%",
+      "42%"
+    ]
+  ],
+  "ranks": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "growth": [
+    [
+      "等级上限",
+      "50",
+      "60",
+      "70",
+      "80",
+      "90"
+    ],
+    [
+      "同属性联动",
+      "+5%",
+      "+10%",
+      "+15%",
+      "+20%",
+      "+25%"
+    ]
+  ],
+  "skills": [
+    {
+      "role": "演出支援",
+      "name": "PERFECT得分UP（Ave Mujica加成）",
+      "icon": "icon_skill_scoreup.png",
+      "description": "所设置成员的演出技能发动期间，每4次PERFECT\n得分提升20%（最高120%）\n若为「Ave Mujica」成员\n每2次PERFECT（最高240%）",
+      "rows": [
+        {
+          "label": "每次提升",
+          "values": [
+            "10%",
+            "12%",
+            "14%",
+            "16%",
+            "20%"
+          ]
+        },
+        {
+          "label": "通常上限",
+          "values": [
+            "60%",
+            "72%",
+            "84%",
+            "96%",
+            "120%"
+          ]
+        },
+        {
+          "label": "Ave Mujica成员上限",
+          "values": [
+            "120%",
+            "144%",
+            "168%",
+            "192%",
+            "240%"
+          ]
+        }
+      ]
+    },
+    {
+      "role": "激奏支援",
+      "name": "激奏COMBO辅助（Ave Mujica加成）",
+      "icon": "icon_skill_combo.png",
+      "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多5次）\n若为「Ave Mujica」成员\n对BAD也生效",
+      "rows": [
+        {
+          "label": "COMBO激奏开始后",
+          "values": [
+            "2秒内",
+            "3秒内",
+            "4秒内",
+            "5秒内",
+            "全程"
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": 4,
+      "name": "A day～#HalloweenSnap～",
+      "banner": "event-4.png",
+      "targets": [
+        {
+          "label": "属性",
+          "icons": [
+            {
+              "name": "绀碧",
+              "image": "attr-Blue.png"
+            },
+            {
+              "name": "翡翠",
+              "image": "attr-Green.png"
+            },
+            {
+              "name": "琉金",
+              "image": "attr-Yellow.png"
+            }
+          ]
+        },
+        {
+          "label": "乐队",
+          "icons": [
+            {
+              "name": "MyGO!!!!!",
+              "image": "band_Icon_mygo.png"
+            },
+            {
+              "name": "Ave Mujica",
+              "image": "band-2-emblem.png"
+            }
+          ]
+        }
+      ],
+      "scope": "活动道具掉落、本卡活动综合力",
+      "bonuses": [
+        [
+          "合计",
+          "+60%",
+          "+70%",
+          "+80%",
+          "+90%",
+          "+100%"
+        ],
+        [
+          "其中专属",
+          "+30%",
+          "+35%",
+          "+40%",
+          "+45%",
+          "+50%"
+        ]
+      ]
+    }
+  ],
+  "gachas": [
+    {
+      "id": 16,
+      "name": "晦冥的夜行者们招募",
+      "banner": "gacha-16.png",
+      "role": "当期精选"
+    },
+    {
+      "id": 17,
+      "name": "万圣节 SSR必得券招募",
+      "banner": "gacha-17.png",
+      "role": "当期精选"
+    }
+  ]
+}

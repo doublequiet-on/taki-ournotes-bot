@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 98">
+  <title>三联柳叶窗，中央百合与侧窗灰彩叶纹</title>
+  <defs>
+    <style>
+      #silhouette { display: none }
+      #silhouette:target { display: inline }
+      :target ~ #head { display: none }
+    </style>
+    <!-- Two circular arcs meet at the point of each light. The jambs
+         share their positions with the leadwork below the springing. -->
+    <path id="side" d="M2 98V93A77 77 0 0 1 44 25A77 77 0 0 1 86 93V98"/>
+    <path id="middle" d="M86 98V93A106 106 0 0 1 140 2A106 106 0 0 1 194 93V98"/>
+    <g id="side-detail" fill="none">
+      <path d="M5 98V93A74 74 0 0 1 44 29A74 74 0 0 1 83 93V98" stroke="url(#border)" stroke-width="4.2"/>
+      <path d="M8 98V93A70 70 0 0 1 44 32A70 70 0 0 1 80 93V98"
+            stroke="#95929d" stroke-width="1.25"/>
+      <path d="M11 98V93A66 66 0 0 1 44 36A66 66 0 0 1 77 93V98" stroke="#e2cfa8"/>
+      <!-- Three pieces cut to the inner arch. The lead meets the jambs. -->
+      <path d="M44 36Q56 43 63 53L44 72L25 53Q33 42 44 36Z" fill="#e9e1eb" fill-opacity=".57"/>
+      <path d="M25 53L44 72L63 53M44 72V98" stroke="#a59ba7" stroke-width=".85"/>
+    </g>
+    <linearGradient id="stone" x2=".75" y2="1">
+      <stop stop-color="#c7bfce"/><stop offset=".48" stop-color="#fffdf5"/><stop offset=".82" stop-color="#e1dae5"/><stop offset="1" stop-color="#fffbfa"/>
+    </linearGradient>
+    <linearGradient id="border"><stop stop-color="#e1eef4"/><stop offset=".28" stop-color="#ebe1f2"/><stop offset=".52" stop-color="#fff2e8"/><stop offset=".77" stop-color="#e6dced"/><stop offset="1" stop-color="#e3efef"/></linearGradient>
+    <linearGradient id="rib-light" gradientUnits="userSpaceOnUse" x1="0" y1="66" x2="0" y2="98">
+      <stop stop-color="white"/><stop offset=".45" stop-color="#cacaca"/>
+      <stop offset=".8" stop-color="#494949"/><stop offset="1" stop-color="black"/>
+    </linearGradient>
+    <mask id="inner-ribs" maskUnits="userSpaceOnUse" x="0" y="0" width="280" height="98">
+      <rect width="280" height="98" fill="white"/>
+      <path d="M69 66H102V98H69ZM178 66H211V98H178Z" fill="url(#rib-light)"/>
+    </mask>
+  </defs>
+  <g id="silhouette" fill="white" stroke="white" stroke-width="2.8"><use href="#side"/><use href="#middle"/><use href="#side" x="192"/></g>
+  <g id="head">
+  <path d="M86 83V98M194 83V98" stroke="#aaa0af" opacity=".18"/>
+  <g mask="url(#inner-ribs)">
+  <g fill="none" stroke="url(#stone)" stroke-width="2.8" stroke-linejoin="round">
+    <use href="#side"/><use href="#middle"/><use href="#side" x="192"/>
+  </g>
+  <use href="#side-detail"/><use href="#side-detail" transform="translate(280 0) scale(-1 1)"/>
+  <g stroke-linejoin="round">
+    <path d="M89 98V93A103 103 0 0 1 140 6A103 103 0 0 1 191 93V98" fill="none" stroke="url(#border)" stroke-width="4.2"/>
+    <path d="M92 98V93A100 100 0 0 1 140 10A100 100 0 0 1 188 93V98"
+          fill="none" stroke="#ada2b0" stroke-width="1.35"/>
+    <path d="M95 98V93A97 97 0 0 1 140 14A97 97 0 0 1 185 93V98"
+          fill="none" stroke="#d9c7a8"/>
+    <path d="M95 88Q102 64 111 69Q108 48 125 37M185 88Q178 64 169 69Q172 48 155 37"
+          fill="none" stroke="#97909f" stroke-width="1.5"/>
+    <path d="M99 54L105 56M108 37L115 40M120 22L125 26M181 54L175 56M172 37L165 40M160 22L155 26" stroke="#a69ba6" stroke-width=".85"/>
+    <path d="M140 16Q148 25 140 32Q132 25 140 16Z" fill="#c8b8d3" stroke="#928b9b" stroke-width=".85"/>
+    <!-- The lily is painted into the head of the centre light. -->
+    <g stroke="#938b96" stroke-width=".85">
+      <path d="M140 69Q134 63 129 62Q120 58 115 51Q129 49 138 58"
+            fill="#ded7e8"/>
+      <path d="M139 67Q128 63 124 45Q136 47 140 57Q143 47 154 43Q154 56 143 66" fill="#f6efe0"/>
+      <path d="M139 65C133 56 135 46 140 37C145 47 147 57 140 66Z" fill="#fffbf1"/>
+      <path d="M140 69Q148 65 153 61Q160 56 165 50Q151 50 145 58" fill="#cedde0"/>
+      <path d="M139 68Q134 56 120 55Q124 65 139 70Q149 69 159 55Q149 56 140 66Z" fill="#faf8ed"/>
+      <path d="M126 58L136 65M140 43V58M153 58L144 65" fill="none" stroke="#b0a4af" stroke-width=".6"/>
+      <path d="M140 68Q136 56 132 53M140 67V51M140 68Q146 56 149 54" fill="none" stroke="#a49272"/>
+    </g>
+    <g fill="#a48c62"><ellipse cx="132" cy="52.5" rx="1.4" ry="1"/><ellipse cx="140" cy="50.5" rx="1" ry="1.5"/><ellipse cx="149" cy="53" rx="1.4" ry="1"/></g>
+    <path d="M140 69Q139 78 141 85M140 77Q131 78 127 70Q135 70 140 77Q146 70 152 69Q149 76 140 78"
+          fill="#cbd5cf" stroke="#92968d" stroke-width=".85"/>
+  </g>
+  </g>
+  </g>
+</svg>

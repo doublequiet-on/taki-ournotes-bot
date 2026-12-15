@@ -110,13 +110,11 @@ class Observation:
         return call
 
     def install(self, stack):
-        from ournotes_bot.rendering import image_output, haneoka_theme
-        encoder = image_output.encode_image
-        # Patch the original binding and every direct imported alias. _bytes
-        # imports the original at call time and is therefore captured once.
-        for name in ('image_output', 'readable_pages', 'song_layout', 'song_detail_layout', 'chart_layout'):
-            module = importlib.import_module('ournotes_bot.rendering.' + name)
-            stack.enter_context(patch.object(module, 'encode_image', self.encode(encoder)))
+        from ournotes_bot.rendering import haneoka_theme
+        # Resolve aliases before instrumenting the original. A late import would
+        # otherwise wrap the same canvas twice and lose per-renderer strategies.
+        for module in _encoders():
+            stack.enter_context(patch.object(module, 'encode_image', self.encode(module.encode_image)))
         save = Image.Image.save
         def capture_save(image, fp, format=None, **params):
             if self.current_encoding is None:
@@ -200,19 +198,29 @@ class Observation:
                     for p in sorted(self.fonts)]}
 
 
+def _encoders():
+    return tuple(importlib.import_module('ournotes_bot.rendering.' + name)
+                 for name in ('image_output', 'readable_pages', 'song_layout', 'song_detail_layout', 'chart_layout'))
+
+
 @contextmanager
 def experimental_encoding(strategy):
     """Explicit gallery-only injection; production callers keep the default."""
     from ournotes_bot.rendering import image_output
     original = image_output.encode_image
     def encode(image, **kwargs):
-        # Legacy resizable artwork is outside the native-canvas experiment.
+        # Leave resizable artwork on the production path.
         if kwargs.get('preserve_size'):
             kwargs['strategy'] = strategy
         return original(image, **kwargs)
+    def native(image, **kwargs):
+        # These renderers now allow a smaller delivery copy. Only the explicit
+        # gallery experiment must keep their original, measured canvas.
+        kwargs['preserve_size'] = True
+        return encode(image, **kwargs)
     with ExitStack() as stack:
-        for name in ('image_output', 'readable_pages', 'song_layout', 'song_detail_layout', 'chart_layout'):
-            module = importlib.import_module('ournotes_bot.rendering.' + name)
-            if hasattr(module, 'encode_image'):
-                stack.enter_context(patch.object(module, 'encode_image', encode))
+        for module in _encoders():
+            name = module.__name__.rsplit('.', 1)[-1]
+            binding = native if name in ('song_layout', 'song_detail_layout', 'chart_layout') else encode
+            stack.enter_context(patch.object(module, 'encode_image', binding))
         yield

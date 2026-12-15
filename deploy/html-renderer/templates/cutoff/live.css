@@ -1,0 +1,15 @@
+main .notice {margin:22px var(--edge-x) 0;color:var(--muted);font-size:24px;overflow-wrap:anywhere}
+main .record .score {transform-origin:right;white-space:nowrap}
+main .entry:not(:has(.roster)) {grid-template-columns:var(--rail) minmax(0,1fr)}
+main .overviewRoster .context {overflow-wrap:anywhere}
+main .board.text-only {grid-template-columns:minmax(0,1fr) max-content}
+main .mast h1 {overflow-wrap:anywhere}
+main .record .cell > span:last-child {overflow-wrap:anywhere}
+main.dense .entry .record:has(.pid.long) {
+  grid-template-areas:"face name score" "pid pid h1" "stats stats h24";
+  grid-template-rows:auto minmax(27px,auto) minmax(27px,auto);
+}
+main.dense .entry .record:has(.pid.long) .pid {grid-row:2}
+main.dense .entry .record:has(.pid.long) .traits {grid-row:3}
+main.dense .entry .record:has(.pid.long) .name {font-size:26px;line-height:1.25}
+main.dense .entry .record:has(.pid.long):not(:has(.bump)) .score {grid-row:1/4}

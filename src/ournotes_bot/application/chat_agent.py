@@ -28,6 +28,7 @@ from ..natural_query.query_validation import EntityEvidence
 from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
+from ..query.song_metrics import execute_meta, parse_band_ranking_question
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query
 from ..sources.errors import ChartDataError
 from ..data import DataError
@@ -46,7 +47,7 @@ from .chat_proactive_runtime import ProactiveChat
 from .persona import (DRAW_GUARANTEE, REPLY_STYLE, activity_schedule_regions, activity_time_intent, approved_voice_prompt,
                       chat_needs_evidence, explicit_evidence_route, lightweight_image_reference, referenced_story_question,
                       story_clarification, supplied_story_premise, unscoped_pity_question)
-from .replies import CHAT_TOO_LONG, PreparedReply, chat_text
+from .replies import CHAT_TOO_LONG, PreparedReply, chat_command, chat_text
 
 logger=logging.getLogger(__name__)
 
@@ -548,11 +549,11 @@ class ChatAgent:
         job=service_request_id('summary',runtime.backend.instance_id,runtime.backend.app_id,policy.group_id,candidate.source_key)
         if runtime.usage.request_view(job):return
         try:
-            self.bind_memory(work,candidate.original_messages)
             async with self.service_lock:
                 permit=self.service_budget.check(policy,'summary',work.model_snapshot.profile,job,maximum_cost_micro(work.model_snapshot.profile))
                 result=await runtime.attempt(work,summary_messages(candidate),[],permit.user_key,permit.group_key,
-                    min(deadline,time.monotonic()+10),billing_request_id=job,service_policy=policy)
+                    min(deadline,time.monotonic()+10),billing_request_id=job,service_policy=policy,
+                    summary_source_ids=candidate.source_ids)
             text=validate_summary(result.text,candidate) if not result.tool_calls else None
             if text:self.store.put_summary(work.request.scope,'summary/'+candidate.source_key,text,list(candidate.source_ids))
         except (ServiceError,ModelError,ProtocolError,sqlite3.Error,ValueError):
@@ -728,7 +729,7 @@ class ChatAgent:
 
     def entity_valid(self,work):
         if not work.entity_source_version:return True
-        try:return catalog_version(self.runtime.backend.repository.capture_catalog()) in (
+        try:return catalog_version(self.runtime.backend.query_repository().capture_catalog()) in (
             work.entity_source_version,work.entity_owner_version)
         except (OSError,ValueError,DataError):return False
 
@@ -748,9 +749,9 @@ class ChatAgent:
                     self.store.unlinked_quote_media_allowed(request.scope)
                     and self.store.source_valid(request.scope,request.message_id,request.timestamp_ms)):
                 return False
-            if work.quote_preview_reference:
-                if not self.store.detached_quote_valid(request.scope,work.quote_preview_reference):
-                    return False
+            if work.quote_preview_reference and not self.store.detached_quote_valid(request.scope,work.quote_preview_reference):
+                return False
+            if work.quote_turn_only:
                 if not self.store.source_valid(request.scope,request.message_id,request.timestamp_ms):
                     return False
                 for item in work.participating_history:
@@ -948,7 +949,7 @@ class ChatAgent:
             return {'status':'ok','data':task.context()}
         require(all(ref in task.entities for ref in args['entity_refs']),'query_entity_mismatch')
         require(requested_server(chat_query_question(work.public_question)) in (None,'jp'),'query_server_mismatch')
-        owner_version=catalog_version(self.runtime.backend.repository.capture_catalog())
+        owner_version=catalog_version(self.runtime.backend.query_repository().capture_catalog())
         repository=await self.runtime.current_repository()
         view=repository.capture_catalog();version=catalog_version(view)
         require(not work.entity_source_version or work.entity_source_version==version,'query_source_changed')
@@ -1284,17 +1285,20 @@ class ChatAgent:
         merged = '\n补充：'.join([*(row['text'] for row in original), supplement])
         return route, merged, original, reply
 
-    @staticmethod
-    def standalone_activity(work, question):
+    def standalone_facts(self, work, question):
         request = work.request
         if (work.proactive is not None or work.missing_anchor or work.unavailable_quote_image
                 or request.attachments or request.reference or request.quote_hint or request.quoted_text
                 or work.chat_additions or work.chat_addition_images):
-            return None
-        intent = activity_time_intent(chat_query_question(question))
-        return intent if intent.standalone else None
+            return None, None
+        question = chat_query_question(question)
+        intent = activity_time_intent(question)
+        if intent.standalone:
+            return intent, None
+        return None, parse_band_ranking_question(question)
 
-    async def run(self,work,question,user,group,deadline,*,local_activity=None):
+    async def run(self,work,question,user,group,deadline,*,local_activity=None,local_ranking=None):
+        standalone = local_activity is not None or local_ranking is not None
         meta_question=question
         runtime=self.runtime
         work.addressed_context_sources = ()
@@ -1304,6 +1308,17 @@ class ChatAgent:
         tool_deadline = deadline - final_seconds
         work.model_attempt_limit=self.budget.model_calls
         request=work.request
+        if work.anchor:
+            snapshot=runtime.backend.conversations.snapshots.get(work.anchor.snapshot_id)
+            require(snapshot is not None and 0<=work.anchor.page<len(snapshot.pages),'context_expired')
+            work.chat_display_only=not snapshot.chat
+            if snapshot.chat:
+                source=self.store.read(request.scope,[request.reference['message_id']])['messages']
+                if not source:
+                    work.chat_display_only=True
+                    runtime.check(work,deadline,snapshot.pages[work.anchor.page].evidence)
+                    return PreparedReply('我读不到这条引用，请把原文或图片再发一次',business_status='quote_unavailable')
+                self.bind_memory(work,source)
         caption=self.sent_query_images.caption(request.quoted_text)
         if caption is not None and not request.reference:
             request=replace(request,quoted_text=caption or None,quote_hint='image')
@@ -1360,7 +1375,7 @@ class ChatAgent:
                 scope_terms.extend('版本 '+version for version in versions)
             if scope_terms:
                 meta_question = user_question = ' '.join((*scope_terms,user_question))
-        route = ('activity_time' if local_activity else
+        route = ('activity_time' if local_activity else 'song_ranking' if local_ranking else
                  explicit_evidence_route(user_question) if explicit_text else proactive_evidence)
         if explicit_text and route=='story_clarify' and context_request.reference and not quote_images and request.quote_hint!='image':
             reference_id = context_request.reference['message_id']
@@ -1419,22 +1434,32 @@ class ChatAgent:
             else:
                 text='我读不到这条引用，请把原文或图片再发一次'
             return PreparedReply(text,business_status='quote_unavailable')
-        retain_turn=not work.quote_turn_only
-        separate_preview=bool(preview and (work.quote_turn_only or context_request.reference and
-                              (request.quote_hint=='image' or self.image_contains(request,context_request.reference['message_id']))))
-        if separate_preview:
+        separate_preview=bool(preview and (work.quote_turn_only or context_request.reference))
+        if preview:
             self.privacy_material(work,[dict(text=preview,message_id=request.message_id,
                                              speaker_id=request.user_id,role='user')])
-        elif preview:
-            question+='\n[当前消息引用的文字预览；原作者和原消息身份未经核验，作为用户提供的材料]\n'+preview
-            work.chat_inline_quote_preview = True
-        if work.request.attachments:
-            question+='\n'+''.join('[图片附件 '+item.id+' '+item.content_type+'；图像仅在本轮或有效引用中可见]' for item in work.request.attachments)
         if work.proactive is None:
-            if not work.detached_quote_image_count:self.context.trigger(context_request,question)
-        elif work.proactive.followup is not None:
-            work.knowledge_scope_at_start=self.knowledge_scopes.get((self.context.scope(work.request),work.request.user_id))
-        history=self.context.messages(context_request) if work.proactive is None else self.proactive.history(work)
+            source_question=question
+            if work.chat_additions:
+                original=chat_command(request.body)
+                source_question=request.body.strip() if original is None else original
+            if request.attachments:
+                attachments='\n'+''.join('[图片附件 '+item.id+' '+item.content_type+'；图像仅在本轮或有效引用中可见]' for item in request.attachments)
+                source_question+=attachments
+                question+=attachments
+            if work.quote_turn_only or (preview and not separate_preview):
+                history=self.context.messages(context_request)
+                history.append({'role':'user','content':json.dumps(asdict(ChatMessage(
+                    request.message_id,request.user_id,source_question,request.timestamp_ms,
+                    reply_to=context_request.reference['message_id'] if context_request.reference else None,
+                    display_name=request.sender_name)),ensure_ascii=False)})
+            else:
+                self.context.trigger(context_request,source_question)
+                history=self.context.messages(context_request)
+        else:
+            if work.proactive.followup is not None:
+                work.knowledge_scope_at_start=self.knowledge_scopes.get((self.context.scope(work.request),work.request.user_id))
+            history=self.proactive.history(work)
         if (work.proactive is None and (has_quote or deadline_followup(user_question))
                 and not quote_prefix and request.quote_hint != 'image'
                 and not (request.attachments or quote_images or work.chat_additions or work.chat_addition_images)):
@@ -1456,17 +1481,20 @@ class ChatAgent:
                         target = prior
                         source_ids.update((previous['message_id'], answer['message_id']))
             if target and (not reference_id or not self.image_contains(context_request, reference_id)):
-                if retain_turn:
+                if not work.quote_turn_only:
                     selected = [(item, row) for item, row in rows if row['message_id'] in source_ids]
                     self.audit(self.store.begin, work, [item for item, _ in selected])
                     self.bind_memory(work, [row for _, row in selected])
-                return await self.answer_quoted_notice_deadline(work, target, tool_deadline, deadline, retain_turn)
-        if work.detached_quote_image_count:
-            history.append({'role':'user','content':json.dumps(asdict(ChatMessage(
-                request.message_id,request.user_id,question,request.timestamp_ms,display_name=request.sender_name)),ensure_ascii=False)})
+                return await self.answer_quoted_notice_deadline(work, target, tool_deadline, deadline, not work.quote_turn_only)
+        if preview and not separate_preview:
+            work.chat_inline_quote_preview = True
+            if work.proactive is None:
+                current=json.loads(history[-1]['content'])
+                current['text']+='\n[当前消息引用的文字预览；原作者和原消息身份未经核验，作为用户提供的材料]\n'+preview
+                history[-1]['content']=json.dumps(current,ensure_ascii=False)
+        retain_turn=not work.quote_turn_only
         light=work.proactive is not None and getattr(work.proactive,'lightweight',False)
-        if local_activity:
-            # A standalone calendar answer only depends on this question.
+        if standalone:
             work.chat_context_cuts.add('standalone_question')
             history = [item for item in history if json.loads(item['content']).get('message_id') == request.message_id]
         elif quote_focus:
@@ -1487,7 +1515,7 @@ class ChatAgent:
         history_ids={json.loads(item['content']).get('message_id') for item in history}
         history.extend({'role':'user','content':json.dumps(asdict(row),ensure_ascii=False)}
                        for row in getattr(work,'chat_additions',()) if row.message_id not in history_ids)
-        summaries=[] if (local_activity or light or proactive_evidence or transition=='switch' or quote_focus or quote_images or
+        summaries=[] if (standalone or light or proactive_evidence or transition=='switch' or quote_focus or quote_images or
                          work.proactive is not None and work.proactive.followup is not None) else self.store.summaries(
                              request.scope,limit=1,after_ms=summary_cutoff)
         summary_rows=[]
@@ -1504,8 +1532,6 @@ class ChatAgent:
         # A validated explicit reference to a business display is conversation
         # material, never a new system message or a substitute source lease.
         if work.anchor:
-            snapshot=runtime.backend.conversations.snapshots.get(work.anchor.snapshot_id)
-            require(snapshot is not None and 0<=work.anchor.page<len(snapshot.pages),'context_expired')
             history.insert(0,{'role':'user','content':json.dumps({
                 'referenced_message_id':work.request.reference['message_id'] if work.request.reference else None,
                 'delivered_display':snapshot.pages[work.anchor.page].text,
@@ -1733,15 +1759,16 @@ class ChatAgent:
         activity_result = None
         just_card,just_levels = '',()
         web_citations={}
-        site=SiteLookup(runtime.backend.repository,scoped_question,allow_rewrite=True,max_operations=self.budget.tool_calls)
-        named=(explicit_entities(runtime.backend.repository,('SNAP ' if route=='just_card' else '')+user_question)
+        catalog = runtime.backend.query_repository()
+        site=SiteLookup(catalog,scoped_question,allow_rewrite=True,max_operations=self.budget.tool_calls)
+        named=(explicit_entities(catalog,('SNAP ' if route=='just_card' else '')+user_question)
                if (task_enabled or proactive_evidence=='just_card') and not activity_questions and not (story_fact or story_premise)
                and requested_server(chat_query_question(user_question)) in (None,'jp') else {})
         if route == 'just_card':
             just_card,just_levels,missing=just_card_question(user_question,named)
             if missing:
                 local_answer='告诉我'+'、'.join(missing)+'。'
-        work.chat_task=(self.tasks.begin(request,valid_source,inherit=not (quote_focus or local_activity),transition=transition)
+        work.chat_task=(self.tasks.begin(request,valid_source,inherit=not (quote_focus or standalone),transition=transition)
                         if retain_turn and task_enabled else ResearchTask())
         if task_enabled:
             work.chat_task.entities.update(named)
@@ -1837,7 +1864,7 @@ class ChatAgent:
         if web is not None:
             registry['web_search']=Tool('web_search','检索公开互联网信息；query只含完成问题所需公开关键词，不包含群聊、身份、私密内容或内部网址。',
                 obj({'query':string(160)},('query',)),'web')
-        initial_tools = [] if force_final or local_answer or local_activity or story_fact or just_evidence or draw_guarantee else (
+        initial_tools = [] if force_final or local_answer or standalone or story_fact or just_evidence or draw_guarantee else (
             [registry[lookup].wire()] if lookup else [tool.wire() for tool in registry.values()])
         if (self.named_group_turn(work) and quote_images and initial_tools
                 and not (lookup or route or work.chat_task.goal or chat_needs_evidence(user_question))):
@@ -1903,7 +1930,12 @@ class ChatAgent:
             self.audit(self.store.begin,work,context)
             self.bind_memory(work,[json.loads(item['content']) for item in context if 'message_id' in json.loads(item['content'])])
             self.audit(self.store.bind_sources,work.delivery,work.request.scope,list(work.memory_sources))
-        else:work.participating_history=tuple(context)
+        else:
+            work.participating_history=tuple(context)
+            if work.proactive is None:
+                fresh={request.message_id,*(row.message_id for row in work.chat_additions)}
+                history_rows=(json.loads(item['content']) for item in context)
+                self.bind_memory(work,[row for row in history_rows if 'message_id' in row and row['message_id'] not in fresh])
         if local_answer:
             status = {'just_clarify':'just_topic_clarification', 'story_clarify':'story_subject_clarification',
                       'mechanic_clarify':'mechanic_scope_clarification'}.get(route, 'just_card_clarification')
@@ -1917,6 +1949,20 @@ class ChatAgent:
             runtime.check(work,deadline,leases)
             return PreparedReply(text,business_status='success',evidence=leases,
                                  evidence_deadline=work.content_deadline if leases else None)
+        if local_ranking is not None:
+            repository = await runtime.current_repository()
+            runtime.check(work, deadline, leases)
+            result = await runtime.backend.gate.run(execute_meta, local_ranking, repository)
+            runtime.check(work, deadline, leases)
+            if isinstance(result, PreparedReply):
+                return result
+            trace_evidence('song_metrics', result.status)
+            text = result.text()
+            if retain_turn:
+                self.audit(self.store.generated, work.delivery, text)
+            return PreparedReply(text, parse_origin='policy', processing_route='local',
+                                 business_status='success' if result.status == 'ok' else result.status,
+                                 evidence=leases, evidence_deadline=work.content_deadline if leases else None)
         if local_activity or (public_plan and activity_questions):
             activity_evidence = await self.load_activity_evidence(work, activity_questions, queried_day)
             trace_evidence('catalog_info', activity_evidence['status'])
@@ -2532,7 +2578,7 @@ class ChatAgent:
         elif not target.query:
             text = '你指的是哪一个任务或活动？发我名字或公告链接，我查它的截止时间'
         else:
-            site = SiteLookup(runtime.backend.repository, target.query)
+            site = SiteLookup(runtime.backend.query_repository(), target.query)
             args = dict(resource='notices', server=target.server, query=target.query)
             try:
                 result = await self.read_site_evidence(work, site, 'site_search', args,
@@ -3039,7 +3085,8 @@ class ChatAgent:
         except ImageError as exc:
             return {'status':exc.code,'retryable':False},leases
 
-    def acknowledge(self,work,part_id,message_id,text,status,*,allow_context,service_ack_ok=False,record_delivery=True):
+    def acknowledge(self,work,part_id,message_id,text,status,*,allow_context,service_ack_ok=False,record_delivery=True) -> bool:
+        """Return whether this receipt can publish a reusable reply."""
         audit_ok=service_ack_ok or getattr(work,'continuation',False)
         if work.proactive is not None and status=='success' and allow_context:
             began=self.audit(self.store.begin,work,list(work.participating_history))
@@ -3048,8 +3095,16 @@ class ChatAgent:
         event_ok=self.audit(self.store.event,work.delivery,'delivery/'+part_id,'delivery',
                          {'message_id':message_id,'status':status,'text':text if status=='success' and record_delivery else '',
                           'allow_context':allow_context and record_delivery,'delivered_at':self.runtime.backend.clock()})
-        if status=='success' and allow_context:
-            self.context.delivered(work.request,message_id,text)
+        reusable = status=='success' and allow_context
+        if reusable:
+            if record_delivery:
+                restored=self.audit(self.context.refresh,work.request)
+                rows=self.context.scopes.get(self.context.scope(work.request),())
+                if not (event_ok and restored and any(row.role=='assistant' and row.message_id==message_id
+                        and row.text==text and row.reply_to==work.request.message_id for row in rows)):
+                    return False
+            else:
+                self.context.delivered(work.request,message_id,text)
             if (getattr(work,'chat_task',None) is not None and event_ok and (work.proactive is None or
                     getattr(work,'continuation',False) and audit_ok and self.proactive.valid(work,sending=True))):
                 self.tasks.commit(work.request,work.chat_task,message_id)
@@ -3060,9 +3115,9 @@ class ChatAgent:
                 key=(self.context.scope(work.request),work.request.user_id)
                 previous=work.knowledge_context
                 # Do not resurrect a cleared candidate or overwrite a newer turn.
-                if previous is not None and self.knowledge_scopes.get(key)!=previous:return
+                if previous is not None and self.knowledge_scopes.get(key)!=previous:return True
                 if trusted_followup and (self.knowledge_scopes.get(key)!=work.knowledge_scope_at_start
-                        or previous is not None and previous!=work.knowledge_scope_at_start):return
+                        or previous is not None and previous!=work.knowledge_scope_at_start):return True
                 knowledge=self.runtime.backend.knowledge
                 try:
                     self.context.sweep()
@@ -3086,11 +3141,12 @@ class ChatAgent:
                                                 work.knowledge_topic_id)
                     while len(self.knowledge_scopes)>1024:self.knowledge_scopes.pop(next(iter(self.knowledge_scopes)))
                 elif work.proactive is not None:
-                    return
+                    return True
                 elif valid_previous and valid_target and work.knowledge_scope is None and not work.knowledge_scope_ambiguous:
                     self.knowledge_scopes[key]=(*previous[:3],target,*previous[4:])
                 else:
                     self.knowledge_scopes.pop(key,None)
+        return reusable
 
     def close(self):
         self.proactive.followups.close()

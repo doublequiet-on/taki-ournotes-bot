@@ -1,4 +1,4 @@
-# L3: Persist the observed JP activity and atomically replace JPEGs keyed by schedule.
+# L3: Persist the observed JP activity and atomically replace complete PNG/JPEG images keyed by schedule.
 from contextlib import closing
 from dataclasses import asdict, dataclass
 import hashlib
@@ -9,6 +9,8 @@ import re
 import sqlite3
 from tempfile import NamedTemporaryFile
 import time
+
+from ..domain.query_images import MAX_IMAGE_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +50,14 @@ def write_atomic(path, content):
             temporary.unlink(missing_ok=True)
 
 
+def _valid_image(name, start, end):
+    if name.endswith('.png'):
+        return start == b'\x89PNG\r\n\x1a\n' and end == b'IEND\xaeB\x60\x82'
+    return start.startswith(b'\xff\xd8') and end.endswith(b'\xff\xd9')
+
+
 class ActivityInfographicStore:
-    image_limit = 3_000_000
+    image_limit = MAX_IMAGE_BYTES
 
     def __init__(self, directory):
         self.directory = Path(directory)
@@ -68,35 +76,50 @@ class ActivityInfographicStore:
     def observe(self, period):
         write_atomic(self.manifest, json.dumps(asdict(period), ensure_ascii=False).encode())
 
+    def _image_name(self, period):
+        png = period.image_name.removesuffix('.jpg') + '.png'
+        return png if (self.directory / png).is_file() else period.image_name
+
     def image(self, period):
-        return self._read_image(period.image_name)
+        return self._read_image(self._image_name(period))
 
     def _read_image(self, name):
         try:
-            with (self.directory / name).open('rb') as source:
+            path = self.directory / name
+            if path.is_symlink():
+                return None
+            with path.open('rb') as source:
                 data = source.read(self.image_limit + 1)
         except FileNotFoundError:
             return None
-        if len(data) <= self.image_limit and data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'):
+        if 4 <= len(data) <= self.image_limit and _valid_image(name, data[:8], data[-8:]):
             return data
         return None
 
     def ready(self, period):
         try:
-            path = self.directory / period.image_name
-            if not 4 <= path.stat().st_size <= self.image_limit:
+            path = self.directory / self._image_name(period)
+            if path.is_symlink():
                 return False
             with path.open('rb') as source:
-                start = source.read(2)
-                source.seek(-2, 2)
-                return start == b'\xff\xd8' and source.read(2) == b'\xff\xd9'
+                size = source.seek(0, 2)
+                if not 4 <= size <= self.image_limit:
+                    return False
+                source.seek(0)
+                start = source.read(8)
+                source.seek(max(0, size - 8))
+                return _valid_image(path.name, start, source.read(8))
         except FileNotFoundError:
             return False
 
     def publish(self, period, image):
-        if not 4 <= len(image) <= self.image_limit or not image.startswith(b'\xff\xd8') or not image.endswith(b'\xff\xd9'):
+        png = period.image_name.removesuffix('.jpg') + '.png'
+        name = png if image.startswith(b'\x89PNG') else period.image_name
+        if not 4 <= len(image) <= self.image_limit or not _valid_image(name, image[:8], image[-8:]):
             raise ValueError('invalid activity image')
-        write_atomic(self.directory / period.image_name, image)
+        write_atomic(self.directory / name, image)
+        if name != png:
+            (self.directory / png).unlink(missing_ok=True)
 
     def lookup(self, *, now=None):
         text, image, status, _ = self.lookup_with_name(now=now)
@@ -107,11 +130,12 @@ class ActivityInfographicStore:
         if period is None:
             return '本期一图流准备中。', None, 'pending', None
         now = time.time() if now is None else now
-        image = self.image(period)
+        name = self._image_name(period)
+        image = self._read_image(name)
         if image is None:
             return ('本期一图流准备中。' if period.active(now) else '暂无可用的活动一图流。'), None, 'pending', None
         status = '尚未开始' if now < period.start / 1000 else '进行中' if period.active(now) else '已结束'
-        return f'日服 · 《{period.title}》 · {status}', image, 'success', period.image_name
+        return f'日服 · 《{period.title}》 · {status}', image, 'success', name
 
     @property
     def receipts_path(self):
@@ -137,9 +161,7 @@ class ActivityInfographicStore:
             with closing(sqlite3.connect(self.receipts_path.absolute().as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
                 row = db.execute('SELECT name, sha256 FROM receipts WHERE scope=? AND digest=?',
                                  (hashlib.sha256(scope.encode()).hexdigest(), digest)).fetchone()
-            if not row or not isinstance(row[0], str) or not re.fullmatch(r'jp-[1-9][0-9]{0,18}-[0-9]{1,14}-[0-9]{1,14}\.jpg', row[0]):
-                return None
-            if (self.directory / row[0]).is_symlink():
+            if not row or not isinstance(row[0], str) or not re.fullmatch(r'jp-[1-9][0-9]{0,18}-[0-9]{1,14}-[0-9]{1,14}\.(?:jpg|png)', row[0]):
                 return None
             data = self._read_image(row[0])
             if data and hashlib.sha256(data).hexdigest() == row[1]:

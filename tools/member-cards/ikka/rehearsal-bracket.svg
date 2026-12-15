@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 48" preserveAspectRatio="none">
+  <!-- Two small pencil returns enclose the entire conditional clause. -->
+  <path d="M8.6 1.2 2.3 2.1 2 14.6 2.6 26.7 2.2 45.1 8.5 45.9"
+        fill="none" stroke="#486253" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m7.1 2.5-3.7.3m-.3 8.3-.1 8.2m-.1 13.9.3 10.3 3.2.7"
+        fill="none" stroke="#85775e" stroke-width=".55" stroke-linecap="round" opacity=".62"/>
+</svg>

@@ -64,8 +64,9 @@ class QueryClaimsTests(unittest.TestCase):
             for query, expected in (
                 ("", (14, 13, 12, 11, 90)),
                 ("列表", (14, 13, 12, 11, 90)),
-                ("当前", (13, 12)),
-                ("最近", (13, 12)),
+                # Open pools with the earliest end time come first.
+                ("当前", (12, 13)),
+                ("最近", (12, 13)),
                 ("历史", (11,)),
             ):
                 with self.subTest(query=query):

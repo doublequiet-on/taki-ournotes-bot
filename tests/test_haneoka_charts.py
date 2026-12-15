@@ -103,6 +103,29 @@ class HaneokaChartTests(unittest.TestCase):
     def path(self):
         return self.root / source.CACHE_NAME / "100014_EXPERT.json"
 
+    def test_same_song_and_release_never_cross_resource_servers(self):
+        self.load()
+        jp = self.path().read_bytes()
+        row = copy.deepcopy(self.responses.song)
+        identity = dict(IDENTITY, server='intl')
+        row['jacketUrl'] = row['jacketUrl'].replace('/assets/jp/', '/assets/intl/')
+        for entry in row['difficulty']:
+            entry['file'] = entry['file'].replace('/assets/jp/', '/assets/intl/')
+        self.song = replace(self.song, catalog={'chart_source': {'identity':identity, 'song':row}})
+        self.fetch.side_effect = OSError('offline')
+        with self.assertRaises(ChartDataError):
+            self.load()
+        self.assertIn('/assets/intl/', self.fetch.call_args.args[0])
+        self.fetch.side_effect = None
+        self.fetch.return_value = self.responses.raw, {'x-haneoka-source-id':identity['sourceId'],
+                                                      'x-haneoka-release-id':identity['releaseId']}
+        self.assertEqual(self.load().notice('zh'), 'Haneoka INTL')
+        self.assertEqual(self.load().cache_state, 'cached')
+        self.assertEqual(self.path().read_bytes(), jp)
+        row['difficulty'][3]['file'] = self.responses.song['difficulty'][3]['file']
+        with self.assertRaises(ChartDataError):
+            self.load()
+
     def test_four_difficulties_use_returned_paths_and_preserve_entire_score(self):
         for index, chart in enumerate(self.charts):
             with self.subTest(difficulty=chart.difficulty):

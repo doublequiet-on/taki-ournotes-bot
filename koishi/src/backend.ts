@@ -12,6 +12,7 @@ export { protocol, capability, BackendError } from './wire'
 export type { Plan, WirePart, ModelPermission } from './wire'
 export type AbortReason = 'observation_replaced' | 'candidate_expired' | 'policy_changed' | 'scope_denied'
   | 'gateway_stopped' | 'gateway_error' | 'delivery_incomplete'
+const publicOnlyCommand = /^\s*[/／]*\s*(?:聊|介绍|about|简介|帮助|help|菜单|指令|ヘルプ|语言|language|言語|调试数据|数据状态|状态|版本|status|状態|ycx|预测线|查预测线|gacha|prediction|ガチャ|予想線|一图流)(?:\s|$)/imu
 const safeBackendErrors = new Set([
   'ledger_capacity', 'context_capacity', 'epoch_capacity', 'plan_capacity', 'byte_capacity',
   'not_ready', 'inactive_epoch', 'retired_epoch', 'stale_admission', 'request_conflict',
@@ -88,8 +89,9 @@ export class BackendClient implements DeliveryEvents {
       throw new BackendError('backend_transport') // never expose bearer/URLs/raw response
     } finally { clearTimeout(timeout) }
   }
-  async retry(path: string, body?: unknown): Promise<unknown> {
+  async retry(path: string, body?: unknown, current?:()=>boolean): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {
+      if(current && !current())throw new BackendError('policy_changed',409)
       try { return await this.request(path, typeof body === 'function' ? body() : body) }
       catch (error) {
         if (!(error instanceof BackendError) || error.status && error.status < 500 || attempt >= 2) throw error
@@ -121,8 +123,16 @@ export class BackendClient implements DeliveryEvents {
       throw new BackendError(this.startup.signal.aborted ? 'startup_cancelled' : 'startup_timeout')
     } finally { clearTimeout(timer) }
   }
+  async classify(body: string) {
+    const value=object(await this.retry('/v1/classify',{body}),'classify_shape')
+    const recognized=decodeClassify(value)
+    const query=recognized && value.direct_chat===false && value.region_preference!==true
+      && (value.chat===false || value.chat===undefined && this.readiness?.execution_profile==='query-local-v1')
+      && !publicOnlyCommand.test(body.replace(/<@!?[\w-]+>/gu,''))
+    return {recognized,query}
+  }
   async recognizes(body: string): Promise<boolean> {
-    return decodeClassify(await this.retry('/v1/classify', { body }))
+    return (await this.classify(body)).recognized
   }
   async directChat(body: string, addressed = false): Promise<boolean> {
     return decodeDirectChat(await this.retry('/v1/classify', {body}), addressed)
@@ -130,19 +140,25 @@ export class BackendClient implements DeliveryEvents {
   private encode(input: Inbound, seq: number, policy: PolicySnapshot) {
     if (input.proactiveId!==undefined && (input.trigger!=='proactive' || !/^[a-f0-9]{32}$/.test(input.proactiveId))
         || input.trigger==='proactive' && input.proactiveId===undefined) throw new BackendError('proactive_identity')
+    const trigger = input.trigger ?? (/^[/／]?(?:问|ask)(?:\s|$)/i.test(input.body)?'ask':'command')
+    const canIncludeCommands = trigger==='command' || trigger==='ask' && /[\r\n]/.test(input.body)
     const request = { protocol, request_id: input.requestId, instance_id: input.instanceId,
       app_id: input.appId, platform: input.platform, kind: input.kind, conversation_id: input.conversationId,
       user_id: input.userId, message_id: input.messageId, timestamp_ms: input.timestampMs, body: input.body,
-      ...(input.quotedText===undefined ? {} : {quoted_text:input.quotedText}),
+      ...(input.verifiedQuoteSourceId && input.quotedText ? {quoted_text:input.quotedText} : {}),
       ...(input.quoteHint && this.readiness?.execution_profile==='personal-v1'
         && this.readiness.features.includes('chat_quote_hint_v1') ? {quote_hint:input.quoteHint} : {}),
       ...(input.senderName===undefined ? {} : {sender_name:input.senderName}),
       ...(input.attachments===undefined ? {} : {attachments:input.attachments}),
       ...(input.proactiveId===undefined ? {} : {proactive_id:input.proactiveId}),
-      capability, gateway_epoch: this.epoch, ingress_seq: seq, policy:structuredClone(policy),
-      trigger:input.trigger ?? (/^[/／]?(?:问|ask)(?:\s|$)/i.test(input.body)?'ask':'command'),
+      capability, gateway_epoch: this.epoch, ingress_seq: seq, policy:{
+        epoch:policy.epoch,global_revision:policy.global_revision,group_revision:policy.group_revision,
+        ...(policy.group_region && input.kind==='group' && canIncludeCommands ? {group_region:policy.group_region} : {}),
+        natural_query:policy.natural_query,haneoka_unpublished:policy.haneoka_unpublished===true && input.kind==='group'
+          && (input.trigger===undefined || input.trigger==='command' || input.trigger==='ask')},
+      trigger,
       reference:input.reference ?? null, interaction:null }
-    if (input.quotedAttachments?.length && input.quoteHint==='image' && !input.reference
+    if (input.verifiedQuoteSourceId && input.quotedAttachments?.length && input.quoteHint==='image' && !input.reference
         && request.trigger==='command' && policy.natural_query==='model'
         && this.readiness?.execution_profile==='personal-v1'
         && this.readiness.features.includes('chat_quote_images_v1') && request.quote_hint==='image') {
@@ -151,9 +167,9 @@ export class BackendClient implements DeliveryEvents {
     }
     return request
   }
-  async submit(input: Inbound, seq: number, policy: PolicySnapshot = {natural_query:'model',epoch:this.epoch,global_revision:0,group_revision:0}): Promise<Plan> {
+  async submit(input: Inbound, seq: number, policy: PolicySnapshot = {natural_query:'model',haneoka_unpublished:false,epoch:this.epoch,global_revision:0,group_revision:0}, current?:()=>boolean): Promise<Plan> {
     if (input.trigger==='observation' || input.trigger==='proactive') throw new BackendError('request_trigger')
-    return decodePlan(await this.retry('/v1/requests', this.encode(input,seq,policy)))
+    return decodePlan(await this.retry('/v1/requests',this.encode(input,seq,policy),current))
   }
   async chatObservation(input: Inbound, seq: number, policy: PolicySnapshot) {
     if(this.readiness?.execution_profile==='query-local-v1')throw new BackendError('incompatible_backend')
@@ -168,21 +184,24 @@ export class BackendClient implements DeliveryEvents {
   async modelPermission(challenge:ModelPermission, policy:PolicySnapshot, allowed:boolean):Promise<Recorded> {
     if(this.readiness?.execution_profile==='query-local-v1')throw new BackendError('incompatible_backend')
     const { admission_policy_version, remaining_ms, ...binding } = challenge
-    const { natural_query, ...current_policy_version } = policy
+    const { epoch,global_revision,group_revision } = policy
+    const current_policy_version={epoch,global_revision,group_revision}
     return decodeRecorded(await this.request(`/v1/requests/${encodeURIComponent(challenge.request_id)}/model-permissions/${encodeURIComponent(challenge.attempt_id)}`,
       {...binding,decision:allowed?'allow':'deny',current_policy_version,reason:allowed?'model_allowed':'current_policy_denied',ttl_ms:1000},
       131072,false,AbortSignal.timeout(2500)))
   }
-  async lookup(id: string): Promise<Plan> { return decodePlan(await this.retry('/v1/requests/' + encodeURIComponent(id))) }
+  async lookup(id: string, current?:()=>boolean): Promise<Plan> {
+    return decodePlan(await this.retry('/v1/requests/' + encodeURIComponent(id),undefined,current))
+  }
   async image(plan: Plan, part: WirePart): Promise<Uint8Array> {
     const path = `/v1/deliveries/${plan.delivery_id}/parts/${part.id}/image`
     if (part.image !== path) throw new BackendError('image_identity')
     return this.request(path, undefined, outputLimits.maxImageBytes, true)
   }
-  async event(plan: Pick<Plan, 'request_id' | 'delivery_id'>, kind: 'upload_failed' | 'aborted' | 'batch_finished', part = 'batch', attempt = 'none', reason?: AbortReason): Promise<Plan> {
+  async event(plan: Pick<Plan, 'request_id' | 'delivery_id'>, kind: 'upload_failed' | 'aborted' | 'batch_finished', part = 'batch', attempt = 'none', reason?: AbortReason, current?:()=>boolean): Promise<Plan> {
     return decodePlan(await this.retry(`/v1/deliveries/${plan.delivery_id}/events`, { protocol,
       request_id: plan.request_id, plan_version: 1, gateway_epoch: this.epoch, event: kind, part_id: part, attempt_id: attempt,
-      ...(kind==='aborted' && reason && this.readiness?.features.includes('abort_reason_v1') ? {reason} : {}) }))
+      ...(kind==='aborted' && reason && this.readiness?.features.includes('abort_reason_v1') ? {reason} : {}) },current))
   }
   async intent(a: Attempt): Promise<'granted' | 'existing' | 'denied'> {
     // No retry: a lost permission reply must never become a second send.

@@ -20,6 +20,7 @@ FIELDS = MappingProxyType({
     'song_id': Field('歌曲 ID', 'song', 'id', ('eq', 'in')),
     'band_ids': Field('乐队', 'song', 'ids', ('in',), False),
     'duration_seconds': Field('谱面时长（末判定）', 'song', 'number', ('eq', 'gte', 'lte')),
+    'max_level': Field('最高谱面等级', 'song', 'number', ()),
     'level': Field('等级', 'chart', 'number', ('eq', 'gte', 'lte')),
     'notes': Field('Note 数', 'chart', 'integer', ('eq', 'gte', 'lte')),
     'nps': Field('NPS', 'chart', 'number', ('eq', 'gte', 'lte')),
@@ -145,6 +146,7 @@ class MetaSong:
     published_at: tuple = ()
     warnings: tuple[str, ...] = ()
     audio_duration_ms: float | None = None
+    max_level: float | None = None
 
 
 @dataclass(frozen=True)
@@ -182,9 +184,12 @@ class MetaResult:
 
     @property
     def fields(self):
-        return tuple(dict.fromkeys(o.field for o in self.spec.order_by if o.field != 'song_id')) + tuple(
+        ordered = tuple(o.field for o in self.spec.order_by if o.field != 'song_id')
+        if 'max_level' in ordered:
+            return ordered
+        return ordered + tuple(
             f for f in ('duration_seconds', 'level', 'notes', 'nps', 'bpm_first', 'bpm_min', 'bpm_max')
-            if f not in {o.field for o in self.spec.order_by} and (f == 'duration_seconds' or self.spec.difficulty))
+            if f not in ordered and (f == 'duration_seconds' or self.spec.difficulty))
 
     def text(self, start=0, stop=None):
         if self.source is None:
@@ -195,8 +200,16 @@ class MetaResult:
             heading += ' · ' + self.spec.difficulty.upper()
         output = [heading]
         for index, row in enumerate(self.rows[start:stop], start + 1):
-            output.append(f'{index}. {row.song.title} · ID {row.song.song_id}\n' + ' · '.join(
-                f'{FIELDS[f].label} {format_value(f, row.value(f))}' for f in self.fields))
+            metrics = []
+            for field in self.fields:
+                value = row.value(field)
+                label = FIELDS[field].label
+                if field == 'max_level' and value is not None:
+                    difficulties = '/'.join(name.upper() for name, chart in zip(DIFFICULTIES, row.song.charts)
+                                            if dict(chart).get('level') == value)
+                    label += ' ' + difficulties
+                metrics.append(f'{label} {format_value(field, value)}')
+            output.append(f'{index}. {row.song.title} · ID {row.song.song_id}\n' + ' · '.join(metrics))
         if not self.rows:
             output.append('没有符合全部条件的歌曲。' if self.status == 'empty' else '资料存在缺口，暂不能确定结果。')
         c = self.coverage

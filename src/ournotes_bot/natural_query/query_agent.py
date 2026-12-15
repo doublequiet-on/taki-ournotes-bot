@@ -229,7 +229,7 @@ class QueryAgent:
                 self._cache.popitem(last=False)
 
     def _remember_state(self, question: str, state: AgentState) -> None:
-        question = (CURRENT_QUERY_SCOPE.get(), question)
+        question = (CURRENT_QUERY_SCOPE.get(), CURRENT_POLICY.get().haneoka_unpublished, question)
         with self._lock:
             if self.clock() >= (state.expires_at or state.started_at + 600):
                 return
@@ -259,7 +259,7 @@ class QueryAgent:
             return None
         with self._lock:
             self.sweep()
-            return self._states.get((CURRENT_QUERY_SCOPE.get(), query_text(content)))
+            return self._states.get((CURRENT_QUERY_SCOPE.get(), CURRENT_POLICY.get().haneoka_unpublished, query_text(content)))
 
     def sweep(self):
         """Owner calls periodically, also used on reads; no access extends deadlines."""
@@ -340,7 +340,7 @@ class QueryAgent:
         from .on_query import public_information_command
         public_command = public_information_command(question)
         if public_command is not None:
-            selected = resolve_command(public_command, repository)
+            selected = resolve_command(public_command, repository, apply_ranking_region=False)
             text = handle_command(public_command, repository, resolved=selected) or UNSUPPORTED
             state.final_code = self._command_code(selected)
             state.local_parsed = selected is not None and state.final_code != OutcomeCode.INVALID_ARGUMENTS
@@ -402,7 +402,8 @@ class QueryAgent:
         from .on_query import information_command
         command = question if _DIRECT_COMMAND.match(question) else information_command(question, repository)
         if command is not None:
-            selected = resolve_command(command, repository, direct_song_keywords=False)
+            selected = resolve_command(command, repository, direct_song_keywords=False,
+                                       calendar_lookup=not _DIRECT_COMMAND.match(question))
             text = handle_command(command, repository, resolved=selected) or UNSUPPORTED
             state.final_code = self._command_code(selected)
             state.local_parsed = selected is not None and state.final_code != OutcomeCode.INVALID_ARGUMENTS
@@ -580,7 +581,8 @@ class QueryAgent:
             self._remember_state(state.question, state)
             return outcome
         assert cached.command is not None
-        selected = resolve_command(cached.command, repository, direct_song_keywords=False)
+        selected = resolve_command(cached.command, repository, direct_song_keywords=False,
+                                   calendar_lookup=not _DIRECT_COMMAND.match(state.question))
         state.final_code = self._command_code(selected)
         self._remember_state(state.question, state)
         return AgentOutcome(

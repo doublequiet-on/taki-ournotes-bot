@@ -5,7 +5,6 @@ import asyncio
 import time
 import uuid
 from collections import Counter
-from dataclasses import asdict
 
 from .backend_protocol import ProtocolError, require, identity
 
@@ -122,7 +121,7 @@ class ModelPermissions:
         if entry is None or self.clock() >= entry['deadline']:
             return None
         return {**entry['binding'], 'remaining_ms': max(0, int((entry['deadline']-self.clock())*1000)),
-                'admission_policy_version': {k: v for k, v in asdict(work.request.policy).items() if k != 'natural_query'}}
+                'admission_policy_version': work.request.policy.version}
 
     async def acquire(self, work, execution_deadline, *, attempt_id=None):
         request = work.request

@@ -265,7 +265,8 @@ class LinuxBackendTests(unittest.TestCase):
         self.assertIn("human_status_only", printer.call_args.args[0])
 
     def ci_rows(self):
-        return {"workflow_runs": [{"id": 123, "run_number": 12, "run_attempt": 2,
+        repo = {"id": 1388384844, "full_name": "doublequiet-on/taki-ournotes-bot"}
+        return {"workflow_runs": [{"repository": repo, "head_repository": repo, "id": 123, "run_number": 12, "run_attempt": 2,
             "head_sha": B, "head_branch": "main", "event": "push", "name": "Checks",
             "path": ".github/workflows/checks.yml", "status": "completed", "conclusion": "success"}]}, {
             "total_count": 2, "jobs": [{"name": name, "head_sha": B, "run_id": 123,
@@ -341,9 +342,21 @@ class LinuxBackendTests(unittest.TestCase):
             with self.assertRaisesRegex(Rejected, "ci_required_job_failed"):
                 self.backend.check_ci(B)
 
+    def test_transferred_repository_is_accepted_only_with_original_id(self):
+        runs, jobs = self.ci_rows()
+        repo = {"id": 1388384844, "full_name": "haneoka-gakuen/taki-ournotes-bot"}
+        runs["workflow_runs"][0].update(repository=repo, head_repository=repo)
+        with patch.object(self.backend, "_json", side_effect=[runs, jobs]) as api:
+            self.backend.check_ci(B)
+        self.assertIn("/repositories/1388384844/", api.call_args_list[0].args[0])
+        runs["workflow_runs"][0]["head_repository"] = dict(repo, id=42)
+        with patch.object(self.backend, "_json", side_effect=[runs]):
+            with self.assertRaisesRegex(Deferred, "ci_missing"):
+                self.backend.check_ci(B)
+
     def sole_run_evidence(self):
         runs, jobs = self.ci_rows()
-        repo = {"full_name": "doublequiet-on/taki-ournotes-bot"}
+        repo = {"id": 1388384844, "full_name": "haneoka-gakuen/taki-ournotes-bot"}
         run = dict(runs["workflow_runs"][0], repository=repo, head_repository=repo,
                    workflow_id=91, check_suite_id=71)
         suite = {"id": 71, "head_sha": B, "head_branch": "main", "app": {"slug": "github-actions"},
@@ -1064,9 +1077,9 @@ class LinuxBackendTests(unittest.TestCase):
 
     def test_backup_file_budget_is_explicit_and_strict(self):
         self.assertEqual(backup_file_budget({}), 2 * GIB)
-        for value in (2 * GIB, 3 * GIB, 4 * GIB, 5 * GIB):
+        for value in (2 * GIB, 3 * GIB, 4 * GIB, 5 * GIB, 5 * GIB + 1, 6 * GIB, 6 * GIB + 1, 8 * GIB):
             self.assertEqual(backup_file_budget({'backup_file_budget_bytes': value}), value)
-        for value in (None, True, '3221225472', 3.0 * GIB, 0, 2 * GIB - 1, 5 * GIB + 1, {}):
+        for value in (None, True, '3221225472', 3.0 * GIB, 0, 2 * GIB - 1, 8 * GIB + 1, {}):
             with self.subTest(value=value):
                 config = dict(self.config, backup_file_budget_bytes=value)
                 with self.assertRaisesRegex(Rejected, 'backup_file_budget_configuration_invalid'):
@@ -1074,8 +1087,91 @@ class LinuxBackendTests(unittest.TestCase):
                 with self.assertRaisesRegex(Rejected, 'backup_file_budget_configuration_invalid'):
                     validate_config(config)
 
+    def test_backup_retention_policy(self):
+        self.assertEqual(self.backend.backup_keep_sets, 2)
+        for value in (True, False, None, 0, -1, 1.0, "1", 3):
+            config = dict(self.config, backup_keep_sets=value)
+            for validate in (validate_config, LinuxBackend):
+                with self.subTest(value=value, validate=validate):
+                    with self.assertRaisesRegex(Rejected, "backup_keep_sets_invalid"):
+                        validate(config)
+
+    def backup_pair(self, number, previous, candidate):
+        stamp = str(1700000000000000000 + number) + "-" + previous.commit
+        manifest = self.backend.backups / (stamp + ".json")
+        code = self.backend.backups / (stamp + ".tar")
+        data = self.backend.backups / (stamp + "-data.tar")
+        for path, names in ((code, (previous.code_dir, previous.venv_dir)), (data, ("data",))):
+            with tarfile.open(path, "w") as archive:
+                for name in names:
+                    member = tarfile.TarInfo(name.lstrip("/") + "/item")
+                    member.size = 1
+                    archive.addfile(member, io.BytesIO(b"x"))
+        atomic_json(manifest, {
+            "owner": "taki-linux-updater-v1", "archive": code.name, "data_archive": data.name,
+            "previous": {"release": asdict(previous)}, "candidate": {"release": asdict(candidate)},
+            "shared_data_restore": False,
+        })
+        return code, data, manifest
+
+    def test_cleanup_requires_a_complete_current_pair_before_discarding_older_sets(self):
+        current = self.candidate()
+        old = self.backup_pair(1, self.baseline, current)
+        new = self.backup_pair(2, self.baseline, current)
+        protected = (current, self.baseline)
+        with patch("deploy.linux_backend.trusted"), patch("deploy.release_retention.execute"):
+            self.backend.cleanup(protected)
+            one = LinuxBackend(dict(self.config, backup_keep_sets=1))
+            one.cleanup((self.baseline, current))  # rolled back, newer attempt is not current
+            one.cleanup((current, current))  # wrong source
+            self.assertTrue(all(p.is_file() for p in old + new))
+            os.utime(old[2], None)  # mtime is not the generation
+            one.cleanup(protected)
+            self.assertTrue(all(p.is_file() for p in new))
+            self.assertFalse(any(p.exists() for p in old))
+
+    def test_cleanup_counts_complete_pairs_and_resumes_an_interrupted_prune(self):
+        current = self.candidate()
+        old = self.backup_pair(1, self.baseline, current)
+        partial = self.backup_pair(2, self.baseline, current)
+        new = self.backup_pair(3, self.baseline, current)
+        record = json.loads(partial[2].read_text())
+        partial[1].unlink()
+        del record["data_archive"]
+        atomic_json(partial[2], record)
+        with patch("deploy.linux_backend.trusted"), patch("deploy.release_retention.execute"):
+            self.backend.cleanup((current, self.baseline))
+            self.assertTrue(all(p.is_file() for p in old + new))
+            self.assertFalse(any(p.exists() for p in partial))
+            old[0].unlink()
+            LinuxBackend(dict(self.config, backup_keep_sets=1)).cleanup((current, self.baseline))
+            self.assertFalse(any(p.exists() for p in old))
+            self.assertTrue(all(p.is_file() for p in new))
+
+    def test_cleanup_rejects_partial_and_aliased_sets_before_deleting_anything(self):
+        current = self.candidate()
+        old = self.backup_pair(1, self.baseline, current)
+        other = self.backup_pair(2, self.baseline, current)
+        new = self.backup_pair(3, self.baseline, current)
+        protected = (current, self.baseline)
+        one = LinuxBackend(dict(self.config, backup_keep_sets=1))
+        with patch("deploy.linux_backend.trusted"), patch("deploy.release_retention.execute"):
+            record = json.loads(new[2].read_text())
+            atomic_json(new[2], {k: v for k, v in record.items() if k != "data_archive"})
+            one.cleanup(protected)
+            atomic_json(new[2], record)
+            content = new[1].read_bytes()
+            new[1].write_bytes(content[:1024])
+            with self.assertRaisesRegex(Rejected, "backup_archive_incomplete"):
+                one.cleanup(protected)
+            new[1].write_bytes(content)
+            atomic_json(old[2], dict(json.loads(old[2].read_text()), data_archive=new[1].name))
+            with self.assertRaisesRegex(Rejected, "backup_path_not_owned"):
+                one.cleanup(protected)
+            self.assertTrue(all(p.is_file() for p in old + other + new))
+
     def test_configured_budget_reaches_code_and_data_tar(self):
-        self.backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=5 * GIB))
+        self.backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=8 * GIB))
         release = self.candidate()
         (self.base / 'data').mkdir()
         def runner(argv, **kwargs):
@@ -1085,7 +1181,7 @@ class LinuxBackendTests(unittest.TestCase):
         archive = Path(self.backend.backup(self.baseline, release))
         self.state(transaction=dict(phase='stopping', backup=str(archive)))
         self.backend._snapshot_stopped_data()
-        self.assertEqual([c[1]['file_budget_bytes'] for c in self.calls], [5 * GIB, 5 * GIB])
+        self.assertEqual([c[1]['file_budget_bytes'] for c in self.calls], [8 * GIB, 8 * GIB])
 
     def test_expanded_backup_budget_accepts_growth_and_keeps_disk_reserve(self):
         from deploy.linux_backend import minimum_data_archive_bytes
@@ -1093,14 +1189,14 @@ class LinuxBackendTests(unittest.TestCase):
         unit = 64 * 1024
         data = self.base / 'data'
         data.mkdir()
-        (data / 'history').write_bytes(b'x' * (4 * unit + 512))
+        (data / 'history').write_bytes(b'x' * (5 * unit + 512))
         minimum = minimum_data_archive_bytes(data)
         with patch('deploy.linux_backend.GIB', unit), \
                 patch('deploy.linux_backend.shutil.disk_usage') as disk_usage:
             disk_usage.return_value = Mock(free=minimum + 2 * unit)
             with self.assertRaisesRegex(Rejected, 'data_backup_file_budget'):
-                LinuxBackend(dict(self.config, backup_file_budget_bytes=4 * unit))._preflight_data_backup()
-            backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=5 * unit))
+                LinuxBackend(dict(self.config, backup_file_budget_bytes=5 * unit))._preflight_data_backup()
+            backend = LinuxBackend(dict(self.config, backup_file_budget_bytes=6 * unit))
             backend._preflight_data_backup()
             disk_usage.return_value = Mock(free=minimum + 2 * unit - 1)
             with self.assertRaisesRegex(Rejected, 'insufficient_backup_disk'):

@@ -10,9 +10,9 @@ import re
 from difflib import SequenceMatcher
 from unicodedata import name as character_name
 
-from ..data import localized_text, normalize, roman_to_hiragana
+from ..data import SongNames, localized_text, normalize
 from ..i18n import tr
-from .entity_lexicon import scoped_song_matches, resolve_exact_alias
+from .entity_lexicon import scoped_song_matches, resolve_exact_alias, song_alias_targets
 
 
 class QueryProblem(str):
@@ -24,10 +24,21 @@ class QueryProblem(str):
 
 
 def exact_songs(repository, term: str):
+    needle = normalize(term)
+    index = getattr(repository, "song_name_index", None)
+    if index is not None:
+        direct = index.exact.get(needle)
+        if direct:
+            return direct
+        if not needle or resolve_exact_alias("song", term, repository).ambiguous:
+            return ()
+        targets = song_alias_targets(needle)
+        ids = {song.id for target in targets for song in index.exact.get(target, ())}
+        return tuple(row.song for row in index.rows if row.song.id in ids) if ids else ()
+
     songs = tuple(repository.songs)
     catalog = tuple((str(s.id), (s.title, *s.titles, *s.localized.get("title", {}).values()))
                     for s in songs)
-    needle = normalize(term)
     direct = tuple(s for s in songs if needle == str(s.id) or needle in {
         normalize(t) for t in (s.title, *s.titles, *s.localized.get("title", {}).values())})
     if direct:
@@ -44,9 +55,9 @@ SHORT_SONG_SUGGESTION_LIMIT = 3
 
 def direct_song_names(repository, term: str):
     """Return song records and their suggestion limit, or zero for literal matches."""
-    songs = tuple({song.id: song for song in repository.songs}.values())
+    index = getattr(repository, "song_name_index", None)
     if not term:
-        return songs, 0
+        return tuple({song.id: song for song in repository.songs}.values()), 0
     exact = exact_songs(repository, term)
     if exact:
         return tuple({song.id: song for song in exact}.values()), 0
@@ -57,22 +68,22 @@ def direct_song_names(repository, term: str):
     alias = resolve_exact_alias("song", term, repository)
     if alias.ambiguous:
         return (), 0
+    rows = (index.rows if index is not None else
+            tuple(map(SongNames.from_song, {song.id: song for song in repository.songs}.values())))
     if alias.entity and alias.entity.kind == "band":
-        return tuple(song for song in songs if normalize(song.band) == normalize(alias.entity.value)), 0
+        band = normalize(alias.entity.value)
+        return tuple(row.song for row in rows if row.primary_band == band), 0
 
-    bands = {song.id: tuple(normalize(name) for name in (
-        song.band, *song.localized.get("band", {}).values())) for song in songs}
-    exact_band = tuple(sorted((song for song in songs if needle in bands[song.id]), key=lambda song: song.id))
+    exact_band = tuple(sorted((row.song for row in rows if needle in row.bands), key=lambda song: song.id))
     if exact_band:
         return exact_band, 0
 
     keywords = tuple(word for part in term.split() if (word := normalize(part)))
     confirmed = []
     unmatched = []
-    for song in songs:
-        titles = {normalize(title) for title in (song.title, *song.titles, *song.localized.get("title", {}).values())}
-        phonetic = normalize(roman_to_hiragana(song.localized.get("title", {}).get("en", "")))
-        continuous = (*titles, *bands[song.id], phonetic)
+    for row in rows:
+        song, titles = row.song, row.titles
+        continuous = (*titles, *row.bands, row.phonetic)
         if needle in continuous:
             confirmed.append((0, song))
         elif any(needle in title for title in continuous):
@@ -97,11 +108,22 @@ def direct_song_names(repository, term: str):
     threshold = 0.75 if len(needle) == 4 else 0.72
     approximate = []
     for song, titles in unmatched:
-        score = max(SequenceMatcher(None, needle, title).ratio() for title in titles)
-        if score >= threshold:
+        if (score := _similarity(needle, titles, threshold)) >= threshold:
             approximate.append((-score, song))
     approximate.sort(key=lambda pair: (pair[0], pair[1].id))
     return tuple(song for _, song in approximate), SONG_SUGGESTION_LIMIT
+
+
+def _similarity(needle, titles, threshold):
+    best = 0.0
+    for title in titles:
+        # The length and multiset checks bound SequenceMatcher.ratio() from above.
+        if 2 * min(len(needle), len(title)) / (len(needle) + len(title)) < threshold:
+            continue
+        matcher = SequenceMatcher(None, needle, title)
+        if matcher.quick_ratio() >= threshold:
+            best = max(best, matcher.ratio())
+    return best
 
 
 def song_suggestions(songs, limit):
@@ -152,8 +174,11 @@ def chart_candidates(repository, term: str):
 
     literal = []
     typos = {}
-    for song in repository.songs:
-        titles = {normalize(title) for title in (song.title, *song.titles, *song.localized.get("title", {}).values())}
+    index = getattr(repository, "song_name_index", None)
+    rows = index.rows if index is not None else (SongNames.from_song(song, include_bands=False)
+                                                 for song in repository.songs)
+    for row in rows:
+        song, titles = row.song, row.titles
         if any(needle in title for title in titles):
             literal.append(song)
         elif any(is_three_han_title(title) and sum(a != b for a, b in zip(needle, title)) == 1

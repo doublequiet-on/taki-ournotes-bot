@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 474 94" preserveAspectRatio="none" aria-hidden="true">
+  <title>哥特三联尖拱彩窗顶冠与中央白百合（474px 同轴无横梁硬截断）</title>
+  <defs>
+    <!-- Soft three-lancet cathedral glass pools: lavender left, warm champagne center, ice-blue right, fading smoothly into window-glass below -->
+    <linearGradient id="m-crown-fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fdfbf7" stop-opacity=".95"/>
+      <stop offset="72%" stop-color="#faf7f2" stop-opacity=".86"/>
+      <stop offset="100%" stop-color="#faf7f2" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="m-pool-left" cx=".16" cy=".58" r=".32">
+      <stop offset="0%" stop-color="#d7cde2" stop-opacity=".44"/>
+      <stop offset="65%" stop-color="#eae4f0" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#eae4f0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="m-pool-center" cx=".50" cy=".44" r=".34">
+      <stop offset="0%" stop-color="#efe0c1" stop-opacity=".52"/>
+      <stop offset="65%" stop-color="#f5ead4" stop-opacity=".22"/>
+      <stop offset="100%" stop-color="#f5ead4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="m-pool-right" cx=".84" cy=".58" r=".32">
+      <stop offset="0%" stop-color="#d3e3ec" stop-opacity=".44"/>
+      <stop offset="65%" stop-color="#e5eef2" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#e5eef2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="m-arch-border" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e1eef4"/>
+      <stop offset="28%" stop-color="#ebe1f1"/>
+      <stop offset="50%" stop-color="#fdf1e4"/>
+      <stop offset="74%" stop-color="#e7dced"/>
+      <stop offset="100%" stop-color="#e1eef4"/>
+    </linearGradient>
+    <linearGradient id="m-mullion-fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#95929d" stop-opacity=".75"/>
+      <stop offset="70%" stop-color="#95929d" stop-opacity=".55"/>
+      <stop offset="100%" stop-color="#95929d" stop-opacity=".22"/>
+    </linearGradient>
+    <!-- Gothic pointed 3-lancet silhouette (left spire x=75.1 y=20, tall central spire x=237 y=2, right spire x=398.9 y=20) -->
+    <clipPath id="m-silhouette">
+      <path d="M4.65 94 V64 Q16 36 75.1 20 Q134 36 145.6 64 V58 Q162 24 237 2 Q312 24 328.4 58 V64 Q340 36 398.9 20 Q458 36 469.35 64 V94 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Luminous translucent glass fill inside the 3 pointed Gothic lancets (no flat bottom transom!) -->
+  <g clip-path="url(#m-silhouette)">
+    <rect width="474" height="94" fill="url(#m-crown-fade)"/>
+    <rect width="474" height="94" fill="url(#m-pool-left)"/>
+    <rect width="474" height="94" fill="url(#m-pool-center)"/>
+    <rect width="474" height="94" fill="url(#m-pool-right)"/>
+    <!-- Delicate diagonal sunlit glass gleam -->
+    <path d="M88 0 L132 0 L84 94 L40 94 Z M312 0 L348 0 L300 94 L264 94 Z" fill="#ffffff" opacity=".26"/>
+  </g>
+
+  <g fill="none" stroke-linejoin="round">
+    <!-- Subtle outer stone bevel -->
+    <path d="M1.5 94 V64 Q14 34 75.1 17.5 Q136 34 145.6 61 M145.6 58 Q160 22 237 0.8 Q314 22 328.4 58 M328.4 61 Q338 34 398.9 17.5 Q460 34 472.5 64 V94"
+          stroke="#f4eff3" stroke-width="2.4"/>
+    <!-- Iridescent stained-glass outer ribs landing on exact x=4.65 & x=469.35 matching millsage-jambs.svg -->
+    <path d="M4.65 94 V64 Q16 36 75.1 20 Q134 36 145.6 64" stroke="url(#m-arch-border)" stroke-width="4.3"/>
+    <path d="M328.4 64 Q340 36 398.9 20 Q458 36 469.35 64 V94" stroke="url(#m-arch-border)" stroke-width="4.3"/>
+    <path d="M145.6 64 V58 Q162 24 237 2 Q312 24 328.4 58 V64" stroke="url(#m-arch-border)" stroke-width="4.5"/>
+
+    <!-- Dark lead came lines landing on exact x=7.6 & x=466.4 matching millsage-jambs.svg -->
+    <path d="M7.6 94 V64.5 Q18.5 39 75.1 23.8 Q131.5 39 142.6 64.5" stroke="#95929d" stroke-width="1.2"/>
+    <path d="M331.4 64.5 Q342.5 39 398.9 23.8 Q455.5 39 466.4 64.5 V94" stroke="#95929d" stroke-width="1.2"/>
+    <path d="M148.6 64.5 V58.5 Q164.5 27.5 237 6 Q309.5 27.5 325.4 58.5 V64.5" stroke="#95929d" stroke-width="1.25"/>
+
+    <!-- Warm brass/gold inner fillets landing on exact x=10.6 & x=463.4 matching millsage-jambs.svg -->
+    <path d="M10.6 94 V65.5 Q21.5 42.5 75.1 27.8 Q128.5 42.5 139.6 65.5" stroke="#d8c6a6" stroke-width=".95"/>
+    <path d="M334.4 65.5 Q345.5 42.5 398.9 27.8 Q452.5 42.5 463.4 65.5 V94" stroke="#d8c6a6" stroke-width=".95"/>
+    <path d="M151.6 65.5 V59.5 Q167.5 31 237 10 Q306.5 31 322.4 59.5 V65.5" stroke="#d8c6a6" stroke-width=".95"/>
+
+    <!-- Subtle inner Gothic tracery ribs in side lancets (echoes PR #281 lancet-head.svg) -->
+    <path d="M75.1 27.8 V42 M54 50 Q75.1 38 96 50" stroke="#b9afc0" stroke-width=".75" opacity=".55"/>
+    <path d="M398.9 27.8 V42 M378 50 Q398.9 38 420 50" stroke="#b9afc0" stroke-width=".75" opacity=".55"/>
+
+    <!-- Inner mullions continuing softly into level-panes.svg at x=145.6 & x=328.4 (no hard transom bar!) -->
+    <path d="M145.6 58 V94 M328.4 58 V94" stroke="url(#m-mullion-fade)" stroke-width="1.15"/>
+  </g>
+
+  <!-- Central Gothic trefoil diamond -->
+  <path d="M237 14 Q242.5 20 237 25.5 Q231.5 20 237 14 Z" fill="#cfc1da" stroke="#928b9b" stroke-width=".8"/>
+
+  <!-- Painted white lily nestled cleanly inside the upper central Gothic arch -->
+  <g transform="translate(237 52) scale(1.02)" stroke="#938b96" stroke-width=".85" stroke-linejoin="round">
+    <path d="M0 9 Q-7 4 -13 2 Q-22 -1 -26 -8 Q-12 -9 -2 0" fill="#ded7e8"/>
+    <path d="M0 9 Q7 4 13 2 Q22 -1 26 -8 Q12 -9 2 0" fill="#cedde0"/>
+    <path d="M-1 8 Q-12 4 -16 -12 Q-4 -10 0 -1 Q4 -10 15 -13 Q14 -1 3 8" fill="#f6efe0"/>
+    <path d="M0 7 C-6 -1 -4 -11 0 -19 C4 -11 6 -1 0 7 Z" fill="#fffbf1"/>
+    <path d="M-1 9 Q-8 0 -20 -1 Q-16 8 -1 11 Q10 10 20 -1 Q10 0 1 8 Z" fill="#faf8ed"/>
+    <path d="M-13 -1 L-4 5 M0 -14 V0 M13 -1 L4 5" fill="none" stroke="#b0a4af" stroke-width=".6"/>
+    <path d="M0 8 Q-4 -2 -8 -5 M0 7 V-7 M0 8 Q4 -2 8 -4" fill="none" stroke="#a49272" stroke-width=".85"/>
+    <g fill="#a48c62" stroke="none">
+      <ellipse cx="-8" cy="-5.5" rx="1.3" ry=".9"/>
+      <ellipse cx="0" cy="-7.5" rx=".95" ry="1.35"/>
+      <ellipse cx="8" cy="-4.5" rx="1.3" ry=".9"/>
+    </g>
+    <path d="M0 10 Q-1 14 0 17 M0 13 Q-9 14 -13 9 Q-5 9 0 13 Q6 9 12 9 Q9 14 0 14" fill="#cbd5cf" stroke="#8e948a" stroke-width=".75"/>
+  </g>
+</svg>

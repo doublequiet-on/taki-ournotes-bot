@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 316" preserveAspectRatio="none">
+  <defs>
+    <style>svg[data-light="angled"] [fill="#2d5d51"] { fill: url(#spine-light); }</style>
+    <linearGradient id="spine-light" x2="100%" y2="0%">
+      <stop stop-color="#205142"/><stop offset=".43" stop-color="#73ab93"/><stop offset="1" stop-color="#184934"/>
+    </linearGradient>
+    <linearGradient id="leaf" x2="1" y2=".18" gradientUnits="objectBoundingBox">
+      <stop stop-color="#d8cbb0"/><stop offset=".055" stop-color="#f2ead0"/>
+      <stop offset=".15" stop-color="#fcf5df"/><stop offset=".78" stop-color="#fff9e8"/>
+      <stop offset="1" stop-color="#f3ead3"/>
+    </linearGradient>
+    <pattern id="linen" width="3.2" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 1.2h3.2M.7 0v4" fill="none" stroke="#f4eacb" stroke-width=".45" opacity=".3"/>
+      <path d="M2.5 0v4" stroke="#153d37" stroke-width=".65" opacity=".6"/>
+    </pattern>
+    <filter id="fibres" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".65 .43" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <path id="page" d="M6 1.5Q9 .6 16 1.1L236.5 .8Q238.7 .8 238.7 3.3L238 298.5Q237.8 305.3 229.6 310.7L8 312.5Z"/>
+    <clipPath id="trim"><use href="#page"/></clipPath>
+  </defs>
+  <path d="M2.2 3.4L236.9 3.5Q239.5 3.5 239.4 6L239.3 308.7Q239 313 235.6 313.4L3.5 315.2Q.9 315 .9 312.7L.9 6Q.9 3.9 2.2 3.4Z" fill="#275248"/>
+  <path d="M6.4 4L238 3.1V309.8Q237.6 312 235 312.3L7 314Z" fill="#dfd4ba"/>
+  <path d="M8 312.8L235.5 311.2" stroke="#b0a287" stroke-width=".6"/>
+  <use href="#page" fill="url(#leaf)"/>
+  <g clip-path="url(#trim)">
+    <path filter="url(#fibres)" opacity=".12" d="M0 0h240v316H0z"/>
+    <path d="M13.2 0v316m2.4-316v316" stroke="#b85f4b" fill="none" stroke-width=".65" opacity=".66"/>
+    <path d="M233.5 0v300" stroke="#b85f4b" stroke-width=".55" opacity=".5"/>
+  </g>
+  <path d="M1.1 1.1Q4.9 .1 8.8 1.4L8.5 313.6Q4.8 314.5 .9 313.3Z" fill="#2d5d51"/>
+  <path d="M1.1 1.1Q4.9 .1 8.8 1.4L8.5 313.6Q4.8 314.5 .9 313.3Z" fill="url(#linen)"/>
+  <path d="M6.7 2v310" stroke="#e5c79f" stroke-width=".7" stroke-dasharray="3.6 3" opacity=".82"/>
+  <path d="M238.1 298.5Q236.8 304.2 229.6 310.7Q232 306.4 231.7 301.9Q235.7 302.1 238.1 298.5Z" fill="#e9ddbe" stroke="#b7a88b" stroke-width=".55"/>
+</svg>

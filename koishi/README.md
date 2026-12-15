@@ -52,7 +52,7 @@ HTTP 双端样例位于 `scripts/fixtures/http-v2.json`，随组合包的 script
 | `src/index.ts` | 默认关闭的配置、运输服务与受管 receiver 生命周期。 |
 | `scripts/probe.cjs` | 已安装包的离线行为验证与故障夹具。 |
 
-业务识别调用 Python 共享入口；GROUP_MESSAGE_CREATE 要求自身 @，GROUP_AT_MESSAGE_CREATE/C2C 为定向入口。直接使用原始正文，不把 Koishi 转义元素当业务文本。
+业务识别调用 Python 共享入口。`GROUP_AT_MESSAGE_CREATE`、私聊和真实 @ 走定向入口。对网关已收到的普通群消息，只有后端允许点名时才会把开头的 `@Taki /查谱面 100040`、`立希，/查曲 迷星叫` 等写法交给同一套斜杠指令解析。群权限、发送人身份和引用内容保持原样。使用 QQ 原始正文，不把 Koishi 转义元素当业务文本。
 
 网关按[后端交付事件](../docs/KOISHI_BACKEND_V1.md#计划片段和交付事件)逐片发送。同一消息回执不明时停止后续发送；卸载后的在途回执只补记平台结果。
 

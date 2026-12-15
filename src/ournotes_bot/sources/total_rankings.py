@@ -68,6 +68,9 @@ def validate(event, snapshot, source):
             or snapshot.source != source or event.source != source or snapshot.contract != CONTRACT
             or type(snapshot.stale) is not bool or not isinstance(snapshot.scores,tuple) or len(snapshot.scores) > 100
             or not isinstance(snapshot.player_ids,tuple) or not isinstance(snapshot.player_names,tuple)
+            or not isinstance(snapshot.display_ranks, tuple)
+            or any(r is not None and (type(r) is not int or not 1 <= r <= i)
+                   for i, r in enumerate(snapshot.display_ranks, 1))
             or not isinstance(snapshot.player_details,tuple)
             or any(detail is not None and not valid_ranking_detail(detail, event.server) for detail in snapshot.player_details)
             or snapshot.http_date_ms is not None and source_timestamp(snapshot.http_date_ms) != snapshot.http_date_ms
@@ -80,7 +83,7 @@ def validate(event, snapshot, source):
             or not isinstance(snapshot.notes,tuple) or any(not isinstance(n,str) or len(n)>300 for n in snapshot.notes)
             or any(s is not None and (type(s) is not int or not 0 <= s <= limit) for s in snapshot.scores)
             or any(type(t) is not int or not 0 < t < 253402300799000 for t in (snapshot.fetched_ms, snapshot.server_ms))
-            or any(values and len(values) != len(snapshot.scores) for values in (snapshot.player_ids, snapshot.player_names, snapshot.player_details))):
+            or any(values and len(values) != len(snapshot.scores) for values in (snapshot.player_ids, snapshot.player_names, snapshot.player_details, snapshot.display_ranks))):
         raise SourceError('invalid_total_snapshot')
     for i, score in enumerate(snapshot.scores):
         ident = snapshot.player_ids[i] if snapshot.player_ids else None
@@ -361,6 +364,7 @@ def fetch_haneoka_total(source, event, deadline):
 
     scores, ids, names, details = [], [], [], []
     previous = 0
+    ranks = []
     invalid_scores = False
     for position, row in enumerate(rows, 1):
         if row is not None and not isinstance(row, dict):
@@ -371,6 +375,7 @@ def fetch_haneoka_total(source, event, deadline):
             if type(rank) is not int or not max(1, previous) <= rank <= position:
                 raise SourceError('unknown_position')
             previous = rank
+        ranks.append(rank)
         raw = item.get('scoreExact', item.get('score'))
         if 'scoreExact' in item:
             score = int(raw) if isinstance(raw, str) and re.fullmatch(r'[0-9]{1,19}', raw) else None
@@ -390,7 +395,7 @@ def fetch_haneoka_total(source, event, deadline):
     return TotalRankingSnapshot(key, 'haneoka', tuple(scores), observed, server,
         received_ms=int(source.clock()*1000), player_ids=tuple(ids), player_names=tuple(names),
         stale=data['stale'], notes=notes, http_date_ms=_http_date(headers), snapshot_id=snapshot_id,
-        source_read_ms=fetched, player_details=tuple(details))
+        source_read_ms=fetched, player_details=tuple(details), display_ranks=tuple(ranks))
 
 
 class TotalRankingHistory:
@@ -468,6 +473,8 @@ class TotalRankingHistory:
         if not self.writable():
             return self.last_error or 'disabled'
         fields = asdict(raw)
+        # Existing v2 readers pass stored keys straight to the pre-display_ranks constructor.
+        del fields['display_ranks']
         if self.source != 'haneoka':
             # Legacy tracker/open readers pass their stored fields directly to the old constructor.
             del fields['snapshot_id'], fields['source_read_ms']

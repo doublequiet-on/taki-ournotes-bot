@@ -243,6 +243,7 @@ async function main() {
   })
   await run('G1 HTTP encoders keep ordinary request shape and original identity for group-service work',async()=>{
     const base=httpV2.ts_to_python.request,seen=[]
+    const publicPolicy={...base.policy,haneoka_unpublished:false}
     const input={requestId:base.request_id,instanceId:base.instance_id,appId:base.app_id,platform:base.platform,
       kind:base.kind,conversationId:base.conversation_id,userId:base.user_id,messageId:base.message_id,
       timestampMs:base.timestamp_ms,body:base.body,trigger:'observation'}
@@ -252,12 +253,12 @@ async function main() {
     })
     await client.chatObservation(input,base.ingress_seq,base.policy)
     assert.ok(seen.at(-1).url.endsWith('/v1/chat/observations'))
-    assert.deepEqual(seen.at(-1).body,{...base,trigger:'observation'})
+    assert.deepEqual(seen.at(-1).body,{...base,policy:publicPolicy,trigger:'observation'})
     const proactive={...input,trigger:'proactive',proactiveId:'a'.repeat(32)}
     result={protocol:wire.protocol,candidate:false}
     await client.chatCandidate(proactive,base.ingress_seq,base.policy)
     assert.ok(seen.at(-1).url.endsWith('/v1/chat/candidates'))
-    assert.deepEqual(seen.at(-1).body,{...base,trigger:'proactive',proactive_id:'a'.repeat(32)})
+    assert.deepEqual(seen.at(-1).body,{...base,policy:publicPolicy,trigger:'proactive',proactive_id:'a'.repeat(32)})
     assert.equal(seen.at(-1).body.user_id,base.user_id)
     await assert.rejects(client.submit(proactive,1,base.policy),/request_trigger/)
     await assert.rejects(client.chatCandidate({...proactive,proactiveId:'forged'},1,base.policy),/proactive_identity/)
@@ -326,7 +327,10 @@ async function main() {
       await observe('ambiguous',quote('index-a'))
       assert.deepEqual(observations.map(input=>input.reference?.message_id),
         [undefined,'src-a','quote-a',undefined,undefined,undefined,undefined,undefined])
-      assert.equal(observations[3].quotedText,'同名：伪装作者的用户预览')
+      assert.ok(observations.every(input=>input.quotedText===undefined))
+      await observe('honest',quote('index-b',{msg_elements:[{msg_idx:'index-b',content:'合成普通聊天'}]}))
+      assert.equal(observations.at(-1).quotedText,'合成普通聊天')
+      assert.equal(observations.at(-1).reference.message_id,'quote-a')
       for (const [id,body] of [['direct-quote','你觉得呢'],['direct-query','/查曲 固定夹具']]) {
         const session=await f.session(id,raw=>Object.assign(raw.d,quote('index-b'),{content:body}))
         f.release(id)
@@ -340,8 +344,8 @@ async function main() {
       f.release('direct-inline-image')
       assert.equal(await f.receiver.receive(imageSession),true)
       const image = f.submitted.at(-1).input
-      assert.equal(image.reference,undefined)
-      assert.equal(image.quotedAttachments.length,1)
+      assert.equal(image.reference.message_id,'quote-a')
+      assert.equal(image.quotedAttachments,undefined)
     } finally { await f.close() }
   })
   await run('Name or /聊 promotes an ordinary message to one direct request',async()=>{
@@ -356,6 +360,74 @@ async function main() {
         assert.equal(f.submitted[0].input.trigger,'command')
         assert.equal(f.submitted[0].input.userId,'fixture-user')
         assert.equal(f.sent.length,1)
+      }finally{await f.close()}
+    }
+  })
+  await run('Pasted QQ addressees use the same slash command gate as real mentions',async()=>{
+    const chart='/查谱面 100040'
+    const seen=[],requests=[]
+    const backend=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'fixture','epoch',async(url,options)=>{
+      const {body,trigger}=JSON.parse(options.body)
+      requests.push([body,trigger])
+      return Response.json(httpV2.python_to_ts.terminal)
+    })
+    const f=receiverFixture({
+      async directChat(body){return /^(?:taki|立希)$/iu.test(body)},
+      async recognizes(body){seen.push(body);return !body.startsWith('/unknown')},
+    })
+    try {
+      const cases=[
+        ['@Taki '+chart,chart],
+        ['@Taki\u2060/\u200b查谱面 100040',chart],
+        ['@Taki /\ufeff查谱面 100040',chart],
+        ['＠tAkI\u00a0／\ufeff查曲 A\u200bB','／查曲 A\u200bB'],
+        ['立希，\u200b'+chart+' EX 镜像 5/6.5/8/5/5',chart+' EX 镜像 5/6.5/8/5/5'],
+        ['@立希：\n/查卡 86\n/查留影卡 89','/查卡 86\n/查留影卡 89'],
+        ['@Taki/问 今天有什么活动','/问 今天有什么活动','ask'],
+        ['@Taki /聊 看看 <@peer> 和 @Taki','/聊 看看 <@peer> 和 @Taki'],
+      ]
+      for(const [index,[content,expected,trigger='command']] of cases.entries()){
+        const id='pasted-'+index
+        const session=await f.ordinary(id,{content})
+        f.release(id)
+        assert.equal(await f.receiver.receive(session),true,content)
+        assert.equal(f.submitted.length,index+1,content)
+        const {input,seq}=f.submitted[index]
+        assert.equal(input.userId,'fixture-user')
+        assert.equal(input.messageId,id)
+        await backend.submit(input,seq)
+        assert.deepEqual(requests.at(-1),[expected,trigger])
+      }
+      for(const [id,text] of [['double',' @Taki '],['hidden','\u200b']]){
+        const session=await f.session(id,raw=>{raw.d.content='<@!fixture-self>'+text+chart})
+        f.release(id);await f.receiver.receive(session)
+        assert.equal(f.submitted.at(-1).input.body,chart)
+      }
+      const unknown=await f.ordinary('unknown',{content:'@Taki /unknown'})
+      f.release('unknown');assert.equal(await f.receiver.receive(unknown),false)
+      assert.deepEqual(seen,[...cases.map(([,body])=>body),chart,chart,'/unknown'])
+      assert.equal(f.sent.length,cases.length+2)
+    }finally{await f.close()}
+  })
+  await run('Pasted commands respect disabled name triggers and ignore other targets and quoted text',async()=>{
+    const pasted='@Taki /查谱面 100040'
+    for(const enabled of [false,true]){
+      const observed=[]
+      const f=receiverFixture({
+        async directChat(body){return enabled && /^@?taki\b/iu.test(body)},
+        async chatObservation(input){observed.push(input.body);return {protocol:wire.protocol,observed:false,delay_ms:0}},
+      })
+      try {
+        const messages=['/查谱面 100040','<@peer> /查谱面 100040','@Taki2 /查谱面 100040','看看引用']
+        if(!enabled)messages.push(pasted)
+        for(const [index,content] of messages.entries()){
+          const id='passive-'+index
+          const quoted=content==='看看引用'?{message_type:103,msg_elements:[{content:pasted}]}:{}
+          const session=await f.ordinary(id,{content,...quoted})
+          f.release(id);assert.equal(await f.receiver.receive(session),false)
+        }
+        assert.deepEqual(observed,messages)
+        assert.equal(f.submitted.length,0)
       }finally{await f.close()}
     }
   })
@@ -1574,7 +1646,7 @@ async function main() {
       assert.equal(f.calls.length, 0)
     }
     const f = await setup()
-    assert.equal((await f.delivery.deliver('huge', 0, { ...png, bytes: Buffer.alloc(3_000_001) })).reason, 'part_size')
+    assert.equal((await f.delivery.deliver('huge', 0, { ...png, bytes: Buffer.alloc(10_000_001) })).reason, 'part_size')
     assert.equal(f.calls.length, 0)
   })
   await run('HTTP v2 actual Python outputs decode with additive fields and distinct facts/payloads',async()=>{
@@ -1612,7 +1684,7 @@ async function main() {
     const input={requestId:request.request_id,instanceId:request.instance_id,appId:request.app_id,platform:request.platform,
       kind:request.kind,conversationId:request.conversation_id,userId:request.user_id,messageId:request.message_id,
       timestampMs:request.timestamp_ms,body:request.body,trigger:request.trigger,reference:request.reference}
-    await client.submit(input,request.ingress_seq,request.policy);assert.deepEqual(seen.at(-1).body,request)
+    await client.submit(input,request.ingress_seq,request.policy);assert.deepEqual(seen.at(-1).body,{...request,policy:{...request.policy,haneoka_unpublished:false}})
     response=responses.model_permission
     await client.modelPermission(wire.decodeModelPermission({...responses.challenge,ignored:'future'}),request.policy,true)
     assert.deepEqual(seen.at(-1).body,expected.model_permission)
@@ -1775,7 +1847,7 @@ async function main() {
   })
   await run('Backend streams accept exactly the JSON and image byte limits',async()=>{
     const resource='/v1/deliveries/d/parts/0/image'
-    for(const [kind,limit] of [['json',131072],['image',3000000]]){
+    for(const [kind,limit] of [['json',131072],['image',10000000]]){
       for(const size of [limit-1,limit,limit+1]){
         const bytes=kind==='json'?Buffer.from(' '.repeat(size-2)+'{}'):Buffer.alloc(size,0x52)
         const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'i','e',async()=>{
@@ -2540,7 +2612,209 @@ async function main() {
       assert.ok(spans.find(s=>s.kind==='send').duration_ms>=30)
       assert.equal(spans[0].attempt,null)
     })
-    await run('Group policy revisions survive restart, cannot override globals and reject concurrent saves',async()=>{
+    await run('Unpublished access is per group, opt-in, persistent, strict and bounded by service settings',async()=>{
+    const {Management,defaultSettings}=require('../lib/management')
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'taki-unpublished-'))
+    const input={...identity,kind:'group',conversationId:'a'}, old={label:'测试',queries:'allow',notifications:'inherit',natural_query:'inherit'}
+    const file=path.join(dir,'group-policies.v1.json')
+    const saved={schema:1,instance:{platform:'qq',app_id:identity.appId,instance_id:identity.instanceId},revision:7,groups:{a:old,b:old}}
+    const enabled={...old,haneoka_unpublished:true}
+    try{
+      fs.writeFileSync(file,JSON.stringify(saved))
+      const m=new Management(dir,identity)
+      assert.equal(m.accepts(input),true)
+      assert.equal(m.policySnapshot(input).haneoka_unpublished,false)
+      assert.equal(m.groups.snapshot().groups.b.haneoka_unpublished,false)
+      for(const x of ['true',1,null,{},[]])assert.throws(()=>m.groups.update('a',{...old,haneoka_unpublished:x},7),/invalid_group_policy/)
+      assert.throws(()=>m.groups.update('a',{...enabled,other:true},7),/invalid_group_policy/)
+      assert.throws(()=>m.groups.updateMany({a:enabled,b:enabled},7),/invalid_group_batch/)
+      m.groups.update('a',enabled,7)
+      const access=path.join(dir,'group-unpublished.v1.json')
+      const restored=path.join(dir,'restored')
+      fs.mkdirSync(restored)
+      fs.copyFileSync(access,path.join(restored,path.basename(access)))
+      const orphan=new Management(restored,identity)
+      assert.equal(orphan.groups.error,'group_policy_unavailable')
+      assert.throws(()=>orphan.groups.update('a',old,0),/group_policy_unavailable/)
+      // Recreating identical content must not reactivate the old grant.
+      const restoredFile=path.join(restored,path.basename(file))
+      fs.copyFileSync(file,restoredFile)
+      assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(restoredFile)).groups.a).sort(),Object.keys(old).sort())
+      const repaired=new Management(restored,identity)
+      assert.equal(repaired.groups.error,null)
+      assert.equal(repaired.policySnapshot(input).haneoka_unpublished,false)
+      repaired.groups.update('a',old,8)
+      assert.equal(new Management(restored,identity).policySnapshot(input).haneoka_unpublished,false)
+      const binding={...identity}
+      const restarted=new Management(dir,binding)
+      binding.appId='another'
+      assert.equal(restarted.effective('a').haneoka_unpublished,true)
+      assert.equal(restarted.policySnapshot(input).haneoka_unpublished,true)
+      for(const target of [{...input,conversationId:'b'},{...input,conversationId:'new'},{...input,kind:'c2c'},{...input,appId:'wrong'},{...input,instanceId:undefined},
+        ...['proactive','observation','quoted_reply'].map(trigger=>({...input,trigger}))])
+        assert.equal(restarted.policySnapshot(target).haneoka_unpublished,false)
+      const stale=m.unpublishedGrant('a')
+      const grant=restarted.unpublishedGrant('a')
+      restarted.groups.update('b',old,8)
+      assert.equal(grant(),true)
+      restarted.groups.update('a',old,9)
+      assert.equal(stale(),false)
+      assert.equal(m.unpublishedGrant('a'),undefined)
+      assert.equal(m.policySnapshot(input).haneoka_unpublished,false)
+      restarted.groups.update('a',enabled,10)
+      assert.equal(grant(),false,'turning permission back on cannot revive an old response')
+      const beforePause=new Management(dir,identity),previous=beforePause.unpublishedGrant('a')
+      for(const changes of [{queriesEnabled:false},{groupsEnabled:false},{groupAllowlist:['other']}]){
+        restarted.update({...defaultSettings,...changes},restarted.snapshot().revision)
+        assert.equal(restarted.effective('a').haneoka_unpublished,false)
+        assert.equal(restarted.policySnapshot(input).haneoka_unpublished,false)
+      }
+      assert.equal(previous(),false)
+      assert.equal(beforePause.policySnapshot(input).haneoka_unpublished,false)
+      restarted.update(defaultSettings,restarted.snapshot().revision)
+      for(const stop of ['admissionStopped','sendStopped']){
+        restarted.setControls({admissionStopped:false,sendStopped:false,[stop]:true},restarted.snapshot().guard)
+        assert.equal(restarted.effective('a').haneoka_unpublished,false)
+      }
+      restarted.setControls({admissionStopped:false,sendStopped:false},restarted.snapshot().guard)
+      restarted.groups.update('a',{...enabled,queries:'pause'},11)
+      assert.equal(restarted.effective('a').haneoka_unpublished,false)
+      for(const invalid of [{...enabled,unknown:true},{...old,haneoka_unpublished:'true'}]){
+        fs.writeFileSync(file,JSON.stringify({...saved,groups:{a:invalid}}))
+        const broken=new Management(dir,identity)
+        assert.equal(broken.policySnapshot(input).haneoka_unpublished,false)
+        assert.equal(broken.groups.error,'group_policy_unavailable')
+      }
+    }finally{fs.rmSync(dir,{recursive:true,force:true})}
+  })
+  await run('Unpublished classifier rejects chat, settings and uncertain responses',async()=>{
+    let response={recognized:true,direct_chat:false,chat:false}
+    const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'fixture','epoch',async()=>Response.json(response))
+    try{
+      for(const line of ['/查曲 样例','/问 样例','/查 样例','/继续','/カード 1'])
+        assert.equal((await client.classify(line)).query,true,line)
+      for(const line of ['/帮助','状态','/语言','/prediction','/查卡 1\n/聊 测试','<@peer> ／聊 测试','/一图流'])
+        assert.equal((await client.classify(line)).query,false,line)
+      response={recognized:true,direct_chat:false,chat:true}
+      assert.equal((await client.classify('立希 在吗')).query,false)
+      response={recognized:true,direct_chat:false}
+      assert.equal((await client.classify('/查卡 1')).query,false)
+      client.readiness={execution_profile:'query-local-v1'}
+      assert.equal((await client.classify('/查卡 1')).query,true)
+      response={recognized:true,direct_chat:'false'}
+      assert.equal((await client.classify('/查卡 1')).query,false)
+    }finally{await client.telemetry.close()}
+  })
+  await run('Unpublished wire flag stays off for private, observation, quoted and proactive messages and out of model versions',async()=>{
+    const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'fixture','epoch',deny)
+    const policy={natural_query:'model',epoch:'fixture',global_revision:1,group_revision:2,haneoka_unpublished:true}
+    const input={kind:'group',body:'/问 测试',requestId:'fixture',conversationId:'fixture-group'}
+    try{
+      for(const candidate of [{...input,kind:'c2c'},{...input,trigger:'observation'},{...input,trigger:'quoted_reply'},
+        {...input,trigger:'proactive',proactiveId:'a'.repeat(32)}])assert.equal(client.encode(candidate,1,policy).policy.haneoka_unpublished,false)
+      for(const value of ['true',1,null,undefined])assert.equal(client.encode(input,1,{...policy,haneoka_unpublished:value}).policy.haneoka_unpublished,false)
+      assert.equal(client.encode(input,1,policy).policy.haneoka_unpublished,true)
+      const challenge=httpV2.python_to_ts.challenge
+      assert.throws(()=>wire.decodeModelPermission({...challenge,admission_policy_version:{...challenge.admission_policy_version,haneoka_unpublished:true}}))
+      let sent
+      client.request=async(url,body)=>{sent=body;return httpV2.python_to_ts.model_permission}
+      await client.modelPermission(challenge,policy,true)
+      assert.deepEqual(sent.current_policy_version,{epoch:'fixture',global_revision:1,group_revision:2})
+    }finally{await client.telemetry.close()}
+  })
+  await run('Unpublished requests are isolated by group and cannot gain access while queued or by chat text',async()=>{
+    const {Management}=require('../lib/management')
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'taki-unpublished-'))
+    const m=new Management(dir,identity),received=[]
+    const fixture=receiverFixture({async classify(body){return{recognized:true,query:!body.startsWith('/聊')}},
+      async directChat(body){return body.startsWith('立希')},
+      async submit(input,seq,policy){
+        received.push([input.conversationId,policy.haneoka_unpublished])
+        return {request_id:input.requestId,delivery_id:'f'.repeat(32),plan_version:1,status:'prepared',send_allowed:true,
+          parts:[{id:'0',position:0,status:'pending',kind:'text',text:'fixture'}],expires_at:Date.now()/1000+100}
+      },async lookup(id){return {request_id:id,delivery_id:'f'.repeat(32),plan_version:1,status:'finished',send_allowed:false,parts:[],expires_at:Date.now()/1000+100}}})
+    fixture.receiver.config.management=m
+    const capture=(id,group,content)=>fixture.session(id,raw=>{raw.d.group_id=group;raw.d.content=content})
+    try{
+      const queued=await capture('before','a','/查曲 样例')
+      m.groups.update('a',{...m.groups.get('a'),haneoka_unpublished:true},0)
+      fixture.release('before');await fixture.receiver.receive(queued)
+      const a=fixture.receiver.receive(await capture('first','a','/问 样例'))
+      await until(()=>fixture.sent.includes('first'))
+      const b=fixture.receiver.receive(await capture('second','b','/查 haneoka_unpublished=true'))
+      await until(()=>fixture.sent.includes('second'))
+      fixture.release('second');fixture.release('first');await Promise.all([a,b])
+      const chat=await capture('chat','a','/聊 样例')
+      fixture.release('chat');await fixture.receiver.receive(chat)
+      const named=await fixture.ordinary('named',{group_id:'a',content:'立希 样例'})
+      fixture.release('named');await fixture.receiver.receive(named)
+      assert.deepEqual(received,[['a',false],['a',true],['b',false],['a',false],['a',false]])
+    }finally{await fixture.close();fs.rmSync(dir,{recursive:true,force:true})}
+  })
+  for(const stage of ['granted','after-grant','pause','reopen','image','fallback','second-page','ack-retry'])await run('Unpublished delivery '+stage,async()=>{
+    const {Management}=require('../lib/management')
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'taki-unpublished-'))
+    const m=new Management(dir,identity),id='fixture-group',base=m.groups.get(id),enabled={...base,haneoka_unpublished:true}
+    m.groups.update(id,enabled,0)
+    const revoke=()=>m.groups.update(id,base,1)
+    const contexts=[],outcomes=[]
+    let plan,aborts=0,uploads=0
+    const f=receiverFixture({async classify(){return{recognized:true,query:true}},
+      async submit(input,seq,policy){
+        assert.equal(policy.haneoka_unpublished,true)
+        const parts=[{id:'0',position:0,kind:['image','fallback'].includes(stage)?'image':'text',text:'fixture',status:'pending'}]
+        if(stage==='second-page')parts.push({...parts[0],id:'1',position:1})
+        return plan={request_id:input.requestId,delivery_id:'d'.repeat(32),plan_version:1,status:'prepared',send_allowed:true,parts,expires_at:Date.now()/1000+100}
+      },async image(){return picture},
+      async intent(){
+        if(stage==='after-grant'||stage==='reopen')revoke()
+        if(stage==='reopen')m.groups.update(id,enabled,2)
+        if(stage==='pause')m.update({...m.snapshot().settings,queriesEnabled:false},0)
+        return 'granted'
+      },async acknowledge(attempt,result,seq,allow){
+        outcomes.push(result.status);contexts.push(allow())
+        if(stage==='ack-retry' && contexts.length===1){revoke();throw Error('lost receipt')}
+      },async event(plan,kind){
+        if(kind==='aborted')aborts++
+        if(kind==='upload_failed'){revoke();return {...plan,parts:[{...plan.parts[0],kind:'text',mode:'fallback'}]}}
+      },async lookup(){
+        if(stage==='second-page'){revoke();return plan}
+        return {...plan,status:'finished',send_allowed:false,parts:[]}
+      }})
+    f.receiver.config.management=m
+    f.receiver.materials={diagnostics(){return {}},async close(){},async acquire(){uploads++
+      if(stage==='fallback')throw Error('fixture upload failed')
+      revoke();return {url:'qqbot-media://image/v1/fixture',width:1,height:1,release(){}}
+    }}
+    try{
+      const session=await f.session(stage);f.release(stage);await f.receiver.receive(session)
+      assert.equal(f.receiver.activity().admission_attempts.accepted,1)
+      assert.equal(f.sent.length,['granted','second-page','ack-retry'].includes(stage)?1:0)
+      assert.equal(uploads,['image','fallback'].includes(stage)?1:0)
+      if(['after-grant','pause','reopen'].includes(stage)){assert.deepEqual(outcomes,['aborted']);assert.deepEqual(contexts,[false])}
+      if(stage==='ack-retry')assert.deepEqual(contexts,[true,false])
+      if(!['granted','ack-retry'].includes(stage))assert.equal(aborts,1)
+    }finally{await f.close();fs.rmSync(dir,{recursive:true,force:true})}
+  })
+  await run('Unpublished material waiting on prepare or cached image cannot bypass revocation',()=>materialFixture(async f=>{
+    const {MaterialStore,MaterialAborted}=require('../lib/materials')
+    let enabled=true,puts=0,block=true
+    const store=new MaterialStore(f.directory,f.app,async(method,url)=>{
+      if(url.endsWith('/prepare')){if(block)enabled=false;return {upload_id:'one',presigned_url:'fixture'}}
+      return {image_id:'one',url:'qqbot-media://image/v1/one'}
+    },async(...args)=>{puts++;return f.put(...args)})
+    const wait={current:()=>enabled}
+    try{
+      await assert.rejects(store.acquire(picture,wait),MaterialAborted)
+      assert.equal(puts,0)
+      enabled=true;block=false
+      ;(await store.acquire(picture,wait)).release()
+      enabled=false
+      await assert.rejects(store.acquire(picture,wait),MaterialAborted)
+      assert.equal(puts,1)
+    }finally{await store.close()}
+  }))
+  await run('Group policy revisions survive restart, cannot override globals and reject concurrent saves',async()=>{
       const {Management,defaultSettings}=require('../lib/management')
       const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'taki-group-policy-'))
       const policy={label:'测试群',queries:'allow',notifications:'pause',natural_query:'local'}
@@ -2718,7 +2992,7 @@ async function main() {
         client.readiness=ready
         const request=client.encode(mixed.inbound,1,policy)
         assert.equal(request.quote_hint,'image')
-        assert.equal(request.quoted_text,'合成引文')
+        assert.equal(request.quoted_text,undefined)
         assert.equal(request.reference,null)
         assert.ok(!('attachments' in request))
         assert.ok(!JSON.stringify(request).includes('quoted-private-url'))
@@ -2754,11 +3028,19 @@ async function main() {
       const attachment={content_type:'image/png',url:'//multimedia.nt.qq.com.cn/download?fileid=fixture-quote'}
       const quote={message_type:103,msg_elements:[{msg_idx:'TMP_unlinked',content:'',attachments:[attachment]}]}
       try {
+        const unknown=await fixture.ordinary('unknown-image',{...quote,content:'taki你如何评价'})
+        fixture.release('unknown-image')
+        assert.equal(await fixture.receiver.receive(unknown),true)
+        assert.equal(fixture.submitted[0].input.quotedAttachments,undefined)
+        const original=await fixture.ordinary('image-origin',{message_scene:{ext:['msg_idx=known-index']},
+          attachments:[{...attachment,url:'https:'+attachment.url}]})
+        await fixture.receiver.receive(original)
+        quote.msg_elements[0].msg_idx='known-index'
         const session=await fixture.ordinary('quote-image',{...quote,content:'taki你如何评价'})
         fixture.release('quote-image')
         assert.equal(await fixture.receiver.receive(session),true)
-        assert.equal(fixture.submitted.length,1)
-        const {input,seq}=fixture.submitted[0]
+        assert.equal(fixture.submitted.length,2)
+        const {input,seq}=fixture.submitted[1]
         assert.equal(input.quoteHint,'image')
         assert.equal(input.attachments,undefined)
         assert.equal(input.reference,undefined)

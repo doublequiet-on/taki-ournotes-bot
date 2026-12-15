@@ -30,7 +30,14 @@ def person_key(card):
                default=(999,999,card.character))
 
 
+def _has_game_tiles(cards):
+    return bool(cards) and all(c.catalog.get("source") == "haneoka" for c in cards)
+
+
 def ordered(cards):
+    if _has_game_tiles(cards):
+        from .card_rows import rows
+        return tuple(c for group in rows(cards) for c in group.cards)
     return tuple(sorted(cards,key=lambda c:(person_key(c),c.card_type,RARITIES.get(c.rarity,9),c.id)))
 
 
@@ -400,7 +407,12 @@ def _render_memory_list(cards, query, locale, load,notice=''):
     return parts, records, ranges
 
 
-def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice=''):
+def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='',live_details=False):
+    if _has_game_tiles(cards):
+        from .card_board import render
+        return render(cards, locale, load=load, characters=characters, bands=bands,
+                      notice=notice, live_details=live_details)
+    # Older providers expose descriptions but no release-pinned numeric skill data.
     cards=ordered(cards)
     if not cards:return (),cards,()
     if isinstance(cards[0],SupportCard):

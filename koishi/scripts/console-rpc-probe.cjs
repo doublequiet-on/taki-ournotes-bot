@@ -101,9 +101,9 @@ async function main(){
   const noticeFixture={sections:{notices:{data:{targets}},notice_target:{data:{targets}}}}
   const noticeBefore=JSON.stringify(noticeFixture)
   transport.receiver={client:{epoch:'fixture-epoch',request:async (url,payload)=>{reads++;if(url.startsWith('/v1/admin/model/'))modelRequests.push({url,payload});return url.includes('/notices')||url.includes('/ops/notice-targets/')?noticeFixture:{sections:{}}}},health:()=>({}),activity:()=>({observation_diagnostics:[{at:1,correlation:'fixture-correlation',event_type:'GROUP_MESSAGE_CREATE',trigger:'observation',stage:'backend_response',observed:false}]})};ctx.set('takiTransport',transport)
-  const manager=install(ctx,{port:15143,password:'fixture-console-password-000000',directory:dir},{commit:'b'.repeat(40)})
+  const manager=install(ctx,{port:15143,password:'fixture-console-password-000000',directory:dir,identity:{appId:'fixture-app',instanceId:'fixture-instance'}},{commit:'b'.repeat(40)})
   const clients=[]
-  const methods=['overview','requests/list','requests/detail','sources','notices/list','query-metrics','groups/list','groups/update','settings/update',
+  const methods=['overview','requests/list','requests/detail','sources','notices/list','query-metrics','groups/list','groups/update','groups/region','settings/update',
     'ops/jobs/list','ops/jobs/detail','ops/jobs/start','ops/export','ops/audit','ops/host','ops/notice-target',
     'ops/controls','ops/controls/start','ops/controls/restore','chat/group/settings','chat/group/settings/save',
     'library/status','library/preview','library/compare','library/publish','library/withdraw','chat/status','chat/group/status','chat/group/memory','chat/memory/update','model/proactive/limits/settings','model/proactive/limits/save','model/proactive/settings','model/proactive/save','model/proactive/probe','model/fallback/settings','model/fallback/save','model/web-search/save','model/proactive/web-search/save','model/settings','model/save','model/budget/save','model/probe','model/group','ops/trusted','ops/trusted/prepare','ops/trusted/start']
@@ -225,6 +225,22 @@ async function main(){
     const b=await connect();clients.push(b.ws)
     assert.equal((await b.call('taki/login','fixture-console-password-000000')).value,true)
     assert.equal((await b.call('taki/groups/list',{cursor:first.next_cursor})).error,'group_cursor_invalid')
+    const page=(await a.call('taki/groups/list',{selected:'g29'})).value
+    assert.ok(!page.sections.groups.data.some(row=>row.group_id==='g29'))
+    assert.equal(page.selected.group_id,'g29')
+    assert.equal(page.selected.effective.haneoka_unpublished,false)
+    assert.equal((await a.call('taki/groups/list',{selected:'../g29'})).error,'admin_parameters')
+    const grant={group_id:'g00',revision:32,policy:{...policy,haneoka_unpublished:true}}
+    assert.equal((await attacker.call('taki/groups/update',grant)).error,'unauthorized')
+    assert.equal((await a.call('taki/groups/update',{...grant,group_id:['g00','g01']})).error,'invalid_group_id')
+    assert.equal((await a.call('taki/groups/update',{...grant,policy:{...policy,haneoka_unpublished:'true'}})).error,'invalid_group_policy')
+    assert.equal((await a.call('taki/groups/update',grant)).value.revision,33)
+    assert.equal((await b.call('taki/groups/update',grant)).error,'group_policy_conflict')
+    const saved=(await a.call('taki/groups/list')).value.sections.groups.data
+    assert.equal(saved.find(row=>row.group_id==='g00').effective.haneoka_unpublished,true)
+    assert.equal(saved.find(row=>row.group_id==='g01').effective.haneoka_unpublished,false)
+    assert.equal((await a.call('taki/groups/update',{...grant,revision:33,policy})).value.revision,34)
+    assert.equal(manager.management.effective('g00').haneoka_unpublished,false)
     offset=1800001
     for(const m of methods)assert.equal((await a.call('taki/'+m)).error,'unauthorized')
     const foreign=await connect('https://foreign.invalid');clients.push(foreign.ws)

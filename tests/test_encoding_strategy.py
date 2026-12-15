@@ -11,6 +11,36 @@ from ournotes_bot.rendering import image_output as enc
 from ournotes_bot.platforms.qq.qq import _upload_image
 
 class EncodingStrategyTests(unittest.TestCase):
+    def test_large_sheet_stops_only_a_losing_profile_and_keeps_exact_fit(self):
+        completed = []
+
+        def write(image, stream, *, quality, **options):
+            stream.write(b"jpeg")
+            if quality == 95:
+                stream.write(b"!")
+            completed.append(quality)
+
+        with Image.new("RGB", (12, 8)) as image, patch.object(enc, "_LARGE_CANVAS", 1), \
+             patch.object(enc, "MAX_IMAGE_BYTES", 4), patch.object(Image.Image, "save", write):
+            self.assertEqual(enc.encode_image(image, strategy="sheet"), b"jpeg")
+            self.assertEqual(completed, [92])
+            completed.clear()
+            measured = enc.encode_image_result(image, strategy="sheet")
+            self.assertEqual(completed, [95, 92])
+            self.assertEqual([a.bytes for a in measured.attempts], [5, 4])
+            self.assertEqual(measured.data, b"jpeg")
+
+    def test_large_sheet_last_profile_preserves_scaling_and_real_jpeg_bytes(self):
+        raw = random.Random(55).randbytes(256 * 256 * 3)
+        with Image.frombytes("RGB", (256, 256), raw) as image, patch.object(enc, "_LARGE_CANVAS", 1), \
+             patch.object(enc, "MAX_IMAGE_BYTES", 20_000):
+            measured = enc.encode_image_result(image, strategy="sheet")
+            self.assertLess(measured.size[0], image.width)
+            self.assertEqual(enc.encode_image(image, strategy="sheet"), measured.data)
+            with patch.object(Image.Image, "save", side_effect=OSError("encoder failed")):
+                with self.assertRaisesRegex(OSError, "encoder failed"):
+                    enc.encode_image(image, strategy="sheet")
+
     def test_png_is_lossless_and_default_stays_jpeg(self):
         with Image.new('RGBA',(80,90),(15,34,89,170)) as source:
             default=enc.encode_image(source,preserve_size=True)
