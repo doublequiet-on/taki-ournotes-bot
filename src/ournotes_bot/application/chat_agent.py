@@ -2222,8 +2222,11 @@ class ChatAgent:
         web_only = event_lookup and not topics
 
         def missing_public_fact():
-            subject = public_story_subject(user_question) or '对应的官方资料'
-            text = reply_prefix + f'{subject}我还没核到。'
+            if web_only and 'web_search' not in registry and web_excluded(user_question):
+                text = reply_prefix + '我没联网，光看这条消息还没核到官方说法。你可以把公告贴过来，我帮你看。'
+            else:
+                subject = public_story_subject(user_question) or '对应的官方资料'
+                text = reply_prefix + f'{subject}我还没核到。'
             if retain_turn:
                 self.audit(self.store.generated, work.delivery, text)
             return PreparedReply(text, parse_origin='policy', processing_route='local',

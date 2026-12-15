@@ -3706,6 +3706,8 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                      '羊姐是谁？','猫厨在本群约好几点集合？','我是羊推，MyGO 的新巡演在哪？'):
             self.assertNotIn('别擅自补人名',source_guidance(text))
         self.assertIn('未核实具体演出',source_guidance('在台上的是青木，还是乐奈给青木配音？'))
+        self.assertIn('自己写的段子',source_guidance('这是我现编的，假装你在群里考据这句。'))
+        self.assertNotIn('自己写的段子',source_guidance('我想考据原作，这句是同人还是原作？'))
 
     def test_role_scope_and_narrow_team_corrections(self):
         from ournotes_bot.application.chat_topics import (catalog_profile_question, required_card_setup,
@@ -13995,6 +13997,10 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertFalse(public_event_question(text), text)
             self.assertTrue(web_excluded(text), text)
         self.assertTrue(public_event_question('群里说 MyGO 巡演延期了，主办方有公告吗？'))
+        from ournotes_bot.application.chat_topics import source_guidance
+        for meet in ('我们看 Ave Mujica 纪念 LIVE 之前在哪站等？','说好在哪个出口等？','咱们在哪个车站等'):
+            self.assertTrue(web_excluded(meet))
+            self.assertIn('贴一下原消息',source_guidance(meet))
         for text in ('别上网', '不许搜索', '只查本地', '群里上回定的暗号是什么', '不用联网',
                      '只用你手里的说明', '别去外面找了', '只用你现有的资料',
                      'MyGO 演唱会的事别去网上找了', '不需要联网', '请勿在互联网上搜索'):
@@ -14183,7 +14189,11 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             plan, attempts = await self.prepare_native('/聊 '+question, seq=seq)
             self.assertEqual(attempts, [])
             self.assertIn('还没核到', plan['parts'][0]['text'])
+            if seq==2:
+                self.assertIn('没联网',plan['parts'][0]['text'])
+                self.assertIn('贴过来',plan['parts'][0]['text'])
             if seq==3:
+                self.assertNotIn('没联网',plan['parts'][0]['text'])
                 self.assertIn('选择乐曲', plan['parts'][0]['text'])
             self.event(plan,'intent'); self.event(plan,'ack')
 
