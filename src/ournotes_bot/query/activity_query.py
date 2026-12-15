@@ -7,15 +7,15 @@ import time
 import math
 import re
 import unicodedata
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 from dataclasses import replace
 
 from ..data import normalize
 from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
-from ..domain.regions import CURRENT_REGION, REGIONS
+from ..domain.regions import CURRENT_REGION, REGION_ALIASES, REGIONS
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
 from .contracts.info import ActivitySheet, CalendarTime, InfoAnswer, InfoRow, InfoSchedule, InfoView
-from .event_cutoff_query import SERVER_ALIASES, event_status
+from .event_cutoff_query import event_status
 from .gacha_query import CATEGORY_NAMES
 from .info_query import (answer, available, card_rows, footer, named_matches,
                          list_view, moment, period, schedule, state, text_value, unavailable)
@@ -709,7 +709,8 @@ CALENDAR_SERVERS = {'jp': 'jp', '日服': 'jp', 'intl': 'intl', 'tw': 'intl',
                     'en': 'intl', '英服': 'intl'}
 
 
-def _calendar(server, mode, repository, now):
+def _calendar(region, mode, repository, now):
+    server = region.catalog
     catalog = repository.capture_catalog()
     calendar = getattr(catalog, 'activity_calendars', {}).get(server)
     if calendar is None:
@@ -721,9 +722,8 @@ def _calendar(server, mode, repository, now):
         records = calendar.records
     records = tuple(replace(r, start_at=r.notice.start_at, end_at=r.notice.end_at)
                     if r.notice else r for r in records)
-    zone = timezone(timedelta(hours=8))
     def stamp(value):
-        return datetime.fromtimestamp(value, zone).strftime('%Y-%m-%d %H:%M:%S') + '（北京时间 UTC+8）'
+        return datetime.fromtimestamp(value, region.tz).strftime('%Y-%m-%d %H:%M:%S') + f'（{region.zone_label}）'
     valid = [r for r in records if all(type(v) in (int, float) and math.isfinite(v)
              for v in (r.start_at, r.end_at)) and r.start_at < r.end_at]
     active = [r for r in valid if r.start_at <= now < r.end_at]
@@ -800,7 +800,7 @@ def _calendar(server, mode, repository, now):
                 lines.append(f'[查看活动公告]({announced.url})')
             if notice_note:
                 lines.append(notice_note)
-    label = '日服（JP）' if server == 'jp' else '国际服（台服） · intl'
+    label = region.label
     if catalog.cache_state == 'stale':
         lines.append('当前使用旧缓存，时间可能已有调整。')
     text = '\n'.join((label + ' · 静态活动日程', *lines))
@@ -819,18 +819,17 @@ def execute_activity(query, repository, *, now=None):
     if tokens[-1] in RETIRED_SECTIONS:
         return InfoAnswer(DETAIL_HINT, 'invalid_arguments')
     server = CURRENT_REGION.get().code
-    if len(tokens) == 2 and tokens[0] in {'当前', '最近', '日程', '日程开始', '下期'} and (
-            tokens[1] in SERVER_ALIASES or tokens[1] in CALENDAR_SERVERS):
+    if len(tokens) == 2 and tokens[0] in {'当前', '最近', '日程', '日程开始', '下期'} and tokens[1] in REGION_ALIASES:
         return InfoAnswer('请把区服放在最前面。\n' + HELP, 'invalid_arguments')
     if tokens == ['intl']:
         return InfoAnswer(HELP, 'invalid_arguments')
     if tokens and tokens[-1] in {'日程', '日程开始', '下期'}:
-        if len(tokens) == 1 or len(tokens) == 2 and tokens[0] in CALENDAR_SERVERS:
-            resource = CALENDAR_SERVERS[tokens[0]] if len(tokens) == 2 else 'jp'
-            return _calendar(resource, tokens[-1], repository, time.time() if now is None else now)
+        if len(tokens) == 1 or len(tokens) == 2 and tokens[0] in REGION_ALIASES:
+            region = REGIONS[REGION_ALIASES[tokens[0]]] if len(tokens) == 2 else CURRENT_REGION.get()
+            return _calendar(region, tokens[-1], repository, time.time() if now is None else now)
         return InfoAnswer(HELP, 'invalid_arguments')
-    if tokens and tokens[0] in SERVER_ALIASES:
-        server = SERVER_ALIASES[tokens[0]]
+    if tokens and tokens[0] in REGION_ALIASES:
+        server = REGION_ALIASES[tokens[0]]
         query = query.split(None, 1)[1].strip() if len(tokens) > 1 else ''
     if query and not normalize(query):
         return InfoAnswer(HELP, 'invalid_arguments')

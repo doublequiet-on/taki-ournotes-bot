@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from importlib.resources import files
 from ..natural_query.parser import LocalQueryParser
-from ..natural_query.query_agent import is_ai_request
+from ..natural_query.query_agent import is_ai_request, query_text
 from ..sources.chart_data import ChartDataError, load_chart_data, load_chart_score
 from ..commands import (CommandResult, handle_command, locale_for, page_notice,
                        page_slice, resolve_command, split_commands, split_joined_info_head)
@@ -27,7 +27,7 @@ from ..structured_query import QueryResult, query_page_notice
 from ..query.continuation import (QueryContext, catalog_version,
                                   capture_context, execute_followup, parse_operation)
 from ..query.entity_lexicon import alias_scope
-from ..query.song_metrics import parse_band_ranking_question
+from ..query.song_metrics import meta_question_text, parse_band_ranking_question
 from ..domain.query_policy import CURRENT_CONTENT_DEADLINE, CURRENT_POLICY, continuation_allowed
 from .runtime_tasks import finish_thread
 from ..domain.query_images import MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
@@ -652,19 +652,33 @@ def prepare_reply(content: str, repository: SongRepository,
             return infographic
         with _captured_query(repository) as view:
             if region.catalog != 'jp':
-                view = _regional_view(view, region)
+                view = regional_view(view, region)
                 if isinstance(view, PreparedReply):
                     return view
             prepared = _prepare_reply(command, view, ai_parser, log_content=log_content,
                                       outcome=outcome, catalog_before=catalog_before)
             if temporary and prepared is not None:
-                return _pin_link_region(prepared, region.code)
+                return pin_link_region(prepared, region.code)
             return prepared
     finally:
         CURRENT_REGION.reset(token)
 
 
-def _regional_view(repository, region):
+def needs_regional_catalog(content):
+    if CURRENT_REGION.get().catalog == 'jp':
+        return False
+    # Rankings and song metrics read independent snapshots. An unavailable
+    # static catalog must not prevent either query.
+    from ..natural_query.on_query import public_information_command
+    from ..query.event_cutoff_query import parse_natural_cutoff
+    question = query_text(content)
+    command = public_information_command(question)
+    if command:
+        return command.lstrip('/／').split(None, 1)[0] not in RANKING_HEADS
+    return parse_natural_cutoff(question) is None and meta_question_text(question) is None
+
+
+def regional_view(repository, region):
     select = getattr(repository, 'for_query_region', None)
     if callable(select):
         try:
@@ -678,14 +692,14 @@ def _regional_view(repository, region):
 _COPYABLE = re.compile(r'(?m)(^\s*| · )(/(?:查卡池|查活动|查角色|查卡|查留影卡|查曲|查谱面|查卡面|查留影卡面)) (?=(?:角色ID=)?\d+\b)')
 
 
-def _pin_link_region(reply, code):
+def pin_link_region(reply, code):
     # Keep explicit cross-server selections when the player copies a numeric link.
     def pin(text):
         return _COPYABLE.sub(lambda m: f'{m[1]}{m[2]} {code} ', text)
 
     return replace(reply, text=pin(reply.text), image_commands=tuple(map(pin, reply.image_commands)),
                    fallback_texts=tuple(map(pin, reply.fallback_texts)),
-                   pages=tuple(_pin_link_region(page, code) for page in reply.pages))
+                   pages=tuple(pin_link_region(page, code) for page in reply.pages))
 
 
 def infographic_reply(content):
@@ -693,20 +707,17 @@ def infographic_reply(content):
     if len(commands) != 1 or commands[0].split(None, 1)[0] != '一图流':
         return None
     if commands[0] != '一图流':
-        return PreparedReply('用法：/一图流', business_status='invalid_arguments',
+        return PreparedReply('用法：/一图流 [日服/港澳台服/韩服/英服]', business_status='invalid_arguments',
                              parse_origin='direct', processing_route='direct')
     region = CURRENT_REGION.get()
-    if region.catalog != 'jp':
-        return PreparedReply(f'{region.label}暂无一图流。日服请用 /一图流 日服。',
-                             business_status='data_unavailable', parse_origin='direct', processing_route='direct')
     from ..config import runtime_data_dir
     from ..sources.activity_infographic_store import ActivityInfographicStore
     try:
-        store = ActivityInfographicStore(runtime_data_dir() / 'activity-infographic')
+        store = ActivityInfographicStore(runtime_data_dir() / 'activity-infographic', region.code)
         text, image, status, name = store.lookup_with_name()
     except (OSError, ValueError, TypeError) as exc:
         logger.warning('活动一图流读取失败 type=%s', type(exc).__name__)
-        text, image, status, name = '活动一图流暂时不可用，请稍后重试。', None, 'data_unavailable', None
+        text, image, status, name = f'{region.label}活动一图流暂时不可用，请稍后重试。', None, 'data_unavailable', None
     return PreparedReply(text, image, complete_text=True, business_status=status, infographic_name=name,
                          parse_origin='direct', processing_route='direct')
 
@@ -810,7 +821,7 @@ def prepare_followup(context, operation, repository):
     try:
         with _captured_query(repository, enabled=context.meta is None) as view:
             if context.meta is None and region.catalog != 'jp':
-                view = _regional_view(view, region)
+                view = regional_view(view, region)
                 if isinstance(view, PreparedReply):
                     return view
             return _prepare_selected_followup(context, operation, view, origin)

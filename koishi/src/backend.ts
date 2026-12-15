@@ -141,7 +141,7 @@ export class BackendClient implements DeliveryEvents {
     if (input.proactiveId!==undefined && (input.trigger!=='proactive' || !/^[a-f0-9]{32}$/.test(input.proactiveId))
         || input.trigger==='proactive' && input.proactiveId===undefined) throw new BackendError('proactive_identity')
     const trigger = input.trigger ?? (/^[/／]?(?:问|ask)(?:\s|$)/i.test(input.body)?'ask':'command')
-    const canIncludeCommands = trigger==='command' || trigger==='ask' && /[\r\n]/.test(input.body)
+    const canIncludeCommands = trigger==='command' || trigger==='ask'
     const request = { protocol, request_id: input.requestId, instance_id: input.instanceId,
       app_id: input.appId, platform: input.platform, kind: input.kind, conversation_id: input.conversationId,
       user_id: input.userId, message_id: input.messageId, timestamp_ms: input.timestampMs, body: input.body,

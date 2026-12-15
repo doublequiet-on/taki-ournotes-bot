@@ -21,6 +21,7 @@ from ..ai_client import AIClientError, AIInvalidResponse, ModelResponse
 from .ai_quota import DailyQuota, QuotaUnavailable
 from ..commands import PAGE_SIZE, CommandResult, handle_command, resolve_command
 from ..data import SongRepository
+from ..domain.regions import CURRENT_REGION, natural_arguments
 from ..query.entity_lexicon import alias_version, find_anchor, mentions_outside_catalog
 from .local_query import is_explicit_empty_subject_query, parse_local_query
 from .query_capabilities import CAPABILITIES, Capability, capability_for_spec, local_route, route_prompt
@@ -182,7 +183,7 @@ class QueryAgent:
         self.requester = requester
         self.clock = clock
         self._lock = RLock()
-        self._cache: OrderedDict[str, CachedOutcome] = OrderedDict()
+        self._cache: OrderedDict[tuple[str, str], CachedOutcome] = OrderedDict()
         self._states: OrderedDict[tuple, AgentState] = OrderedDict()
         self._cache_source: tuple[object, ...] | None = None
 
@@ -206,35 +207,38 @@ class QueryAgent:
     def _cache_get(self, question: str) -> CachedOutcome | None:
         if CURRENT_QUERY_SCOPE.get() is not None:
             return None  # No context-dependent plan cache in the first chat contract.
+        key = CURRENT_REGION.get().code, question
         now = self.clock()
         with self._lock:
-            cached = self._cache.get(question)
+            cached = self._cache.get(key)
             if cached is not None and cached.expires_at is not None and cached.expires_at <= now:
-                del self._cache[question]
+                del self._cache[key]
                 return None
             if cached is not None:
                 if CURRENT_POLICY.get().natural_query != 'model' and cached.origin != 'local':
                     return None
-                self._cache.move_to_end(question)
+                self._cache.move_to_end(key)
             return cached
 
     def _cache_put(self, question: str, cached: CachedOutcome) -> None:
         if CURRENT_QUERY_SCOPE.get() is not None:
             return
         cached = replace(cached, expires_at=min(cached.expires_at or self.clock()+600, self.clock()+600))
+        key = CURRENT_REGION.get().code, question
         with self._lock:
-            self._cache[question] = cached
-            self._cache.move_to_end(question)
+            self._cache[key] = cached
+            self._cache.move_to_end(key)
             if len(self._cache) > CACHE_CAPACITY:
                 self._cache.popitem(last=False)
 
-    def _remember_state(self, question: str, state: AgentState) -> None:
-        question = (CURRENT_QUERY_SCOPE.get(), CURRENT_POLICY.get().haneoka_unpublished, question)
+    def _remember_state(self, state: AgentState) -> None:
+        key = (CURRENT_QUERY_SCOPE.get(), CURRENT_POLICY.get().haneoka_unpublished,
+               CURRENT_REGION.get().code, state.question)
         with self._lock:
             if self.clock() >= (state.expires_at or state.started_at + 600):
                 return
-            self._states[question] = state
-            self._states.move_to_end(question)
+            self._states[key] = state
+            self._states.move_to_end(key)
             if len(self._states) > CACHE_CAPACITY:
                 self._states.popitem(last=False)
 
@@ -259,7 +263,8 @@ class QueryAgent:
             return None
         with self._lock:
             self.sweep()
-            return self._states.get((CURRENT_QUERY_SCOPE.get(), CURRENT_POLICY.get().haneoka_unpublished, query_text(content)))
+            return self._states.get((CURRENT_QUERY_SCOPE.get(), CURRENT_POLICY.get().haneoka_unpublished,
+                                     CURRENT_REGION.get().code, query_text(content)))
 
     def sweep(self):
         """Owner calls periodically, also used on reads; no access extends deadlines."""
@@ -344,7 +349,7 @@ class QueryAgent:
             text = handle_command(public_command, repository, resolved=selected) or UNSUPPORTED
             state.final_code = self._command_code(selected)
             state.local_parsed = selected is not None and state.final_code != OutcomeCode.INVALID_ARGUMENTS
-            self._remember_state(question, state)
+            self._remember_state(state)
             return AgentOutcome(text, selected, state)
 
         # Cutoffs are live source snapshots: bypass stale plan/terminal caches and AI quotas.
@@ -353,9 +358,15 @@ class QueryAgent:
         if cutoff is not None:
             state.local_parsed = not cutoff.error
             outcome = self._execute_spec(state, QuerySpec("event_cutoff", cutoff_request=cutoff), repository)
-            self._remember_state(question, state)
+            self._remember_state(state)
             return outcome
 
+        # Keep the original question for model grounding and history. Only
+        # remove a selector after the backend has selected its matching view.
+        if tracked and CURRENT_QUERY_SCOPE.get() is not None:
+            selected_region, local_content = natural_arguments(content)
+            if selected_region == CURRENT_REGION.get():
+                question = query_text(local_content)
         from ..domain.meta_query import MetaError
         from ..query.song_metrics import parse_meta_question
         try:
@@ -368,7 +379,7 @@ class QueryAgent:
         if meta is not None:
             state.local_parsed = True
             outcome = self._execute_spec(state, QuerySpec('song_meta', meta_request=meta, display_name=question), repository)
-            self._remember_state(question, state)
+            self._remember_state(state)
             return outcome
 
         from ..query.field_query import parse_field_question
@@ -378,7 +389,7 @@ class QueryAgent:
         if field is not None:
             state.local_parsed = True
             outcome = self._execute_spec(state, field, repository)
-            self._remember_state(question, state)
+            self._remember_state(state)
             return outcome
 
         cached = self._cache_get(question)
@@ -410,7 +421,7 @@ class QueryAgent:
             self._cache_put(question, CachedOutcome(
                 "command", state.final_code, command=command, origin='local',
             ))
-            self._remember_state(question, state)
+            self._remember_state(state)
             return AgentOutcome(text, selected, state)
 
         local = parse_local_query(question, repository)
@@ -423,7 +434,7 @@ class QueryAgent:
             state.local_parsed = True
             outcome = self._execute_spec(state, local, repository)
             self._cache_spec(question, local, outcome.code)
-            self._remember_state(question, state)
+            self._remember_state(state)
             return outcome
 
         if (not self.ai_enabled and not native) or state.natural_mode != 'model':
@@ -548,7 +559,7 @@ class QueryAgent:
                 )
 
             self._cache_spec(question, validated.spec, outcome.code, origin='model')
-            self._remember_state(question, state)
+            self._remember_state(state)
             if (outcome.code == OutcomeCode.SUCCESS
                     and self._has_useful_result(outcome.payload)):
                 QUERY_DEBUG_COUNTERS.record_useful_query()
@@ -578,13 +589,13 @@ class QueryAgent:
             )
         if cached.spec is not None:
             outcome = self._execute_spec(state, cached.spec, repository)
-            self._remember_state(state.question, state)
+            self._remember_state(state)
             return outcome
         assert cached.command is not None
         selected = resolve_command(cached.command, repository, direct_song_keywords=False,
                                    calendar_lookup=not _DIRECT_COMMAND.match(state.question))
         state.final_code = self._command_code(selected)
-        self._remember_state(state.question, state)
+        self._remember_state(state)
         return AgentOutcome(
             handle_command(cached.command, repository, resolved=selected) or UNSUPPORTED,
             selected, state,
@@ -723,7 +734,7 @@ class QueryAgent:
                 expires_at=self.clock() + TERMINAL_CACHE_TTL_SECONDS,
                 origin=state.parse_origin,
             ))
-        self._remember_state(state.question, state)
+        self._remember_state(state)
         terminal = TerminalOutcome(code, message)
         return AgentOutcome(message, terminal, state)
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from ..sources.moenotes_events import (BoardSnapshot, EventSnapshot, EventSong, SERVERS, SourceError,
                                       display_time, zone_label, event_ranking_format)
-from ..domain.regions import REGIONS, REGION_ALIASES as RANK_SERVERS
+from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES as RANK_SERVERS
 from .ranking_positions import KEY_POSITIONS as NODES, nearby_window, select_positions, difference, signed
 from ..sources.cutoff_history import ARCHIVE_IDENTITY_CONFLICT, ARCHIVE_WINDOW_UNKNOWN, HistoryView
 from ..domain.query_cancellation import thread_cancel_event
@@ -198,7 +198,7 @@ def parse_cutoff(text: str) -> CutoffRequest:
     if len(song_ids) + len(song_names) > 1:
         return CutoffRequest(error='请只指定一首挑战曲。')
     values = selection.positions
-    return CutoffRequest(servers[0] if servers else 'jp', numeric_only=numeric_only,
+    return CutoffRequest(servers[0] if servers else CURRENT_REGION.get().code, numeric_only=numeric_only,
                          event_id=next(iter(locked_ids or event_ids), ''), event_name=next(iter(event_names), ''),
                          lock_event=bool(locked_ids), board_scope=scope, mode=selection.mode,
                          ranks=values if selection.mode == 'discrete' else (), target_rank=selection.target,
@@ -214,7 +214,7 @@ def parse_natural_cutoff(question: str) -> CutoffRequest | None:
         return CutoffRequest(error="只查询已采集的活动歌曲分数；不支持预测、配队、攻略或账号操作。", code="unsupported")
     if re.match(r"^(?:查)?榜[线線](?:\s|$)", text):
         return parse_cutoff(text)
-    server = "jp"
+    server = CURRENT_REGION.get().code
     for alias in sorted(RANK_SERVERS, key=len, reverse=True):
         if text.casefold().startswith(alias) and (not alias.isascii() or len(text) == len(alias) or text[len(alias)].isspace()):
             server, text = RANK_SERVERS[alias], text[len(alias):].strip()

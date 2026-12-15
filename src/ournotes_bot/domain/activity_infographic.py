@@ -1,4 +1,4 @@
-# L3: Pure JP activity reward and exchange summaries, independent of sources and rendering.
+# L3: Pure activity reward and exchange summaries, independent of sources and rendering.
 from collections import Counter, defaultdict
 import re
 

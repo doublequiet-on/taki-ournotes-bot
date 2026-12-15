@@ -10,6 +10,7 @@ import re
 import unicodedata
 
 from ..commands import split_page
+from ..domain.regions import REGION_ALIASES
 from ..query.entity_lexicon import known_alias_names, resolve_entity, find_anchor
 from ..query.song_identity import QueryProblem
 from ..query.song_query import parse_filter
@@ -19,6 +20,7 @@ from ..query.ranking_positions import RANK_PART
 from ..structured_query import QuerySpec
 
 LIVE_LABELS = "|".join(map(re.escape, LIVE.values()))
+REGION_PREFIX = r"(?:(" + "|".join(map(re.escape, sorted(REGION_ALIASES, key=len, reverse=True))) + r")\s*)?"
 
 
 def protected_text(question, repository):
@@ -93,12 +95,12 @@ def public_information_command(question):
         return text
     text = text.strip('？?。！!')
     text = re.sub(r'^(?:请|帮我|查询|查看|查一下)\s*', '', text)
-    event = re.fullmatch(r'(?:(jp|hk|tw|kr|en|日服|国服|國服|台服|臺服|韩服|韓服|英服|国际服|國際服)\s*)?'
+    event = re.fullmatch(REGION_PREFIX +
                          r'(?:本期|这期|当前|最近)活动(?:的)?(?:加成|奖励|任务|卡池)', text, re.I)
     if event:
         return '/查活动 ' + (event[1] + ' ' if event[1] else '') + '当前'
     board = re.fullmatch(
-        r'(?:查\s*)?(?:(jp|hk|tw|kr|en|日服|国服|韩服|英服)\s*)?(.*?)\s*(?:的\s*)?激奏榜线\s*(.*)',
+        r'(?:查\s*)?' + REGION_PREFIX + r'(.*?)\s*(?:的\s*)?激奏榜线\s*(.*)',
         unicodedata.normalize('NFKC', text), re.I)
     if board:
         region, band, tail = board.groups()
@@ -109,7 +111,7 @@ def public_information_command(question):
             return ' '.join(value for value in ('/查激奏榜线', region, band.strip(), mode) if value)
         return '/查激奏榜线 用法'
     arena = re.fullmatch(
-        r'(?:查\s*)?(?:(jp|hk|tw|kr|en|日服|国服|韩服|英服)\s*)?(.*?)(竞技场|激奏舞台)'
+        r'(?:查\s*)?' + REGION_PREFIX + r'(.*?)(竞技场|激奏舞台)'
         r'\s*(?:的\s*)?(总览|概览|规则|日程|排期|曲池|乐曲|段位与奖励|段位|奖励|榜单|排行榜|排名|人数|段位人数)?', text, re.I)
     if arena:
         region, band, kind, mode = arena.groups()
@@ -129,7 +131,7 @@ def information_command(question, repository):
         return None  # Colored members refer to cards, not character profiles.
     text = re.sub(r"^(?:(?:请|帮我|查一下|查询|查看|看看|想看)\s*)+", "", text).strip(" ？?。！!")
     calendar = re.fullmatch(
-        r"(?:(jp|intl|tw|en|日服|台服|臺服|国际服|國際服|英服)\s*)?"
+        REGION_PREFIX +
         r"(现在|当前|最近|这期|本期|这次|下期|下一期|下次|下一次|下一个)(?:的)?\s*活动\s*"
         r"((?:啥时候|什么时候|何时|几号)(?:开始|结束)|(?:开始|结束)(?:时间|日期)(?:是什么|是啥|是几号)?|"
         r"结束了|结束|还在|还在进行|还没结束)(?:啊|呀|呢|吗|嘛|吧)?", text, re.I)
@@ -140,7 +142,7 @@ def information_command(question, repository):
         mode = '下期' if which in {'下期', '下一期', '下次', '下一次', '下一个'} else '日程开始' if '开始' in request else '日程'
         return '/查活动 ' + (region or '') + ' ' + mode
     current = re.fullmatch(
-        r"(?:(jp|hk|tw|kr|en|日服|国服|國服|台服|臺服|韩服|韓服|英服|国际服|國際服)\s*)?"
+        REGION_PREFIX +
         r"(现在|当前|最近|这期|本期|这次)(?:的)?\s*(活动|卡池)\s*"
         r"(?:是什么|有哪些|有什么|详情|(?:啥时候|什么时候|何时|几号)(?:开始|结束)|"
         r"(?:开始|结束)(?:时间|日期)(?:是什么|是啥|是几号)?)?(?:啊|呀|呢|吗|嘛|吧)?", text, re.I)

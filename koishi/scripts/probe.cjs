@@ -251,12 +251,13 @@ async function main() {
     const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'fixture','epoch',async(url,options)=>{
       seen.push({url,body:JSON.parse(options.body)});return Response.json(result)
     })
-    await client.chatObservation(input,base.ingress_seq,base.policy)
+    const regionPolicy={...base.policy,group_region:'kr'}
+    await client.chatObservation(input,base.ingress_seq,regionPolicy)
     assert.ok(seen.at(-1).url.endsWith('/v1/chat/observations'))
     assert.deepEqual(seen.at(-1).body,{...base,policy:publicPolicy,trigger:'observation'})
     const proactive={...input,trigger:'proactive',proactiveId:'a'.repeat(32)}
     result={protocol:wire.protocol,candidate:false}
-    await client.chatCandidate(proactive,base.ingress_seq,base.policy)
+    await client.chatCandidate(proactive,base.ingress_seq,regionPolicy)
     assert.ok(seen.at(-1).url.endsWith('/v1/chat/candidates'))
     assert.deepEqual(seen.at(-1).body,{...base,policy:publicPolicy,trigger:'proactive',proactive_id:'a'.repeat(32)})
     assert.equal(seen.at(-1).body.user_id,base.user_id)
@@ -264,6 +265,14 @@ async function main() {
     await assert.rejects(client.chatCandidate({...proactive,proactiveId:'forged'},1,base.policy),/proactive_identity/)
     await assert.rejects(client.chatObservation(proactive,1,base.policy),/observation_identity/)
     assert.equal(seen.length,2)
+    result=httpV2.python_to_ts.terminal
+    const ask={...input,body:'/问 这期活动什么时候结束',trigger:'ask'}
+    await client.submit(ask,base.ingress_seq,regionPolicy)
+    assert.equal(seen.at(-1).body.policy.group_region,'kr')
+    await client.submit({...ask,kind:'c2c'},base.ingress_seq,regionPolicy)
+    assert.equal(seen.at(-1).body.policy.group_region,undefined)
+    await client.submit({...input,body:'/一图流',trigger:'command'},base.ingress_seq,regionPolicy)
+    assert.equal(seen.at(-1).body.policy.group_region,'kr')
   })
   await run('Name classification rechecks pause, disposal and raw conflicts before admission',async()=>{
     for(const change of ['pause','dispose','conflict']) {

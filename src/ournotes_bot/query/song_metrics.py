@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections import Counter
 
+from ..domain.regions import CURRENT_REGION
 from ..domain.meta_query import (MetaError, MetaFilter, MetaOrder, MetaQuerySpec, MetaResult,
                                MetaRow, MetaCoverage, DIFFICULTIES)
 from .entity_lexicon import band_aliases, band_name_variants
@@ -22,12 +23,20 @@ GAME_PREFIX = (r'^(?:我们\s*(?:的\s*)?)?(?:(?:bang\s+dream\s*!?\s*)?our\s*not
 BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
 
 
-def parse_meta_question(question, repository):
+def meta_question_text(question):
+    """Identify questions handled by the independent song metrics source."""
     text = unicodedata.normalize('NFKC', question).casefold().strip()
     # Card skill durations are not song timing; preserve their established route.
     if re.search(r'成员卡|角色卡|卡牌|留影卡|支援卡|号卡|技能|(?<![a-z])(?:cards?|snap|support)(?![a-z])', text):
         return None
     if not re.search(rf'最短|最长|{HIGHEST_LEVEL_RANKING}|时长|時間|秒|nps|bpm|密度|{NOTE}.*(?:最多|最少|至少|至多|[<>])|(?:最多|最少).*{NOTE}|按.*(?:等级|音符)|谱面指标', text):
+        return None
+    return text
+
+
+def parse_meta_question(question, repository):
+    text = meta_question_text(question)
+    if text is None:
         return None
     if re.search(r'音频|音源|结算|效率|得分|预测|配队|估计|定数', text):
         raise MetaError('unsupported_field', '这里支持谱面末判定时长、等级、Note 数、NPS 和 BPM；不支持该指标。')
@@ -137,7 +146,7 @@ def parse_meta_question(question, repository):
     text = re.sub(r'请问|帮我|查一下|查询|找出|显示|告诉我|有哪些|是哪一首|是哪首|哪一?首|哪些|歌曲|谱面指标|谱面|乐队|难度|排序|全部|所有|的|歌|是|多少|和|、|[,，?？。!！\s]', '', text)
     if text:
         raise MetaError('invalid_argument', f'尚不能确认条件“{text[:40]}”。例：家团 EX 27级以上最短的前3首。')
-    return MetaQuerySpec(resource_server=servers[0] if servers else 'jp', band_ids=tuple(sorted(set(bands))),
+    return MetaQuerySpec(resource_server=servers[0] if servers else CURRENT_REGION.get().catalog, band_ids=tuple(sorted(set(bands))),
         difficulty=difficulty, filters=tuple(filters), order_by=tuple(order), limit=limit if limit is not None else (1 if order else 10))
 
 

@@ -6,6 +6,7 @@ import time
 from functools import partial
 
 from ..data import DataError
+from ..domain.regions import CURRENT_REGION
 from ..domain.model_calls import ModelError, require
 from .backend_protocol import ProtocolError
 from . import replies
@@ -51,7 +52,7 @@ class QueryRuntime:
         confirmed_page(self.backend, work)
         return tuple(getattr(work.anchor.context, 'evidence', ()))
 
-    async def current_repository(self, work=None):
+    async def current_repository(self, work=None, *, content=None):
         try:
             view = await self.backend.gate.run(self.backend.query_repository().current_query_view)
             require(not isinstance(view, replies.PreparedReply), 'query_busy')
@@ -60,6 +61,10 @@ class QueryRuntime:
                 # rendering. A later owner change still fails Backend.live().
                 work.catalog_version = self.backend.catalog_version(view)
                 work.bind_current_catalog = False
+            region = CURRENT_REGION.get()
+            if region.catalog != 'jp' and (content is None or replies.needs_regional_catalog(content)):
+                view = await self.backend.gate.run(replies.regional_view, view, region)
+                require(not isinstance(view, replies.PreparedReply), 'source_unavailable')
             return view
         except (DataError, OSError, ValueError, KeyError, TypeError):
             raise ModelError('source_unavailable') from None
@@ -79,7 +84,7 @@ class QueryRuntime:
         try:
             leases = self.evidence(work)
             self.check(work, work.content_deadline, leases)
-            repository = await self.current_repository(work)
+            repository = await self.current_repository(work, content=content)
             self.check(work, work.content_deadline, leases)
             outcome = await self.backend.gate.run(self.backend.parser.prepare_native_local, content, repository)
             if isinstance(outcome, replies.PreparedReply):

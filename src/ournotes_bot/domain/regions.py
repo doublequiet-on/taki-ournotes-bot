@@ -63,6 +63,21 @@ def catalog_arguments(command: str) -> tuple[Region, str]:
     return REGIONS[chosen], (head + ' ' + rest).rstrip()
 
 
+def natural_arguments(content: str) -> tuple[Region, str]:
+    """A leading server scopes one question. Leave quoted names and embedded mentions alone."""
+    parts = content.strip().split(None, 1)
+    if len(parts) < 2:
+        return CURRENT_REGION.get(), content
+    head, question = parts
+    for alias in REGION_ALIASES:
+        if not alias.isascii() and question.startswith(alias):
+            tail = question[len(alias):]
+            if tail and not tail.startswith(('和', '与', '跟', '、', '或')):
+                question = alias + ' ' + tail
+            break
+    return catalog_arguments(head + ' ' + question)
+
+
 def preference_argument(command: str) -> str | None:
     parts = unicodedata.normalize('NFKC', command).casefold().split(None, 1)
     if not parts:
