@@ -14235,6 +14235,9 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertFalse(public_event_question(text), text)
             self.assertTrue(web_excluded(text), text)
         self.assertTrue(public_event_question('群里说 MyGO 巡演延期了，主办方有公告吗？'))
+        for limit in ('仅限本地', '只使用本地资料', '只能查本地', '僅依據離線資料'):
+            self.assertTrue(web_excluded('国际服 v1.2 的更新公告写了什么？'+limit), limit)
+        self.assertFalse(web_excluded('日服 1.2 那次更新呢？不要拿新版推。'))
         from ournotes_bot.application.chat_topics import source_guidance
         for meet in ('我们看 Ave Mujica 纪念 LIVE 之前在哪站等？','说好在哪个出口等？','咱们在哪个车站等'):
             self.assertTrue(web_excluded(meet))
@@ -14293,6 +14296,36 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         # These scenarios share one user's ledger across turns, including
         # timeouts. Test the daily quota independently above.
         self.snapshot = replace(self.snapshot, profile=replace(self.snapshot.profile, user_daily_limit=200000))
+
+    async def test_missing_explicit_release_uses_public_notes_unless_local_only(self):
+        from types import SimpleNamespace
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        bodies = self.capture_native_bodies()
+        native = self.web_result()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2,10000,'fixture'))
+        knowledge = self.backend.knowledge = Mock()
+        knowledge.retrieve.return_value = SimpleNamespace(code='missing', message='无对应版本')
+        local = self.result(calls=(ToolCall('notes','knowledge_search', json.dumps(
+            dict(server='jp', date=None, version='1.2', query='留影 乐队评价'))),))
+        question = '/聊 日服 1.2 那次更新，只有留影没成员卡的时候算不算乐队评价？'
+        self.client.request.side_effect = [
+            local, self.result(calls=(ToolCall('check','web_search','{"query":"Our Notes 1.2 更新"}'),)),
+            native, self.result('对应公告[W1]。')]
+        plan, attempts = await self.prepare_native(question+'不要拿新版推。')
+        self.assertEqual(len(attempts), 4, plan['parts'])
+        self.assertEqual(knowledge.retrieve.call_args.args[1].version, '1.2')
+        self.assertEqual([t['name'] for t in bodies[1]['tools']], ['web_search'])
+        self.assertEqual(bodies[1]['tool_choice'], 'required')
+        self.assertIn('https://example.org/news', plan['parts'][0]['text'])
+        self.event(plan, 'intent'); self.event(plan, 'ack')
+        for seq, limit in enumerate(('仅用本地资料。', '不要联网。'), 2):
+            self.client.request.side_effect = [local, self.result('没找到这个版本的资料。')]
+            plan, attempts = await self.prepare_native(question+limit, seq=seq)
+            self.assertEqual(len(attempts), 2, plan['parts'])
+            self.assertNotIn('web_search', [t['name'] for t in bodies[-1].get('tools', [])])
+            self.event(plan, 'intent'); self.event(plan, 'ack')
 
     async def test_agent_requires_isolated_public_search_for_event_and_missing_cast(self):
         self.allow_multiple_searches()

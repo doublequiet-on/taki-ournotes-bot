@@ -2746,6 +2746,19 @@ class ChatAgent:
                         output = {**output, 'evidence_refs':[
                             dict(ref, source_id='W'+str(numbers.setdefault(ref['url'], len(numbers)+1)))
                             for ref in output['evidence_refs']]}
+                    # site_search cannot express a release version. On a single,
+                    # explicit update question, try the public release notes once.
+                    if (call.name=='knowledge_search' and output.get('status')=='missing'
+                            and index==0 and len(calls)==1 and plain_request and 'web_search' in registry
+                            and not (route or mechanic or work.chat_task.goal or work.chat_additions
+                                     or work.knowledge_correction or private_context(user_question))
+                            and work.model_attempts+3<=self.budget.model_calls
+                            and requested_server(user_question) in ('jp','intl')
+                            and len(scope_mentions(user_question)[1])==1
+                            and re.search(r'更新|版本|改[动動]|公告',user_question)):
+                        next_lookup='web_search'
+                        output['next_step']=('按所问区服和原版本号查公开更新公告，站内搜索不支持版本筛选。'
+                                             '注明公告的完整版本号，不能用新版倒推；缺少对应证据就说未核实。')
                     tool_message={'role':'tool','tool_call_id':call.id,'content':json.dumps(output,ensure_ascii=False)}
                     projected=[*messages,tool_message,*([image_input] if image_input else [])]
                     if runtime.input_bound(work,projected,[])>work.model_snapshot.profile.max_input_tokens-1024:
