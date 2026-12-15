@@ -5911,6 +5911,50 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('100001',json.dumps(research));self.assertIn('Haneoka',plan['parts'][0]['text'])
         self.event(plan,'intent');self.event(plan,'ack')
 
+    async def test_agent_versioned_groups_preserve_the_best_hit_and_separate_proofs(self):
+        from test_platform_boundary import KnowledgeAuthorityTests
+        from ournotes_bot.application.knowledge_service import atomic_text
+        from ournotes_bot.domain.knowledge import KnowledgeScope
+        from ournotes_bot.sources.knowledge_embeddings import LocalBgeEncoder
+        fixture = KnowledgeAuthorityTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        service = fixture.service
+        _, general = fixture.write_fixture(doc_id='general-ui', text='配队面板可查看演出记录。')
+        _, specific = fixture.write_fixture(doc_id='version-skip', version='1.2.0', text='挑战演出跳过按本期最高评分档结算。')
+        general['approved'].extend(specific['approved'])
+        atomic_text(service.root/'approvals.json', json.dumps(general))
+        # The generic fixture encoder assigns every passage the same vector.
+        # Use the real lexical path to give each question a distinct best hit.
+        service.encoder = LocalBgeEncoder(None)
+        service.refresh()
+        self.assertEqual(service.index_mode, 'lexical')
+        revision = service.approved_set_revision
+        current, versioned, empty = KnowledgeScope(), KnowledgeScope(version='1.2.0'), KnowledgeScope(server='intl')
+        scopes = (current, versioned, empty)
+        query = '挑战演出跳过评分档'
+        original = service.retrieve_scopes(query, scopes, revision)
+        self.assertEqual(tuple(r.lease.scope for r in original), scopes)
+        ranked = service.retrieve_scopes(query, scopes, revision, rank_scopes=True)
+        self.assertEqual([r.lease for r in ranked], [original[i].lease for i in (1,0,2)])
+        self.assertFalse(ranked[2].lease.chunks)
+        reverse = service.retrieve_scopes('配队面板演出记录', scopes, revision, rank_scopes=True)
+        self.assertEqual([r.lease for r in reverse], [r.lease for r in original])
+        self.backend.settings = replace(self.backend.settings, knowledge_chat_version='1.2.0')
+        self.backend.knowledge = service
+        bodies = self.capture_native_bodies()
+        self.client.request.side_effect = [self.result(calls=(self.call(
+            'knowledge_search', query=query, server='jp', date=None, version=None, mode='explain'),)),
+            self.result('按本期最高评分档结算。')]
+        plan, attempts = await self.prepare_native('/聊 日服挑战演出跳过看什么评分档？')
+        self.assertEqual(len(attempts), 2, plan['parts'])
+        output = json.loads(next(msg['content'] for msg in bodies[-1]['messages'] if msg['role']=='tool'))
+        groups = output['data']
+        self.assertEqual([g['documents'][0]['doc_id'] for g in groups], ['version-skip','general-ui'])
+        self.assertEqual([g['documents'][0]['applicability']['game_version'] for g in groups], ['1.2.0',None])
+        self.assertIn('本期最高评分档', groups[0]['passages'][0]['text'])
+        self.event(plan,'intent'); self.event(plan,'ack')
+
     async def test_agent_rag_expands_query_after_scope_selection_and_marks_missing_terms(self):
         from types import SimpleNamespace
         from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1, EvidenceLease, KnowledgeScope

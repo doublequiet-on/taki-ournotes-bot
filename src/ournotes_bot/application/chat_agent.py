@@ -3184,7 +3184,8 @@ class ChatAgent:
                         cache.pop(key,None)
                         new_leases=None
                     if new_leases is None:
-                        results=await finish_thread(partial(knowledge.retrieve_scopes,key[0],scopes,knowledge.approved_set_revision,**retrieval_options))
+                        results=await finish_thread(partial(knowledge.retrieve_scopes,key[0],scopes,
+                            knowledge.approved_set_revision,rank_scopes=True,**retrieval_options))
                         if results[0].code!='ok':
                             return {'status':results[0].code,'data':results[0].message,'retryable':True},leases
                         new_leases=tuple(r.lease for r in results if r.lease.chunks)
