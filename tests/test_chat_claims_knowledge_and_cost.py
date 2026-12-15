@@ -36,13 +36,20 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
                                  ('配隊如何固定成員', '必选成员'),
                                   ('跨赛季能留几枚 Picks', '拨片'),
                                   ('隊伍是全局最佳嗎', '证明最优'),
+                                  ('配队里指定谱面', '选择乐曲'),
+                                  ('配隊想選歌', '选择乐曲'),
+                                  ('网页版和我实际打的怎么差这么多', '配队结果'),
+                                  ('想用自有卡', '我的卡牌'),
+                                  ('只看活動獎品', '活动奖励'),
+                                  ('这张留影必须带，怎么设置', '必选留影'),
                                  ('ＢＡＮＤ ＲＡＮＫ 和成员卡照片', '乐队评价值 留影'),
                                  ('撃奏アリーナのピック', '激奏竞技场 拨片')):
             self.assertEqual(chat_search_terms(question), question+' '+phrase)
         for text in ('ピックアップ', '我的旅游照片', 'スキップ 演出跳过', 'x'*498+'扫荡',
                      '哪种 guitar pick 顺手', 'S2 pick-up 角色', '竞技场 pickup 转蛋', '你这赛季 pick 谁',
                      '我觉得这支队伍最佳',
-                     '同名留影固定加分吗', '配队里指定谱面', '已兌換的券還能用嗎'):
+                     '同名留影固定加分吗', '配队里固定练习时间', '已兌換的券還能用嗎',
+                     '我今天实打差了一千分', '这张留影必须带上才安心'):
             self.assertEqual(chat_search_terms(text), text)
 
     def test_agent_knowledge_gaps_check_actual_passages_and_separate_deadlines(self):
