@@ -6517,6 +6517,9 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         template = bundle['scenes'][0]
         corpus = (('credit','高松燈','高松燈　キャスト　合成甲'),
                   ('unrelated','高松燈的个人简介','高松燈在合成场景中登场，生日是合成日期。'),
+                  ('other-role','高松燈和愛音','高松燈在合成场景中登场。千早愛音（CV：合成乙）。'),
+                  ('pending','高松灯','高松灯　声优：未公布'),
+                  ('roster','汐見蛍','汐見蛍 CV Synthetic C'),
                   ('same-class','立希和海铃','立希和八幡海铃同班。'))
         bundle['scenes'] = [{**template,'scene_id':sid,'source_id':sid,'title':title,'next_scene':None,
                              'utterances':[dict(template['utterances'][0],text_ja=line)]}
@@ -6527,10 +6530,14 @@ class ChatSourceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.backend.model_runtime.agent.story = fixture.service
         self.assertEqual(explicit_evidence_route('海希是不是官宣了？'), 'story_fact')
         self.assertEqual(explicit_evidence_route('高松燈の声優は誰？'), 'story_fact')
+        self.assertEqual(explicit_evidence_route('汐见萤是谁配的？'), 'story_fact')
+        self.assertNotEqual(explicit_evidence_route('Taki，谁给我配个队？'), 'story_fact')
         self.assertEqual(fixture.service.search('Roselia 合成角色的声优是谁？', facts_only=True)['status'], 'no_results')
+        self.assertEqual(fixture.service.search('高松燈和千早愛音的声优是谁？', facts_only=True)['status'], 'no_results')
         self.assertEqual(len(fixture.service.search('高松灯的生日和声优是谁？', facts_only=True)['items']), 1)
         bodies = self.capture_native_bodies()
-        for seq, (q, source) in enumerate((('高松灯的声优是谁？','credit'),('海希是不是官宣了？','same-class')),1):
+        for seq, (q, source) in enumerate((('高松灯的声优是谁？','credit'),('海希是不是官宣了？','same-class'),
+                                         ('汐见萤是谁配的？','roster'),('千早爱音的 CV 是谁？','other-role')),1):
             self.client.request.return_value = self.result('按资料限定回答。')
             plan, attempts = await self.prepare_native('/聊 '+q, seq=seq)
             self.assertEqual(len(attempts), 1, plan['parts'])
@@ -8427,6 +8434,25 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(candidate[0].followup is not None,not other_speaker)
         self.assertEqual(knowledge.retrieve.call_args.args[1].server,'intl' if exhausted else 'jp')
         return knowledge,key,old,answer
+
+    async def test_agent_tight_context_keeps_optional_read_after_scope_confirmation(self):
+        bodies = ChatAgentTests.capture_native_bodies(self)
+        runtime = self.backend.model_runtime
+        original = runtime.input_bound
+        def constrained(work, messages, tools, **kwargs):
+            bound = original(work, messages, tools, **kwargs)
+            if (work.proactive and len(tools)>1 and messages[-1]['role']=='tool'
+                    and json.loads(messages[-1]['content']).get('status')=='knowledge_context'):
+                return max(bound, work.model_snapshot.profile.max_input_tokens - 1024)
+            return bound
+        with patch.object(runtime,'input_bound',side_effect=constrained):
+            knowledge, key, old, answer = await self.knowledge_followup_fixture()
+        self.assertEqual(knowledge.retrieve.call_args.args[1].server, 'jp')
+        self.assertEqual([t['function']['name'] for t in bodies[-2]['tools']], ['knowledge_search'])
+        self.assertNotEqual(bodies[-2].get('tool_choice'), 'required')
+        self.assertEqual(self.agent.knowledge_scopes[key], old)
+        self.event(answer,'intent'); self.event(answer,'ack')
+        self.assertEqual(self.agent.knowledge_scopes[key][1].server,'jp')
 
     async def test_knowledge_clarification_unmentioned_answer_updates_next_scope(self):
         from ournotes_bot.domain.model_calls import ToolCall
@@ -13442,7 +13468,12 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertIn("[Public source]", plan["parts"][0]["text"])
 
     def test_agent_public_events_are_distinct_from_jokes_mechanics_and_private_context(self):
-        from ournotes_bot.application.chat_topics import public_event_question, web_excluded, avoid_spoilers
+        from ournotes_bot.application.chat_topics import public_event_followup, public_event_question, web_excluded, avoid_spoilers
+        prior = 'MyGO 巡演东京场延期了吗？'
+        self.assertTrue(public_event_followup(prior, '那主办方改时间了吗？'))
+        for prompt in ('那你想去吗？', '那我上场呢？', '那这个市场呢？', '那群里约好几点出发？'):
+            self.assertFalse(public_event_followup(prior, prompt), prompt)
+        self.assertFalse(public_event_followup('今天晚饭吃啥？', '那大阪场呢？'))
         for text in ('MyGO!!!!! 下次巡演什么时候开票？', '燈去石川那次 XR，羊也来了吗',
                      '夢限大みゅーたいぷ 的配信几号开始？', 'Roselia 新专辑发售日是哪天？',
                      'BanG Dream 元旦就能看新作第一集了？'):
@@ -13477,6 +13508,41 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bodies[-2]['input'][-1]['content'], query)
             self.assertIn('https://example.org/news', plan['parts'][0]['text'])
             self.event(plan,'intent'); self.event(plan,'ack')
+
+    async def test_agent_public_event_followup_rechecks_only_the_same_speakers_show(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+        bodies = self.capture_native_bodies()
+        native = self.web_result()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2,10000,'fixture-public-probe'))
+
+        async def lookup(seq, question, query):
+            self.client.request.side_effect = [
+                self.result(calls=(ToolCall('event','web_search',json.dumps({'query':query})),)),
+                native, self.result('已对照对应场次的主办方公告。')]
+            plan, attempts = await self.prepare_native('/聊 '+question, seq=seq)
+            self.assertEqual(len(attempts), 3, plan['parts'])
+            self.assertEqual([t['name'] for t in bodies[-3]['tools']], ['web_search'])
+            self.assertEqual(bodies[-3]['tool_choice'], 'required')
+            self.assertEqual(len(bodies[-2]['input']), 2)
+            self.assertEqual(bodies[-2]['input'][-1]['content'], query)
+            self.event(plan,'intent'); self.event(plan,'ack')
+
+        prior = 'MyGO 巡演东京场延期了吗？'
+        await lookup(1, prior, 'MyGO 東京 公演 延期 公式')
+        await lookup(2, '那大阪场呢？', 'MyGO 大阪 公演 延期 公式')
+        await lookup(3, prior, 'MyGO 東京 公演 延期 公式')
+        self.current_user = 'u2'
+        self.client.request.side_effect = [self.result('你指哪场演出？')]
+        other, attempts = await self.prepare_native('/聊 那大阪场呢？', seq=4)
+        self.assertEqual(len(attempts), 1)
+        self.assertNotEqual(bodies[-1].get('tool_choice'), 'required')
+        self.event(other,'intent'); self.event(other,'ack')
+        await lookup(5, prior, 'MyGO 東京 公演 延期 公式')
+        last, attempts = await self.prepare_native('/聊 那大阪场呢？别联网', seq=6)
+        self.assertFalse(attempts)
+        self.assertIn('没核到',last['parts'][0]['text'])
+        self.event(last,'intent'); self.event(last,'ack')
 
     async def test_agent_meme_origin_search_and_two_local_items_share_one_turn(self):
         from ournotes_bot.application.chat_capabilities import WebCapability

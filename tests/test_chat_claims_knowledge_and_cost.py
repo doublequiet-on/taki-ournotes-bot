@@ -34,10 +34,14 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
                                  ('編成シミュレーター 所持カード', '配队工具 我的卡牌'),
                                  ('羽丘配队能指定一张留影吗', '必选留影'),
                                  ('配隊如何固定成員', '必选成员'),
+                                  ('跨赛季能留几枚 Picks', '拨片'),
+                                  ('隊伍是全局最佳嗎', '证明最优'),
                                  ('ＢＡＮＤ ＲＡＮＫ 和成员卡照片', '乐队评价值 留影'),
                                  ('撃奏アリーナのピック', '激奏竞技场 拨片')):
             self.assertEqual(chat_search_terms(question), question+' '+phrase)
         for text in ('ピックアップ', '我的旅游照片', 'スキップ 演出跳过', 'x'*498+'扫荡',
+                     '哪种 guitar pick 顺手', 'S2 pick-up 角色', '竞技场 pickup 转蛋', '你这赛季 pick 谁',
+                     '我觉得这支队伍最佳',
                      '同名留影固定加分吗', '配队里指定谱面', '已兌換的券還能用嗎'):
             self.assertEqual(chat_search_terms(text), text)
 
@@ -58,6 +62,21 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         self.assertEqual(chat_evidence_gaps(question, [vague]), ['比例', '价格', '次数'])
         self.assertEqual(chat_evidence_gaps(question, [exact]), [])
         self.assertFalse(chat_evidence_gaps('好几次都找不到配队入口', [vague]))
+
+    def test_agent_exact_amounts_need_numbers_in_the_requested_unit(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+        wrong = SimpleNamespace(text='第 3 首歌开放，自由演出可消耗 5 星石，每日 5 次。')
+        exact = SimpleNamespace(text='最多 **三首** 歌，消耗 １０ 点体力，送两张留影，另有拨片 × 50。')
+        for prompt, missing in (
+                ('配队能同时算多少首歌？', '歌曲数量'), ('要多少体力？', '体力数量'),
+                ('赠送几张留影？', '张数'), ('送多少拨片？', '拨片数量')):
+            self.assertIn(missing, chat_evidence_gaps(prompt, [wrong]), prompt)
+            self.assertEqual(chat_evidence_gaps(prompt, [exact]), [], prompt)
+        split = [SimpleNamespace(text='总计 10'), SimpleNamespace(text='张数不详。')]
+        self.assertEqual(chat_evidence_gaps('需要几张？', split), ['张数'])
+        for text in ('我打过哪几首 FC', '有好几张留影了', '上期最高 S 这次跳过给多少档？'):
+            self.assertFalse(chat_evidence_gaps(text, [wrong]), text)
 
     def test_approved_document_server_order_is_preserved_on_each_retrieved_chunk(self):
         from test_platform_boundary import KnowledgeAuthorityTests

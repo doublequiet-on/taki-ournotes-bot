@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
-from .persona import PUBLIC_IP_NAME, explicit_evidence_route, team_builder_help_question
+from .persona import PUBLIC_IP_NAME, explicit_evidence_route, public_story_subject, team_builder_help_question
 
 
 _SITE = re.compile(r'haneoka|羽丘(?:站|网|那个|的|上|怎么|老给我配|配队)|网站|網[站頁]|网页|配[队隊](?:工具|器|页)|组队器|team[ -]?builder', re.I)
@@ -102,6 +102,18 @@ def public_event_question(text):
                     r'剧情|剧中|活动奖励|活动开始|活动结束|哪张卡|哪[集话話]|难度|怎么玩|怎么打|怎么配', text)))
 
 
+def public_event_followup(previous, text):
+    """A different stop or a correction needs its own notice, even for one tour."""
+    if (len(text)>80 or not _QUESTION.search(text) or avoid_spoilers(text)
+            or private_context(text) or private_context(previous) or PUBLIC_IP_NAME.search(text)
+            or not public_event_question(previous) or multiple_questions(previous)):
+        return False
+    return bool(re.match(
+        r'^(?:那[么麼]?|所以|还有|還有|换成|換成|改成)\s*'
+        r'(?:[\w・]{1,8}(?<![市上下入登出])[场場](?:次|呢|也|的|有|还|会|[?？])|'
+        r'主办方|官方公告|票价|开票|几点开[始演]|延期|直播|售票|加场|补场|改期|配信)', text))
+
+
 def multiple_questions(text):
     """Give multi-part questions room for independent supporting passages."""
     clauses = re.split(r'(?<=[?？])|[,，;；。\n]', text)
@@ -113,7 +125,8 @@ def source_guidance(text):
             and not re.search(r'演唱会|巡演|门票|车票', text)):
         return ('\n先确认具体票券与赛季，分开查兑换截止和已兑换券的使用期限。'
                 '仅凭相似的检索段落不能认定是哪张票，上文也没说清时只问票名。')
-    if not (PUBLIC_IP_NAME.search(text) or re.search(r'梗|二创|声优|声優|配音|官配|剧透|同人|海希|希海', text)):
+    if not (PUBLIC_IP_NAME.search(text) or public_story_subject(text)
+            or re.search(r'梗|二创|声优|声優|配音|官配|剧透|同人|海希|希海', text)):
         return ''
     if not (_QUESTION.search(text) or re.search(r'出处|梗|声优|配音|官配|同人', text)):
         return ''

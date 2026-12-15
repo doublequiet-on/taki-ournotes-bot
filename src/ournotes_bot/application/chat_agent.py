@@ -38,7 +38,8 @@ from .site_lookup import SiteLookup
 from .notice_deadline import continued_notice_deadline, deadline_followup, quoted_notice_deadline, quoted_notice_end
 from .chat_context import ChatContext
 from .chat_topics import (avoid_spoilers, independent_topics, multiple_questions, previous_team_question,
-                          private_context, public_event_question, site_directions, source_guidance, web_excluded)
+                          private_context, public_event_followup, public_event_question, site_directions,
+                          source_guidance, web_excluded)
 from .chat_tasks import (CHART_FIELDS, FIELDS, RESOURCES, ResearchTask, TaskContexts, entity_ref, explicit_entities,
                          read_entity_fields, task_transition)
 from .chat_store import ChatStore
@@ -142,7 +143,7 @@ SOURCE_SEMANTICS = '''
 '''
 
 RESEARCH_SEMANTICS = '''
-比较、多项查询和连续修改用 research_task 记录目标、对象顺序和字段。current_entities 或上轮任务已确认身份时直接 read_entity_fields，否则先站内查证。research_task 与 read_entity_fields 可同轮调用，一次读两个对象。“第二张”“换一张”按 targets 顺序和当前消息更新。谱面难度存 requirements.difficulty，只换对象时继承难度。音符数用 notes，网站显示等级用 level，游戏内等级用 play_level，缺失时不能取整代替。song_metrics 用于全曲筛选排序。闲聊不建任务。
+比较、多项查询或修改用 research_task 记目标、对象顺序和字段。current_entities 或上轮已确认的对象可直接 read_entity_fields，一次读两个，可与 research_task 同轮调用。未确认先站内查证。按 targets 顺序和本轮要求换对象，保留 requirements.difficulty。音符用 notes，网站等级用 level，游戏内用 play_level，缺值不取整。全曲排序用 song_metrics。闲聊不建任务。
 可能属于ON的规则先按对象查 knowledge_search。现实活动看主办方通知；来源不明就问活动名或原文。只有问题或上下文指向本群旧发言、经历或约定才查群记忆，外部资料缺失不算线索。
 多项规则在 research_task 按条件分项；阅读后用 set 提交全部要求，evidence 只绑定支持该项的已读 chunk_id，缺项留空。知识项 knowledge=true，沿用已确认实体；无实体时 entity_refs=[]、绑定的 entity_ref 为空串。无字段填 fields=[]，无难度填空串。按 coverage 补查或说明缺项；单项可直接答。用户取消用 research_task cancel，换题以当前对象为准。
 '''
@@ -2067,17 +2068,31 @@ class ChatAgent:
                 content=json.dumps(data,ensure_ascii=False)
             context.append({'role':message['role'],'content':content})
         if work.proactive is None and retain_turn:
-            # Only keep IDs of the adjacent ACKed exchange actually fitted for this named turn.
-            if len(context)>=3 and [m['role'] for m in context[-3:]]==['user','assistant','user']:
-                before,answer,current=(json.loads(m['content']) for m in context[-3:])
-                if (before.get('message_id') and answer.get('message_id') and
+            # Tied QQ timestamps may put older ACKs next to the newest one.
+            # The last ACK must reply to the most recent fitted user turn.
+            if len(context)>=3 and [m['role'] for m in context[-2:]]==['assistant','user']:
+                answer,current=(json.loads(m['content']) for m in context[-2:])
+                before=next((json.loads(m['content']) for m in reversed(context[:-2]) if m['role']=='user'),None)
+                if (before and before.get('message_id') and answer.get('message_id') and
                         answer.get('reply_to')==before['message_id'] and current.get('message_id')==request.message_id):
-                    work.prior_exchange_ids=(before['message_id'],answer['message_id'])
-                    if (plain_request and not (directions or route or transition=='switch' or work.chat_additions)
+                    # Do not widen the history window for unaddressed participation.
+                    if context[-3]['role']=='user':
+                        work.prior_exchange_ids=(before['message_id'],answer['message_id'])
+                    if (plain_request and not (directions or route or lookup or mechanic or transition=='switch'
+                                               or work.chat_additions or work.chat_task.goal)
                             and before.get('speaker_id')==request.user_id and not before.get('reply_to')
-                            and 'image_attachments' not in before and previous_team_question(before['text'])):
-                        followup = site_directions(user_question, continuing=True)
-                        if followup:
+                            and 'image_attachments' not in before):
+                        prior = before['text']
+                        if public_event_followup(prior, user_question):
+                            event_lookup = True
+                            if web_excluded(prior):
+                                registry.pop('web_search', None)
+                            if 'web_search' in registry:
+                                lookup = 'web_search'
+                                guide = {'role':'system','content':'只沿用上条的公开演出名称。按本次场次重查主办方公告，不沿用上一场的结论。'}
+                                if runtime.input_bound(work,[*messages,guide],[registry[lookup].wire()])<=work.model_snapshot.profile.max_input_tokens:
+                                    messages.append(guide)
+                        elif previous_team_question(prior) and (followup:=site_directions(user_question,continuing=True)):
                             guide = {'role':'system','content':'承接刚才的 Haneoka 配队操作。'+followup}
                             if runtime.input_bound(work,[*messages,guide],initial_tools)<=work.model_snapshot.profile.max_input_tokens:
                                 messages.append(guide)
@@ -2314,6 +2329,7 @@ class ChatAgent:
                     generation_attempt=uuid.uuid4().hex
                     runtime.reserve(work,generation_attempt,user,group,work.model_snapshot.profile.max_input_tokens)
             next_lookup=''
+            focus_knowledge = False
             for index in range(self.budget.model_calls):
                 runtime.check(work,deadline,leases)
                 final=force_final or work.model_attempts>=self.budget.model_calls-1 or index==self.budget.model_calls-1 or operations>=self.budget.tool_calls or time.monotonic()>=tool_deadline
@@ -2336,6 +2352,9 @@ class ChatAgent:
                     messages.append({'role':'system','content':reply_closing(closing)})
                 reservation=final_attempt if final else None
                 active_registry = {required:registry[required]} if required else registry
+                if focus_knowledge and not required and 'knowledge_search' in registry:
+                    active_registry = {'knowledge_search':registry['knowledge_search']}
+                focus_knowledge = False
                 if web_only:
                     active_registry = {'web_search':registry['web_search']}
                 if (chapter_lookup and 'story_search' in active_registry and
@@ -2583,6 +2602,12 @@ class ChatAgent:
                             # Drop the optional calendar selector before cutting an ongoing lookup short.
                             registry = {name:tool for name,tool in registry.items() if name!=schedule_name}
                             next_bound = runtime.input_bound(work,projected,[tool.wire() for tool in registry.values()])
+                        if (next_bound>next_limit and not next_lookup and call.name=='knowledge_search' and call.name in registry
+                                and output['status']=='knowledge_context'):
+                            # Confirming a region does not read its rules. Offer just the
+                            # lookup for one step, preserving the option to ask for a date.
+                            next_bound = runtime.input_bound(work,projected,[registry['knowledge_search'].wire()])
+                            focus_knowledge = next_bound<=next_limit
                         if (next_bound>next_limit and explicit_text and call.name in ('story_search','story_read')
                                 and output['status']=='ok' and story_handles and 'story_read' in registry):
                             # Keep selection optional: the model can read an issued handle,

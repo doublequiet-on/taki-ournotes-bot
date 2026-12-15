@@ -37,6 +37,7 @@ _CHAT_TERMS = (
     # A ticket already exchanged is governed by its usage window, not the shop deadline.
     ('(?<!已)(?<!已經)兌換', '兑换'), ('終了時刻', '结束'), ('過期', '过期'), ('補償', '补偿'),
     ('編成シミュレーター|组队器|配隊器|配队器|team builder', '配队工具'),
+    ('(?:配[队隊]|[队隊]伍|[阵陣]容).{0,40}(?:全局|理[论論]|[证證]明|保[证證]).{0,6}最[优優佳强強]', '证明最优'),
     ('所持カード|卡牌範圍|持有卡牌', '我的卡牌'), ('衝榜', '冲榜'), ('記錄|紀錄', '纪录'),
     ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}留影', '必选留影'),
     ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}成[员員]', '必选成员'),
@@ -53,6 +54,9 @@ def chat_search_terms(query):
     extra = [term for pattern, term in _CHAT_TERMS if term not in folded and re.search(pattern, folded)]
     if '照片' in folded and '留影' not in folded and re.search('乐队|评价|成员卡|育成', folded):
         extra.append('留影')
+    if ('拨片' not in folded and re.search(r'(?<![a-z])picks?(?![a-z]|[\s-]+up|\s*[谁誰])', folded)
+            and re.search(r'[赛賽]季|[竞競]技[场場]|激奏|[余餘][额額]|[兑兌][换換]|arena|season|(?<![a-z])s\d', folded)):
+        extra.append('拨片')
     # A more specific match already includes e.g. 成员 inside 必选成员.
     terms = dict.fromkeys(extra)
     specific = [term for term in terms if not any(term != other and term in other for other in terms)]
@@ -63,6 +67,8 @@ def chat_search_terms(query):
 # These checks only report missing literal conditions. A hit still needs its
 # surrounding rule, date and server. Do not infer that a feature is impossible.
 _SEASON = re.compile(r'(?:(?<![a-z0-9])s(?:eason)?|[赛賽]季)\s*(\d{1,3})(?!\d)|第?\s*(\d{1,3})\s*[赛賽]季')
+_NUMBER = r'(?<![第\d零一二三四五六七八九十两兩百千万])(?:\d+(?:\.\d+)?|[零一二三四五六七八九十两兩百千万]+)'
+_COUNT = r'(?<![好哪这這那])(?:几|幾|多少)\s*'
 _CONDITIONS = (
     ('兑换期限', r'(?:兑换|兌換|换到|换券).{0,6}(?:截止|期限|最晚|到期|哪天)|最晚.{0,8}换', r'兑换|兌換|交換'),
     ('到手后的使用期限', r'使用期限|可用至|用到哪天|(?:换好|换了|背包|到手|已兑换).{0,12}(?:作废|有效|到期|过期|留到)',
@@ -75,6 +81,14 @@ _CONDITIONS = (
     ('次数', r'(?<!好)(?:几|幾|多少)\s*次|次[数數].{0,5}上限',
      r'\d+\s*次|(?:每日|每天|一天|最多|上限).{0,8}[一二三四五六七八九十两]+\s*次'),
 )
+_AMOUNTS = (
+    ('歌曲数量', _COUNT + '首', _NUMBER + '首'),
+    ('张数', _COUNT + '[张張]', _NUMBER + '[张張]'),
+    ('枚数', _COUNT + '枚', _NUMBER + '枚'),
+    ('体力数量', _COUNT + '[点點]?[体體]力', rf'{_NUMBER}[点點]?[体體]力|[体體]力[×x+:]{_NUMBER}'),
+    ('拨片数量', _COUNT + '[拨撥]片', rf'{_NUMBER}[枚个個]?[拨撥]片|[拨撥]片[×x+:]{_NUMBER}'),
+    ('乐队评价值', _COUNT + '[点點]?[乐樂][队隊][评評][价價]', rf'{_NUMBER}[点點]?[乐樂][队隊][评評][价價]|[乐樂][队隊][评評][价價]值?[+:]{_NUMBER}'),
+)
 
 
 def chat_evidence_gaps(question, chunks):
@@ -82,11 +96,17 @@ def chat_evidence_gaps(question, chunks):
     asked = normalized(question)
     wanted = {'S'+(a or b) for a, b in _SEASON.findall(asked)}
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
-    if not wanted and not fields:
+    amounts = [(label, pattern) for label, trigger, pattern in _AMOUNTS if re.search(trigger, asked)]
+    if not wanted and not fields and not amounts:
         return []
     body = normalized('\n'.join(chunk.text for chunk in chunks))
     found = {'S'+(a or b) for a, b in _SEASON.findall(body)}
-    return sorted(wanted-found) + [label for label, pattern in fields if not re.search(pattern, body)]
+    gaps = sorted(wanted-found) + [label for label, pattern in fields if not re.search(pattern, body)]
+    # Ignore Markdown emphasis and spaces. Keep line boundaries between passages.
+    if amounts:
+        compact = re.sub(r'[ \t*]', '', body)
+        gaps.extend(label for label, pattern in amounts if not re.search(pattern, compact))
+    return gaps
 
 
 def tokens(text):

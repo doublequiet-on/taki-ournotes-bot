@@ -5,6 +5,7 @@ import re
 import unicodedata
 
 from ..query.activity_query import CALENDAR_SERVERS
+from ..query.story_retrieval import cast_subject_groups
 
 REPLY_STYLE = (
     '用自然的群聊中文。只被叫名字就应一声；已有话头，挑眼前的一个具体点接。'
@@ -381,10 +382,11 @@ def contextual_just_evidence_route(question, previous):
 
 def public_story_subject(text):
     """Only public credits or an explicitly named reference may fall back to open search."""
-    if not (_BAND_STORY.search(text) or PUBLIC_IP_NAME.search(text)):
-        return ''
+    named = _BAND_STORY.search(text) or PUBLIC_IP_NAME.search(text)
     if re.search(r'(?:声优|聲優|声優|配音|cv)\s*(?:是|叫|为|は)?\s*[谁誰]|[谁誰](?:给.{1,8})?配(?:音|的)',text,re.I):
-        return '配音名单'
+        return '配音名单' if named or cast_subject_groups(text) else ''
+    if not named:
+        return ''
     if re.search(r'什么梗|梗.{0,6}(?:怎么来|出处|哪来|来源|出自)|(?:出处|出自).{0,8}梗',text):
         return '这个梗的出处'
     return ''
