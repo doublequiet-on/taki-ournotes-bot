@@ -154,7 +154,8 @@ _QUERY_TARGET = re.compile(rf'{_ASK_TARGET}\s*(?P<region>{_SERVER_TERM})', re.I)
 _DENIED_PAIR = re.compile(
     rf'(?<!是)(?:不是|并非)\s*{_SERVER_TERM}\s*[，,。；;：:]?\s*'
     rf'(?:而?是|{_ASK_TARGET})\s*(?P<region>{_SERVER_TERM})', re.I)
-_BOTH = r'(?:[这這那]?[两兩][个個]?(?:服[务務]器|伺服器|[区區]服|服(?![务務装裝]))|[双雙]服(?![务務装裝]))'
+_BOTH = (r'(?:(?:[这這那]?[两兩][个個]?|各[个個]?)(?:服[务務]器|伺服器|[区區]服|服(?![务務装裝]))|'
+         r'[双雙]服(?![务務装裝]))')
 _DENIED_BOTH = re.compile(rf'(?:不(?:想|要|用|必)?|[别別])(?:再)?(?:[比对對][较較比]|查|算|看|[问問])?\s*{_BOTH}')
 _COMPARE_PAIR = re.compile(
     rf'(?P<negated>(?:不(?:想|要|用|必)?|别)(?:再)?)?(?:比较|对比)\s*{_BOTH}|{_BOTH}(?:有(?:什么)?区别|一样吗)')
@@ -252,7 +253,7 @@ def scope_mentions(question):
         # CJK text and "v" are both word characters in a Unicode regex.
         # Keep a two-part version explicit without inventing a patch value.
         r'(?:版本\s*|(?<![a-z0-9_])v\s*)(\d+\.\d+(?:\.\d+)?)(?![\d.])|'
-        r'(\d+\.\d+(?:\.\d+)?)(?=\s*(?:版|版本))|'
+        r'(?<![\d.])(\d+\.\d+(?:\.\d+)?)(?=\s*(?:版|(?:[这這那]次)?更新))|'
         r'(?<![\d.])(\d+\.\d+\.\d+)(?![\d.])',question,re.I)]
     return dates,versions
 

@@ -114,6 +114,54 @@ class StoryCandidateTests(unittest.TestCase):
         self.assertFalse(ids('列出藤都子的声优是谁'))
         self.assertFalse(ids('ON 官网角色页给立希列了 CV 吗？'))
 
+    def test_cast_names_and_field_survive_clause_boundaries_and_inverted_questions(self):
+        from ournotes_bot.application.persona import explicit_evidence_route
+
+        self.publish_references((
+            ('first', 'official_summary', 'Our Notes', '人物介绍', '琴平凪', 'CV.甲'),
+            ('second', 'official_summary', 'Our Notes', '人物介绍', '和泉朋花', 'CV.乙'),
+            ('band', 'official_summary', 'Our Notes', '乐队介绍', '琴平凪和和泉朋花', '两位的爱好'),
+        ))
+        for text in ('核对下 ON 的配音表，琴平凪和和泉朋花，乙填谁那行？',
+                     'ON 里谁给琴平凪配的，和泉朋花呢？', '琴平凪跟和泉朋花谁是乙配的？'):
+            with self.subTest(text=text):
+                self.assertEqual(explicit_evidence_route(text), 'story_fact')
+                rows = self.service.search(text, facts_only=True)['items']
+                self.assertEqual([r['scene_id'] for r in rows], ['first-scene', 'second-scene'])
+        self.assertFalse(explicit_evidence_route('这是谁给立希配的队伍？'))
+
+    def test_reverse_credit_needs_name_on_the_same_profile(self):
+        from ournotes_bot.application.persona import explicit_evidence_route
+
+        self.publish_references((
+            ('first', 'official_summary', 'Our Notes', '人物介绍', '汐见萤', 'CV.测试甲。朋友喜欢测试乙。'),
+            ('second', 'official_summary', 'Our Notes', '人物介绍', '伊泽枣', 'CV.测试乙'),
+        ))
+        for text, expected in (('测试乙配谁来着，ON 里的？', ['second-scene']),
+                               ('汐見螢和伊澤棗，兩位的 CV 各是誰？', ['first-scene', 'second-scene'])):
+            self.assertEqual(explicit_evidence_route(text), 'story_fact')
+            rows = self.service.search(text, facts_only=True)['items']
+            self.assertEqual([r['scene_id'] for r in rows], expected)
+        for text in ('ON 里爱音跟立希的卡放一起怎么配队？', '给立希配队时这张卡是谁配的技能？',
+                     '角色的同人配音里模仿立希的那位是谁？'):
+            self.assertFalse(explicit_evidence_route(text), text)
+
+    def test_cross_media_design_needs_a_matching_band_and_an_actual_design_source(self):
+        from ournotes_bot.application.persona import explicit_evidence_route
+        from ournotes_bot.application.chat_topics import independent_topics
+
+        self.publish_references((
+            ('art', 'official_summary', 'Our Notes', '动画联动', 'MyGO 乐队形象', '动画的衣装出现在游戏视觉图。'),
+            ('other', 'official_summary', 'Our Notes', '动画联动', 'Ave Mujica', '动画播出后发布了新公告。'),
+        ))
+        text = 'MyGO 动画那套衣服在 ON 也看得到吗？是说剧情都一样吗？'
+        self.assertEqual(explicit_evidence_route(text), 'story_fact')
+        self.assertFalse(independent_topics(text))
+        rows = self.service.search(text, facts_only=True)['items']
+        self.assertEqual([r['scene_id'] for r in rows], ['art-scene'])
+        self.assertFalse(self.service.search(text.replace('MyGO', 'Ave Mujica'), facts_only=True)['items'])
+        self.assertFalse(explicit_evidence_route('MyGO 动画那套衣服你觉得好看吗？'))
+
     def test_classmates_can_share_one_source_when_a_profile_is_missing(self):
         self.publish_references((
             ('one', 'official_summary', 'Our Notes', '人物介绍', '八幡海铃', '海铃和立希同班'),

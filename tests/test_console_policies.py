@@ -3853,6 +3853,12 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertIn('/intl/zh-CN/chart-previews/', intl)
         self.assertNotIn('/jp/', intl)
         self.assertIn('故事制作器', site_page_hint('那我自己写呢', '网站怎么查游戏台词？'))
+        self.assertIn('空白视觉小说', site_page_hint('在羽丘网站自己编剧情，从空白开始点哪里？'))
+        guess = site_page_hint('刚才答错图怎么变大了？', '羽丘站那个看一小块图猜曲名的是啥？')
+        self.assertIn('选错会露出更多封面', guess)
+        self.assertNotIn('华容道', guess)
+        self.assertIn('活动 → 日历', site_page_hint('Haneoka 想查活动是哪天，日历藏哪啦'))
+        self.assertIn('/jp/zh-CN/gacha/', site_page_hint('日服的入口在哪？', '国际服 Haneoka 生日池从哪搜？'))
         self.assertNotIn('配队工具', site_page_hint('网站的招募记录在哪里？'))
 
     def test_menu_distinguishes_personal_records_and_listening(self):
@@ -12057,6 +12063,21 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertIn('故事 → 台词检索',str(body['input']))
         self.event(plan,'intent');self.event(plan,'ack')
 
+    async def test_group_mechanic_request_can_choose_skip_without_reading_or_generating(self):
+        self.enable_lightweight_fact_fixture()
+        self.agent.proactive.lightweight_groups=frozenset()
+        self.agent.proactive.one_pass_groups=frozenset()
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,model='fixture-staged'))
+        bodies=ChatWebTests.capture_native_bodies(self)
+        self.client.request.return_value=self.result(json.dumps(dict(participation='skip', text='', delay_seconds=None)))
+        value=self.observation('有人知道 ON 自动重试选 FC 为什么出了 GOOD 还继续吗？')
+        self.tick+=1.6
+        plan,attempts,candidate=await self.candidate(value)
+        self.assertFalse(plan['parts'])
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(candidate[0].evidence_route, '')
+        self.assertIn('先调用 knowledge_search', str(bodies[0]['input']))
+
     async def test_staged_public_search_does_not_run_after_a_skip(self):
         self.enable_lightweight_fact_fixture()
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,model='fixture-staged'))
@@ -12975,6 +12996,9 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scope_mentions(text), ([], ['1.2']))
         self.assertEqual(scope_mentions('日服V 1.2.0'), ([], ['1.2.0']))
         self.assertEqual(scope_mentions('LV1.2 和 1.2 倍'), ([], []))
+        self.assertEqual(scope_mentions('日服 1.2 那次更新，留影算吗？'), ([], ['1.2']))
+        self.assertEqual(scope_mentions('1.3 更新以后的判定'), ([], ['1.3']))
+        self.assertEqual(scope_mentions('1.2 倍，这次更新之后也一样吗？'), ([], []))
         with self.assertRaisesRegex(ModelError, 'query_version_mismatch'):
             scope_for(text, args, default_version='1.3.0')
         self.assertEqual(scope_for(text, dict(args,version='1.2'), default_version='1.3.0').version, '1.2')
@@ -12989,6 +13013,8 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 ('两服 JUST 扩窗叠加规则一样吗？','common',None), ('兩個伺服器的留影都算吗？','common',None),
                 ('双服的规则呢？','common',None), ('别比较这两个服',None,None),
                 ('换两套服装效果一样吗？',None,None),
+                ('各区服一样吗？','common',None), ('各個伺服器的話呢？','common',None),
+                ('每个角色各服装如何获得？',None,None), ('不比较各服的时间',None,None),
                 ('不是日服，是国际服。那我想问蓝色齿轮要什么材料？','intl',None),
                 ('不是日服，是国际服。但我想比较日服和国际服。','common',None),
                 ('不是日服，是国际服。但我还想比较这两个服。','common',None),

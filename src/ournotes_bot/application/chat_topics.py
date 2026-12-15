@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
-from ..query.story_retrieval import avoid_spoilers, cast_subject_groups
+from ..query.story_retrieval import avoid_spoilers, cast_subject_groups, cross_reference, unrelated_cast
 from .persona import PUBLIC_IP_NAME, explicit_evidence_route, public_story_subject, team_builder_help_question
 from .site_guide import menu_hint, overview
 
@@ -232,7 +232,7 @@ _PART = re.compile(r'鼓手|打鼓|鼓谁打|贝斯|貝斯|主唱|吉他|键盘|
 
 def catalog_profile_question(text):
     """A profile/credit lookup can use ON's public roster. A scene or specific production cannot."""
-    if (_PUBLIC_EVENT.search(text) or private_context(text) or _SITE.search(text)
+    if (_PUBLIC_EVENT.search(text) or private_context(text) or _SITE.search(text) or unrelated_cast(text)
             or re.search(r'接梗|编一句|开玩笑|假如|你觉得|声优梗|官[网網]|上[网網]|[联聯][网網]|[动動][画畫]|'
                          r'[剧劇][场場]|舞台[剧劇]|配音版|中配|英配|国语|粤语|演员表|原文|[现現][场場]|'
                          r'客串|[临臨][时時]|配[队隊]|配[卡装裝]|交往|绯闻|私下|亲戚|同人|官配|恋人|情侣', text)):
@@ -334,6 +334,11 @@ def independent_topics(question):
         return steps
 
     topics = tuple(Topic(s, explicit_evidence_route(s), directions(s)) for s in parts)
+    # A second question about what the same tie-in proves shares its source.
+    if (len(topics) == 2 and topics[0].route == 'story_fact' and topics[1].needs_tools
+            and cross_reference(topics[0].text) == '作品联动公告'
+            and re.search(r'照搬|一[样樣]|同[款一]|[对對][应應]|[还還]原', topics[1].text)):
+        return ()
     # A dependent follow-up ("那另一个呢？") belongs to the original resolver.
     if any(re.match(r'^(?:那|所以|然后|随后|接着|后来|那之后|当时|之后)?\s*(?:他|她|它|这|那|另一个|第[一二两三\d]+[个张首])', t.text)
            and not (t.route or t.directions or PUBLIC_IP_NAME.search(t.text)) for t in topics):

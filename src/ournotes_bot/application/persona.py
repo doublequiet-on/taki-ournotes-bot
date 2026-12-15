@@ -6,7 +6,8 @@ import unicodedata
 
 from ..query.activity_query import CALENDAR_SERVERS
 from ..query.knowledge_retrieval import OTHER_RHYTHM_GAME as _OTHER_RHYTHM_GAME
-from ..query.story_retrieval import cast_subject_groups, story_reference_question
+from ..query.story_retrieval import (cast_question, cast_subject_groups, cross_reference,
+                                     story_reference_question, unrelated_cast)
 
 REPLY_STYLE = (
     '用自然的群聊中文。只被叫名字就应一声；已有话头，挑眼前的一个具体点接。'
@@ -347,6 +348,10 @@ def explicit_evidence_route(question):
                 return 'story_fact'
     # A comma can separate the topic or card ID from its actual question.
     # Recover an omitted subject only when the question has no subject route.
+    # A field, the names and the question can occupy three clauses.
+    # Keep the full question for joint profile lookups, including the scope.
+    if len(clauses) > 1 and not unrelated_cast(text) and (cast_question(text) or story_reference_question(text)):
+        return 'story_fact'
     if len(clauses) > 1 and any(_OMITTED_EVIDENCE_SUBJECT.match(clause) for clause in clauses[1:]):
         return _explicit_evidence_clause(text)
     return ''
@@ -381,10 +386,16 @@ def contextual_just_evidence_route(question, previous):
 
 def public_story_subject(text):
     """Only public credits or an explicitly named reference may fall back to open search."""
+    if unrelated_cast(text):
+        return ''
+    if cast_question(text):
+        return '配音名单'
     named = _BAND_STORY.search(text) or PUBLIC_IP_NAME.search(text)
     if re.search(r'(?:声优|聲優|声優|配音|cv)\s*(?:各|分[别別])?(?:是|叫|为|は)?\s*[谁誰]|'
-                 r'[谁誰](?:给.{1,8})?配(?:音|的)', text, re.I):
+                 r'[谁誰](?:[给給为為是][^，,。?]{1,12})?配(?:音|的(?![队隊阵陣卡]))', text, re.I):
         return '配音名单' if named or cast_subject_groups(text) else ''
+    if (source := cross_reference(text)) and story_reference_question(text):
+        return source
     if not named:
         return ''
     if (re.search(r'台[词詞]|[这這]句|原句|(?:(?:[动動]画|[剧劇])[里中])', text)

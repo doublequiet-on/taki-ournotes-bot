@@ -56,8 +56,11 @@ _SERIES = (
 _FILM = re.compile(r'[剧劇][场場]版|[电電]影|映画|前[后後]篇')
 _SCREEN = re.compile(r"动画|動畫|アニメ|it.s mygo|第.{1,4}[集話话]|哪一?[集話话]|tv版")
 _SCHOOL = r'班[级級]|(?:[几幾哪][个個一]?|同)班|年[级級]|[学學][园園校]|就[读讀]'
-_PROFILE = re.compile(r'兴趣|興趣|爱好|愛好|趣味|生日|喜欢吃|喜歡吃|爱吃|愛吃|食物|声优|聲優|配音|'
-                      r'(?<![a-z])cv(?![a-z])|' + _SCHOOL)
+_REVERSE_CAST = (r'配(?:的?是)?[谁誰]|配的(?:是)?哪(?:一)?(?:[个個位])?(?:角色|成[员員])|配的角色叫')
+_CAST_KEYWORD = (r'声优|聲優|声優|配音|(?<![a-z])cv(?![a-z])|[给給][^，,。?]{1,12}配的音|'
+                 r'(?:[谁誰](?:[给給为為是][^，,。?]{1,12})?|是[\w々]{2,10})配的(?=音|呀|呢|[吗嗎嘛吧啊\s,.。?!]|$)|'
+                 r'是不是配[\w々]{2,8}的(?=[\s,.。?!]|$)|' + _REVERSE_CAST)
+_PROFILE = re.compile(r'兴趣|興趣|爱好|愛好|趣味|生日|喜欢吃|喜歡吃|爱吃|愛吃|食物|' + _CAST_KEYWORD + '|' + _SCHOOL)
 _SINGING = re.compile(r'(?:声优|聲優|配音演员)(?:本人|自己|亲自|真[声音的]+)?(?:演?唱|翻唱)')
 _SPOILERS = re.compile(
     r'(?:[别別]|不[要想许許用]?|请勿|[无無]|避免|禁止)(?:给我|被|再|带|[要有含]|任何|一点|的|涉及|[剧劇]情){0,3}[剧劇]透|'
@@ -192,8 +195,13 @@ _NUMBER = r'[0-9一二三四五六七八九十]+'
 _EPISODE = re.compile(rf'第\s*({_NUMBER})\s*[集話话]')
 _KINSHIP_PASSAGE = (r'小姨|姨母|祖父|外公|姪|侄女|亲属|親屬|同父异母|同父異母|'
                     r'同母异父|同母異父|妹妹|姉妹|父亲|父親|母亲|母親|[姐姊妹]夫|同[辈輩]')
-_CAST_KEYWORD = r'声优|聲優|声優|配音|[谁誰]配的|(?<![a-z])cv(?![a-z])'
 _CAST_CREDIT = re.compile(r'声优|聲優|声優|配音|キャスト|(?<![a-z])cv(?![a-z])')
+
+
+# Only expand known catalog entries. Never simplify a free-form question
+# into a different name or infer credits from an alias.
+_TRADITIONAL = str.maketrans('乐麦滨见萤泽枣樱绘桥长叶仓须贺宫宁丰梦', '樂麥濱見螢澤棗櫻繪橋長葉倉須賀宮寧豐夢')
+_PERFORMER = str.maketrans('宮陽澤岡夢結凜々', '宫阳泽冈梦结凛佐')
 
 
 def _cast_roles():
@@ -204,6 +212,7 @@ def _cast_roles():
         for group in _STORY_NAMES:
             if names.intersection(group):
                 names.update(group)
+        names.update(name.translate(_TRADITIONAL) for name in tuple(names))
         yield tuple(sorted(names))
 
 
@@ -215,7 +224,29 @@ def cast_subject_groups(text):
     return tuple(group for group in _CAST_ROLES if any(len(name)>1 and name in text for name in group))
 
 
-def _credited(group, title, passages):
+def unrelated_cast(text):
+    """Reject lookalike requests about gameplay, dubbing by fans or a real person."""
+    return bool(re.search(r'配的(?:技能|[队隊]|眼[镜鏡]|卡[组組]|[装裝][备備])|同人配音|'
+                          r'本人.{0,6}配音演[员員]|[别別不].{0,4}(?:[讲講提查搜]|[说說])(?:声优|聲優|配音)', text))
+
+
+def cast_question(text):
+    text = normalized(text)
+    if (not re.search(_CAST_KEYWORD, text) or _SINGING.search(text) or unrelated_cast(text)
+            or re.search(r'接梗|假如|仿[写寫]|同人|私下|绯闻|[别別不].{0,4}(?:查|搜)|'
+                         r'上[网網]|[联聯][网網]|[动動][画畫]|[剧劇][场場]|[现現][场場]|[语語]版|中配|英配|'
+                         r'配[队隊]|技能|[机機]率|最新|[群私]聊|群[友里裡]|[剧劇]透', text)):
+        return False
+    if not cast_subject_groups(text):
+        # An actor lookup needs an explicit work, not a generic "who?".
+        return bool(re.search(_REVERSE_CAST, text) and
+                    (any(rx.search(text) for rx, _ in _WORKS + _SERIES)
+                     or re.search(r'邦邦|バンドリ|bang\s*dream|millsage|一家\s*dumb\s*rock', text)))
+    return bool(re.search(r'[谁誰哪各几幾吗嗎?]|什[么麼]|分[别別]|[对對]不[对對]|[记記写寫弄搞颠顛]反|'
+                          r'[报報列查填写寫核][下出个個一全对對]|按[顺順]序', text))
+
+
+def _credited(group, title, passages, *, performer_in=''):
     """The named role and a filled credit must belong to the same entry."""
     for passage in passages:
         for raw in (passage.text_ja, passage.translation or ''):
@@ -228,6 +259,13 @@ def _credited(group, title, passages):
                         continue
                     value = line[marker.end():].lstrip(':.=「【[ (是为為は')
                     if re.match(r'[^\W\d_]', value) and not re.match(r'谁|誰|未公布|未公开|未発表|未定|待定|不明|暂无|tba\b', value):
+                        if performer_in:
+                            # The requested performer must match the credited
+                            # name, never a mention elsewhere in the profile.
+                            name = re.split(r'[、,，。;；()（）【】|/」]', value)[0]
+                            name = ''.join(name.strip().split()).translate(_PERFORMER)
+                            if len(name) < 2 or name not in performer_in:
+                                continue
                         return True
     return False
 
@@ -239,6 +277,23 @@ _CLASSMATES = re.compile(r'同班|同じクラス')
 _SONG_NAMES = (re.compile(r'春日影'), re.compile(r'[詩诗]超[絆绊]'))
 _DEBUT = re.compile(r'(?:初次|第一次|首次)演出|初演|初ライブ')
 _PLAY = r'(?:演(?:奏|出)?|唱)(?:了|过|過|的)?\s*《?'
+
+
+_DESIGN = re.compile(r'衣服|服[装裝]|衣[装裝]|[视視][觉覺][图圖]|[乐樂][队隊]形象|ビジュアル')
+_PROFILE_SOURCE = re.compile(r'角色(?:介[绍紹]|[页頁]|[资資]料|[档檔]案)|人物(?:介[绍紹]|[档檔]案)|人[设設]')
+
+
+def cross_reference(text):
+    """Narrow a specific public reference to its own source, not all story scenes."""
+    text = normalized(text)
+    if (_DESIGN.search(text) and _SCREEN.search(text) and any(n.search(text) for n, _ in _SERIES)
+            and any(n.search(text) for n, _ in _WORKS)
+            and re.search(r'看得?到|有[没沒]有|[联聯][动動]|[吗嗎?]|同款|一[样樣]', text)):
+        return '作品联动公告'
+    if (_PROFILE_SOURCE.search(text) and cast_subject_groups(text)
+            and re.search(r'[传傳][闻聞]|听说|聽說|[实實][锤錘]|[写寫]了|真的[吗嗎]', text)):
+        return '角色介绍'
+    return ''
 
 
 def story_reference_question(text):
@@ -253,6 +308,8 @@ def story_reference_question(text):
         return False
     adaptation = any(name.search(text) for name, _ in _SERIES)
     game = any(name.search(text) for name, _ in _WORKS)
+    if cross_reference(text):
+        return True
     if (adaptation and _WATCH_ORDER.search(text)) or (game and _STORY_COUNT.search(text)):
         return True
     if adaptation or game:
@@ -279,6 +336,7 @@ _FIELDS = (
     (r'作曲', r'作曲'),
     (r'作词|作詞', r'作词|作詞'),
     (_CAST_KEYWORD, _CAST_CREDIT),
+    (_DESIGN, _DESIGN),
     (r'什么关系|什麼關係|关系怎么|關係怎麼', r'同じクラス|同級生|同班|同学|同學|相处|相處|搭档|搭檔|情侣|付き合|' + _KINSHIP_PASSAGE),
     (r'官配|官方情侣|(?:海希|希海).{0,10}官宣', r'同じクラス|同級生|同班|同学|同學|相处|相處|搭档|搭檔|情侣|付き合'),
     (r'[辈輩][分份]|亲属关系|親屬關係|血[缘緣]|外祖父|(?:父亲|父親|爸爸|母亲|母親|妈妈|媽媽)(?:是)?(?:谁|誰)',
@@ -375,6 +433,12 @@ def _fact_score(scene, source, query, needles, groups, work, regions, episode, f
     body = normalized(' '.join(passage.text_ja + ' ' + (passage.translation or '') for passage in passages))
     # Matching a different profile field or another role's generic CV label
     # cannot establish a credit. Unresolved roles need a public cast list.
+    if _DESIGN in facets and work and _SCREEN.search(query):
+        # An animation tie-in can establish a design change only for the
+        # named band. A matching outfit alone says nothing about the plot.
+        if (not _DESIGN.search(body) or not _SCREEN.search(chapter + body)
+                or not all(not name.search(query) or name.search(title + body) for name, _ in _SERIES)):
+            return None
     if _CAST_CREDIT in facets:
         # A checked, explicitly unlisted field can answer a question about
         # the profile page. Silence in an excerpt cannot establish absence.
@@ -382,8 +446,14 @@ def _fact_score(scene, source, query, needles, groups, work, regions, episode, f
                     and len(groups) == 1 and _profile_match(scene, groups[0])
                     and re.search(r'官[网網]|角色[页頁]|(?:cv|配音|声优|聲優)\s*[栏欄]|(?:是否|有[没沒]有)列[出明]', query)
                     and re.search(r'(?:角色[页頁]|官[网網])未(?:另|单独)?列(?:出)?\s*(?:cv\b|配音)', body))
-        if not unlisted and (not groups or source.source_kind=='fan_analysis' or not _CAST_CREDIT.search(body)
-                             or not all(_credited(group,title,passages) for group in groups)):
+        if not groups and re.search(_REVERSE_CAST, query) and scene.chapter == '人物介绍':
+            actors = ''.join(query.split()).translate(_PERFORMER)
+            roles = cast_subject_groups(title)
+            if (source.source_kind not in _SOURCE_PRIORITY or len(roles) != 1
+                    or not _credited(roles[0], title, passages, performer_in=actors)):
+                return None
+        elif not unlisted and (not groups or source.source_kind=='fan_analysis' or not _CAST_CREDIT.search(body)
+                               or not all(_credited(group,title,passages) for group in groups)):
             return None
     labels = ' '.join((title, chapter, *(normalized(name) for name in scene.participants)))
     if _CLASSMATES in facets:
@@ -475,6 +545,13 @@ def search_scenes(bundle:StoryBundle,query,filters=None,*,limit=6,excluded_sourc
             chapter_kind = next((kind for kind in _CHAPTER_KINDS if kind.search(rewritten)), None)
         facets = tuple(content for pattern, content in _FIELDS if pattern.search(question)
                        and not (content is _CAST_CREDIT and _SINGING.search(question)))
+        if _PROFILE_SOURCE.search(question) and not facets and (roles := cast_subject_groups(rewritten)):
+            groups = roles
+        if _CAST_CREDIT in facets and unrelated_cast(question):
+            facets = tuple(f for f in facets if f is not _CAST_CREDIT)
+            if not facets:
+                return {'query_rewrites': trace, 'rewritten_query': rewritten, 'total_matches': 0,
+                        'truncated': False, 'scenes': []}
         if _CAST_CREDIT in facets:
             groups = cast_subject_groups(rewritten) or groups
         series = () if work or chapter_kind or _WATCH_ORDER.search(requested) else screen_titles(requested)

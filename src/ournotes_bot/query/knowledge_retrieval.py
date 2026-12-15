@@ -74,6 +74,10 @@ def chat_search_terms(query):
     if ('拨片' not in folded and re.search(r'(?<![a-z])picks?(?![a-z]|[\s-]+up|\s*[谁誰])', folded)
             and re.search(r'[赛賽]季|[竞競]技[场場]|激奏|[余餘][额額]|[兑兌][换換]|arena|season|(?<![a-z])s\d', folded)):
         extra.append('拨片')
+    if seasons := _unclaimed_seasons(folded):
+        extra.extend(number for number in sorted(seasons) if number.lower() not in folded)
+        if '未领取' not in folded:
+            extra.append('未领取')
     # A more specific match already includes e.g. 成员 inside 必选成员.
     terms = dict.fromkeys(extra)
     specific = [term for term in terms if not any(term != other and term in other for other in terms)]
@@ -165,10 +169,40 @@ _AMOUNTS = (
 )
 
 
-def chat_evidence_gaps(question, chunks):
+_UNCLAIMED = re.compile(r'(?:未|[没沒]|漏|忘[记記了]?).{0,5}(?:[领領]|拿|[点點])|[补補][领領拿]|[礼禮]物盒|受け取[りっ]')
+_REJECTED_SEASON = re.compile(r'(?:不是|不[问問]|不看|排除|[别別]算|不用[查看])\s*(?:s(?:eason)?\s*\d{1,3}|'
+                              r'第[一二三四五六七八九十\d]{1,3}[赛賽]?季|首[赛賽]?季)')
+_PASS = re.compile(r'通行[证證]|(?<![a-z])pass(?![a-z])|ミッションパス')
+
+
+def _unclaimed_seasons(text):
+    if not (_PASS.search(text) and _UNCLAIMED.search(text)):
+        return set()
+    text = _REJECTED_SEASON.sub('', text)
+    # Only infer that 第一季 is a game season in a pass question.
+    return _seasons(re.sub(r'首[赛賽]?季', '第一赛季', re.sub(r'第([一二三四五六七八九十\d])季', r'第\1赛季', text)))
+
+
+def _reward_seasons(text, server=None):
+    # Bind the reward to its own sentence. A heading or a different region's
+    # announcement cannot prove where this season's rewards will go.
+    result = set()
+    for statement in re.split(r'[。!?;\n]|[,，](?=(?:日|[国國][际際])服)', text):
+        if not (_UNCLAIMED.search(statement) and re.search(r'獎勵|奖励|報酬|[礼禮]物盒', statement)):
+            continue
+        jp = '日服' in statement
+        intl = bool(re.search(r'[国國][际際]服|[台臺]服', statement))
+        if server and jp != intl and server != ('jp' if jp else 'intl'):
+            continue
+        result.update(_seasons(statement))
+    return result
+
+
+def chat_evidence_gaps(question, chunks, *, server=None):
     """Compare the original terms to read passages, never the document labels."""
     asked = normalized(question)
-    wanted = _seasons(asked)
+    rewards = _unclaimed_seasons(asked)
+    wanted = _seasons(_REJECTED_SEASON.sub('', asked)) | rewards
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
     if re.search(r'留影|照片|スナップ|snap', asked) and re.search(_MISSING_MEMBER, asked):
         fields.append(('未持有成员', _MISSING_MEMBER))
@@ -187,6 +221,11 @@ def chat_evidence_gaps(question, chunks):
             if re.search(_USE_WINDOW, statement):
                 seasons.difference_update(_TICKET_SEASON.findall(statement))
         gaps.extend('S'+s+'券使用期限' for s in sorted(seasons) if 'S'+s in found)
+    if rewards:
+        targets = ('jp', 'intl') if server == 'common' else (server,)
+        for target in targets:
+            label = {'jp': '日服', 'intl': '国际服'}.get(target, '')
+            gaps.extend(label+s+'通行证未领奖励' for s in sorted((rewards & found) - _reward_seasons(body, target)))
     gaps.extend(name for name in controls if name not in body)
     # Ignore Markdown emphasis and spaces. Keep line boundaries between passages.
     if amounts:
@@ -397,6 +436,9 @@ _CHAT_TOPICS = (
 _CHAT_TOPICS = tuple((re.compile(trigger), labels) for trigger, labels in _CHAT_TOPICS)
 
 
+_SNAPSHOT_ID = re.compile(r'(?:留影|快照|スナップ|(?<![a-z])snap(?:shot)?)\s*(?:#|编号|id)?\s*(\d{1,6})(?![\d.])')
+
+
 def _topic_hits(text, rows):
     subjects = [labels for trigger, labels in _CHAT_TOPICS if trigger.search(text)]
     # Match a season and its ticket together. Loose S1 and S2 mentions
@@ -410,14 +452,19 @@ def _topic_hits(text, rows):
             subjects.append((token+'券', token+'转蛋券', token+'的券'))
         if re.search(r'(?:上[赛賽]?季|[旧舊]的?|前一季).{0,10}[券票]', text):
             subjects.append(('上季券', '上季换好的券'))
-    if not subjects:
+    numbers = set(_SNAPSHOT_ID.findall(text))
+    if not (subjects or numbers):
         return {}
     hits = {}
     for row in rows:
         key = row.chunk.key
         if key not in hits:
             labels = ' '.join(row.lexical[2])
-            hits[key] = frozenset(i for i, topic in enumerate(subjects) if any(label in labels for label in topic))
+            matches = {i for i, topic in enumerate(subjects) if any(label in labels for label in topic)}
+            if numbers:
+                # A specific card and a general rule are independent sources.
+                matches.update(numbers.intersection(_SNAPSHOT_ID.findall(labels)))
+            hits[key] = frozenset(matches)
     return hits
 
 
@@ -536,6 +583,10 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
             (rest if matches <= seen else first).append(chunk)
             seen.update(matches)
         ranked = tuple(first + rest)
+    if seasons := _unclaimed_seasons(query_text):
+        # Prefer a passage that binds the named season to the unclaimed
+        # reward itself over one that only matches the pass title.
+        ranked = tuple(sorted(ranked, key=lambda c: -len(seasons & _reward_seasons(normalized(c.text)))))
     return _distinct_documents(query_terms, rows, ranked, semantic)
 
 
