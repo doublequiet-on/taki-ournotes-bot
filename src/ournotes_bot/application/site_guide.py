@@ -123,7 +123,7 @@ _OVERVIEW = '；'.join(section + '有' + '、'.join(items) for section, items in
 
 _SITE_NAME = (r'haneoka(?:\.org)?|羽丘(?:站|[网網]站?|小站)|[网網][站頁页]|'
               r'(?:我[们們]?|咱[们們]?|你[们們]|本|[这這][个個]?)(?:家|的)?(?:小站|站[点點]?)')
-_SITE = re.compile(_SITE_NAME + r'|羽丘(?:上|社区|社區|在哪|要怎|怎么|怎麼|的?(?:日服|[国國][际際]服)|.{0,24}(?:工具|[谱譜]面|小[游遊][戏戲]|入口))', re.I)
+_SITE = re.compile(_SITE_NAME + r'|羽丘(?:上|社区|社區|在哪|哪[里裡儿兒看]|要怎|怎么|怎麼|的?(?:日服|[国國][际際]服)|.{0,24}(?:工具|[谱譜]面|小[游遊][戏戲]|入口))', re.I)
 _NOT_SITE = re.compile(
     r'女子[学學]|高中|教室|课桌|課桌|(?:公司|学校|別家|隔壁|其他游戏|自己搭|个人|别[人家]|他[们們]|其他|别|其它)的?[网網]站|'
     r'(?:群[里裡内]|上次|昨天|昨晚).{0,12}(?:提|说|發|发)的?|'
@@ -136,28 +136,39 @@ _TOUR = re.compile(
     r'|[干幹](?:什[么麼]|嘛)的|怎么逛|有[啥何]用|有[哪什啥].{0,6}(?:能[做玩]|玩的)|[带帶]我逛|逛一?逛'
     r'|有些?(?:啥|什[么麼])[啊呀呢吗嗎]?[?。!，,]?$|(?:第一次|新[手人]|刚[来入]).{0,12}(?:看什么|[从去]哪|[怎咋][么樣样][用玩逛]|推荐|有啥)')
 _INTRO = re.compile(r'介[绍紹]|[讲講说說聊]一?[下讲講说說聊]|[给給]新[人手]|[带帶]我|安利|科普|[导導][览覽]|[简簡]介')
-_REQUEST = re.compile(r'入口|哪里|哪[裡兒儿]|在哪|怎[么麼]|如何|[页頁]面|[栏欄]目|菜[单單]|'
+_REQUEST = re.compile(r'入口|哪里|哪[裡兒儿]|在哪|怎[么麼]|如何|[页頁]面|去哪翻|哪[里裡兒儿]?[进進看能]|想刷|[栏欄]目|菜[单單]|'
                       r'藏哪|想[查找看翻搜做整试写玩用]|[搜查]一句|能不能|[试試]打|新建|[预預][览覽]|功能|[导導]出|png|[链連][接結]|[?？]|[吗嗎]$|'
                       r'能[看搜查做玩记記]|找不到|求[个下]|[发给]个|[给給]我|去[哪那]|上哪|啥|哪能|从哪|指[个條条]路|[截查]下|'
                       r'想自己|说说|介绍|可[以否]|有没有|支[持援]|教我|帮我找', re.I)
 _FOLLOWUP = re.compile(r'入口|[前后後]者|另一[个個项項]|反[过過][来來]|[页頁]面|[栏欄]|[链連][接結]|自己[做写編编创]|'
-                       r'别人[做写编创发]|他们[做写发]|大伙|玩家[做写发]|原创|整一个|有现成|那.*[?？]|同人|[图圖][鉴鑑]|[哪怎][里裡么麼]|在哪|呢|想[看做写]|[换換](?:成|到|[国國][际際]服|日服)|同一[页頁]|在那里|零条|临时档案|自己抽|[讲說说]说|展开|那我|[导導]入|存档')
+                       r'别人[做写编创发]|他们[做写发]|大伙|玩家[做写发]|原创|整一个|有现成|那.*[?？]|回[复覆]?我|我[说說]的是|同人|[图圖][鉴鑑]|[哪怎][里裡么麼]|在哪|呢|想[看做写]|[换換](?:成|到|[国國][际際]服|日服)|同一[页頁]|在那里|零条|临时档案|自己抽|[讲說说]说|展开|那我|[导導]入|存档')
 _REFERENCE = re.compile(r'入口|[前后後]者|那[个個]|[页頁]面|[链連][接結]|[图圖][鉴鑑]|同一[栏欄页頁]|[导導]入|存档|[试試]打|怎么[试試]|零条|[选選答][错錯].{0,12}[图圖]|[图圖].{0,8}[变變]大')
 _MAKING = re.compile(r'自己.{0,5}[做写寫編编创发整]|(?:别人|其他人|玩家|大伙|他们).{0,5}[做写编创发]|同人|原创|整一个|有现成')
 # These requests identify an ON site tool even when the user leaves off the
 # site's name. A bare game term such as "卡池" or "全连" is insufficient.
 _TOOL_REQUEST = re.compile(r'想(?:自己)?(?:[做写編编]谱|[写做]同人故事)|[谱譜]面[编編][辑輯]器|故事制作器|台[词詞][检檢]索|'
                            r'乐曲进度|招募记录|抽卡记录|开支预算|表情制作|封面华容道|听歌识曲|社区[故谱]|'
-                           r'社[区區].{0,12}(?:评论|收藏|板块)|活[动動](?:追踪|日[历曆])|往期卡池|'
+                           r'站[务務]公告|社[区區].{0,12}(?:评论|收藏|板块|公告|通知)|活[动動](?:追踪|日[历曆])|往期卡池|'
                            r'手动.{0,5}(?:通关|成绩)|存档.{0,8}(?:导入|成绩)|[写做]的故事.{0,10}工程|'
                            r'(?:比较|对比).{0,6}(?:礼包|充值)|抽卡[历歷]史|'
                            r'(?:[查搜检]|哪里[能可]).{0,6}台[词詞]|(?:live2d|spine|sonolus).{0,8}(?:模型|入口|场景|社区)', re.I)
-_NEGATIVE = re.compile(r'(?:不用|不想|别(?!人)|不要|不必|无需)(?:再|听|看|说|讲|提|给我|推荐|介绍|聊聊|聊)*([^，,。!?;]{1,20})')
+_NEGATIVE = re.compile(r'(?:不用|不想|别(?![人的])|不要|不必|无需)(?:再|听|看|说|讲|提|给我|推荐|介绍|聊聊|聊)*([^，,。!?;]{1,20})')
 _BROWSE = re.compile(r'全部|所有|完整|列全|列出|一[览覽]|清[单單]|逐[个個项項]')
 
 # Nearby options are especially useful for distinguishing game records,
 # personal tools and player creations. Match a new subject before inheriting one.
+_ADMIN_POST = (r'(?:站[长長务務]|[网網]站管理|站方|管理[员員组組]|[网網]站(?=公告|[维維][护護])|社[区區](?=公告)).{0,15}(?:公告|通知|通告)|'
+               r'(?:公告|通知|通告).{0,10}(?:站[长長务務]|站方)')
+_GAME_POST = r'(?:[游遊][戏戲]|日服|[国國][际際]服|停服|更新).{0,12}(?:公告|通告|[维維][护護]通知)|[游遊][戏戲]停[机機]'
 _CHOICES = (
+    (_ADMIN_POST, ('站务公告',)),
+    (_GAME_POST, ('游戏公告',)),
+    (r'回[复覆]?我|回我帖子|未[读讀]|[没沒][读讀]的|提醒我', ('通知',)),
+    (r'我.{0,8}(?:[发發]的|[写寫]的|留的)[评評][论論]', ('我的评论',)),
+    (r'(?:最新|新[发發]|[刚剛][发發]|[刚剛][贴貼]).{0,6}(?:帖子?|[动動][态態])', ('最新',)),
+    (r'[话話][题題]|按主[题題]|[标標][签籤]', ('标签', '板块')),
+    (r'登[录錄入](?:[奖獎][励勵]|送的|[赠贈]送|送什[么麼])', ('登录奖励',)),
+    (r'[兑兌][换換]所|[攒攢].{0,6}去[换換]', ('交换所',)),
     (r'台[词詞]|原[话話句]|搜一句|[对對]白', ('台词检索',)),
     (r'故事|同人[对對][话話]|[剧劇]情|小[剧劇][场場]|[剧劇]本|演出[后後]|演出[结結]束[后後]',
      ('台词检索', '故事制作器', '社区故事', '乐队故事', '活动故事', '羁绊故事', '生日故事', '主页故事', '演出后故事', '教程故事')),
@@ -179,6 +190,8 @@ _CHOICES = tuple((re.compile(pattern, re.I), names) for pattern, names in _CHOIC
 _LOCATION = {name: (section, path) for section, rows in _MENU.items() for name, path in rows.items()}
 _AMBIGUOUS = {'我的', '最新', '推荐', '配队', '剧情', '谱面', '攻略', '闲聊', '角色', '成员', '活动', '帮助', '游戏', '标签'}
 _NOTE = {
+    '游戏公告': '（随区服切换。入口不能证明停服或维护时间）', '站务公告': '（站方给大家的公开消息。两服简中共用，也可从「主页 → 站务公告」进入）',
+    '通知': '（本人登录后可点「筛选 → 未读」。不代表每条回复都会提醒）', '我的评论': '（本人登录后看自己发过的评论）',
     '表情制作': '（可「导出PNG」或「发布到社区」）', '社区故事': '（看玩家创作）',
     '社区谱面': '（看玩家自制谱）', '谱面编辑器': '（自己做谱）',
     '台词检索': '（「筛选」可选分类、说话人、文本）', '故事制作器': '（我的项目 → 新建项目 → 工程模板。想从头写选「空白视觉小说」）',
@@ -219,6 +232,13 @@ def _topics(text):
     exact = [name for name in _LOCATION if name.casefold() in folded
              and (name not in _AMBIGUOUS or '社区' in text or '板块' in text)]
     families = [names for pattern, names in _CHOICES if pattern.search(text)]
+    # The word 通知 alone can refer to an inbox or a public site announcement.
+    if ('通知' in exact and (('站务公告',) in families or ('游戏公告',) in families)
+            and not re.search(r'我的|个人|私信|[给給]我(?![们們])|未[读讀]|回[复覆]我|[点點][赞讚]', text)):
+        exact.remove('通知')
+    if (('游戏公告',) not in families and ('站务公告',) not in families
+            and re.search(r'[维維][护護](?:公告|通知)', text)):
+        families.append(('游戏公告', '站务公告'))
     # One result for each subject before adjacent alternatives; a large
     # story menu must not crowd out the second part of a question.
     if (re.search(r'猜(?:歌|曲名)|[听聽]歌[识識]曲', text)
@@ -239,6 +259,10 @@ def _region(text, previous):
 
 def _page(name, region):
     section, path = _LOCATION[name]
+    if name == '站务公告':
+        section += ' → 板块 → 公告'
+    elif name in ('通知', '我的评论'):
+        section += ' → 我的'
     label = section + ' → ' + name + _NOTE.get(name, '')
     if path.startswith('/'):
         return label + ' https://haneoka.org/zh-CN' + path
@@ -264,9 +288,11 @@ def menu_hint(text, previous='', *, team=False, delivered=''):
     summary = overview(text)
     if previous:
         switch_server = re.fullmatch(r'(?:那|[换換]成|[换換]到|看)?\s*(?:日服|[国國][际際]服|[台臺]服|jp|intl)(?:的|呢|[吗嗎]|(?:在|去|从)?[哪怎].{0,5})?[?。!]*', text, re.I)
-        if (len(text) > 100 or _NOT_SITE.search(previous) or _SITE.search(text)
+        # “游戏维护，不是网站维护” narrows a previous bulletin question.
+        correction = ('公告' in previous and re.search(r'[游遊][戏戲].{0,15}不[是指][网網]站', text))
+        if (len(text) > 100 or _NOT_SITE.search(previous) or (_SITE.search(text) and not correction)
                 or not (_REQUEST.search(previous) or overview(previous) or _MAKING.search(previous))
-                or not (_FOLLOWUP.search(text) or switch_server)):
+                or not (_FOLLOWUP.search(text) or switch_server or correction)):
             return ''
         previous_names = _previous_pages(previous, delivered)
         if not (previous_names or _SITE.search(previous) or _TOOL_REQUEST.search(previous)):
@@ -314,7 +340,8 @@ def menu_hint(text, previous='', *, team=False, delivered=''):
         lines.insert(0, homes.get(region, ' '.join(homes.values())))
     if summary:
         lines.insert(0, summary)
-        lines.append('先回应点名的用途，排除项略过。问全站时再概括其他栏目，按对方要求控制篇幅。')
+        lines.append('优先答点名用途，略过排除项。用户没指定篇幅、清单或步骤时，直接用三四句群聊短句介绍，'
+                     '合计约 120 字。各栏举一项，带上创作和社区，不写标题、分项小点或结尾总结。')
     return ('\nHaneoka 公开菜单（2026-12-16 双服核对）：\n' + '\n'.join(lines) +
             '\n菜单已覆盖的用途、入口和操作直接回答，不必再搜。需要更多步骤才用 knowledge_search。未指定区服时不猜分服链接。'
             '菜单不能证明游戏规则或个人记录，不代操作账号。')

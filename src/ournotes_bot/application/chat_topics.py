@@ -14,7 +14,7 @@ from .site_guide import menu_hint, overview
 _SITE = re.compile(r'haneoka|羽丘(?:站|网|那个|的|上|怎么|老给我配|配队|[拿用].{0,6}卡)|网站|網[站頁]|网页|配[队隊](?:工具|器|页)|组队器|team[ -]?builder', re.I)
 _TEAM = re.compile(r'配[队隊]|组队器|team[ -]?builder|多曲(?:设置|平均)|各曲分别|老给我配', re.I)
 _HELP = re.compile(r'怎么|怎麼|怎样|如何|哪里|哪裡|哪[个個儿项]|在哪|入口|找不到|看不到|没有的卡|没抽到|想用|想看|想让|想自己|想做|自己的卡跑|共用|最强|一定最优|保证最优|[?？]')
-_OTHER = re.compile(r'原神|崩铁|世界计划|世界計畫|pjsk|プロセカ|ガルパ|gbp|代配|代登|帮我(?:直接)?(?:配|算|登|绑)|替我|密码|登录|账号|帐号', re.I)
+_OTHER = re.compile(r'原神|崩铁|世界计划|世界計畫|pjsk|プロセカ|ガルパ|gbp|代配|代登|帮我(?:直接)?(?:配|算|登|绑)|替我|密码|登录(?!奖励|送的|赠送|送什么)|账号|帐号', re.I)
 _MULTI = re.compile(r'多曲|多首|[几两兩三四五\d]首|共用|同一[支个]?队|一队打')
 _MULTI_STEPS = '「乐曲 → 多曲设置」里，共用一队选「多曲平均最优」，分开算选「各曲分别配队」。'
 _TEAM_LINK = '\nhttps://haneoka.org/zh-CN/team-builder/'

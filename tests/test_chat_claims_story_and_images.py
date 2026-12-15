@@ -171,6 +171,28 @@ class StoryCandidateTests(unittest.TestCase):
         self.assertEqual([hit['scene_id'] for hit in hits['items']], ['pair-scene'])
         self.assertNotIn('subject_count', hits)
 
+    def test_named_introductions_use_their_own_profiles(self):
+        from ournotes_bot.application.persona import explicit_evidence_route, public_story_subject
+
+        self.publish_references((
+            ('a','official_summary','Our Notes','人物介绍','千早爱音','兴趣是看美妆视频。'),
+            ('b','official_summary','Our Notes','人物介绍','祐天寺若麦','发布美妆视频。'),
+            ('c','official_summary','Our Notes','人物介绍','滨崎茉幌','有两位青梅竹马，简介未写名字。'),
+            ('d','official_summary','Our Notes','主线','爱音和若麦','茉幌和两位青梅竹马聊起美妆视频。'),
+            ('e','official_summary','Our Notes','乐队介绍','MyGO!!!!!','朋克摇滚。'),
+            ('f','official_summary','Our Notes','乐队介绍','一家Dumb Rock!','放克律动。')))
+        for question, kind, expected in (
+                ('ON 里爱音和若麦都跟美妆视频有点关系？她俩各自的介绍怎么写的？','角色介绍',{'a-scene','b-scene'}),
+                ('ON 濱崎茉幌有幾個青梅竹馬？她自己那頁簡介有說是誰嗎？','角色介绍',{'c-scene'}),
+                ('照 ON 乐队介绍，MyGO 和一家团是什么曲风？','乐队介绍',{'e-scene','f-scene'})):
+            with self.subTest(question=question):
+                self.assertEqual(explicit_evidence_route(question),'story_fact')
+                self.assertEqual(public_story_subject(question),kind)
+                found = self.service.search(question, facts_only=True)
+                self.assertEqual({r['scene_id'] for r in found['items']},expected)
+        for question in ('我想给爱音写一段个人简介', '若麦的同人简介怎么编？', 'MyGO 动画第 1 集的简介是什么？'):
+            self.assertNotEqual(public_story_subject(question), '角色介绍')
+
     def test_profile_evidence_reads_each_person_within_the_same_budget(self):
         from ournotes_bot.application.chat_agent import ChatAgent
 

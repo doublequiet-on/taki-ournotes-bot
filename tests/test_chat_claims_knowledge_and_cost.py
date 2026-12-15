@@ -93,6 +93,12 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
                       None, distinct_documents=True)
         self.assertEqual({r.doc_id for r in ranked[:2]}, {'lineup', 'current'})
 
+        seasons = (row('season', 'a', 'S2 起止日期', '第二赛季通行证'),
+                   row('picks', 'b', '拨片还能继续用，S2 的拨片', '拨片跨季'),
+                   row('noise', 'c', 'S2 排名奖励', '排名'))
+        ranked = rank('S2 从哪天开始，剩下的拨片还能继续用吗', seasons, None, distinct_documents=True)
+        self.assertEqual([c.doc_id for c in ranked], ['picks', 'season'])
+
     def test_game_shorthand_does_not_pull_in_unrequested_comparisons(self):
         from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1
         from ournotes_bot.query.knowledge_retrieval import IndexRow, chat_search_terms, rank

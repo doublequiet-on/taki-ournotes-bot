@@ -43,9 +43,12 @@ _STORY_NAMES = (
     ('愛音', '爱音', '千早愛音', '千早爱音'), ('燈', '灯', '高松燈', '高松灯'),
     ('楽奈', '乐奈'), ('祥子',), ('そよ', '爽世'), ('睦', '若叶睦', '若葉睦'),
     ('初華', '初华'), ('初音',), ('清告',), ('定治',),
+    ('にゃむ', '若麦', '若麥', '祐天寺若麦', '祐天寺若麥'),
+    ('まほろ', '茉幌', '滨崎茉幌', '濱崎茉幌'),
 )
+_OUR_NOTES = re.compile(r'our\s*notes|(?<![a-z0-9])on(?![a-z0-9])')
 _WORKS = (
-    (re.compile(r'our\s*notes|(?<![a-z0-9])on(?![a-z0-9])'), re.compile(r'our\s*notes')),
+    (_OUR_NOTES, re.compile(r'our\s*notes')),
     (re.compile(r'ガルパ|少女乐团派对|(?<![a-z0-9])gbp(?![a-z0-9])'), re.compile(r'ガルパ|girls band party|gbp')),
 )
 _SERIES = (
@@ -157,6 +160,8 @@ def screen_titles(text):
 
 def _profile_subjects(text):
     """Resolve independent profile fields. Relationship claims stay joint."""
+    if subjects := _profile_pages(text):
+        return subjects
     if (not _PROFILE.search(text) or _SINGING.search(text) or _EPISODE.search(text)
             or re.search(r'关系|關係|恋爱|官配|亲戚|哪一?[集话話]|原文|[台臺][词詞]|[对對]白|[剧劇]情|'
                          r'故事|羁绊|羈絆|主[线線]|another|第.{1,4}章', text)):
@@ -283,6 +288,41 @@ _DESIGN = re.compile(r'衣服|服[装裝]|衣[装裝]|[视視][觉覺][图圖]|[
 _PROFILE_SOURCE = re.compile(r'角色(?:介[绍紹]|[页頁]|[资資]料|[档檔]案)|人物(?:介[绍紹]|[档檔]案)|人[设設]')
 
 
+_BAND_LABELS = (
+    ('mygo',), ('ave mujica', 'avemujica', '母鸡卡', '母雞卡'),
+    ('夢限大', '梦限大', 'ゆめ∞みた', 'yumemita'), ('millsage', '茉团', '茉團'),
+    ('一家dumb rock', '一家 dumb rock', '一家团', '一家團'),
+)
+
+
+def _band_pages(text):
+    """Only use band introductions for explicit ON line-up or style questions."""
+    if not (_OUR_NOTES.search(text)
+            and re.search(r'[乐樂][队隊](?:[简簡]介|介[绍紹]|[档檔]案|[风風]格)|'
+                          r'(?:曲[风風]|音[乐樂][风風]格|成[员員]分工)', text)):
+        return ()
+    if re.search(r'[剧劇]情|[动動][画畫]|哪一?[集話话]|[现現][场場]|[声聲][优優]|配音|私下|[见見]面|同人|演唱[会會]', text):
+        return ()
+    groups = tuple(group for group in _BAND_LABELS if any(alias in text for alias in group))
+    return groups if len(groups) <= 3 else ()
+
+
+_INTRO_PAGE = re.compile(r'[简簡]介|(?:[学學]校|生日|[兴興]趣|[爱愛]好|食物).{0,3}[栏欄]|(?:各自|[她他][俩倆们們]|[这這那][页頁]|角色|人物)的?介[绍紹]|'
+                         r'(?:人物|角色)(?:[页頁]|[档檔]案).{0,12}(?:[写寫]|[说說]|列|提到)')
+
+
+def _profile_pages(text):
+    """Questions about the text of a profile need evidence from that page alone."""
+    if (not _INTRO_PAGE.search(text) or _EPISODE.search(text) or _SINGING.search(text)
+            or re.search(r'同人|二[创創]|恋爱|官配|亲戚|[关關]系[图圖]|[动動][画畫]|'
+                         r'[台臺][词詞]|[对對]白|[剧劇]情|故事|[羁羈][绊絆]|主[线線]|'
+                         r'自己[写寫]|[帮幫]我[写寫]|[编編][写寫]|[别別]看|不要看|不(?:是|想)?[问問]|哪一?[集話话]|'
+                         r'私[聊下]|私信|朋友的|自[编編]|自我[简簡]介', text)):
+        return ()
+    groups = cast_subject_groups(text)
+    return groups if 1 <= len(groups) <= 3 else ()
+
+
 def cross_reference(text):
     """Narrow a specific public reference to its own source, not all story scenes."""
     text = normalized(text)
@@ -290,6 +330,10 @@ def cross_reference(text):
             and any(n.search(text) for n, _ in _WORKS)
             and re.search(r'看得?到|有[没沒]有|[联聯][动動]|[吗嗎?]|同款|一[样樣]', text)):
         return '作品联动公告'
+    if _band_pages(text):
+        return '乐队介绍'
+    if _profile_pages(text):
+        return '角色介绍'
     if (_PROFILE_SOURCE.search(text) and cast_subject_groups(text)
             and re.search(r'[传傳][闻聞]|听说|聽說|[实實][锤錘]|[写寫]了|真的[吗嗎]', text)):
         return '角色介绍'
@@ -324,7 +368,7 @@ def story_reference_question(text):
 
 
 _FIELDS = (
-    (_SCHOOL, r'[学學][园園校]|高校|[中高]等部|同班|同じクラス|\d[-－][a-z]'),
+    (_SCHOOL, r'[学學][园園校]|高校|[中高]等部|アカデミー|オンラインコース|同班|同じクラス|\d[-－][a-z]'),
     (_WATCH_ORDER, r'续篇|續篇|続編|先看|观看顺序|观看次序'),
     (_STORY_COUNT, r'(?:共|各有|全|合计|总计)\s*[0-9]+\s*[话話]'),
     (r'生日|誕生日|诞生日', r'誕生日|诞生日|生日'),
@@ -555,7 +599,10 @@ def search_scenes(bundle:StoryBundle,query,filters=None,*,limit=6,excluded_sourc
         if _CAST_CREDIT in facets:
             groups = cast_subject_groups(rewritten) or groups
         series = () if work or chapter_kind or _WATCH_ORDER.search(requested) else screen_titles(requested)
-        profiles = () if episode or series or pinned_source_id else _profile_subjects(rewritten)
+        bands = profiles = ()
+        if not (episode or series or pinned_source_id):
+            bands = _band_pages(rewritten)
+            profiles = bands or _profile_subjects(rewritten)
         intro = avoid_spoilers(question)
         separate = len(profiles) or (len(series) if len(series) > 1 and episode else 0)
     else:
@@ -603,7 +650,7 @@ def search_scenes(bundle:StoryBundle,query,filters=None,*,limit=6,excluded_sourc
                                        (_CLASSMATES,))
                     if rank is not None:
                         classmates.append((rank, scene))
-                if scene.chapter != '人物介绍' or source.source_kind not in ('official_original', 'official_summary'):
+                if scene.chapter != ('乐队介绍' if bands else '人物介绍') or source.source_kind not in _SOURCE_PRIORITY:
                     continue
                 subject = next((i for i, group in enumerate(profiles) if _profile_match(scene, group)), None)
                 if subject is None:

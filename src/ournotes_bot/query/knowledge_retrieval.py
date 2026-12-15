@@ -477,7 +477,7 @@ def _topic_hits(text, rows):
     return hits
 
 
-def _distinct_documents(query_terms, rows, ranked, semantic):
+def _distinct_documents(query_terms, rows, ranked, semantic, *, topic_leaders=()):
     """Omit redundant documents only after a positive title or keyword match.
 
     All scores come from the current scope. Keep the strongest semantic match,
@@ -500,6 +500,9 @@ def _distinct_documents(query_terms, rows, ranked, semantic):
         overlaps[key].update(terms & row.lexical[0].keys())
     if first not in labelled:
         return ranked
+    # A season such as S2 tokenizes to two single characters. A passage
+    # already selected for a distinct subject must survive the overlap filter.
+    labelled.update(chunk.key for chunk in topic_leaders)
     if semantic:
         best = max(semantic.values())
         labelled.update(rows[i].chunk.key for i,value in semantic.items() if value == best)
@@ -585,11 +588,12 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
         -fused[i], rows[i].chunk.chunk_id)))
     if not distinct_documents:
         return ranked
+    first = []
     if topics:
         # Give each requested subject a first passage before repeating one
         # article. Never insert an unranked document just for its label.
         seen = set()
-        first, rest = [], []
+        rest = []
         for chunk in ranked:
             matches = topics[chunk.key]
             (rest if matches <= seen else first).append(chunk)
@@ -599,7 +603,7 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
         # Prefer a passage that binds the named season to the unclaimed
         # reward itself over one that only matches the pass title.
         ranked = tuple(sorted(ranked, key=lambda c: -len(seasons & _reward_seasons(normalized(c.text)))))
-    return _distinct_documents(query_terms, rows, ranked, semantic)
+    return _distinct_documents(query_terms, rows, ranked, semantic, topic_leaders=first)
 
 
 def complete_sections(ranked, rows):

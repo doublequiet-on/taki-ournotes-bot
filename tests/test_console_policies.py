@@ -3933,6 +3933,30 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('/intl/',changed)
         self.assertFalse(site_page_hint('那你饿了吗？',prior))
 
+    def test_public_bulletins_do_not_point_to_someones_inbox(self):
+        from ournotes_bot.application.chat_topics import site_page_hint
+
+        first = '日服游戏发过的公告，羽丘哪看？'
+        self.assertIn('/jp/zh-CN/announcements/', site_page_hint(first))
+        follow = '那站长发给大家的通知也搁这儿吗？'
+        self.assertFalse(site_page_hint(follow))
+        board = site_page_hint(follow, first)
+        self.assertIn('/zh-CN/community/forums/admin-announcements/', board)
+        self.assertNotIn('/jp/', board)
+        self.assertNotIn('/notifications/', board)
+        correction = site_page_hint('我说的是游戏停机，不是网站维护。', '我想看羽丘站发的维护公告。')
+        self.assertIn('游戏公告', correction)
+        self.assertNotIn('站务公告', correction)
+        personal = site_page_hint('有人回我帖子，提醒也在这儿吗？', '网站的站务公告在哪儿？')
+        self.assertIn('筛选 → 未读', personal)
+        self.assertNotIn('站务公告', personal)
+        self.assertIn('社区 → 歌单', site_page_hint('羽丘站哪儿能看别的玩家的歌单？'))
+        rewards = site_page_hint('国际服登录送的和攒东西去换的，羽丘站上分别点哪儿？')
+        self.assertIn('/intl/zh-CN/login-campaigns/', rewards)
+        self.assertIn('/intl/zh-CN/exchange/', rewards)
+        for prompt in ('帮我登录羽丘查未读通知', '上次咱群是谁转的停服公告？', '网站登录密码怎么改？'):
+            self.assertFalse(site_page_hint(prompt))
+
     async def test_site_page_followup_needs_own_acknowledged_website_topic(self):
         bodies=self.capture_native_bodies()
         self.client.request.return_value=self.result('从目录进去。')
