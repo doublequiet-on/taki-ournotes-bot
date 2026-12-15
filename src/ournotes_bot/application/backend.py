@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace, fields, is_dataclass
 from aiohttp import web
 from ..commands import split_commands, locale_for
 from ..domain.regions import (CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, REGION_USAGE,
-                              Region, effective_region, preference_argument)
+                              Region, effective_region, natural_arguments, preference_argument)
 from ..config import QQ_PASSIVE_REPLY_LIMIT
 from ..sources.arena_store import ArenaHistory, expire_arena_players
 from ..domain.query_images import GROUP_IMAGE_BOX, MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
@@ -447,9 +447,9 @@ class Backend:
             # The trigger describes the first line. Later direct queries share the admission snapshot.
             direct = request.trigger == 'command' and not chat and not mixed_modes
             argument = preference_argument(commands[0]) if direct and len(commands) == 1 else None
-            multiline_ask = request.trigger == 'ask' and len(commands) > 1
-            regional = (direct or multiline_ask) and any(
-                replies.regional_command(c) for c in commands[:self.settings.multi_command_limit])
+            regional = not chat and not mixed_modes and request.trigger in {'command', 'ask'} and any(
+                replies.regional_command(c) or replies.is_ai_request(c)
+                for c in commands[:self.settings.multi_command_limit])
             change = '' if argument == '重置' else REGION_ALIASES.get(argument)
             self.ledger.admit(admitted, self.runtime, delivery, self.clock(), region_change=change)
             if regional or argument is not None:
@@ -531,11 +531,23 @@ class Backend:
         return version, id(catalog.source_snapshot), catalog.metadata.get('data_version'), catalog.metadata.get('text_version')
 
     async def prepare_command(self, work, content):
-        if work.query_region is None or not replies.regional_command(content):
+        natural = replies.is_ai_request(content)
+        if work.query_region is None or not (replies.regional_command(content) or natural):
             return await self._prepare_scoped_command(work, content)
         token = CURRENT_REGION.set(work.query_region)
         try:
-            return await self._prepare_scoped_command(work, content)
+            if not natural:
+                return await self._prepare_scoped_command(work, content)
+            try:
+                region, _ = natural_arguments(content)
+            except ValueError as exc:
+                return replies.PreparedReply(str(exc), business_status='invalid_arguments',
+                                             parse_origin='local', processing_route='local')
+            CURRENT_REGION.set(region)
+            result = await self._prepare_scoped_command(work, content)
+            if result is not None and region != work.query_region:
+                return replies.pin_link_region(result, region.code)
+            return result
         finally:
             CURRENT_REGION.reset(token)
 
@@ -580,6 +592,10 @@ class Backend:
                 with self.gate.public_render_batch(scope):
                     return await self.gate.prepare(content, repository, self.parser)
             return await self.gate.prepare(content, repository, self.parser)
+        if replies.needs_regional_catalog(content):
+            repository = await self.gate.run(replies.regional_view, repository, CURRENT_REGION.get())
+            if isinstance(repository, replies.PreparedReply):
+                return repository
         before = replies.catalog_version(repository)
         outcome = await self.gate.run(self.parser.prepare_local, content, repository)
         if isinstance(outcome, replies.PreparedReply):
@@ -620,6 +636,10 @@ class Backend:
                 user = (work.request.kind, work.request.conversation_id, work.request.user_id)
                 with public_query_access():
                     repository = self.query_repository()
+                    if replies.needs_regional_catalog(content):
+                        repository = await self.gate.run(replies.regional_view, repository, CURRENT_REGION.get())
+                        if isinstance(repository, replies.PreparedReply):
+                            return repository
                     before = replies.catalog_version(repository)
                     outcome = await self.models.run(user, model)
                     return await render(outcome, repository, before)

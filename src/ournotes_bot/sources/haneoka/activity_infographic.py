@@ -1,9 +1,10 @@
-# L3: Fixed public JP assets, event details, exchange and isolated Haneoka scoring.
+# L3: Fixed public JP/intl assets, event details, exchange and isolated Haneoka scoring.
 from dataclasses import dataclass, replace
 import gzip
 from hashlib import sha256
 from io import BytesIO
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,7 @@ from ...domain.activity_guide import (
 )
 from ...domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT, activity_ranking_modes
 from ...domain.query_cancellation import thread_cancel_event
+from ...domain.regions import REGIONS
 from ..activity_infographic_store import write_atomic
 from ..errors import ChartDataError
 from ..json_validation import decode_json
@@ -31,9 +33,11 @@ from .transport import ORIGIN, public_get
 from .trial_guide import Trial, trial_guide
 from .schedule_notices import notice_period
 
-JP = '/api/v1/servers/jp/'
-ENGINE_PATH = '/_astro/team-engine.CI2QT74G.wasm'
-ENGINE_SHA256 = '423e0c7b6bf45731c16b162218ad8725bb4ad3d335311296dc23b2c43531cefa'
+logger = logging.getLogger(__name__)
+
+ENGINE_PATH = '/_astro/team-engine.C7al9AkY.wasm'
+ENGINE_SHA256 = '8b4e442f534b61f930f79c36ebf0b68ae03fedb71db9d332fb491f9cb03fba38'
+PREVIOUS_ENGINE_SHA256 = '423e0c7b6bf45731c16b162218ad8725bb4ad3d335311296dc23b2c43531cefa'
 ENGINE_LIMIT = 16_000_000
 
 
@@ -56,10 +60,12 @@ class InfographicData:
     simulation: Simulation | None = None
 
     def image(self, path):
+        if path and not path.startswith(f"/assets/{self.identity['server']}/"):
+            raise ChartDataError('foreign activity artwork')
         return asset_url(path, self.identity['releaseId']) if path else ''
 
     def attribute(self, value):
-        return attribute_url(self.marks, value, self.identity['releaseId'])
+        return attribute_url(self.marks, value, self.identity['releaseId'], self.identity['server'])
 
 
 @dataclass(frozen=True)
@@ -70,9 +76,9 @@ class MemberExchange:
     price: int
 
 
-def jp_event_display_period(period: Window, event_type, title):
+def event_display_period(period: Window, event_type, title, server):
     """Use a verified notice for display without changing capture or scoring windows."""
-    notice = notice_period('jp', event_type, int(period.id), title,
+    notice = notice_period(server, event_type, int(period.id), title,
                            period.start_ms / 1000, period.end_ms / 1000)
     if notice is None:
         return period
@@ -101,7 +107,7 @@ class ActivityGuide:
 
     @property
     def display_period(self) -> Window:
-        return jp_event_display_period(self.period, self.event_type, self.title)
+        return event_display_period(self.period, self.event_type, self.title, self.identity['server'])
 
 
 def _member_exchange(shop):
@@ -126,7 +132,18 @@ def _engine_file(directory, fetch):
     path = directory / (ENGINE_SHA256 + '.wasm')
     if path.is_file() and path.stat().st_size <= ENGINE_LIMIT and sha256(path.read_bytes()).hexdigest() == ENGINE_SHA256:
         return path
-    raw, _ = fetch(ORIGIN + ENGINE_PATH, ENGINE_LIMIT, 25)
+    try:
+        raw, _ = fetch(ORIGIN + ENGINE_PATH, ENGINE_LIMIT, 60)
+    except (ChartDataError, OSError):
+        # A site update can retire a hashed URL. Only use a previously pinned
+        # local binary on transport failure, never an unverified download.
+        check_cancelled()
+        previous = directory / (PREVIOUS_ENGINE_SHA256 + '.wasm')
+        if (previous.is_file() and previous.stat().st_size <= ENGINE_LIMIT
+                and sha256(previous.read_bytes()).hexdigest() == PREVIOUS_ENGINE_SHA256):
+            logger.warning('Activity engine download unavailable, using verified previous engine')
+            return previous
+        raise
     if sha256(raw).hexdigest() != ENGINE_SHA256:
         raise ChartDataError('activity scoring engine checksum mismatch')
     write_atomic(path, raw)
@@ -172,10 +189,14 @@ def run_engine(input_data, directory, fetch=public_get):
     return decode_json(raw)
 
 
-class TrialScoreUnavailable(ChartDataError):
+class ScoreUnavailable(ChartDataError):
     def __init__(self, preview):
-        super().__init__('trial scores pending')
+        super().__init__('activity scores pending')
         self.preview = preview
+
+
+class TrialScoreUnavailable(ScoreUnavailable):
+    pass
 
 
 def _verify_trial_effects(event, detail):
@@ -266,8 +287,7 @@ def _trial_tracks(master, period, detail):
 
 
 class InfographicSource:
-    def __init__(self, directory, *, judged_times, fetch=public_get, solve=run_engine, challenge_only=False):
-        self.challenge_only = challenge_only
+    def __init__(self, directory, *, judged_times, fetch=public_get, solve=run_engine):
         self.judged_times = judged_times
         self.directory, self.fetch, self.solve = Path(directory), fetch, solve
 
@@ -279,7 +299,7 @@ class InfographicSource:
         return decode_json(raw), headers
 
     def _resource(self, resource, identity, limit=2_000_000):
-        return self._get(JP + resource + '?release=' + identity['releaseId'], limit, identity)[0]
+        return self._get(f"/api/v1/servers/{identity['server']}/" + resource + '?release=' + identity['releaseId'], limit, identity)[0]
 
     def _shop(self, event, period, identity):
         currency = event.get('eventItem')
@@ -295,7 +315,7 @@ class InfographicSource:
         for row in listings.values():
             category = row.get('category') or []
             if (source_date(row.get('startAt')) != period.start
-                    or 'Event Exchange' not in category and 'イベント交換所' not in category):
+                    or not any(name in category for name in ('Event Exchange', 'Event Exchange Shop', 'イベント交換所'))):
                 continue
             ident = exact_id(row['id'])
             shop = self._resource('exchange/' + ident, identity)
@@ -320,7 +340,7 @@ class InfographicSource:
                 or expert[0].get('scoreId') != int(song_id) * 100 + 3
                 or not str(expert[0].get('file')).endswith(f'/{number}/{number}_03.bytes')):
             raise ChartDataError('mismatched EXPERT chart')
-        url = chart_asset_url(expert[0]['file'], identity['releaseId'])
+        url = chart_asset_url(expert[0]['file'], identity['releaseId'], identity['server'])
         check_cancelled()
         try:
             raw, headers = self.fetch(url, 2_000_000, 12)
@@ -351,8 +371,9 @@ class InfographicSource:
         return {'song': {'songId': int(song_id), 'difficulty': 3}, 'chart': chart}
 
     def capture(self, period, song_ids):
-        version, headers = self._get(JP + 'release?projection=identity', 8192)
-        identity = release_identity(version, 'jp')
+        server = REGIONS[period.server].catalog
+        version, headers = self._get(f'/api/v1/servers/{server}/release?projection=identity', 8192)
+        identity = release_identity(version, server)
         check_headers(headers, identity)
         event = self._resource('events/' + exact_id(period.event_id), identity)
         if (not isinstance(event, dict) or event.get('id') != period.event_id
@@ -362,18 +383,23 @@ class InfographicSource:
         reward_summary(event)
         exchange = self._shop(event, period, identity)
         trial = event['eventType'] == TRIAL_EVENT
-        if self.challenge_only and (event['eventType'] != CHALLENGE_EVENT
-                                    or event.get('musicRankingDisabled') is not False):
-            if event['eventType'] == CHALLENGE_EVENT and event.get('musicRankingDisabled') is not True:
-                raise ChartDataError('unverified challenge ranking')
-            return InfographicData(event, exchange, (), None, identity, {})
-        if not song_ids and not trial:
-            if event.get('musicRankingDisabled') is not True:
+        if trial:
+            if song_ids or event.get('musicRankingDisabled') is not True:
+                raise ChartDataError('conflicting trial ranking')
+        else:
+            if event['eventType'] != CHALLENGE_EVENT or event.get('musicRankingDisabled') is True:
+                return InfographicData(event, exchange, (), None, identity, {})
+            if event.get('musicRankingDisabled') is not False or not song_ids:
                 raise ChartDataError('challenge songs pending')
-            return InfographicData(event, exchange, (), None, identity, {})
-        version = '7' if trial else '4'
-        master, _ = self._get('/api/v1/team-builder/jp?release=' + identity['releaseId'] + '&v=' + version,
-                              20_000_000, identity)
+        url = f"/api/v1/team-builder/{server}?release={identity['releaseId']}&v=7"
+        try:
+            raw, headers = self.fetch(ORIGIN + url, 20_000_000, 60)
+        except (ChartDataError, OSError) as exc:
+            check_cancelled()
+            raise ScoreUnavailable(InfographicData(event, exchange, (), None, identity, {})) from exc
+        check_cancelled()
+        check_headers(headers, identity)
+        master = decode_json(raw)
         pinned = master.get('identity') if isinstance(master, dict) else None
         if (not isinstance(pinned, dict) or master.get('schema') != 'haneoka-team-builder-data-v1'
                 or any(pinned.get(key) != identity[key] for key in ('server', 'releaseId', 'sourceId'))):
@@ -397,7 +423,11 @@ class InfographicSource:
             raise ChartDataError('invalid challenge associations') from exc
         if set(song_ids) != chart_song_ids:
             raise ChartDataError('challenge association mismatch')
-        return self._score(period, event, exchange, identity, song_ids, master)
+        try:
+            return self._score(period, event, exchange, identity, song_ids, master)
+        except (ChartDataError, OSError, ValueError, EOFError) as exc:
+            check_cancelled()
+            raise ScoreUnavailable(InfographicData(event, exchange, (), master, identity, {})) from exc
 
     def guide(self, data: InfographicData, *, trial_snapshot: tuple[bytes, str] | None = None) -> ActivityGuide:
         """Project one capture, or a verified scoreless trial preview, for the guide."""

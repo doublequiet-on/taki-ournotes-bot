@@ -46,6 +46,155 @@ class InfographicPipelineTests(unittest.TestCase):
             self.assertEqual(list(directory.iterdir()), [directory / (checksum + '.wasm')])
             fetch.assert_called_once()
 
+    def test_engine_fallback_requires_verified_previous_file_and_transport_failure(self):
+        import hashlib
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.sources.haneoka import activity_infographic as infographic
+
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            previous = b'previous verified version'
+            checksum = hashlib.sha256(previous).hexdigest()
+            file = directory / (checksum + '.wasm')
+            offline = Mock(side_effect=ChartDataError('Haneoka HTTP 404'))
+            with patch.object(infographic, 'PREVIOUS_ENGINE_SHA256', checksum):
+                file.write_bytes(previous)
+                self.assertEqual(infographic._engine_file(directory, offline), file)
+                with self.assertRaisesRegex(ChartDataError, 'checksum mismatch'):
+                    infographic._engine_file(directory, Mock(return_value=(b'invalid', {})))
+                file.write_bytes(b'corrupt')
+                with self.assertRaisesRegex(ChartDataError, 'HTTP 404'):
+                    infographic._engine_file(directory, offline)
+
+    def test_four_regions_share_only_matching_inputs_and_never_read_another_manifest(self):
+        from ournotes_bot.application.activity_infographic import ActivityInfographic
+        from ournotes_bot.application.replies import prepare_reply
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData, ScoreUnavailable
+
+        def event(server, deadline):
+            return SimpleNamespace(server=server, event_id='5', title='活动', start_ms=100_000,
+                                   end_ms=250_000 if server == 'en' else 200_000,
+                                   songs=(), metadata_version='fixture')
+
+        def capture(period, songs):
+            data = InfographicData({}, None, (), None, {'server': REGIONS[period.server].catalog}, {})
+            if period.server == 'jp':
+                raise OSError('unavailable')
+            if period.server == 'en':
+                raise ScoreUnavailable(data)
+            return data
+
+        def render(period, data, load):
+            return b'\xff\xd8' + period.server.encode() + b'\xff\xd9'
+
+        live = Mock(foreground_active=False)
+        live.event.side_effect = event
+        source = Mock()
+        source.capture.side_effect = capture
+        with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {'OURNOTES_RUNTIME_DATA_DIR': directory}):
+            worker = ActivityInfographic(SimpleNamespace(event_cutoffs=live), source=source,
+                                         clock=lambda: 150, render=render)
+            result = worker.refresh_all()
+            self.assertEqual({code: row['code'] for code, row in result['regions'].items()},
+                             {'jp': 'failed', 'tw': 'ready', 'kr': 'ready', 'en': 'preview'})
+            self.assertEqual(source.capture.call_count, 3)
+            self.assertEqual(result['code'], 'partial')
+            from ournotes_bot.application.operations_runtime import RuntimeOperations
+            tasks = Mock()
+            tasks.refresh_activity_infographic.return_value = result
+            self.assertEqual(RuntimeOperations(SimpleNamespace(runtime_tasks=tasks)).rebuild_infographic({})['_state'],
+                             'partial')
+            tasks.refresh_activity_infographic.assert_called_once_with(rebuild=True)
+            token = CURRENT_REGION.set(REGIONS['kr'])
+            try:
+                korea = prepare_reply('/一图流', None, None)
+                self.assertIn(b'kr', korea.image)
+                self.assertIn(b'tw', prepare_reply('/一图流 港服', None, None).image)
+                english = prepare_reply('/一图流 en', None, None)
+                self.assertIn(b'en', english.image)
+                self.assertIn('preview', english.infographic_name)
+                self.assertIsNone(prepare_reply('/一图流 日服', None, None).image)
+                self.assertEqual(prepare_reply('/一图流', None, None).image, korea.image)
+                self.assertEqual(prepare_reply('/一图流 hk kr', None, None).business_status, 'invalid_arguments')
+                worker.store.remember_delivery('group', 'hash', english.infographic_name, english.image)
+                self.assertEqual(worker.store.delivered_image('group', 'hash'), english.image)
+                self.assertIsNone(worker.store.delivered_image('other', 'hash'))
+                self.assertEqual(worker.refresh(server='en')['code'], 'preview')
+                self.assertEqual(source.capture.call_count, 3)
+                source.capture.side_effect = None
+                source.capture.return_value = InfographicData({}, None, (), None, {'server': 'intl'}, {})
+                self.assertEqual(worker.refresh(server='en', rebuild=True)['code'], 'ready')
+                self.assertNotIn('preview', prepare_reply('/一图流 en', None, None).infographic_name)
+                worker.stores['kr'].manifest.write_bytes(worker.stores['tw'].manifest.read_bytes())
+                self.assertIsNone(prepare_reply('/一图流', None, None).image)
+            finally:
+                CURRENT_REGION.reset(token)
+
+    def test_international_guide_rejects_foreign_data_and_uses_the_local_notice_time(self):
+        from ournotes_bot.domain.activity_guide import Window
+        from ournotes_bot.domain.regions import REGIONS
+        from ournotes_bot.rendering.activity_infographic import InfographicCanvas
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData, InfographicSource, event_display_period
+
+        identity = {'server': 'jp', 'releaseId': 'r-' + 'a' * 20, 'sourceId': 'source',
+                    'schema': 'haneoka-resource-release-identity-v1'}
+        period = ActivityPeriod('8', '聖なる灯の下、迷い子たちは', 1796785200000, 1797573599000, 'kr')
+        headers = {'x-haneoka-release-id': identity['releaseId'], 'x-haneoka-source-id': identity['sourceId']}
+        source = InfographicSource('.', judged_times=Mock())
+        with patch.object(source, '_get', return_value=(identity, headers)) as fetch:
+            with self.assertRaisesRegex(ChartDataError, 'release identity'):
+                source.capture(period, ())
+            fetch.assert_called_once_with('/api/v1/servers/intl/release?projection=identity', 8192)
+        data = InfographicData({}, None, (), None, dict(identity, server='intl'), {})
+        with self.assertRaisesRegex(ChartDataError, 'foreign activity artwork'):
+            data.image('/assets/jp/Assets/other.png')
+        raw = Window('event', period.event_id, period.start, period.end)
+        display = event_display_period(raw, 2, period.title, 'intl')
+        self.assertEqual(event_display_period(raw, 2, period.title, 'jp'), raw)
+        self.assertEqual(display.start_ms, 1796796000000)
+        for code, hour in (('tw', '14'), ('kr', '15'), ('en', '06')):
+            clock = SimpleNamespace(region=REGIONS[code])
+            self.assertEqual(InfographicCanvas.date(clock, display.start_ms), f'2026-12-09 {hour}:00:00')
+
+    def test_repeated_cards_share_art_and_keep_attribute_and_badge_on_top(self):
+        from io import BytesIO
+        from PIL import Image
+        from ournotes_bot.rendering.haneoka_theme import game_assets
+        from ournotes_bot.domain.regions import REGIONS
+        from ournotes_bot.rendering.activity_infographic import InfographicCanvas
+
+        images = {}
+
+        def load(url, size):
+            images[url] = Image.new('RGB', size, 'red' if url == 'attribute' else 'blue')
+            return images[url]
+
+        data = SimpleNamespace(image=lambda path: path, attribute=lambda value: 'attribute')
+        canvas = InfographicCanvas(data, Mock(side_effect=load), REGIONS['tw'])
+        self.addCleanup(canvas.image.close)
+        card = {'rarity': 4, 'image': 'member', 'attribute': 1}
+        with BytesIO() as stream:
+            with Image.new('RGBA', (25, 22), 'lime') as badge:
+                badge.save(stream, 'PNG')
+            with game_assets(lambda name: stream.getvalue() if name == 'RarityIconCenter_SSR.png' else None):
+                for x in (20, 220):
+                    self.assertEqual(canvas.draw_card(card, x, 20, 108, 144, '成员 87'), '成员 87')
+        with game_assets(lambda name: None):
+            self.assertEqual(canvas.draw_card(card, 420, 20, 108, 144, '成员 87'), '成员 87 SSR')
+        canvas.paint_artwork()
+        self.assertEqual(canvas.load.call_count, 2)
+        self.assertEqual(canvas.image.getpixel((513, 149))[:3], (0, 0, 255))
+        for x in (20, 220):
+            self.assertEqual(canvas.image.getpixel((x+16, 36))[:3], (255, 0, 0))
+            self.assertEqual(canvas.image.getpixel((x+54, 92))[:3], (0, 0, 255))
+            self.assertEqual(canvas.image.getpixel((x+93, 149))[:3], (0, 255, 0))
+        for image in images.values():
+            with self.assertRaises(ValueError):
+                image.getpixel((0, 0))
+
     def test_cold_start_populates_the_latest_ended_activity(self):
         from ournotes_bot.application.activity_infographic import ActivityInfographic
 
@@ -131,7 +280,8 @@ class InfographicPipelineTests(unittest.TestCase):
             self.assertEqual(prepare_reply('/一图流 jp', None, None).image, jpg)
             other = prepare_reply('/一图流 港服', None, None)
             self.assertIsNone(other.image)
-            self.assertEqual(other.business_status, 'data_unavailable')
+            self.assertEqual(other.business_status, 'pending')
+            self.assertIn('港澳台服', other.text)
             self.assertEqual(prepare_reply('/一图流 jp 1', None, None).business_status, 'invalid_arguments')
             self.assertEqual(source.capture.call_count, 2)
             self.assertEqual(worker.store.lookup(now=(now+61_000)/1000)[0], '日服 · 《测试活动》 · 已结束')

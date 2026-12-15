@@ -39,7 +39,7 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 /查榜线 [jp/hk/kr/en] [id7或活动="完整名称"] [总榜或单曲 [曲名或曲ID=100071]] [排名] [仅数值]。默认综合榜及各曲六档走势，id7 查该期已保存观测。
 单曲不写曲名时查本期全部课题曲。总榜独立取分。
 /查活动 [区服] [列表/当前/最近/历史/ID/名称] 查看活动和加成
-/一图流 日服 查看日服当前或最近一期活动攻略
+/一图流 [区服] 查看主服当前或最近一期活动攻略，例如 /一图流 韩服
 /查卡池 [区服] [列表/当前/最近/历史/ID/名称] 查看卡池和 UP 卡
 /查角色 [姓名/昵称/ID/乐队]：人物档案和关联卡；无参数查看目录，可用 乐队=MyGO 担当=吉他
 榜线按位置查分，实际名次可能并列。已保存观测不代表终榜。
@@ -68,6 +68,7 @@ HELP_TEXTS = {
 /card <character, title or ID> [page N]: search cards
 /support <character, title or ID>: search support cards, use /继续 for unsent results
 /查活动 [ID or title], /查卡池 [ID or title], /查角色 [name or ID]: catalog information in Chinese
+/一图流 [jp/hk/kr/en] shows the current or latest event guide in Chinese.
 /主服务器 [jp/hk/kr/en] sets your default server. Use /card hk 88 for one query.
 /ask <query>: song, chart, member-skill or SNAP lookup; bounded Chinese event/gacha/profile questions also run locally
 /status: process and data status  /language: language guide  /help: this guide
@@ -78,6 +79,7 @@ Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
 /カード <キャラクター名・カード名・ID> [ページN]：カードを検索
 /サポート <キャラクター名・カード名・ID>：サポートカードを検索。未送信分は /继续
 /查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]：各サーバーの情報（中国語表示）
+/一图流 [jp/hk/kr/en]：開催中または直近のイベント早見表（中国語表示）
 /主服务器 [jp/hk/kr/en] で既定のサーバーを設定。今回だけ変更する場合は /カード hk 88
 /問 <内容>：楽曲・譜面・メンバースキル・SNAPを検索。中国語の定型文でイベント・ガチャ・人物資料もローカル検索
 /状態：プロセスとデータの状態  /言語：言語案内  /ヘルプ：この案内

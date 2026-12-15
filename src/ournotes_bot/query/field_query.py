@@ -11,6 +11,7 @@ import unicodedata
 from dataclasses import replace
 
 from ..data import localized_text, note_text
+from ..domain.regions import CURRENT_REGION
 from ..sources.haneoka.song_traits import COLORS
 from .song_identity import exact_songs, unique_candidates, candidate_text, literal_song_match, QueryProblem
 from .song_query import parse_filter, execute as filter_songs
@@ -116,7 +117,7 @@ def answer_field(spec, repository):
         count = len({c.id for c in selected.cards})
         return result(f"符合条件的{'SNAP' if spec.intent == 'support_card' else '成员卡'}共 {count} 张。",
                       "success" if count else "empty")
-    catalog_source = "Haneoka 日服" if repository.data_source == "haneoka" else "Project Yume"
+    catalog_source = f"Haneoka {CURRENT_REGION.get().label}" if repository.data_source == "haneoka" else "Project Yume"
     if spec.field == "skills":
         support = spec.intent == "support_card"
         cards = repository.support_cards if support else repository.cards
@@ -159,7 +160,7 @@ def answer_field(spec, repository):
     traits = song.traits
     value = (COLORS.get(traits.color) if traits and spec.field == "color" else
              " → ".join(traits.missions) if traits and traits.missions else None)
-    source = "Haneoka 日服" + (" · 旧缓存" if traits and traits.stale else "")
+    source = f"Haneoka {CURRENT_REGION.get().label}" + (" · 旧缓存" if traits and traits.stale else "")
     if traits and traits.release:
         source += " · " + traits.release
     return result(prefix + f"\n{FIELD_LABELS[spec.field]}：{value or '暂无资料'}\n来源：{source}",

@@ -39,7 +39,8 @@ class RuntimeOperations:
 
     def rebuild_infographic(self, params):
         result = self.backend.runtime_tasks.refresh_activity_infographic(rebuild=True)
-        return {**result, '_state': 'succeeded' if result['code'] == 'ready' else 'failed'}
+        state = {'ready': 'succeeded', 'cached': 'succeeded', 'partial': 'partial'}.get(result['code'], 'failed')
+        return {**result, '_state': state}
 
     def register(self):
         jobs=self.backend.operations

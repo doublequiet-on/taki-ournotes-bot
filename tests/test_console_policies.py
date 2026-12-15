@@ -1606,6 +1606,62 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.005)
         self.fail('native did not finish')
 
+    def test_polite_question_selects_catalog_before_local_parsing(self):
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS, natural_arguments
+
+        token = CURRENT_REGION.set(REGIONS['tw'])
+        try:
+            for prefix in ('请查一下日服', '帮我查一下 日服 ', 'JP', '請查詢 ＪＰ'):
+                self.assertEqual(natural_arguments('问 ' + prefix + '这期卡池有哪些'),
+                                 (REGIONS['jp'], '问 这期卡池有哪些'))
+            for question in ('问 这期卡池有哪些', '问 请查一下“日服之歌”', '问 看看Ending',
+                             '问 请查一下日服和韩服的卡池'):
+                self.assertEqual(natural_arguments(question), (REGIONS['tw'], question))
+            with self.assertRaises(ValueError):
+                natural_arguments('问 请查一下日服 韩服 当前卡池')
+        finally:
+            CURRENT_REGION.reset(token)
+
+    async def test_group_personal_and_temporary_region_for_guide_and_calendar(self):
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+        from ournotes_bot.domain.regions import CURRENT_REGION
+
+        del self.backend.gate.prepare
+        self.repo.for_query_region = Mock(return_value=self.repo)
+        event = ActivityInfo(8, '国际活动', {}, start_at=self.now-3600, end_at=self.now+3600)
+        self.repo.activity_calendars = {'intl': ActivityCalendar((event,), 'r-intl', 'source', 'fixture')}
+        cases = (
+            ('/一图流', '港澳台服'),
+            ('/问 这期活动什么时候结束', '港澳台服'),
+            ('/主服务器 韩服', '韩服'),
+            ('/一图流', '韩服'),
+            ('/一图流 英服', '英服'),
+            ('/查 这期活动什么时候结束', '韩服'),
+            ('/问 英服这期活动什么时候结束', '英服'),
+            ('/问 请查一下英服这期活动什么时候结束', '英服'),
+            ('/查 幫我查一下TW这期活动什么时候结束', '港澳台服'),
+            ('/一图流', '韩服'),
+            ('/主服务器 重置', '港澳台服'),
+            ('/一图流', '港澳台服'),
+        )
+        with tempfile.TemporaryDirectory() as root, patch('ournotes_bot.config.runtime_data_dir', return_value=Path(root)):
+            for seq, (body, label) in enumerate(cases, 1):
+                request = self.request('regional'+str(seq), seq)
+                request['body'] = body
+                request['policy']['group_region'] = 'tw'
+                if body.startswith(('/问 ', '/查 ')):
+                    request['trigger'] = 'ask'
+                plan = await self.Helpers.prepare(self, request)
+                text = plan['parts'][0]['text']
+                self.assertIn(label, text, body)
+                if request['trigger'] == 'ask':
+                    self.assertIn('国际活动', text)
+                    self.assertIn({'英服': '（UTC）', '韩服': '（UTC+9）', '港澳台服': '（UTC+8）'}[label], text)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+        self.assertEqual(CURRENT_REGION.get().code, 'jp')
+        self.client.request.assert_not_awaited()
+
     async def test_public_arena_grammar_stays_local_for_all_query_aliases(self):
         from ournotes_bot.query.contracts.info import InfoAnswer
         answer = InfoAnswer('合成竞技场人数：0')
@@ -2564,7 +2620,7 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
             execute.assert_called_once()
             self.assertEqual([p['kind'] for p in plan['parts']],['text'])
             body=plan['parts'][0]['text']
-            if seq<4:self.assertIn('2026-10-30 20:00:00（北京时间 UTC+8）',body)
+            if seq<4:self.assertIn('2026-10-30 21:00:00（UTC+9）',body)
             self.assertEqual('记得及时清 CP' in body,reminder)
             if seq in (2,3): self.assertIn('已于',body)
             if seq>1:self.assertIn('还不能确定下一期开启时间',body)

@@ -10,7 +10,7 @@ import time
 import unicodedata
 from dataclasses import replace
 
-from ..domain.regions import REGIONS, REGION_ALIASES
+from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES
 from ..domain.public_queries import ArenaRequest, PublicQueryError
 from .contracts.info import ArenaView, InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot, StageBand, StageRound
 from .info_query import answer
@@ -47,7 +47,7 @@ def region_tokens(tokens):
     regions = [REGION_ALIASES[t.lower()] for t in tokens if t.lower() in REGION_ALIASES]
     if len(set(regions)) > 1:
         raise PublicQueryError('invalid_arguments', '请一次指定一个区服。')
-    return regions[0] if regions else 'jp', [t for t in tokens if t.lower() not in REGION_ALIASES]
+    return regions[0] if regions else CURRENT_REGION.get().code, [t for t in tokens if t.lower() not in REGION_ALIASES]
 
 
 def _arena_band(term):

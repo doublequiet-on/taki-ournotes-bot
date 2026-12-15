@@ -146,6 +146,11 @@ def icon(name, width, height):
         return None
 
 
+def rarity_icon(rarity, width, height):
+    name = {2: 'R', 3: 'SR', 4: 'SSR', 20: 'BD', 10: 'EX'}.get(rarity)
+    return name, icon(f'RarityIconCenter_{name}.png', width, height) if name else None
+
+
 def mission_label(canvas, x, cy, value, size=29, symbol=36, bold=False):
     """Original game silhouettes; preview palette pending in-game colour verification."""
     colors = {'COMBO': '#bd528b', 'JUST': '#328faf', 'LUCK': '#a87822'}
@@ -263,9 +268,8 @@ class Canvas:
 
     def rarity_badge(self,rarity,right,bottom,width,height):
         """Anchor each rarity's visible glyph to the card's inner bottom right."""
-        name={2:'R',3:'SR',4:'SSR',20:'BD',10:'EX'}.get(rarity)
+        name, image = rarity_icon(rarity, width, height)
         if name is None:return
-        image=icon(f'RarityIconCenter_{name}.png',width,height)
         if image is None:
             self.text(right,bottom-height/2,name,min(18,height),ACCENT,True,'right')
             return

@@ -132,8 +132,8 @@ class RuntimeTasks:
 
     def refresh_activity_infographic(self, *, rebuild=False):
         if rebuild:
-            return self.execute(lambda: self.infographic.refresh(rebuild=True), 'refresh_activity_infographic')
-        return self.infographic.refresh()
+            return self.execute(lambda: self.infographic.refresh_all(rebuild=True), 'refresh_activity_infographic')
+        return self.infographic.refresh_all()
 
     def start(self):
         return self.recover()
