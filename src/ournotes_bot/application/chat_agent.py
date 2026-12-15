@@ -3383,7 +3383,7 @@ class ChatAgent:
                 retrieval_options = dict(focus)
                 query = args.get('query') or question
                 if not (focus or mechanic_server):
-                    query = chat_search_terms(query)
+                    query = chat_search_terms(query, question=scope_question)
                     # Retain adjacent conditions before diversifying by document.
                     # Keep the full budget for comparisons and explicit research.
                     retrieval_options['prioritize_adjacent'] = True
@@ -3427,7 +3427,7 @@ class ChatAgent:
                         cache[key]=new_leases
                     return {'status':'ok','data':data,**conditions(new_leases),'version_context':{
                         'version':context_version,'source':'configured_evidence_baseline',
-                        'note':'按所问区服配置的资料版本，不能据此断言其他区服相同或线上为最新版。'},
+                        'note':'这是所问区服的资料基线，不能据此断言其他区服相同或线上为最新版。问现行规则时，带版本的结论先注明适用版本。没有后续依据就说明现行情况未核实。'},
                         '_knowledge_scope':scope,'_knowledge_leases':new_leases},leases
                 await finish_thread(knowledge.observe)
                 runtime.check(work,turn_deadline,leases)

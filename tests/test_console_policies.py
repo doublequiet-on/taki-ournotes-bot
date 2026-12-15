@@ -3859,6 +3859,8 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('华容道', guess)
         self.assertIn('活动 → 日历', site_page_hint('Haneoka 想查活动是哪天，日历藏哪啦'))
         self.assertIn('/jp/zh-CN/gacha/', site_page_hint('日服的入口在哪？', '国际服 Haneoka 生日池从哪搜？'))
+        self.assertIn('筛选 → 状态 → 已结束', site_page_hint('羽丘的国际服以前的生日池点哪个筛选？'))
+        self.assertFalse(site_page_hint('羽丘女子学园的生日会几点？'))
         self.assertNotIn('配队工具', site_page_hint('网站的招募记录在哪里？'))
 
     def test_menu_distinguishes_personal_records_and_listening(self):

@@ -59,7 +59,7 @@ _CHAT_TERMS = (
 )
 
 
-def chat_search_terms(query):
+def chat_search_terms(query, *, question=''):
     """Bounded query expansion for chat, after determining the original scope."""
     # A bot address in a website request is not a character lookup.
     if re.search(r'网站|網站|羽丘站|haneoka', query, re.I):
@@ -67,6 +67,13 @@ def chat_search_terms(query):
                        '', query, flags=re.I)
     folded = normalized(query)
     extra = [term for pattern, term in _CHAT_TERMS if term not in folded and re.search(pattern, folded)]
+    # Tool rewrites can accidentally drop the game in a comparison.
+    # Restore only an explicitly named title, never the rest of the message.
+    if question and not OTHER_RHYTHM_GAME.search(folded):
+        original = normalized(question)
+        if (re.search(r'(?<![a-z])on(?![a-z])|our\s*notes', original)
+                and not re.search(r'不[要用问問是看]|[别別](?:拿|[说說]|[提比])|排除|只[问問看]', original)):
+            extra.extend(label for pattern, label in _COMPARISONS if pattern.search(original))
     if re.search(r'混\s*fr(?![a-z])|混フレ', folded) and 'arcaea' not in folded:
         extra.append('混合声部')
     if '照片' in folded and '留影' not in folded and re.search('乐队|评价|成员卡|育成', folded):
@@ -405,6 +412,8 @@ _CHAT_TOPICS = (
     (r'多曲|分别配队|选择乐曲|配队选曲|指定谱面', ('配队选曲', '多曲设置', '配队工具')),
     (r'(?:[赛賽]季|通行[证證]).{0,18}(?:忘|没领|漏领|没拿|领奖)', ('赛季任务通行证', '通行证期间')),
     (r'混合声部|混フレ', ('混合声部',)),
+    (r'第?[六6]次.{0,10}(?:[开開发發]动?|安可|技能|live)|(?:[队隊][长長]|live|技能).{0,14}第[六6]次',
+     ('第六次技能', '队长安可', '技能发动次数')),
     (r'(?:[赛賽]季|[上首旧舊]季|[竞競]技[场場]|激奏|通行[证證]|(?<![a-z])s\s*\d).{0,20}(?:延[长長到]|[顺順]延|[维維][护護])|'
      r'[维維][护護].{0,18}(?:[赛賽]季|[竞競]技[场場]|舞台|pass|通行[证證]|(?<![a-z])s\s*\d)|'
      r'(?:首[赛賽]?季|第[1一][赛賽]?季|(?<![a-z])s\s*1(?!\d)).{0,15}(?:[结結]束|截止|通行[证證]|pass|延[至到])',
@@ -511,6 +520,9 @@ _CHUNITHM = r'(?<![a-z])chunithm(?![a-z])|中二[节節]奏|打中二|中二.{0,
 # question. Named games share the same recognition at routing and retrieval.
 OTHER_RHYTHM_GAME = re.compile('|'.join((_GBP_TITLE, _SEKAI, _ARCAEA, _MAIMAI, _CHUNITHM,
                                          r'(?<![a-z])phigros(?![a-z])|音[击擊]')), re.I)
+_COMPARISONS = tuple((re.compile(rx), title) for rx, title in (
+    (_GBP_TITLE + r'|老邦邦', 'Garupa'), (_SEKAI, 'PJSK'), (_ARCAEA, 'Arcaea'),
+    (_MAIMAI, 'maimai'), (_CHUNITHM, 'CHUNITHM')))
 _GBP = r'邦邦|' + _GBP_TITLE
 _RHYTHM = {
     'arcaea': _ARCAEA + r'|pure (?:late|early)|full recall',
