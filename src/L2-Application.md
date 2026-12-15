@@ -70,6 +70,29 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 - Console 管理读取：`application/admin.py` 投影既有账本事实；`diagnostics.py` 独立、有界、可降级地观察元数据和单调耗时，不授予发送许可。运行与组合构建共用 `backend_sources.py` 摘要清单。接口、隐私及缺失口径见 [Console 契约](../docs/koishi/CONSOLE_V1.md)。
 - `application/persona.py` 保存共用语气、主观偏好、整句快路径和一般聊天提示；`model_runtime.py` 编排 U2 语义聊天、局部澄清与具体资料缺口，仍拥有权限、额度与证据检查。聊天追问只继承 ACK 后的同话题最近 6 条历史，绝对期限不续期；来源与边界见 [Taki 性格说明](../docs/TAKI_PERSONALITY.md)。
 
+## Haneoka 单档案接口（离线）
+
+[HaneokaLink](ournotes_bot/application/haneoka_link.py) 只供进程内联调。线上没有注册对应的 QQ 命令、HTTP 路由或数据源。普通查询保持免登录。服务重建后，配对、关联和待撤销记录都会消失。
+
+[Haneoka 开放平台](https://docs.haneoka.org/guides/team-data/)的 `games:read` 可以读取游戏账号列表。这里约定由用户设备选好一份档案，Taki 只接收该份摘要。下表是 Taki 自己的接口。现有开放平台是否能为机器人单独授权和撤销一份档案，仍需对接确认。
+
+在同一个事件循环中，用预先配置的本人私聊 `Request.context_id` 和可信的 `SummarySource` 创建实例。不要拿首条消息自动认领。网关负责验明身份、去重并识别明确的用户操作。服务只核对已解析的请求身份和上下文，不解释消息正文。配对编号通过可信适配器传递，不要求用户在聊天中粘贴口令、令牌或存档。
+
+| 调用 | 约定 |
+| --- | --- |
+| `begin(request, mode)` | 本人在私聊明确选择 `Mode.ONCE` 或 `Mode.REMEMBER`，生成 5 分钟有效的配对请求。已有请求或绑定时先解除。 |
+| `select(pairing_id, grant)` | 仅可信设备适配器可调用。用户在设备上确认档案、用途和期限。适配器为本次授权与选中档案分别生成随机 UUID，传入区服、原模式及到期毫秒时间戳。只接受一次选择。 |
+| `await confirm(request, pairing_id)` | 从原私聊用另一条请求确认。来源须核对配对、授权、档案、区服、模式和期限。单次授权最晚随配对到期，长期授权确认后按自己的期限失效。 |
+| `await status(request)` | 仅本人可查。返回空闲、待选择、待确认、单次可用、已绑定或撤销待确认。来源不可用时报告 `source_unavailable`。 |
+| `await query(request, deliver)` | 读取前和交给私聊回调前分别核对授权。单次模式消耗一次尝试，包括取消、失败和送达未知。回调只接收 `Summary`，不得排入普通回复、历史、日志、共享缓存或模型上下文。 |
+| `await unlink(request)` | 先停用本地关联，正在读取的结果也作废。来源未确认时返回 `State.REVOKING`。再次调用只重试撤销。 |
+
+来源的 `active` 须核对完整授权，配对期还须核对配对编号。撤销、档案消失或身份变化时返回 `False`。不能确定时抛出 `OSError` 或 `TimeoutError`。`revoke` 按授权编号幂等执行。编号本身没有读取权限，不得用 QQ 标识、站点 UID 或游戏 UID 代替随机代号。
+
+`read` 每次只交回一个字典。必填的 `grant_id`、`game_ref` 和 `region` 必须与授权相符。可选的 `level`、`rating`、`updated_at_ms` 缺失或为空时显示“未同步”。时间按该档案区服显示。额外字段和账号列表都会被拒绝。同服多档不能按顺序或主服猜选。
+
+[离线用例](../tests/test_platform_boundary.py)使用虚构身份和模拟来源。在仓库根目录设置 `PYTHONPATH=src`，运行 `python -B -m unittest discover -s tests -p test_platform_boundary.py -k PrivateHaneokaBoundaryTests`。真实设备授权、私聊收发隔离、跨重启撤销和持久化都未接入。
+
 ## 管理任务
 
 Backend 的 operations.py 拥有独立有界运维任务库与单执行器；与发送/通知账本隔离。Admin 提供脱敏导出。Console RPC 与网关管理审计契约见 [运维控制台](../docs/koishi/OPERATIONS.md)。
