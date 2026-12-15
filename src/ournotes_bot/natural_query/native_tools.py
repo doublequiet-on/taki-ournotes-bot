@@ -260,13 +260,19 @@ def scope_mentions(question):
 
 def scope_for(question,args,previous=None,*,reset_on_server_change=False,pending_server=None,default_version=None):
     server=requested_server(question) or pending_server or (previous.server if previous else 'jp')
+    # Losing a previously earned score is a question about existing progress.
+    # Keep every other historical qualifier, including a second one in the same turn.
+    history_text = re.sub(r'以前(?=(?:打[出到]来?|拿到|取得)?的\s*(?:ap\+?|fc|全[连連]|成[绩績])'
+                          r'(?![a-z])\s*(?:也|都|会|被|给|再)*(?:收回|[没沒]收|清空|清零|扣[掉回]|[删刪]掉|作[废廢]))',
+                          '', question, flags=re.I)
+    historical = re.search(r'历史|以前|旧版',history_text)
     require(args['server']==server,'query_server_mismatch')
     dates,versions=scope_mentions(question)
     reset=bool(dates or versions or re.search(r'当前|现在|現時|目前',question)
                or reset_on_server_change and previous and server!=previous.server)
     if (default_version is not None and args['version']==default_version and not dates and not versions
             and not (previous and not reset and (previous.version or previous.date))
-            and not re.search(r'历史|以前|旧版',question)):
+            and not historical):
         # Echoing deployment context is not an explicit user version request.
         args={**args,'version':None}
     for key,explicit in (('version',versions),('date',dates)):
@@ -280,7 +286,7 @@ def scope_for(question,args,previous=None,*,reset_on_server_change=False,pending
     # An explicitly historical question must not quietly become a current one.
     require(not dates or len(set(dates))==1 and args['date']==dates[0],'query_date_mismatch')
     require(not versions or len(set(versions))==1 and args['version']==versions[0],'query_version_mismatch')
-    require(not re.search(r'历史|以前|旧版',question) or args['version'] is not None or args['date'] is not None,'knowledge_scope_ambiguous')
+    require(not historical or args['version'] is not None or args['date'] is not None,'knowledge_scope_ambiguous')
     return KnowledgeScope(server=server,version=args['version'],date=args['date'])
 
 

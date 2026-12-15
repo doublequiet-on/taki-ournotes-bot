@@ -117,6 +117,8 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         self.assertEqual(ids('音游里的混 FR 是什么意思')[0], 'slang')
         self.assertIn('game-rhythm-arcaea', ids('Arcaea 的 FR'))
         self.assertIn('game-rhythm-maimai', ids('舞萌的 AP+'))
+        self.assertIn('maimai', chat_search_terms('国际服激奏舞台 AP', question='舞萌人刚来 ON，激奏舞台会掉 AP？'))
+        self.assertEqual(chat_search_terms('激奏舞台 AP', question='别拿舞萌比，只问 ON 激奏的 AP'), '激奏舞台 AP')
         self.assertEqual(len(rank('AP', rows, (1.0,))), 4)
         rewritten = 'ON 队长第六次开 LIVE 技'
         self.assertEqual(chat_search_terms(rewritten, question='玩啤酒烧烤转来ON，队长有第六次吗？'),

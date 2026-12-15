@@ -13029,6 +13029,17 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
             scope_for(text, args, default_version='1.3.0')
         self.assertEqual(scope_for(text, dict(args,version='1.2'), default_version='1.3.0').version, '1.2')
 
+    def test_earned_results_do_not_request_historical_rules(self):
+        from ournotes_bot.domain.model_calls import ModelError
+        from ournotes_bot.natural_query.native_tools import scope_for
+
+        args = dict(server='intl', date=None, version=None)
+        for text in ('舞萌人聊国际服激奏舞台，会把以前的 AP 收回去吗？', '国际服更新会把以前打出的全连清空吗？'):
+            self.assertEqual(scope_for(text, args).server, 'intl')
+        for text in ('国际服以前的 AP 怎么算？', '国际服旧版会把以前的AP收回去吗？', '国际服以前打差了会把以前的 AP 清空吗？'):
+            with self.assertRaisesRegex(ModelError, 'knowledge_scope_ambiguous'):
+                scope_for(text, args)
+
     def test_requested_server_distinguishes_rejected_region_from_a_comparison(self):
         from ournotes_bot.natural_query.native_tools import requested_server, personal_play_server, knowledge_server_correction
         for text,expected,correction in (

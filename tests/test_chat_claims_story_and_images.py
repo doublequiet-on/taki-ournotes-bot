@@ -92,6 +92,9 @@ class StoryCandidateTests(unittest.TestCase):
         from ournotes_bot.query.story_retrieval import seen_episode_query
 
         self.assertIn('第六集', seen_episode_query('看完 MyGO 第六集，谁说要入团？第七集开始别剧透'))
+        self.assertIn('第三集', seen_episode_query('我看完 MyGO 第三集了，灯遇到花时读几年级？后面别剧透。'))
+        self.assertIn('第3話', seen_episode_query('看完 MyGO 第3話，燈當時讀幾年級？別劇透後面'))
+        self.assertEqual(seen_episode_query('刚看到 MyGO 第三集一半，灯读初几？后面别剧透'), '')
         for text in ('刚看完 MyGO 第六集开头，是谁说的？别剧透', 'MyGO 第6集和第7集分别讲了什么？别剧透',
                      '刚看到 MyGO 第六集，谁要入团？别剧透', '看完 MyGO 第6集，谁要入团？第5集开始别剧透',
                      '看完 MyGO 第六集，是谁？第十十集开始别剧透', '刚看完 MyGO 第6集太难过了，不要剧透',

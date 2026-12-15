@@ -118,7 +118,8 @@ def seen_episode_query(text):
                                 text[boundary.end():])):
             return ''
         text = text[:boundary.start()]
-    if not re.search(r'[谁誰]|[讲講说說].{0,6}[什啥哪]|是不是|真的吗|[发發]生|[记記]错|[记記]岔', text):
+    if not re.search(r'[谁誰]|[讲講说說].{0,6}[什啥哪]|是不是|真的吗|[发發]生|[记記]错|[记記]岔|'
+                     r'[几幾]年[级級]|[初高][几幾]|[几幾][岁歲]|多大|[什甚]么时候|什麼時候|在哪[里裡儿兒]', text):
         return ''
     return titles[0].group() + ' 动画' + seen.group() + '，别剧透后面'
 
