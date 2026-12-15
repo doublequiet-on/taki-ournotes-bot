@@ -664,6 +664,11 @@ class ModelRuntime:
             if bound > profile.max_input_tokens and getattr(work, 'proactive_generation', False):
                 self.agent.record_input_overflow(work, messages, tools, bound)
             require(bound<=profile.max_input_tokens,'model_input_too_large')
+            if web is not None:
+                # Hosted search adds billable context after transmission. Keep
+                # the wire check above and reserve the profile's full input
+                # allowance, then settle with the provider's reported usage.
+                bound=profile.max_input_tokens
         attempt=reservation or uuid.uuid4().hex
         billing_request_id=billing_request_id or work.service_request_id or work.request.request_id
         if reservation is None:

@@ -252,8 +252,9 @@ class KnowledgeService:
                                     prioritize_adjacent=prioritize_adjacent, document_ids=document_ids)[0]
 
     def retrieve_scopes(self, query, scopes, approved_set_revision, limit=6, *,
-                        max_chars=6000, focus_query=None, prioritize_adjacent=False, document_ids=None):
-        """Rank scopes together under one passage budget, retaining separate proofs."""
+                        max_chars=6000, focus_query=None, prioritize_adjacent=False, document_ids=None,
+                        rank_scopes=False):
+        """Keep separate proofs. Chat may present groups in first-hit order."""
         scopes = tuple(dict.fromkeys(scopes))
         require(bool(scopes), 'knowledge_scope_missing')
         require(isinstance(query, str) and 0 < len(query.strip()) <= 500, 'knowledge_query_size')
@@ -264,14 +265,16 @@ class KnowledgeService:
             version = self.approved_set_revision
             today = datetime.fromtimestamp(self.clock(), timezone.utc).date().isoformat()
             def response(code, chunks=(), mode=None):
-                selected = [[] for _ in scopes]
+                selected = {}
                 for chunk in chunks:
-                    index = next(i for i, scope in enumerate(scopes)
-                                 if set(scope.servers) <= set(chunk.servers)
-                                 and chunk.applicability.matches(scope, today))
-                    selected[index].append(chunk)
-                return tuple(Retrieval(code, EvidenceLease(version, scope, tuple(items)), mode)
-                             for scope, items in zip(scopes, selected))
+                    scope = next(s for s in scopes if set(s.servers) <= set(chunk.servers)
+                                 and chunk.applicability.matches(s, today))
+                    selected.setdefault(scope, []).append(chunk)
+                # Assign each passage to its first eligible scope before sorting.
+                # Preserve all scopes, including empty ones, and the default API order.
+                order = dict.fromkeys((*selected, *scopes)) if rank_scopes else scopes
+                return tuple(Retrieval(code, EvidenceLease(version, s, tuple(selected.get(s, ()))), mode)
+                             for s in order)
             if not self.available:
                 return response('unavailable')
             if approved_set_revision != version:
@@ -298,7 +301,10 @@ class KnowledgeService:
             except Exception:
                 logger.warning('Knowledge retrieval using lexical fallback code=semantic_query_failed')
                 mode = 'lexical'
-        ranked = rank(query, rows, vectors[0])
+        # Only the chat evidence path opts into compact, section-first results.
+        # Focused readings and ordinary queries retain their full ranking.
+        compact = prioritize_adjacent and focus_query is None and document_ids is None
+        ranked = rank(query, rows, vectors[0], distinct_documents=compact)
         if focus_query is not None:
             focused = rank(focus_query, rows, vectors[1])
             # One participation passage precedes the main rules ranking;

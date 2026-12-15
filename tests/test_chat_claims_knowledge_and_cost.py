@@ -28,6 +28,155 @@ class KnowledgeTableTests(unittest.TestCase):
 
 
 class KnowledgeApplicabilityTests(unittest.TestCase):
+    def test_agent_aliases_are_bounded_and_do_not_conflate_pickup_or_personal_photos(self):
+        from ournotes_bot.query.knowledge_retrieval import chat_search_terms
+        for question, phrase in (('国服ライブスキップの報酬', '演出跳过 奖励'),
+                                 ('編成シミュレーター 所持カード', '配队工具 我的卡牌'),
+                                 ('羽丘配队能指定一张留影吗', '必选留影'),
+                                 ('指定一张留影和指定一首乐曲要从什么地方加', '必选留影 选择乐曲'),
+                                 ('配隊如何固定成員', '必选成员'),
+                                  ('跨赛季能留几枚 Picks', '拨片'),
+                                  ('隊伍是全局最佳嗎', '证明最优'),
+                                  ('配队里指定谱面', '选择乐曲'),
+                                  ('配隊想選歌', '选择乐曲'),
+                                  ('网页版和我实际打的怎么差这么多', '配队结果'),
+                                  ('想用自有卡', '我的卡牌'),
+                                  ('只看活動獎品', '活动奖励'),
+                                  ('这张留影必须带，怎么设置', '必选留影'),
+                                 ('ＢＡＮＤ ＲＡＮＫ 和成员卡照片', '乐队评价值 留影'),
+                                 ('撃奏アリーナのピック', '激奏竞技场 拨片')):
+            self.assertEqual(chat_search_terms(question), question+' '+phrase)
+        for text in ('ピックアップ', '我的旅游照片', 'スキップ 演出跳过', 'x'*498+'扫荡',
+                     '哪种 guitar pick 顺手', 'S2 pick-up 角色', '竞技场 pickup 转蛋', '你这赛季 pick 谁',
+                     '我觉得这支队伍最佳',
+                     '同名留影固定加分吗', '配队里固定练习时间', '已兌換的券還能用嗎',
+                     '我今天实打差了一千分', '这张留影必须带上才安心'):
+            self.assertEqual(chat_search_terms(text), text)
+
+    def test_agent_knowledge_gaps_check_actual_passages_and_separate_deadlines(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+        exchange = SimpleNamespace(text='Season 2 赛季中可以继续兑换 S1 券。')
+        expiry = SimpleNamespace(text='已兑换的 S1 券可用至指定日期。')
+        self.assertEqual(chat_evidence_gaps('S3 什么时候结束？', [exchange]), ['S3'])
+        self.assertEqual(chat_evidence_gaps('赛季５兑换截止是哪天？', [exchange]), ['S5'])
+        self.assertEqual(chat_evidence_gaps('第2赛季是什么时候？', [exchange]), [])
+        self.assertEqual(chat_evidence_gaps('S1 券兑换截止和使用期限一样吗？', [exchange]), ['到手后的使用期限'])
+        self.assertEqual(chat_evidence_gaps('S1 券兑换截止和使用期限一样吗？', [exchange, expiry]), [])
+        self.assertEqual(chat_evidence_gaps('S2券分解给多少星石？', [exchange]), ['分解', '星石'])
+        listing = SimpleNamespace(text='S2 券的名单有变化。S1 券可用至本月底。')
+        self.assertEqual(chat_evidence_gaps('S2 券的抽卡最后一天？',[listing]), ['S2券使用期限'])
+        self.assertEqual(chat_evidence_gaps('S1 券和 S2 券的使用期限？',[listing]), ['S2券使用期限'])
+        self.assertEqual(chat_evidence_gaps('S2 券的使用期限？',[listing,SimpleNamespace(text='S2 券月底失效。')]),[])
+        self.assertEqual(chat_evidence_gaps('竞技场第3期开始日期？',[listing]), ['S3'])
+        self.assertEqual(chat_evidence_gaps('第3期活动的开始日期？',[listing]), [])
+        self.assertEqual(chat_evidence_gaps('跳过是否同步帮我改分？',[listing]), [])
+        vague = SimpleNamespace(text='1.2.0 的说明只写着每日次数有限。')
+        exact = SimpleNamespace(text='合成数值为每天三次，价格 50 星石，比例 20%。')
+        question = '每天能用几次，价格和百分比呢？'
+        self.assertEqual(chat_evidence_gaps(question, [vague]), ['比例', '价格', '次数'])
+        self.assertEqual(chat_evidence_gaps(question, [exact]), [])
+        self.assertFalse(chat_evidence_gaps('好几次都找不到配队入口', [vague]))
+
+    def test_chat_compaction_keeps_new_terms_corrections_and_semantic_match(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, rank
+
+        def article(key, title, text, similarity):
+            chunk = SimpleNamespace(key=key, chunk_id=key, text=text)
+            return IndexRow(chunk, title+' '+text, (title,), (similarity,))
+
+        rows = [article('a', '演出跳过', '演出跳过 跳过 奖励', .95),
+                article('b', '巡演', '跳过', .55),
+                article('c', '更正', '跳过 奖励', .60),
+                article('d', '商店', '拨片', .65),
+                article('e', '版本', '回复', 1.0)]
+        question = '演出跳过 奖励 拨片'
+        self.assertEqual(len(rank(question, rows, (1.,))),5)
+        for vector in (None, (1.,)):
+            hits = rank(question, rows, vector, distinct_documents=True)
+            self.assertEqual({c.key for c in hits}, set('acde') if vector else set('acd'))
+            # No label hit on the leader. Keep the full list for paraphrases.
+            self.assertEqual(rank('奖励', rows, vector, distinct_documents=True), rank('奖励', rows, vector))
+
+    def test_chat_conditions_require_specific_rule_in_the_read_scope(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+
+        basic = SimpleNamespace(text='有留影可以参与乐队评价。挑战记录每期重置，每天刷新跳过次数。')
+        detailed = SimpleNamespace(text='缺少成员时，有留影也生效。跳过次数会在 04:00 刷新。')
+        for question in ('留影加评价，没成员卡也算不算', '只有 SNAP，没有对应的成员卡',
+                         '国際版でメンバー未所持でもスナップが反映される？'):
+            self.assertEqual(chat_evidence_gaps(question, [basic]), ['未持有成员'])
+            self.assertEqual(chat_evidence_gaps(question, [basic,detailed]), [])
+        self.assertEqual(chat_evidence_gaps('活动有成员和留影吗', [basic]), [])
+        self.assertEqual(chat_evidence_gaps('跳过次数几点刷新？', [basic]), ['刷新时间'])
+        self.assertEqual(chat_evidence_gaps('跳过次数几点刷新？', [detailed]), [])
+        self.assertEqual(chat_evidence_gaps('哪天刷新？', [basic]), [])
+        self.assertEqual(chat_evidence_gaps('周一几点刷新次数？', [SimpleNamespace(text='每周一刷新')]), ['刷新时间'])
+
+    def test_chat_marks_missing_controls_and_season_spelled_in_chinese(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+        base = SimpleNamespace(text='S2 任务奖励，手动录入卡牌。')
+        self.assertEqual(chat_evidence_gaps('第二赛季奖励', [base]), [])
+        for question, gap, evidence in (
+                ('第三赛季的期限', 'S3', 'S3 结束时间'),
+                ('S3 奖励', 'S3', '第三赛季的奖励'),
+                ('配队可以分享只读链接吗', '分享链接', '暂不支持分享。'),
+                ('能自动从账号读卡吗', '自动读卡', '自动同步卡牌'),
+                ('哪天重置次数？', '刷新日期', '每日刷新'),
+                ('会自动领取吗？', '自动领取', '到期自动发放'),
+                ('贡献系数是多少', '系数', '倍率为一'),
+                ('怎么邀请好友一起编辑卡库', '协作编辑', '允许多人编辑'),
+                ('榜单几分钟刷新', '刷新间隔', '每 20 分钟刷新'),
+                ('跳过会加多少角色羁绊？', '羁绊值', '每次 3 点羁绊'),
+                ('每张留影加多少具体评价值？', '乐队评价值', '乐队评价值 + 30'),
+                ('给多少经验值', '经验值', '获得 1 EXP')):
+            self.assertIn(gap, chat_evidence_gaps(question,[base]))
+            self.assertEqual(chat_evidence_gaps(question,[SimpleNamespace(text=evidence)]), [])
+
+    def test_agent_requested_controls_and_actions_need_matching_body_text(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, chat_evidence_gaps, rank
+        card = SimpleNamespace(chunk_id='a', text='留影增加乐队评价值。同期活动赠送别的奖励。')
+        how = SimpleNamespace(chunk_id='b', text='从必选留影添加。')
+        rows = [IndexRow(c, '必选留影 留影', ('必选留影',)) for c in (card,how)]
+        self.assertEqual(rank('必选留影', rows, None)[0].chunk_id, 'b')
+        self.assertEqual(chat_evidence_gaps('必选留影在哪里', [card]), ['必选留影'])
+        self.assertFalse(chat_evidence_gaps('必选留影在哪里', [card,how]))
+        for query, label, answer in (('能否同步设置', '同步', '不支持同步'),
+                                     ('几率是多少', '概率', '出现率 5%'),
+                                     ('券能转赠吗', '转赠', '禁止转赠'),
+                                     ('成绩自动上传游戏吗', '自动写入游戏', '不自动写回游戏')):
+            self.assertEqual(chat_evidence_gaps(query,[card]),[label])
+            self.assertFalse(chat_evidence_gaps(query,[SimpleNamespace(text=answer)]))
+
+    def test_agent_exact_amounts_need_numbers_in_the_requested_unit(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+        wrong = SimpleNamespace(text='第 3 首歌开放，自由演出可消耗 5 星石，每日 5 次。')
+        exact = SimpleNamespace(text='最多 **三首** 歌，消耗 １０ 点体力，送两张留影，另有拨片 × 50。')
+        for prompt, missing in (
+                ('配队能同时算多少首歌？', '歌曲数量'), ('要多少体力？', '体力数量'),
+                ('赠送几张留影？', '张数'), ('送多少拨片？', '拨片数量')):
+            self.assertIn(missing, chat_evidence_gaps(prompt, [wrong]), prompt)
+            self.assertEqual(chat_evidence_gaps(prompt, [exact]), [], prompt)
+        split = [SimpleNamespace(text='总计 10'), SimpleNamespace(text='张数不详。')]
+        self.assertEqual(chat_evidence_gaps('需要几张？', split), ['张数'])
+        details = SimpleNamespace(text='LV.15，100 分，2 颗，8 条，通行证共 30 档。')
+        noisy = SimpleNamespace(text='第 8 条，第 2 颗，等 10 分钟，三分之一，到第 4 档奖励。'
+                                    '通行证更新，券池增加了两档招募的卡。')
+        for query, label in (('上限几级', '等级'), ('榜上第十有多少分', '分数'), ('几颗', '颗数'),
+                             ('长押有几条', '条数'), ('通行证总共多少档', '通行证档数')):
+            self.assertEqual(chat_evidence_gaps(query, [noisy]), [label])
+            self.assertEqual(chat_evidence_gaps(query, [details]), [])
+        for text in ('我打过哪几首 FC', '有好几张留影了', '上期最高 S 这次跳过给多少档？',
+                     '还要几分钟', '要留几分之一', '想看自己能拿多少分，选哪个目标？'):
+            self.assertFalse(chat_evidence_gaps(text, [wrong]), text)
+        self.assertEqual(chat_evidence_gaps('第十名多少分，还能追吗？', [noisy]), ['分数'])
+        self.assertEqual(chat_evidence_gaps('开这一档需要多少分呢？', [noisy]), ['分数'])
+
     def test_approved_document_server_order_is_preserved_on_each_retrieved_chunk(self):
         from test_platform_boundary import KnowledgeAuthorityTests
 
@@ -40,6 +189,16 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         lease = fixture.retrieve(server="common").lease
         self.assertTrue(lease.chunks)
         self.assertEqual([part.servers for part in lease.chunks], [servers] * len(lease.chunks))
+
+    def test_agent_letter_grades_and_numbered_seasons_are_distinct_body_matches(self):
+        from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, rank
+        chunk = EvidenceChunkV1('fixture','0'*64,1,'a','1'*64,'竞技场 S1',(),
+                                Applicability('current',None,None,None,''),'official',())
+        rows = [IndexRow(replace(chunk,chunk_id=ident,text=body),'挑战 S S1 S2',())
+                for ident,body in (('a','赛季 S1'),('b','赛季 S2'),('c','挑战评分档 S'))]
+        for prompt, expected in (('挑战 S','c'),('赛季Ｓ１','a'),('S2','b')):
+            self.assertEqual(rank(prompt,rows,None)[0].chunk_id, expected)
 
     def test_legacy_evidence_keeps_unknown_servers_and_ranks_split_names(self):
         from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1

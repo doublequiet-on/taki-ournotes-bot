@@ -6,6 +6,7 @@ from dataclasses import asdict
 import re
 import unicodedata
 
+from ..data import CHARACTER_GROUPS
 from ..domain.story import StoryBundle,require
 
 
@@ -53,6 +54,46 @@ _NUMBER = r'[0-9一二三四五六七八九十]+'
 _EPISODE = re.compile(rf'第\s*({_NUMBER})\s*[集話话]')
 _KINSHIP_PASSAGE = (r'小姨|姨母|祖父|外公|姪|侄女|亲属|親屬|同父异母|同父異母|'
                     r'同母异父|同母異父|妹妹|姉妹|父亲|父親|母亲|母親|[姐姊妹]夫|同[辈輩]')
+_CAST_KEYWORD = r'声优|聲優|声優|配音|[谁誰]配的|(?<![a-z])cv(?![a-z])'
+_CAST_CREDIT = re.compile(r'声优|聲優|声優|配音|キャスト|(?<![a-z])cv(?![a-z])')
+
+
+def _cast_roles():
+    # Catalog spellings are lookup keys only. Never infer a performer or
+    # a story relationship from the alias table or from a Latin user handle.
+    for display, full, aliases in CHARACTER_GROUPS:
+        names = {normalized(n) for n in (display, *full, *aliases) if not n.isascii()}
+        for group in _STORY_NAMES:
+            if names.intersection(group):
+                names.update(group)
+        yield tuple(sorted(names))
+
+
+_CAST_ROLES = tuple(_cast_roles())
+
+
+def cast_subject_groups(text):
+    text = ''.join(normalized(text).split())
+    return tuple(group for group in _CAST_ROLES if any(len(name)>1 and name in text for name in group))
+
+
+def _credited(group, title, passages):
+    """The named role and a filled credit must belong to the same entry."""
+    for passage in passages:
+        for raw in (passage.text_ja, passage.translation or ''):
+            for line in re.split(r'[\n。;；!?！？]', normalized(raw)):
+                for marker in _CAST_CREDIT.finditer(line):
+                    role = ''.join(line[:marker.start()].split()).rstrip('([【「:')
+                    role = role.removesuffix('的').removesuffix('の').removesuffix('役')
+                    if not (any(role.endswith(name) for name in group) or
+                            not role and cast_subject_groups(title)==(group,)):
+                        continue
+                    value = line[marker.end():].lstrip(':.=「【[ (是为為は')
+                    if re.match(r'[^\W\d_]', value) and not re.match(r'谁|誰|未公布|未公开|未発表|未定|待定|不明|暂无|tba\b', value):
+                        return True
+    return False
+
+
 _FIELDS = (
     (r'生日|誕生日|诞生日', r'誕生日|诞生日|生日'),
     (r'喜欢吃|喜歡吃|爱吃|愛吃|喜欢的食物|喜歡的食物|好きな食べ物',
@@ -61,8 +102,9 @@ _FIELDS = (
     (r'打工|兼职|兼職|バイト', r'打工|兼职|兼職|バイト|勤務'),
     (r'作曲', r'作曲'),
     (r'作词|作詞', r'作词|作詞'),
+    (_CAST_KEYWORD, _CAST_CREDIT),
     (r'什么关系|什麼關係|关系怎么|關係怎麼', r'同じクラス|同級生|同班|同学|同學|相处|相處|搭档|搭檔|情侣|付き合|' + _KINSHIP_PASSAGE),
-    (r'官配|官方情侣', r'同じクラス|同級生|同班|同学|同學|相处|相處|搭档|搭檔|情侣|付き合'),
+    (r'官配|官方情侣|(?:海希|希海).{0,10}官宣', r'同じクラス|同級生|同班|同学|同學|相处|相處|搭档|搭檔|情侣|付き合'),
     (r'[辈輩][分份]|亲属关系|親屬關係|血[缘緣]|外祖父|(?:父亲|父親|爸爸|母亲|母親|妈妈|媽媽)(?:是)?(?:谁|誰)',
      _KINSHIP_PASSAGE),
     (r'小姨|姨妈|姨媽|姨母', r'小姨|姨妈|姨媽|姨母|姪|侄女|同父异母|同父異母'),
@@ -152,7 +194,14 @@ def _fact_score(scene, source, query, needles, groups, work, regions, episode, f
     # collection notes, which can mention subjects absent from the summary.
     passages = scene.utterances[:1] if scene.scene_id.startswith('bdip-') else scene.utterances
     body = normalized(' '.join(passage.text_ja + ' ' + (passage.translation or '') for passage in passages))
+    # Matching a different profile field or another role's generic CV label
+    # cannot establish a credit. Unresolved roles need a public cast list.
+    if _CAST_CREDIT in facets and (not groups or source.source_kind=='fan_analysis' or not _CAST_CREDIT.search(body)
+                                   or not all(_credited(group,title,passages) for group in groups)):
+        return None
     labels = ' '.join((title, chapter, *(normalized(name) for name in scene.participants)))
+    if '春日影' in query and '春日影' not in labels + ' ' + body:
+        return None
     named_titles = re.findall(r'《([^》]{2,80})》', query)
     if any(name not in labels + ' ' + body for name in named_titles):
         return None
@@ -203,7 +252,9 @@ def search_scenes(bundle:StoryBundle,query,filters=None,*,limit=6,excluded_sourc
         regions = tuple(region for pattern, region in _STORY_REGIONS if pattern.search(rewritten))
         episode_match = _EPISODE.search(rewritten)
         episode = _episode_number(episode_match[1]) if episode_match else None
-        facets = tuple(content for pattern, content in _FIELDS if pattern.search(normalized(query)))
+        facets = tuple(content for pattern, content in _FIELDS if pattern.search(question))
+        if _CAST_CREDIT in facets:
+            groups = cast_subject_groups(rewritten) or groups
     else:
         rewritten,trace=rewrite(query,bundle.aliases)
     needles=terms(rewritten);excluded=set(excluded_sources)
