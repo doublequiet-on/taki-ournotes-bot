@@ -19,6 +19,8 @@ from ..query.knowledge_retrieval import (SemanticBuildError, add_vectors, bounde
 from ..sources.knowledge_files import (canonical, decode_json, digest, eligible, parse_approvals,
     require, safe_path, scan_directory)
 
+from ..sources.knowledge_native import NativeKnowledgeScan
+
 logger = logging.getLogger(__name__)
 
 
@@ -44,6 +46,7 @@ class KnowledgeService:
         self.last_build = None
         self.signature = None
         self.pending_authority = None
+        self.native_scan = NativeKnowledgeScan.configured(self.root)
         try:
             require(not self.state_path.is_relative_to(self.root), 'knowledge_state_inside_content')
             self.root.mkdir(parents=True, exist_ok=True)
@@ -79,6 +82,7 @@ class KnowledgeService:
     def close(self):
         with self.lock:
             self.available = False
+            self.native_scan = None
             if self.db is not None:
                 self.db.close()
                 self.db = None
@@ -136,7 +140,8 @@ class KnowledgeService:
             try:
                 if self.pending_authority is not None:
                     self.persist(self.pending_authority)
-                scan = scan_directory(self.root)
+                scan = (self.native_scan.observe(scan_directory) if self.native_scan else
+                        scan_directory(self.root))
                 authority = self.transition(scan)
                 selected = eligible(scan)
                 # All previously known approvals that disappeared or stopped
