@@ -5,7 +5,8 @@ import re
 import unicodedata
 
 from ..query.activity_query import CALENDAR_SERVERS
-from ..query.story_retrieval import cast_subject_groups
+from ..query.knowledge_retrieval import OTHER_RHYTHM_GAME as _OTHER_RHYTHM_GAME
+from ..query.story_retrieval import cast_subject_groups, story_reference_question
 
 REPLY_STYLE = (
     '用自然的群聊中文。只被叫名字就应一声；已有话头，挑眼前的一个具体点接。'
@@ -96,8 +97,6 @@ def chat_prompt(topic):
 
 
 _JUST_TERM = re.compile(r'(?<![a-z0-9_])just(?![a-z0-9_]|\s+[a-z])|判定卡|判卡|判定.{0,4}扩窗|扩窗.{0,8}叠|激奏.{0,8}区间|留影.{0,40}(?:变宽|变久|扩判|扩窗)', re.I)
-_OTHER_RHYTHM_GAME = re.compile(
-    r'(?<![a-z])(?:pjsk|arcaea|maimai|chunithm|phigros|gbp)(?![a-z])|世界计划|中二节奏|音击|少女乐团派对', re.I)
 _JUST_ASK = re.compile(
     r'怎么(?:算|计算|计分|叠|判定|触发|生效)|如何(?:算|计算|计分|叠|判定|触发)|是什么|什么(?:规则|效果|区别|变化)|有何变化|多久|多宽|多长|几秒|变宽还是变久|能不能叠|是否叠|是不是叠|怎么排|怎么比|如何排|如何比')
 _QUESTION_END = re.compile(r'(?:吗|嗎|么|麼|呢|\?)\s*[。!！]*$')
@@ -124,7 +123,7 @@ _STORY_FACT_ASK = re.compile(
     r'(?:父亲|父親|爸爸|母亲|母親|妈妈|媽媽)(?:是)?(?:谁|誰)|'
     r'(?:是|算)(?:官配|官方情侣)吗|(?:是不是|算不算)官配|出自|出处|哪来的|哪[一几]?[集话話章]|'
     r'第几[集话話章]|谁(?:说|负责)|(?:谁|誰).{0,5}(?:作曲|作[词詞])|'
-    r'生日(?:.{0,8}(?:[哪几]|什[么麼]|何时)|\s*\?)|喜[欢歡]吃什[么麼]|[爱愛]吃什[么麼]|'
+    r'生日(?!\s*(?:限定|纪念|紀念)?[卡池])(?:.{0,8}(?:[哪几]|什[么麼]|何时)|\s*\?)|喜[欢歡]吃什[么麼]|[爱愛]吃什[么麼]|'
     r'喜[欢歡]的食物.{0,5}(?:什[么麼]|有哪)|(?:有|什么|什麼).{0,5}(?:[兴興]趣|[爱愛]好)|'
     r'哪[里裡].{0,6}打工|在哪.{0,6}(?:打工|兼[职職])|'
     r'(?:为什么|为啥).{0,20}(?:退出|加入|[对對].{0,6}(?:特别|特別)|生气|生氣)|'
@@ -383,13 +382,18 @@ def contextual_just_evidence_route(question, previous):
 def public_story_subject(text):
     """Only public credits or an explicitly named reference may fall back to open search."""
     named = _BAND_STORY.search(text) or PUBLIC_IP_NAME.search(text)
-    if re.search(r'(?:声优|聲優|声優|配音|cv)\s*(?:是|叫|为|は)?\s*[谁誰]|[谁誰](?:给.{1,8})?配(?:音|的)',text,re.I):
+    if re.search(r'(?:声优|聲優|声優|配音|cv)\s*(?:各|分[别別])?(?:是|叫|为|は)?\s*[谁誰]|'
+                 r'[谁誰](?:给.{1,8})?配(?:音|的)', text, re.I):
         return '配音名单' if named or cast_subject_groups(text) else ''
     if not named:
         return ''
     if (re.search(r'台[词詞]|[这這]句|原句|(?:(?:[动動]画|[剧劇])[里中])', text)
             and re.search(r'[谁誰](?:[冲沖对對跟向]着?[谁誰])?[说說喊讲講]|[谁誰]的台[词詞]', text)):
         return '这句台词的出处'
+    if (re.search(r'[动動][画畫]|アニメ|第.{1,4}[集话話]|哪一?[集话話]', text)
+            and story_reference_question(text)
+            and not re.search(r'原文|逐字|官配|私下|群聊|同人|羁绊|羈絆|主[线線]|游戏|another|(?<![a-z])(?:gbp|on)(?![a-z])|our\s*notes', text, re.I)):
+        return '动画官网分集简介'
     # A role, a performer and a stage credit can be named together without
     # the literal word "voice actor". Never infer identities from the names.
     if (re.search(r'同一[个個]人|什么关系|什麼關係|分不清|哪位配|对应关系|分别是谁', text)
@@ -431,6 +435,8 @@ def _explicit_evidence_clause(text):
         names = set(re.findall(_STORY_PERSON, text.translate(str.maketrans('華鈴愛燈楽葉','华铃爱灯乐叶'))))
         if len(names) >= 2:
             return 'story_fact'
+    if story_reference_question(text):
+        return 'story_fact'
     if _STORY_FOLLOWUP.search(text):
         return 'story_clarify'
     if activity_time_intent(text).questions:

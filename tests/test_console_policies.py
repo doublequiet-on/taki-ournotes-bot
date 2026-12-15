@@ -3820,6 +3820,86 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.event(corrected,'intent')
         self.event(corrected,'ack')
 
+    async def test_site_overview_supplies_public_sections_from_the_first_turn(self):
+        bodies = self.capture_native_bodies()
+        self.client.request.return_value = self.result('能查资料，也能做谱。')
+        plan, attempts = await self.prepare_native('/聊 taki介绍一下我们网站有哪些功能')
+        self.assertEqual(len(attempts), 1, plan['parts'])
+        prompt = bodies[0]['messages'][0]['content']
+        for name in ('活动追踪', '图鉴', '乐曲分析', '台词检索', '配队工具', '谱面编辑器', '猜歌', '社区故事'):
+            self.assertIn(name, prompt)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    def test_site_overview_and_examples_keep_independent_instructions(self):
+        from ournotes_bot.application.chat_topics import site_page_hint
+
+        guide = site_page_hint('介绍下 Haneoka，比如怎么只用自己的卡配队和做谱？')
+        for name in ('表情制作', '猜角色', '社区故事', '我的资料', '我的卡牌', '谱面编辑器'):
+            self.assertIn(name, guide)
+        self.assertIn('猜歌', site_page_hint('咱们站能干嘛？'))
+        self.assertIn('猜歌', site_page_hint('给群友说说我们站都能干嘛'))
+        self.assertFalse(site_page_hint('我跟群友讨论过的网站有哪些功能？'))
+        self.assertFalse(site_page_hint('我跟群友昨天聊的网站有哪些功能？'))
+        self.assertNotIn('配队', site_page_hint('我们网站能做什么？别提配队。'))
+        self.assertNotIn('猜角色', site_page_hint('别介绍整个网站，只想看看活动日历'))
+        for text in ('学校网站能干嘛？', '我们群里昨天提到的网站有什么功能？',
+                     '你有哪些功能？', '羽丘女子学园的社团有哪些？', '网站又打不开了'):
+            self.assertEqual(site_page_hint(text), '', text)
+        jp = site_page_hint('日服网站谱面预览的入口在哪？')
+        self.assertIn('/jp/zh-CN/chart-previews/', jp)
+        self.assertNotIn('/intl/', jp)
+        intl = site_page_hint('那国际服呢？', '日服网站谱面预览的入口在哪？')
+        self.assertIn('/intl/zh-CN/chart-previews/', intl)
+        self.assertNotIn('/jp/', intl)
+        self.assertIn('故事制作器', site_page_hint('那我自己写呢', '网站怎么查游戏台词？'))
+        self.assertNotIn('配队工具', site_page_hint('网站的招募记录在哪里？'))
+
+    def test_menu_distinguishes_personal_records_and_listening(self):
+        from ournotes_bot.application.chat_topics import site_page_hint
+
+        games = site_page_hint('咱站除了图鉴能玩点啥？想来个拼图，再听几秒猜歌。')
+        self.assertIn('局部封面四选一', games)
+        self.assertIn('听歌识曲（听', games)
+        self.assertIn('滑块拼图', games)
+        steps = site_page_hint('在羽丘站怎么从存档导入成绩和查以前抽的卡？')
+        self.assertIn('从已存档导入', steps)
+        self.assertIn('临时档案', steps)
+        direct = site_page_hint('那查我自己出过哪些卡呢？', '我在国际服，网站上去哪里找卡池的开放情况？')
+        self.assertIn('工具 → 招募记录', direct)
+        self.assertNotIn('活动 → 招募', direct)
+        self.assertIn('筛选', site_page_hint('临时档案怎么空的？', '那查我自己出过哪些卡呢？', delivered='工具 → 招募记录'))
+        self.assertIn('临时档案', site_page_hint('我自己抽到什么也在那里看吗', '日服到哪里看往期卡池'))
+        self.assertIn('筛选', site_page_hint('怎么是零条', '我自己抽到什么也在那里看吗', delivered='看招募记录。'))
+        self.assertFalse(site_page_hint('怎么是零条', '我自己抽到什么也在那里看吗'))
+        self.assertFalse(site_page_hint('临时档案怎么空的？', '明天有空吗'))
+        switched = site_page_hint('同一页换国际服，发我那边的就好。', '日服 Haneoka 的乐曲分析，给个能直接点开的地址吧。')
+        self.assertIn('/intl/zh-CN/song-meta/', switched)
+        self.assertNotIn('/jp/', switched)
+
+    def test_cross_game_aliases_preserve_the_comparison(self):
+        from ournotes_bot.application.persona import explicit_evidence_route
+
+        for other in ('PJSK', '啤酒烧烤', 'プロセカ', '舞萌', '韵律源点', 'ガルパ', '世界計畫'):
+            self.assertFalse(explicit_evidence_route(
+                'ON 的 JUST 激奏区间同数也跟' + other + '的排位赛一样比最大连击吗？'), other)
+        self.assertEqual(explicit_evidence_route('ON 的 JUST 激奏区间同数怎么排？'), 'just_score')
+
+    def test_chat_source_baselines_do_not_promote_one_region_to_both(self):
+        from types import SimpleNamespace
+        from ournotes_bot.application.chat_agent import evidence_version
+
+        settings = SimpleNamespace(knowledge_chat_version='1.2.0')
+        self.assertEqual(evidence_version(settings, 'common'), '1.2.0')
+        settings.knowledge_chat_version_jp = '1.3.0'
+        self.assertIsNone(evidence_version(settings, 'common'))
+        self.assertEqual(evidence_version(settings, 'intl'), '1.2.0')
+        settings.knowledge_chat_version_intl = '1.3.1'
+        self.assertEqual(evidence_version(settings, 'jp'), '1.3.0')
+        self.assertEqual(evidence_version(settings, 'intl'), '1.3.1')
+        self.assertIsNone(evidence_version(settings, 'common'))
+        self.assertIsNone(evidence_version(settings, 'unknown'))
+
     def test_public_site_pages_separate_browsing_creation_and_regional_links(self):
         from ournotes_bot.application.chat_topics import site_page_hint
         cases = (
@@ -3904,7 +3984,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         plan, attempts = await self.prepare_native('/聊 日服 Haneoka配队工具怎么选曲？国际服激奏JUST区间怎么计分？')
         self.assertEqual(len(attempts), 1, plan['parts'])
         self.assertEqual(knowledge.retrieve.call_args.args[1], scope)
-        self.assertEqual(knowledge.retrieve.call_args.kwargs['document_ids'], ('on-09-score',))
+        self.assertEqual(knowledge.retrieve.call_args.kwargs['document_ids'], ('on-09-score', 'game-gekiso-just-judgment'))
         self.assertFalse(bodies[0].get('tools'))
         pending = json.loads(bodies[0]['messages'][-2]['content'])['pending_questions']
         self.assertEqual(len(pending), 1)
@@ -3951,6 +4031,40 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue({'story_search','story_read','web_search'}.isdisjoint(tools))
         agent.story.search.assert_not_called()
         self.event(plan, 'intent'); self.event(plan, 'ack')
+
+    async def test_seen_episode_only_reads_its_summary_without_exposing_followup_tools(self):
+        from test_platform_boundary import StoryPublicationTests
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.sources.story_files import source_content_hash
+
+        fixture = StoryPublicationTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        bundle = fixture.bundle(kind='official_summary')
+        scenes = []
+        for i in (6, 7):
+            template = bundle['scenes'][0]
+            body = dict(template['utterances'][0], text_ja=f'本集资料{i}')
+            scenes.append(dict(template, title=f'MyGO 第{i}话', chapter=f'第{i}话', scene_id=f'ep-{i}',
+                               utterances=[body], previous_scene='ep-6' if i == 7 else None,
+                               next_scene='ep-7' if i == 6 else None))
+        bundle['scenes'] = scenes
+        bundle['sources'][0].update(work="It's MyGO!!!!!", content_sha256=source_content_hash(scenes))
+        fixture.publish(bundle)
+        rt = self.backend.model_runtime
+        rt.agent.story = fixture.service
+        rt.capabilities.web = Mock(return_value=WebCapability(2,10000,'fixture'))
+        self.client.request.return_value = self.result('只看这一集就能确认。')
+        bodies = self.capture_native_bodies()
+        plan, attempts = await self.prepare_native('/聊 我刚补完 MyGO 第六集，谁要入团？第七集开始都先别剧透')
+        self.assertEqual(len(attempts), 1, plan['parts'])
+        self.assertFalse(bodies[0].get('tools'))
+        content = ''.join(m['content'] for m in bodies[0]['messages'])
+        self.assertIn('本集资料6', content)
+        self.assertNotIn('本集资料7', content)
+        self.assertNotIn('ep-7', content)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
 
     async def test_just_count_uses_scoped_approved_expansion_passage_without_guessing(self):
         from types import SimpleNamespace
@@ -12172,7 +12286,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertIn('just_evidence',json.dumps(wire[1]['input'],ensure_ascii=False))
         retrieval = knowledge.retrieve.call_args
         self.assertEqual(retrieval.args[:2],(retrieval.kwargs['focus_query'],scope))
-        self.assertEqual(retrieval.kwargs['document_ids'],('on-09-score',))
+        self.assertEqual(retrieval.kwargs['document_ids'],('on-09-score','game-gekiso-just-judgment'))
         if after_opinion:
             self.assertEqual(candidate[0].opportunity_id,prior[0].opportunity_id)
             self.assertEqual(candidate[0].expires_at,prior[0].expires_at)
@@ -12852,6 +12966,19 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(knowledge_server_correction('我问的是日服'),'jp')
         self.assertEqual(requested_server(chat_query_question('我朋友玩的是国际服，我想问日服：留影算乐队评价吗？')),'jp')
 
+    def test_short_version_next_to_cjk_does_not_use_the_default_patch(self):
+        from ournotes_bot.domain.model_calls import ModelError
+        from ournotes_bot.natural_query.native_tools import scope_for, scope_mentions
+
+        args = dict(server='jp', date=None, version=None)
+        text = '日服v1.2 留影没有成员能不能计入乐队评价？'
+        self.assertEqual(scope_mentions(text), ([], ['1.2']))
+        self.assertEqual(scope_mentions('日服V 1.2.0'), ([], ['1.2.0']))
+        self.assertEqual(scope_mentions('LV1.2 和 1.2 倍'), ([], []))
+        with self.assertRaisesRegex(ModelError, 'query_version_mismatch'):
+            scope_for(text, args, default_version='1.3.0')
+        self.assertEqual(scope_for(text, dict(args,version='1.2'), default_version='1.3.0').version, '1.2')
+
     def test_requested_server_distinguishes_rejected_region_from_a_comparison(self):
         from ournotes_bot.natural_query.native_tools import requested_server, personal_play_server, knowledge_server_correction
         for text,expected,correction in (
@@ -12859,6 +12986,9 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 ('我指的是国际服','intl','intl'), ('不是日服，是国际服。','intl','intl'),
                 ('并非台服，而是日服。','jp','jp'), ('我想比较日服和国际服','common',None),
                 ('日服与国际服的留影都算吗？','common',None),
+                ('两服 JUST 扩窗叠加规则一样吗？','common',None), ('兩個伺服器的留影都算吗？','common',None),
+                ('双服的规则呢？','common',None), ('别比较这两个服',None,None),
+                ('换两套服装效果一样吗？',None,None),
                 ('不是日服，是国际服。那我想问蓝色齿轮要什么材料？','intl',None),
                 ('不是日服，是国际服。但我想比较日服和国际服。','common',None),
                 ('不是日服，是国际服。但我还想比较这两个服。','common',None),
@@ -14121,6 +14251,7 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2,10000,'fixture-public-probe'))
         for seq, (text, query) in enumerate((
                 ('燈去石川那次 XR，羊也来了吗？', 'バンドリ 石川 XR 出演'),
+                ('MyGO 动画第2集讲了什么？', 'MyGO アニメ 第2話 あらすじ 公式'),
                 ('高松灯的声优是谁？', '高松燈 キャスト 公式'),
                 ('羊宫妃那、高松燈和 MyGO 的主唱是什么关系？','MyGO 高松燈 キャスト 公式'),
                 ('群里说 MyGO 巡演延期了，主办方有公告吗？','MyGO 公演 延期 公式')), 1):

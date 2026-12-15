@@ -39,6 +39,8 @@ _CHAT_TERMS = (
     ('編成シミュレーター|组队器|配隊器|配队器|team builder', '配队工具'),
     ('(?:配[队隊]|[队隊]伍|[阵陣]容).{0,40}(?:全局|理[论論]|[证證]明|保[证證]).{0,6}最[优優佳强強]', '证明最优'),
     ('所持カード|卡牌範圍|持有卡牌', '我的卡牌'), ('衝榜', '冲榜'), ('記錄|紀錄', '纪录'),
+    ('(?:自己|我)(?:有|抽到|持有|已有)?的卡.{0,16}(?:配队|目标|队伍|范围|录入|网站)', '我的卡牌'),
+    ('(?:[上本这当]期|挑战|没打过|没玩过).{0,20}跳(?:了|掉|过|能|给|按|算|有|完|$)', '演出跳过'),
     ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}留影', '必选留影'),
     ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}成[员員]', '必选成员'),
     ('必帶|必带|鎖定', '必选'), ('(?:歌|曲|演出)(?:直接)?跳(?:了|过|過)', '演出跳过'),
@@ -59,8 +61,14 @@ _CHAT_TERMS = (
 
 def chat_search_terms(query):
     """Bounded query expansion for chat, after determining the original scope."""
+    # A bot address in a website request is not a character lookup.
+    if re.search(r'网站|網站|羽丘站|haneoka', query, re.I):
+        query = re.sub(r'^\s*(?:taki|立希)[，,：:\s]*(?=介绍|介紹|[请請]问|帮我|[我咱]们|网站|網站|[说說][说說])',
+                       '', query, flags=re.I)
     folded = normalized(query)
     extra = [term for pattern, term in _CHAT_TERMS if term not in folded and re.search(pattern, folded)]
+    if re.search(r'混\s*fr(?![a-z])|混フレ', folded) and 'arcaea' not in folded:
+        extra.append('混合声部')
     if '照片' in folded and '留影' not in folded and re.search('乐队|评价|成员卡|育成', folded):
         extra.append('留影')
     if ('拨片' not in folded and re.search(r'(?<![a-z])picks?(?![a-z]|[\s-]+up|\s*[谁誰])', folded)
@@ -344,6 +352,75 @@ def add_vectors(rows, encoder: SemanticEncoder, cached):
     return index, {key: available[key] for key in keys}, len(missing)
 
 
+# Match the subject of a request to article labels, not merely a number or a
+# repeated acronym in another article. Multiple intents may share one turn.
+# These anchors change ordering only inside the already approved scope.
+_CHAT_TOPICS = (
+    (r'挑[战戰].{0,22}跳|跳(?:过|過|了|掉|歌|一下|一首)|扫荡|スキップ|live\s*skip', ('演出跳过', '跳过奖励')),
+    (r'平均分|单次最高分|[时時]限.{0,12}最优|保证最优|证明最优|(?:配队|队伍|阵容).{0,20}(?:差|不同|不一样|结果|限时)|'
+     r'卡牌范围|录入卡牌|我的卡牌|自己抽到的卡|必选成员|必选留影', ('配队工具怎么用', '配队器', '编成模拟器')),
+    (r'(?:[网網][页頁站]|haneoka|羽丘|队伍|配队).{0,30}(?:[填选叠摆练]|录入|目标|范围|全[部员])|'
+     r'(?:抽到|自有|录入|卡库|自己的卡).{0,20}(?:队|阵容|谱面|目标)', ('我的卡牌', '配队器', '卡库', '自己的卡配队')),
+    (r'(?:自己的卡|自己有的卡).{0,12}配队', ('自己的卡配队',)),
+    (r'招募记录|抽卡(?:记录|历史)|抽[过到].{0,5}[啥什]', ('抽卡记录', '招募记录')),
+    (r'多曲|分别配队|选择乐曲|配队选曲|指定谱面', ('配队选曲', '多曲设置', '配队工具')),
+    (r'(?:[赛賽]季|通行[证證]).{0,18}(?:忘|没领|漏领|没拿|领奖)', ('赛季任务通行证', '通行证期间')),
+    (r'混合声部|混フレ', ('混合声部',)),
+    (r'(?:[赛賽]季|[上首旧舊]季|[竞競]技[场場]|激奏|通行[证證]|(?<![a-z])s\s*\d).{0,20}(?:延[长長到]|[顺順]延|[维維][护護])|'
+     r'[维維][护護].{0,18}(?:[赛賽]季|[竞競]技[场場]|舞台|pass|通行[证證]|(?<![a-z])s\s*\d)|'
+     r'(?:首[赛賽]?季|第[1一][赛賽]?季|(?<![a-z])s\s*1(?!\d)).{0,15}(?:[结結]束|截止|通行[证證]|pass|延[至到])',
+     ('赛季切换', '赛季延长')),
+    (r'(?:第[2二][赛賽]?季|(?<![a-z])s\s*2(?!\d)|season\s*2(?!\d)).{0,16}(?:通行[证證]|pass|开[始场]|[领領]取|[结結]束)|'
+     r'(?:通行[证證]|pass).{0,15}(?:第[2二][赛賽]?季|(?<![a-z])s\s*2(?!\d))',
+     ('第二赛季通行证', '通行证 season 2', '第二季通行证')),
+    (r'[拨撥]片|ピック|[赛賽]季.{0,12}匹克', ('拨片',)),
+    (r'(?:[拨撥]片|匹克|ピック).{0,20}(?:保留|[继繼]承|[赛賽]季|会[被清]|回收|计数|不[够夠]|[过過]期|[吞清]|清零)|'
+     r'(?:[剩餘余]|[上首旧舊下]季|[没沒]花|[赛賽]季).{0,15}(?:[拨撥]片|匹克)', ('拨片合并', '上季拨片', '拨片跨季')),
+    (r'[兑兌][换換]所.{0,12}(?:关[门閉]|[关關]|限[制购購]|次数)', ('拨片兑换所', '跨季限购')),
+    (r'通行[证證].{0,20}(?:[结結]束|到[几哪])', ('赛季任务通行证', '结束时间')),
+    # A ticket can designate a new lineup, an exchange window or the
+    # deadline to use an item the player already received.
+    (r'(?:新增|追加|增加|多了|新[加增]|初登[场場]).{0,12}(?:池|名[单單]|成[员員]|留影|快照|照片)|'
+     r'(?:券|票).{0,10}(?:新增|追加|多了|加了|哪.{0,4}池)|[兑兌][换換]所[换換]券|开始换|[换換]成.{0,8}[券票]',
+     ('追加卡池', '新增名单', '兑换所换券', '新加的两池')),
+    (r'[券票].{0,20}(?:作废|使用期限|失效|过期|烂手|到期|能用|用到|能换|截止|下架|能兑|再兑|停止|能留|保质期)|'
+     r'(?:已[经經]?[兑兌]?[换換]|还[能可]以?[兑兌换換用]|截止|有效期).{0,15}[券票]', ('使用期限', '抽卡券', '券兑换')),
+    (r'(?:留影|照片|スナップ|快照|snap).{0,30}(?:[评評][价價]|评级|band rank)|'
+     r'(?:[评評][价價]|band rank).{0,30}(?:留影|照片|スナップ|快照|snap)',
+     ('留影计入', '留影评价', '乐队评价值')),
+    (r'流速|落速|下落速度|判定(?:提前|时机)|往[正负]调', ('流速', '判定时机')),
+    (r'(?:判定|great|perfect).{0,15}(?:显示|在哪开|哪里开)|(?:实时|演出中|打[着著]歌).{0,15}(?:判定|great|perfect)', ('判定细项', '判定详情')),
+    (r'试炼(?:活动|演出|次数|任务|关卡)|トライイベント', ('试炼',)),
+    (r'网站.{0,6}(?:功能|导航|介绍|有啥)|(?:介绍|说说).{0,10}(?:haneoka|网站|羽丘站)', ('网站功能', '网站介绍')),
+    (r'报错|报.{0,4}bug|反馈.{0,6}(?:错误|问题)|提建议', ('错误报告', '意见反馈', '功能建议')),
+)
+_CHAT_TOPICS = tuple((re.compile(trigger), labels) for trigger, labels in _CHAT_TOPICS)
+
+
+def _topic_hits(text, rows):
+    subjects = [labels for trigger, labels in _CHAT_TOPICS if trigger.search(text)]
+    # Match a season and its ticket together. Loose S1 and S2 mentions
+    # also occur in transition notices and do not identify a voucher.
+    if re.search(r'[券票]|チケット', text):
+        seasons = _seasons(text.replace('首赛季', '第一赛季').replace('首賽季', '第一赛季').replace('首季', '第一赛季'))
+        seasons.update('S'+str('一二三四五六七八九十'.index(n)+1)
+                       for n in re.findall(r'第([一二三四五六七八九十])季', text))
+        for number in sorted(seasons):
+            token = number.lower()
+            subjects.append((token+'券', token+'转蛋券', token+'的券'))
+        if re.search(r'(?:上[赛賽]?季|[旧舊]的?|前一季).{0,10}[券票]', text):
+            subjects.append(('上季券', '上季换好的券'))
+    if not subjects:
+        return {}
+    hits = {}
+    for row in rows:
+        key = row.chunk.key
+        if key not in hits:
+            labels = ' '.join(row.lexical[2])
+            hits[key] = frozenset(i for i, topic in enumerate(subjects) if any(label in labels for label in topic))
+    return hits
+
+
 def _distinct_documents(query_terms, rows, ranked, semantic):
     """Omit redundant documents only after a positive title or keyword match.
 
@@ -376,7 +453,38 @@ def _distinct_documents(query_terms, rows, ranked, semantic):
                  or not overlaps[c.key] <= overlaps[first])
 
 
+# This opt-in namespace is for cross-game comparisons and glossary notes.
+# AP, FC, JUST, FR and other shared abbreviations alone don't identify a game.
+_GBP_TITLE = r'(?<![a-z])(?:gbp|garupa)(?![a-z])|ガルパ|少女[乐樂][团團]派[对對]'
+_SEKAI = r'(?<![a-z])(?:pjsk|pro(?:ject)?\s*sekai)(?![a-z])|世界[计計][划畫]|プロセカ|啤酒[烧燒]'
+_ARCAEA = r'(?<![a-z])arcaea(?![a-z])|[韵韻]律源[点點]'
+_MAIMAI = r'(?<![a-z])maimai(?![a-z])|舞萌|でらっくす'
+_CHUNITHM = r'(?<![a-z])chunithm(?![a-z])|中二[节節]奏|打中二|中二.{0,12}(?<![a-z])aj(?![a-z])'
+# A franchise nickname alone is insufficient to override an explicit ON
+# question. Named games share the same recognition at routing and retrieval.
+OTHER_RHYTHM_GAME = re.compile('|'.join((_GBP_TITLE, _SEKAI, _ARCAEA, _MAIMAI, _CHUNITHM,
+                                         r'(?<![a-z])phigros(?![a-z])|音[击擊]')), re.I)
+_GBP = r'邦邦|' + _GBP_TITLE
+_RHYTHM = {
+    'arcaea': _ARCAEA + r'|pure (?:late|early)|full recall',
+    'maimai': _MAIMAI + r'|dx[ 分谱譜]',
+    'chunithm': _CHUNITHM + r'|(?<![a-z])ajc(?![a-z])',
+    'good-combo': _GBP + '|' + _SEKAI,
+    'offset-sign': _GBP,
+    'trace-slide': _GBP + r'|trace|slide|跟随节奏图示',
+    'flick-direction': _SEKAI,
+    'rank-match': _SEKAI,
+    'skill-encore': _GBP + '|' + _SEKAI + r'|第[六6]次安可',
+    'auto-skip': _SEKAI + r'|[辅輔]助.{0,8}(?:自[动動]|auto)',
+}
+_RHYTHM = {'game-rhythm-' + key: re.compile(pattern) for key, pattern in _RHYTHM.items()}
+
+
 def rank(query, rows, query_vector, *, distinct_documents=False):
+    if distinct_documents:
+        text = normalized(query)
+        rows = tuple(row for row in rows if row.chunk.doc_id not in _RHYTHM
+                     or _RHYTHM[row.chunk.doc_id].search(text))
     if not rows:
         return ()
     query_terms = tokens(query)
@@ -404,6 +512,7 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
             similarity = sum(a*b for a, b in zip(row.vector, query_vector))
             if similarity >= SEMANTIC_FLOOR:
                 semantic[i] = similarity
+    topics = _topic_hits(query_text, rows) if distinct_documents else {}
     fused = {}
     for scores in (lexical, semantic):
         ordered = sorted(scores, key=lambda i: (-scores[i], rows[i].chunk.chunk_id))
@@ -411,10 +520,23 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
             fused[i] = fused.get(i, 0)+1/(60+position)
     ranked = tuple(rows[i].chunk for i in sorted(fused, key=lambda i: (
         bool(re.search(r'^## 依据与边界', rows[i].chunk.text, re.M)),
+        -len(topics[rows[i].chunk.key]) if topics else 0,
         -len(entities & rows[i].passage_terms) if entities else 0,
         -sum(name in rows[i].chunk.text for name in controls) if controls else 0,
         -fused[i], rows[i].chunk.chunk_id)))
-    return _distinct_documents(query_terms, rows, ranked, semantic) if distinct_documents else ranked
+    if not distinct_documents:
+        return ranked
+    if topics:
+        # Give each requested subject a first passage before repeating one
+        # article. Never insert an unranked document just for its label.
+        seen = set()
+        first, rest = [], []
+        for chunk in ranked:
+            matches = topics[chunk.key]
+            (rest if matches <= seen else first).append(chunk)
+            seen.update(matches)
+        ranked = tuple(first + rest)
+    return _distinct_documents(query_terms, rows, ranked, semantic)
 
 
 def complete_sections(ranked, rows):

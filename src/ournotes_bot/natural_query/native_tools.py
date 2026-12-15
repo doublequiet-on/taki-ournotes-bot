@@ -154,7 +154,8 @@ _QUERY_TARGET = re.compile(rf'{_ASK_TARGET}\s*(?P<region>{_SERVER_TERM})', re.I)
 _DENIED_PAIR = re.compile(
     rf'(?<!是)(?:不是|并非)\s*{_SERVER_TERM}\s*[，,。；;：:]?\s*'
     rf'(?:而?是|{_ASK_TARGET})\s*(?P<region>{_SERVER_TERM})', re.I)
-_BOTH = r'(?:这|那)?两(?:个)?(?:服务器|区服|服(?!务))'
+_BOTH = r'(?:[这這那]?[两兩][个個]?(?:服[务務]器|伺服器|[区區]服|服(?![务務装裝]))|[双雙]服(?![务務装裝]))'
+_DENIED_BOTH = re.compile(rf'(?:不(?:想|要|用|必)?|[别別])(?:再)?(?:[比对對][较較比]|查|算|看|[问問])?\s*{_BOTH}')
 _COMPARE_PAIR = re.compile(
     rf'(?P<negated>(?:不(?:想|要|用|必)?|别)(?:再)?)?(?:比较|对比)\s*{_BOTH}|{_BOTH}(?:有(?:什么)?区别|一样吗)')
 
@@ -183,7 +184,12 @@ def requested_server(question):
     # An explicitly forbidden substitute is not a requested second region.
     region_question=re.sub(rf'(?:不能|不要|不可|别)用\s*(?:{_JP_SERVER}|{_INTL_SERVER})\s*'
                            r'(?:资料|公告)?(?:代替|替代)', '', question, flags=re.I)
-    return _supported_server(region_question)
+    # A comparison may leave both region names implicit. A named choice
+    # (including a correction) takes precedence over shorthand.
+    target = _supported_server(region_question)
+    if not target and re.search(_BOTH, _DENIED_BOTH.sub('', region_question)):
+        return 'common'
+    return target
 
 
 _PLAY_SERVER = re.compile(
@@ -231,7 +237,7 @@ def knowledge_server_correction(question):
 def chat_background_only(question, scoped):
     """A personal background must not override any remaining server condition."""
     return (scoped != question and not re.search(
-        _SERVER_TERM,_separate_dates(scoped),re.I))
+        rf'{_SERVER_TERM}|{_BOTH}',_separate_dates(scoped),re.I))
 
 
 def scope_mentions(question):
@@ -243,7 +249,9 @@ def scope_mentions(question):
         else:
             dates.append(f'{int(year):04d}-{int(month):02d}-{int(day):02d}')
     versions=[next(value for value in match if value) for match in re.findall(
-        r'(?:版本\s*|\bv)(\d+\.\d+(?:\.\d+)?)(?![\d.])|'
+        # CJK text and "v" are both word characters in a Unicode regex.
+        # Keep a two-part version explicit without inventing a patch value.
+        r'(?:版本\s*|(?<![a-z0-9_])v\s*)(\d+\.\d+(?:\.\d+)?)(?![\d.])|'
         r'(\d+\.\d+(?:\.\d+)?)(?=\s*(?:版|版本))|'
         r'(?<![\d.])(\d+\.\d+\.\d+)(?![\d.])',question,re.I)]
     return dates,versions

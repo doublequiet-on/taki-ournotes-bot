@@ -30,6 +30,118 @@ class StoryCandidateTests(unittest.TestCase):
         self.path.write_text(json.dumps(self.bundle, ensure_ascii=False), encoding="utf-8")
         return self.service.import_bundle(self.path, allow_fixture=True)
 
+    def publish_references(self, rows):
+        # Keep each synthetic reference independent, without any neighbors.
+        source = self.bundle['sources'][0]
+        seed = self.bundle['scenes'][0]
+        self.bundle.update(sources=[], scenes=[], aliases={})
+        for key, kind, work, chapter, title, text in rows:
+            scene = dict(seed, scene_id=key+'-scene', source_id=key, title=title, chapter=chapter,
+                         participants=[title], previous_scene=None, next_scene=None,
+                         utterances=[dict(seed['utterances'][0], speaker=title, translation=text)])
+            metadata = dict(source, source_id=key, source_kind=kind, work=work,
+                            content_sha256=source_content_hash([scene]), use_scope='permitted_local')
+            self.bundle['sources'].append(metadata)
+            self.bundle['scenes'].append(scene)
+        self.service.import_value(self.bundle)
+
+    def test_facts_distinguish_adaptation_episode_source_and_spoiler_scope(self):
+        from ournotes_bot.application.persona import explicit_evidence_route, public_story_subject
+        from ournotes_bot.application.chat_topics import avoid_spoilers, web_excluded
+
+        self.publish_references((
+            ('series', 'official_summary', "It's MyGO!!!!!", '第2话', 'MyGO 动画第2话', '第2集简介'),
+            ('intro', 'official_summary', "It's MyGO!!!!!", '作品导读', 'MyGO 动画', 'MyGO 无剧透简介'),
+            ('film', 'official_summary', "剧场版 It's MyGO!!!!!", '第2话', 'MyGO 电影', '电影版'),
+            ('game', 'official_original', 'Our Notes', '主线第2话', 'MyGO 主线第2话', '主线原文'),
+            ('find', 'official_summary', 'Our Notes', '主线第3话', 'MyGO 主线第3话', '发现了春日影'),
+            ('play', 'official_summary', 'Our Notes', '主线第4话', 'MyGO 主线第4话', '演奏《春日影》'),
+            ('pair', 'official_original', 'Our Notes', '絆ストーリー／燈&立希2', '灯和立希羁绊2', '羁绊原文'),
+            ('fan', 'fan_analysis', "It's MyGO!!!!!", '第2话', 'MyGO 看法', '只在讨论中提到春日影'),
+        ))
+        def sources(text):
+            hits = self.service.search(text, facts_only=True)
+            return [item['scene_id'] for item in hits['items']]
+
+        self.assertEqual(explicit_evidence_route('MyGO动画第2集讲什么？'), 'story_fact')
+        for text in ('MyGO 第2集太好看了！', 'MyGO 第2集你最喜欢谁？', '谁陪我看 MyGO 第七集',
+                     '我没看 MyGO 第3集就别说了', '帮我仿写 MyGO 第2集的对白',
+                     '为什么我看MyGO第三集一直哭？', 'MyGO第七集谁最可爱？', 'MyGO第3集插曲游戏里什么难度？',
+                     'ON立希和爱音生日池抽卡保底分别是多少？', '立希生日卡的技能是什么？'):
+            self.assertFalse(explicit_evidence_route(text), text)
+        self.assertEqual(public_story_subject('ON 里伊泽枣跟汐见萤的 CV 各是谁？'), '配音名单')
+        question = 'MyGO 动画第七集“为什么要演奏春日影”这句是谁对谁说的？'
+        self.assertEqual(public_story_subject(question), '这句台词的出处')
+        self.assertFalse(web_excluded(question))
+        self.assertTrue(avoid_spoilers('给个不带剧透的介绍'))
+        self.assertEqual(sources('不剧透介绍一下 MyGO'), ['intro-scene'])
+        self.assertEqual(sources('MyGO 第2集讲什么，别剧透后面'), ['series-scene'])
+        self.assertFalse(sources('我还没看到 MyGO 第2集，别剧透后面'))
+        self.assertFalse(sources('只看到 MyGO 第2集开头，不要剧透'))
+        self.assertEqual(sources('MyGO 电影第2集讲什么？'), ['film-scene'])
+        self.assertEqual(sources('ON MyGO 主线第2话的原文'), ['game-scene'])
+        self.assertEqual(sources('MyGO 主线第2话的原文'), ['game-scene'])
+        self.assertEqual(sources('ON MyGO 主线第几话演春日影？')[0], 'play-scene')
+        self.assertFalse(sources('ON MyGO 主线一共几话？'))
+        self.assertEqual(sources('ON 灯和立希羁绊第2话的原文'), ['pair-scene'])
+        self.assertFalse(sources('只用官网资料，MyGO 动画第2话提到春日影吗？'))
+        self.assertFalse(sources('仅限原作对白，MyGO 动画第2集说了什么？'))
+        self.assertFalse(sources('MyGO 动画第12集说了什么？'))
+
+    def test_seen_episode_requires_a_completed_episode_and_clear_spoiler_boundary(self):
+        from ournotes_bot.query.story_retrieval import seen_episode_query
+
+        self.assertIn('第六集', seen_episode_query('看完 MyGO 第六集，谁说要入团？第七集开始别剧透'))
+        for text in ('刚看完 MyGO 第六集开头，是谁说的？别剧透', 'MyGO 第6集和第7集分别讲了什么？别剧透',
+                     '刚看到 MyGO 第六集，谁要入团？别剧透', '看完 MyGO 第6集，谁要入团？第5集开始别剧透',
+                     '看完 MyGO 第六集，是谁？第十十集开始别剧透', '刚看完 MyGO 第6集太难过了，不要剧透',
+                     '我看完MyGO第六集预告了，谁说要入团？别剧透后面', '我只看完MyGO前五集想知道第六集谁登场，别剧透',
+                     '等我看完MyGO第六集再告诉我是谁，别剧透', '我看完MyGO第六集，谁说要入团？只要日语台词，别剧透后面'):
+            self.assertEqual(seen_episode_query(text), '', text)
+
+    def test_only_explicit_unlisted_credit_on_the_profile_page_is_evidence(self):
+        self.publish_references((
+            ('one', 'official_summary', 'Our Notes', '人物介绍', '藤都子', '此角色页未另列 CV。'),
+            ('two', 'official_summary', 'Our Notes', '人物介绍', '汐见萤', 'CV.合成姓名'),
+            ('three', 'official_summary', 'Our Notes', '人物介绍', '椎名立希', '没有相关资料。'),
+        ))
+        def ids(q):
+            return [r['scene_id'] for r in self.service.search(q, facts_only=True)['items']]
+
+        self.assertEqual(ids('光看 ON 官网角色页，藤都子和汐见萤的 CV 栏都能填满吗？'),
+                         ['one-scene', 'two-scene'])
+        self.assertFalse(ids('ON 藤都子的配音是谁？'))
+        self.assertFalse(ids('列出藤都子的声优是谁'))
+        self.assertFalse(ids('ON 官网角色页给立希列了 CV 吗？'))
+
+    def test_classmates_can_share_one_source_when_a_profile_is_missing(self):
+        self.publish_references((
+            ('one', 'official_summary', 'Our Notes', '人物介绍', '八幡海铃', '海铃和立希同班'),
+            ('pair', 'official_summary', 'Our Notes', '关系', '海铃与初华', '八幡海铃与三角初华同班'),
+        ))
+        hits = self.service.search('海铃和初华同班有出处吗？', facts_only=True)
+        self.assertEqual([hit['scene_id'] for hit in hits['items']], ['pair-scene'])
+        self.assertNotIn('subject_count', hits)
+
+    def test_profile_evidence_reads_each_person_within_the_same_budget(self):
+        from ournotes_bot.application.chat_agent import ChatAgent
+
+        self.publish_references(tuple(
+            (key, 'official_summary', 'Our Notes', '人物介绍', name, name+'的学校与班级')
+            for key, name in (('a', '八幡海铃'), ('b', '椎名立希'), ('c', '三角初华'))))
+        agent = object.__new__(ChatAgent)
+        agent.story = self.service
+        question = 'ON 八幡 海铃、立希和初华各在哪个班？'
+        for limit, expected in ((3, ['a-scene', 'b-scene']), (4, ['a-scene', 'b-scene', 'c-scene'])):
+            status, result = agent.read_story_fact(question, tool_limit=limit)
+            self.assertEqual(status, 'ok')
+            self.assertEqual(result['_operations'], limit)
+            self.assertEqual([s['scene_id'] for s in result['scenes']], expected)
+            self.assertEqual(len(result['evidence_read']), len(expected))
+            if limit == 3:
+                self.assertIn('一部分', result['coverage_note'])
+        self.assertFalse(self.service.search('ON 海铃和立希的羁绊原文有提到班级吗？', facts_only=True)['items'])
+
     def test_source_hash_covers_ordered_scenes_and_revision_covers_full_bundle(self):
         def expected_hash(value):
             encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))

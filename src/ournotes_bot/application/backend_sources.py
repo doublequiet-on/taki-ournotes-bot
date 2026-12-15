@@ -20,7 +20,7 @@ CODE_FILES += ('chat_followup.py',)
 CODE_FILES += ('chat_tasks.py','chat_recovery.py')
 CODE_FILES += ('../natural_query/query_validation.py',)
 
-CODE_FILES += ('../query/entity_lexicon.py',)
+CODE_FILES += ('../query/entity_lexicon.py', 'chat_topics.py', 'site_guide.py')
 
 # Shared runtime digest for the explicit development query composition only.
 # This is not task09's product selection or recursive artifact inventory.
