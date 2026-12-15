@@ -9,11 +9,13 @@ import unicodedata
 from .persona import PUBLIC_IP_NAME, explicit_evidence_route, public_story_subject, team_builder_help_question
 
 
-_SITE = re.compile(r'haneoka|羽丘(?:站|网|那个|的|上|怎么|老给我配|配队)|网站|網[站頁]|网页|配[队隊](?:工具|器|页)|组队器|team[ -]?builder', re.I)
+_SITE = re.compile(r'haneoka|羽丘(?:站|网|那个|的|上|怎么|老给我配|配队|[拿用].{0,6}卡)|网站|網[站頁]|网页|配[队隊](?:工具|器|页)|组队器|team[ -]?builder', re.I)
 _TEAM = re.compile(r'配[队隊]|组队器|team[ -]?builder|多曲(?:设置|平均)|各曲分别|老给我配', re.I)
-_HELP = re.compile(r'怎么|怎麼|怎样|如何|哪里|哪裡|哪[个個儿项]|在哪|入口|找不到|看不到|没有的卡|没抽到|想用|想看|想让|想自己|想做|共用|最强|一定最优|保证最优|[?？]')
+_HELP = re.compile(r'怎么|怎麼|怎样|如何|哪里|哪裡|哪[个個儿项]|在哪|入口|找不到|看不到|没有的卡|没抽到|想用|想看|想让|想自己|想做|自己的卡跑|共用|最强|一定最优|保证最优|[?？]')
 _OTHER = re.compile(r'原神|崩铁|世界计划|世界計畫|pjsk|プロセカ|ガルパ|gbp|代配|代登|帮我(?:直接)?(?:配|算|登|绑)|替我|密码|登录|账号|帐号', re.I)
 _MULTI = re.compile(r'多曲|多首|[几两兩三四五\d]首|共用|同一[支个]?队|一队打')
+_MULTI_STEPS = '「乐曲 → 多曲设置」里，共用一队选「多曲平均最优」，分开算选「各曲分别配队」。'
+_TEAM_LINK = '\nhttps://haneoka.org/zh-CN/team-builder/'
 _OWNED = re.compile(r'(?:自己|我)(?:已有|有|持有)?的卡|自有卡|持有卡|没有的卡|没抽到|录入卡|卡牌范围|卡库')
 _SELECT_CHART = re.compile(r'选[择擇]?(?:乐曲|曲|歌)|挑歌|选谱面|换歌|指定.{0,10}(?:谱面|曲目|歌曲)')
 _OBVIOUS_TOOL = re.compile(r'多曲平均最优|各曲分别配队|多曲设置|配[队隊].{0,8}(?:时间上限|搜.{0,6}秒)|'
@@ -51,14 +53,25 @@ def site_directions(question, *, continuing=False):
     if select_chart:
         steps.append('在配队工具里点「选择乐曲」，再选曲目和难度。')
     if _MULTI.search(text) and (_TEAM.search(text) or _OBVIOUS_TOOL.search(text) or continuing):
-        steps.append('「乐曲 → 多曲设置」里，共用一队选「多曲平均最优」，分开算选「各曲分别配队」。')
+        steps.append(_MULTI_STEPS)
     if re.search(r'时间上限|搜索时限|限时|搜.{0,6}秒|超时', text):
         steps.append('配队工具里可以看「时间上限」。限时内找到的队伍只能当候选，只有明确证明最优时，才算在这次设置下最优。')
     if re.search(r'必选|必带|强制[上带选]|锁定|固定上场|(?:指定|固定|强制).{0,8}(?:留影|成[员員]|卡牌)', text):
         steps.append('在「卡牌与限制」里用「必选成员」或「必选留影」添加指定卡牌。')
     if not steps and re.search(r'在哪|入口|怎么用|怎么打开', text) and _TEAM.search(text):
         steps.append('打开 Haneoka「配队工具」，先选你要玩的模式。')
-    return ''.join(steps) + '\nhttps://haneoka.org/zh-CN/team-builder/' if steps else ''
+    return ''.join(steps) + _TEAM_LINK if steps else ''
+
+
+def multi_song_setup(question):
+    """Only a settings request. A new chart, score or gameplay ask needs its own read."""
+    text = re.sub(r'[\s,，]', '', unicodedata.normalize('NFKC', question))
+    if re.fullmatch(
+            r'(?:那|所以)?(?:我是?|我就)?(?:只?想[要让讓]?|要)?[这這那]?(?:两|兩|二|2|多|几)首(?:歌|曲子|曲目)?'
+            r'(?:(?:共?用|配)同?一[支个個]?[队隊]|(?:一起|分[开開別别])(?:算|配[队隊]?))'
+            r'(?:[该該要]?(?:怎[么麼](?:[选選]|[设設]置|弄|操作)|[选選]哪[个個]))?[呢吗嗎]?[?。!]*', text):
+        return _MULTI_STEPS + _TEAM_LINK
+    return ''
 
 
 def previous_team_question(text):

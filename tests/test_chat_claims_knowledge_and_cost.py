@@ -70,6 +70,22 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         self.assertEqual(chat_evidence_gaps(question, [exact]), [])
         self.assertFalse(chat_evidence_gaps('好几次都找不到配队入口', [vague]))
 
+    def test_agent_requested_controls_and_actions_need_matching_body_text(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, chat_evidence_gaps, rank
+        card = SimpleNamespace(chunk_id='a', text='留影增加乐队评价值。同期活动赠送别的奖励。')
+        how = SimpleNamespace(chunk_id='b', text='从必选留影添加。')
+        rows = [IndexRow(c, '必选留影 留影', ('必选留影',)) for c in (card,how)]
+        self.assertEqual(rank('必选留影', rows, None)[0].chunk_id, 'b')
+        self.assertEqual(chat_evidence_gaps('必选留影在哪里', [card]), ['必选留影'])
+        self.assertFalse(chat_evidence_gaps('必选留影在哪里', [card,how]))
+        for query, label, answer in (('能否同步设置', '同步', '不支持同步'),
+                                     ('几率是多少', '概率', '出现率 5%'),
+                                     ('券能转赠吗', '转赠', '禁止转赠'),
+                                     ('成绩自动上传游戏吗', '自动写入游戏', '不自动写回游戏')):
+            self.assertEqual(chat_evidence_gaps(query,[card]),[label])
+            self.assertFalse(chat_evidence_gaps(query,[SimpleNamespace(text=answer)]))
+
     def test_agent_exact_amounts_need_numbers_in_the_requested_unit(self):
         from types import SimpleNamespace
         from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
@@ -82,8 +98,18 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
             self.assertEqual(chat_evidence_gaps(prompt, [exact]), [], prompt)
         split = [SimpleNamespace(text='总计 10'), SimpleNamespace(text='张数不详。')]
         self.assertEqual(chat_evidence_gaps('需要几张？', split), ['张数'])
-        for text in ('我打过哪几首 FC', '有好几张留影了', '上期最高 S 这次跳过给多少档？'):
+        details = SimpleNamespace(text='LV.15，100 分，2 颗，8 条，通行证共 30 档。')
+        noisy = SimpleNamespace(text='第 8 条，第 2 颗，等 10 分钟，三分之一，到第 4 档奖励。'
+                                    '通行证更新，券池增加了两档招募的卡。')
+        for query, label in (('上限几级', '等级'), ('榜上第十有多少分', '分数'), ('几颗', '颗数'),
+                             ('长押有几条', '条数'), ('通行证总共多少档', '通行证档数')):
+            self.assertEqual(chat_evidence_gaps(query, [noisy]), [label])
+            self.assertEqual(chat_evidence_gaps(query, [details]), [])
+        for text in ('我打过哪几首 FC', '有好几张留影了', '上期最高 S 这次跳过给多少档？',
+                     '还要几分钟', '要留几分之一', '想看自己能拿多少分，选哪个目标？'):
             self.assertFalse(chat_evidence_gaps(text, [wrong]), text)
+        self.assertEqual(chat_evidence_gaps('第十名多少分，还能追吗？', [noisy]), ['分数'])
+        self.assertEqual(chat_evidence_gaps('开这一档需要多少分呢？', [noisy]), ['分数'])
 
     def test_approved_document_server_order_is_preserved_on_each_retrieved_chunk(self):
         from test_platform_boundary import KnowledgeAuthorityTests

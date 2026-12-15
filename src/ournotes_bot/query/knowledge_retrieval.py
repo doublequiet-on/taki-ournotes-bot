@@ -75,6 +75,9 @@ def chat_search_terms(query):
 _SEASON = re.compile(r'(?:(?<![a-z0-9])s(?:eason)?|[赛賽]季)\s*(\d{1,3})(?!\d)|第?\s*(\d{1,3})\s*[赛賽]季')
 _NUMBER = r'(?<![第\d零一二三四五六七八九十两兩百千万])(?:\d+(?:\.\d+)?|[零一二三四五六七八九十两兩百千万]+)'
 _COUNT = r'(?<![好哪这這那])(?:几|幾|多少)\s*'
+# Match controls in passages themselves. Page-level tags often name every
+# setting, even on chunks that only explain how score estimates work.
+_CONTROLS = ('必选成员', '必选留影', '多曲设置', '多曲平均最优', '各曲分别配队', '选择乐曲', '卡牌范围', '录入卡牌')
 _CONDITIONS = (
     ('兑换期限', r'(?:兑换|兌換|换到|换券).{0,6}(?:截止|期限|最晚|到期|哪天)|最晚.{0,8}换', r'兑换|兌換|交換'),
     ('到手后的使用期限', r'使用期限|可用至|用到哪天|(?:换好|换了|背包|到手|已兑换).{0,12}(?:作废|有效|到期|过期|留到)',
@@ -82,6 +85,11 @@ _CONDITIONS = (
     ('分解', r'分解|拆解', r'分解|拆解'),
     ('星石', r'星石', r'星石|スター'),
     ('会员', r'[会會][员員]', r'[会會][员員]|メンバーシップ'),
+    ('概率', r'概率|[机機几幾]率|掉率|排出率', r'概率|[机機几幾]率|掉率|排出率|出[现現]率|確率'),
+    ('转赠', r'[转轉][赠贈]|送[给給]好友', r'[转轉][赠贈]|送[给給](?:好友|其他玩家)|譲渡'),
+    ('同步', r'同步', r'同步|データ同期'),
+    ('自动写入游戏', r'自[动動].{0,6}(?:上[传傳]|[写寫]).{0,5}[游遊][戏戲]',
+     r'自[动動].{0,6}(?:上[传傳]|[写寫]|同步).{0,5}[游遊][戏戲]'),
     ('比例', r'百分比|比例(?:是|为|精确|多少)', r'\d\s*%|百分之|[零一二三四五六七八九十]+成'),
     ('价格', r'[价價]格|多少[钱錢]|售[价價]', r'\d\s*(?:元|円|星石|拨片|撥片)|(?:[价價]格|售[价價]).{0,8}\d'),
     ('次数', r'(?<!好)(?:几|幾|多少)\s*次|次[数數].{0,5}上限',
@@ -91,6 +99,18 @@ _AMOUNTS = (
     ('歌曲数量', _COUNT + '首', _NUMBER + '首'),
     ('张数', _COUNT + '[张張]', _NUMBER + '[张張]'),
     ('枚数', _COUNT + '枚', _NUMBER + '枚'),
+    ('颗数', _COUNT + '[颗顆]', _NUMBER + '[颗顆]'),
+    ('条数', _COUNT + '[条條]', _NUMBER + '[条條]'),
+    ('等级', _COUNT + '[级級]', rf'{_NUMBER}[级級]|(?<![a-z])lv\.?{_NUMBER}'),
+    # "想看能有多少分，选哪个目标" is about the tool, not a numeric result.
+    # Flag an actual point question or a score attached to a ranking.
+    ('分数', rf'{_COUNT}分(?:呢|啊|呀|吗|嗎)?\s*(?:[?。!;]|$)|'
+     rf'(?:排名|榜首|榜上|第.{{1,6}}名)[^。!?;\n]{{0,12}}{_COUNT}分(?![钟鐘秒]|之)',
+     _NUMBER + r'分(?![钟鐘秒]|之)'),
+    # A ticket list may mention two gacha banners (两档招募) in the same
+    # article. Only count tiers tied to the pass, not arbitrary 档 matches.
+    ('通行证档数', r'通行[证證][^。!?;\n]{0,12}' + _COUNT + '[档檔]',
+     rf'通行[证證][^。!?;\n]{{0,24}}{_NUMBER}[档檔](?!招募|卡池|[转轉]蛋)|{_NUMBER}[档檔]的?通行[证證]'),
     ('体力数量', _COUNT + '[点點]?[体體]力', rf'{_NUMBER}[点點]?[体體]力|[体體]力[×x+:]{_NUMBER}'),
     ('拨片数量', _COUNT + '[拨撥]片', rf'{_NUMBER}[枚个個]?[拨撥]片|[拨撥]片[×x+:]{_NUMBER}'),
     ('乐队评价值', _COUNT + '[点點]?[乐樂][队隊][评評][价價]', rf'{_NUMBER}[点點]?[乐樂][队隊][评評][价價]|[乐樂][队隊][评評][价價]值?[+:]{_NUMBER}'),
@@ -103,11 +123,13 @@ def chat_evidence_gaps(question, chunks):
     wanted = {'S'+(a or b) for a, b in _SEASON.findall(asked)}
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
     amounts = [(label, pattern) for label, trigger, pattern in _AMOUNTS if re.search(trigger, asked)]
-    if not wanted and not fields and not amounts:
+    controls = [name for name in _CONTROLS if name in asked]
+    if not wanted and not fields and not amounts and not controls:
         return []
     body = normalized('\n'.join(chunk.text for chunk in chunks))
     found = {'S'+(a or b) for a, b in _SEASON.findall(body)}
     gaps = sorted(wanted-found) + [label for label, pattern in fields if not re.search(pattern, body)]
+    gaps.extend(name for name in controls if name not in body)
     # Ignore Markdown emphasis and spaces. Keep line boundaries between passages.
     if amounts:
         compact = re.sub(r'[ \t*]', '', body)
@@ -282,6 +304,7 @@ def rank(query, rows, query_vector):
     # one promotes source footers ("ON新手教程") above actual skill passages.
     query_text = normalized(query)
     entities = _latin_terms(query_text)-{'lv','jp','intl','id','on'}
+    controls = [name for name in _CONTROLS if name in query_text]
     features = [row.lexical for row in rows]
     average = sum(length for _, length, _ in features)/len(features) or 1
     # Corpus statistics belong to the rows authorized for this request.
@@ -306,7 +329,9 @@ def rank(query, rows, query_vector):
             fused[i] = fused.get(i, 0)+1/(60+position)
     return tuple(rows[i].chunk for i in sorted(fused, key=lambda i: (
         bool(re.search(r'^## 依据与边界', rows[i].chunk.text, re.M)),
-        -len(entities & rows[i].passage_terms) if entities else 0, -fused[i], rows[i].chunk.chunk_id)))
+        -len(entities & rows[i].passage_terms) if entities else 0,
+        -sum(name in rows[i].chunk.text for name in controls) if controls else 0,
+        -fused[i], rows[i].chunk.chunk_id)))
 
 
 def complete_sections(ranked, rows):

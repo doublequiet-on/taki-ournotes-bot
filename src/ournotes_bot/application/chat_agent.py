@@ -37,7 +37,7 @@ from .runtime_tasks import finish_thread
 from .site_lookup import SiteLookup
 from .notice_deadline import continued_notice_deadline, deadline_followup, quoted_notice_deadline, quoted_notice_end
 from .chat_context import ChatContext
-from .chat_topics import (avoid_spoilers, independent_topics, multiple_questions, previous_team_question,
+from .chat_topics import (avoid_spoilers, independent_topics, multi_song_setup, multiple_questions, previous_team_question,
                           private_context, public_event_followup, public_event_question, site_directions,
                           source_guidance, web_excluded)
 from .chat_tasks import (CHART_FIELDS, FIELDS, RESOURCES, ResearchTask, TaskContexts, entity_ref, explicit_entities,
@@ -2054,6 +2054,7 @@ class ChatAgent:
             input_images=sum(len(item.get('images',())) for item in messages),vision_approved=vision is not None,
             image_detail=vision.detail if any(item.get('images') for item in messages) else 'none')
         # Host plans, identity hints and separate quote previews are turn-local.
+        settings_reply = ''
         context=[]
         for message in messages:
             if message['role']=='system':continue
@@ -2078,12 +2079,15 @@ class ChatAgent:
                     # Do not widen the history window for unaddressed participation.
                     if context[-3]['role']=='user':
                         work.prior_exchange_ids=(before['message_id'],answer['message_id'])
-                    if (plain_request and not (directions or route or lookup or mechanic or transition=='switch'
-                                               or work.chat_additions or work.chat_task.goal)
+                    if (plain_request and not (route or lookup or mechanic or transition or work.chat_additions)
                             and before.get('speaker_id')==request.user_id and not before.get('reply_to')
                             and 'image_attachments' not in before):
                         prior = before['text']
-                        if public_event_followup(prior, user_question):
+                        task = work.chat_task
+                        if task.goal and task.delivery==answer['message_id'] and previous_team_question(prior):
+                            if len(task.targets)>=2 and all(ref.startswith('song:') for ref in task.targets):
+                                settings_reply = multi_song_setup(user_question)
+                        elif not (task.goal or directions) and public_event_followup(prior, user_question):
                             event_lookup = True
                             if web_excluded(prior):
                                 registry.pop('web_search', None)
@@ -2092,13 +2096,22 @@ class ChatAgent:
                                 guide = {'role':'system','content':'只沿用上条的公开演出名称。按本次场次重查主办方公告，不沿用上一场的结论。'}
                                 if runtime.input_bound(work,[*messages,guide],[registry[lookup].wire()])<=work.model_snapshot.profile.max_input_tokens:
                                     messages.append(guide)
-                        elif previous_team_question(prior) and (followup:=site_directions(user_question,continuing=True)):
+                        elif (not (task.goal or directions) and previous_team_question(prior)
+                              and (followup:=site_directions(user_question,continuing=True))):
                             guide = {'role':'system','content':'承接刚才的 Haneoka 配队操作。'+followup}
                             if runtime.input_bound(work,[*messages,guide],initial_tools)<=work.model_snapshot.profile.max_input_tokens:
                                 messages.append(guide)
             self.audit(self.store.begin,work,context)
             self.bind_memory(work,[json.loads(item['content']) for item in context if 'message_id' in json.loads(item['content'])])
             self.audit(self.store.bind_sources,work.delivery,work.request.scope,list(work.memory_sources))
+            if settings_reply:
+                # This ACK must not replace or extend the previous field comparison.
+                work.chat_task = None
+                runtime.check(work, deadline, leases)
+                self.audit(self.store.generated,work.delivery,settings_reply)
+                return PreparedReply(settings_reply, parse_origin='policy', processing_route='local',
+                                     business_status='success', evidence=leases,
+                                     evidence_deadline=work.content_deadline if leases else None)
         else:
             work.participating_history=tuple(context)
             if work.proactive is None:

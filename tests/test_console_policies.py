@@ -3664,7 +3664,12 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(referenced_story_question('她俩什么关系', '立希和高松灯'), '立希和高松灯什么关系')
 
     def test_agent_separates_independent_requests_and_preserves_dependent_scope(self):
-        from ournotes_bot.application.chat_topics import independent_topics, site_directions
+        from ournotes_bot.application.chat_topics import independent_topics, multi_song_setup, site_directions
+        for text in ('我是想两首共用一队。', '想让两首一起算，怎么选？', '這兩首分別配隊怎麼選？'):
+            self.assertIn('多曲平均最优', multi_song_setup(text))
+        for text in ('两首共用一队能多几分？', '这两首一起算总物量', '两首一起算，另问 HARD 几级？',
+                     '那 HARD 呢？', '帮我配一队', '两首歌一起算时为什么会卡住？'):
+            self.assertFalse(multi_song_setup(text), text)
         parts = independent_topics('日服 JUST 扩窗怎么叠，另外 Haneoka 配队工具怎么选曲？')
         self.assertEqual([item.route for item in parts], ['just_window', ''])
         self.assertIn('选择乐曲', parts[-1].directions)
@@ -5724,6 +5729,47 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.event(plan,'intent'); self.event(plan,'ack')
         self.repo.songs.append(replace(self.repo.songs[1],id=999999,band='丙'))
         self.assertFalse(named_song_versions('两首合成晴空', self.repo))
+
+    async def test_agent_multi_song_setup_between_two_field_comparisons(self):
+        self.catalog()
+        bodies = self.capture_native_bodies()
+        refs = ['song:100001','song:100002']
+        agent = self.backend.model_runtime.agent
+        for seq, (question, difficulty) in enumerate((
+                ('在羽丘拿自己的卡跑一下，先看合成曲100001和合成曲100002的EXPERT音符数，别剧透。','EXPERT'),
+                ('想让两首一起算，怎么选？',''),
+                ('那 HARD 呢？','HARD')), 1):
+            if difficulty:
+                self.client.request.side_effect = [
+                    self.result(calls=(self.task_call(refs,['notes'],difficulty),
+                        self.call('read_entity_fields',entity_refs=refs,fields=['notes'],difficulty=difficulty))),
+                    self.result('已核对两首。')]
+            else:
+                self.client.request.side_effect = None
+                self.client.request.return_value = self.result('不应触发另一轮查证。')
+            plan, attempts = await self.prepare_native('/聊 '+question,seq=seq)
+            self.assertEqual(plan['parts'][0]['business_status'],'success')
+            if difficulty:
+                self.assertEqual(len(attempts),2)
+                if seq==1:
+                    guidance = ''.join(msg['content'] for msg in bodies[-2]['messages'] if msg['role']=='system')
+                    self.assertIn('我的卡牌', guidance)
+                else:
+                    context = [json.loads(m['content']) for m in bodies[-2]['messages'] if m['role']=='user']
+                    targets = next(row['research_task']['targets'] for row in context if 'research_task' in row)
+                    self.assertEqual([item['ref'] for item in targets], refs)
+                data = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role']=='tool'][-1]['data']
+                self.assertEqual([item['difficulty'] for item in data['items']], [difficulty]*2)
+                self.assertEqual(data['coverage']['status'],'completed')
+            else:
+                self.assertEqual(attempts, [])
+                for phrase in ('多曲平均最优','各曲分别配队','https://haneoka.org/zh-CN/team-builder/'):
+                    self.assertIn(phrase,plan['parts'][0]['text'])
+            self.event(plan,'intent'); self.event(plan,'ack')
+            if seq==1:
+                saved = next(iter(agent.tasks.tasks.values()))
+            elif seq==2:
+                self.assertIs(next(iter(agent.tasks.tasks.values())), saved)
 
     async def test_compare_then_change_second_target_condition_and_ack_only_commit(self):
         self.catalog();bodies=self.capture_native_bodies();agent=self.backend.model_runtime.agent
