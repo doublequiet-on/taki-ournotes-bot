@@ -1045,6 +1045,45 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(stopped['pages'], {'stored': 1, 'low_disk': 1})
             self.assertEqual(sampler.sample_arena()['pages'], {'stored': 9, 'duplicate': 1})
 
+    def test_arena_race_does_not_reuse_a_disputed_start(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.sources import arena_store as store
+
+        start = 1_800_000_000_000
+        end = start + 3600_000
+        seasons = [dict(seasonId=1, startAt=start, endAt=end)]
+        def page(stamp, ap, player='111'):
+            row = ArenaRow(1, 1, 'player', ap, stamp, 'value')
+            return ArenaPage(1, 1, stamp, None, (ArenaSlot(row, player),))
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, 'arena_free_bytes', return_value=6*1024**3):
+            path = Path(folder)/'history.sqlite3'
+            history = store.ArenaHistory(path, enabled=True, clock=lambda: end/1000,
+                                         scope=('bot', 'app', 'qq', 'group', 'one'), access='public')
+            def race(pages):
+                return [slot.row.state for frame in history.exchange(
+                    'jp', 1, seasons, (1,), pages, race=True, start_ms=start, end_ms=end)
+                    if frame.observed_ms == start for slot in frame.slots if slot.row.position == 1]
+
+            race([page(start, 100)])
+            self.assertEqual(store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(start, 100), start), 'stored')
+            self.assertEqual(race([page(end, 150)]), ['value'])
+            self.assertEqual(store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(start, 101), start), 'conflict')
+            for pages in ([page(end, 150)], []):
+                self.assertEqual(set(race(pages)), {'conflict'})
+
+            # Equal AP from a different player cannot establish this finisher's gain.
+            other = store.ArenaHistory(path, enabled=True, clock=lambda: end/1000,
+                                       scope=('bot', 'app', 'qq', 'group', 'two'), access='public')
+            t = start + 60_000
+            self.assertEqual(store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(t, 100, '222'), t), 'stored')
+            frames = other.exchange('jp', 1, seasons, (1,), [page(t, 100), page(end, 150)],
+                                    race=True, start_ms=t, end_ms=end)
+            self.assertEqual({s.row.state for f in frames if f.observed_ms == t for s in f.slots}, {'conflict'})
+
     def test_arena_hour_blocks_preserve_times_states_conflicts_and_expire_only_due_tokens(self):
         from contextlib import closing
         import sqlite3

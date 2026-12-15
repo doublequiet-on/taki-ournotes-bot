@@ -2,15 +2,20 @@
 # Input: Catalog/static UI paths and a verified JP/intl release identity, or a pinned image URL.
 # Output: Allowlisted pinned image URLs and bounded, release-checked image bytes.
 # Pos: Sources / Haneoka Catalog assets; see ../L2-2.md.
-# Effects/Dependencies: Same-origin Haneoka GET; optional resource token; verifies release before return.
+# Effects/Dependencies: Same-origin Haneoka GET; anonymous revalidation of prepared public art;
+# optional resource token only for separate uncached reads. Verify release before return.
 
 from urllib.parse import parse_qs, urlsplit
 from contextlib import contextmanager
+from functools import lru_cache
+import hashlib
+import json
 import os
 import re
 
 from ...domain.query_policy import CURRENT_POLICY
-from .transport import ORIGIN, public_get
+from ..errors import ChartDataError
+from .transport import ORIGIN, public_get, public_response
 
 PREFIX = "/assets/jp/Assets/AddressableResources/"
 IMAGE_PATH = re.compile(r"/assets/(?:jp|intl)/Assets/AddressableResources/"
@@ -81,12 +86,71 @@ def is_catalog_asset(url):
         return False
 
 
-def download_asset(url, *, timeout=12, token_file=None):
+@lru_cache(maxsize=1)
+def _prepared_manifest(path, inode, modified_ns, size):
+    """Share the public preparation index until an atomic manifest replacement."""
+    with path.open('rb') as stream:
+        data = stream.read(size + 1)
+    if len(data) != size:
+        return None
+    manifest = json.loads(data)
+    return manifest if isinstance(manifest, dict) and manifest.get('schema') == 1 else None
+
+
+def _prepared_copy(cache_dir, url):
+    """Find a verified candidate, never a fallback when the new release cannot be read."""
+    manifest = cache_dir / 'prepared-artwork-v1.json'
+    try:
+        stat = manifest.stat()
+        if not 0 < stat.st_size <= 4_000_000 or manifest.is_symlink():
+            return None
+        index = _prepared_manifest(manifest, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        if not index:
+            return None
+        path = urlsplit(url).path
+        server = path.split('/')[2]  # Both /assets/ and /runtime/ include the server.
+        old_url = asset_url(path, index['identities'][server]['releaseId'])
+        if old_url == url:
+            return None
+        row = index['assets'][old_url]
+        size = row['bytes']
+        if type(size) is not int or not 0 < size <= 6_000_000:
+            return None
+        file = cache_dir / (hashlib.sha256(old_url.encode()).hexdigest() + '.png')
+        if row['file'] != file.name or file.is_symlink() or not file.is_file():
+            return None
+        with file.open('rb') as stream:
+            raw = stream.read(size + 1)
+        if len(raw) == size and hashlib.sha256(raw).hexdigest() == row['sha256']:
+            return raw
+    except (OSError, KeyError, TypeError, ValueError, RecursionError):
+        # Optional, public preparation may be absent, incomplete or from an older install.
+        return None
+
+
+def _public_image(url, timeout, cache_dir):
+    prior = _prepared_copy(cache_dir, url) if cache_dir is not None else None
+    if prior is None:
+        return public_get(url, 6_000_000, timeout)
+    # Haneoka uses a quoted MD5 as an HTTP validator for single-part images.
+    # Local integrity uses the preparation manifest's SHA-256, not this hint.
+    tag = '"' + hashlib.md5(prior, usedforsecurity=False).hexdigest() + '"'
+    status, raw, headers = public_response(url, 6_000_000, timeout, if_none_match=tag)
+    if status == 304:
+        if headers.get('etag') != tag:
+            raise ValueError('Haneoka image validator mismatch')
+        return prior, headers
+    if status != 200:
+        raise ChartDataError(f'Haneoka HTTP {status}')
+    return raw, headers
+
+
+def download_asset(url, *, timeout=12, token_file=None, cache_dir=None):
     """Download an allowlisted image, with optional resource authorization."""
     if not is_catalog_asset(url):
         raise ValueError("unverified Haneoka image URL")
     if token_file is None:
-        raw, headers = public_get(url, 6_000_000, timeout)
+        raw, headers = _public_image(url, timeout, cache_dir)
     else:
         if getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is not True:
             raise PermissionError('Resource authorization is disabled for this query')

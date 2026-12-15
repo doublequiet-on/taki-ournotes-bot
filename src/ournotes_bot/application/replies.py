@@ -916,7 +916,9 @@ def complete_list_reply(result,repository,locale,candidate):
         if html_sheet.enabled():
             from ..rendering.song_html import build_song_list
             from ..rendering.readable_pages import ImagePart
-            sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice)
+            from ..sources.haneoka.transport import public_http_scope
+            sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice,
+                                    load_scope=public_http_scope)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if notice else repository)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:

@@ -176,6 +176,31 @@ def record_arena_sample(path, instance, app, region, band, page, now):
         return arena_blocks.record(db, board, page, now, snapshot, tokens)
 
 
+def _race_conflicts(rows, shared, aliases):
+    # Detect disagreements before selecting a namespace or projecting the finishers.
+    # A conflicted sample may no longer carry any usable player identity.
+    conflicts = {row[0] for row in rows if row[4]}
+    local = {row[0]: row for row in rows if row[5] != shared}
+    finishers = set(aliases.values())
+    for stamp, _, scores, players, _, board in rows:
+        if board == shared and stamp in local:
+            values = _text(scores)
+            if isinstance(values, arena_blocks.Scores):
+                values = _encode(list(values))
+            direct = local[stamp]
+            if values != _text(direct[2]):
+                conflicts.add(stamp)
+            elif aliases and players and direct[3]:
+                # The end page is the only bridge between the two token namespaces.
+                public = players if isinstance(players, list) else json.loads(_text(players))
+                private = json.loads(_text(direct[3]))
+                for (left, _), (right, _) in zip(public, private):
+                    if left and right and (left in aliases or right in finishers) and aliases.get(left) != right:
+                        conflicts.add(stamp)
+                        break
+    return conflicts
+
+
 def _decode(sid, first, record, positions, race, aliases=None):
     observed, snapshot, values, identities, conflict = record
     scores = values if isinstance(values, arena_blocks.Scores) else json.loads(values)
@@ -184,7 +209,8 @@ def _decode(sid, first, record, positions, race, aliases=None):
             or players is not None and (not isinstance(players, list) or len(players) != len(scores))):
         raise ValueError("invalid stored Arena page")
     slots = []
-    for p in range(first, first + len(scores)) if race else positions:
+    count = 100 if conflict else len(scores)
+    for p in range(first, first + count) if race else positions:
         index = p - first
         if not 0 <= index < 100:
             continue
@@ -209,7 +235,7 @@ def _decode(sid, first, record, positions, race, aliases=None):
                     player = aliases.get(player)
         # Long races can span thousands of first pages. Only the ten end players can
         # contribute to the result. Preserve even an empty frame so it breaks the line.
-        if aliases is not None and player is None:
+        if aliases is not None and player is None and not conflict:
             continue
         slots.append(ArenaSlot(ArenaRow(p, rank, name, ap, observed, state), player))
     return ArenaPage(sid, first, observed, snapshot, tuple(slots))
@@ -277,6 +303,10 @@ class ArenaHistory:
         try:
             for sid, first, shared, rows, aliases, blocks, lower, upper in batches:
                 rows.extend(arena_blocks.observations(blocks, shared, first, lower, upper, now, _IDENTITY_MS))
+                if race:
+                    conflicts = _race_conflicts(rows, shared, aliases)
+                    if conflicts:
+                        rows = [(*r[:4], True, r[5]) if r[0] in conflicts else r for r in rows]
                 if race and not pages:
                     # A historical-only race has no live IDs to bridge the two HMAC namespaces.
                     # Keep one complete source, preferring the one covering both requested ends.
