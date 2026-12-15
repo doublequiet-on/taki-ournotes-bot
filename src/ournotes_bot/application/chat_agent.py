@@ -2173,9 +2173,10 @@ class ChatAgent:
                         prior = before['text']
                         task = work.chat_task
                         if previous_team_question(prior) and (not task.goal or task.delivery==answer['message_id']):
-                            settings_reply = required_card_setup(user_question)
-                            if (task.goal and not settings_reply and len(task.targets)>=2
-                                    and all(ref.startswith('song:') for ref in task.targets)):
+                            settings_reply = required_card_setup(user_question, prior)
+                            song_comparison = (len(task.targets)>=2 and
+                                               all(ref.startswith('song:') for ref in task.targets))
+                            if not settings_reply and (not task.goal or song_comparison):
                                 settings_reply = multi_song_setup(user_question)
                         unresolved = not (task.goal or directions or pages or settings_reply)
                         if unresolved and public_event_followup(prior, user_question):
@@ -2186,7 +2187,7 @@ class ChatAgent:
                                 lookup = 'web_search'
                                 guide = {'role':'system','content':(
                                     '沿用上一场的公开巡演。query 只写公开团名简称、年份、新地点和所问字段。'
-                                    '不复制历史链接、域名、场次标题或群聊片段，不写 site:。'
+                                    '不复制历史链接、域名、场次标题或群聊片段，不写 site:。周年数用数字和「周年」，省略外语副标题。'
                                     '团名有常用简称时优先简称，例如「ゆめみた」。按用户的来源限制核对主办方公告，确认同一巡演后再答。')}
                                 if runtime.input_bound(work,[*messages,guide],[registry[lookup].wire()])<=work.model_snapshot.profile.max_input_tokens:
                                     messages.append(guide)

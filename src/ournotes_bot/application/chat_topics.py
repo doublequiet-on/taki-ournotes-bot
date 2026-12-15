@@ -20,6 +20,7 @@ _TEAM_LINK = '\nhttps://haneoka.org/zh-CN/team-builder/'
 _OWNED = re.compile(r'(?:自己|我)(?:已有|有|持有)?的卡|自有卡|持有卡|没有的卡|没抽到|录入卡|卡牌范围|卡库')
 _SELECT_CHART = re.compile(r'选[择擇]?(?:乐曲|曲|歌)|挑歌|选谱面|换歌|指定.{0,10}(?:谱面|曲目|歌曲)')
 _OBVIOUS_TOOL = re.compile(r'多曲平均最优|各曲分别配队|多曲设置|配[队隊].{0,8}(?:时间上限|搜.{0,6}秒)|'
+                           r'(?:多首|[两兩三四五\d]首).{0,24}各自配一[支个個]?[队隊]|'
                            r'(?:多首|[两三四五\d]首).{0,8}(?:共用|同一[支个]?[队隊]|分[别別开開](?:跑|配|算)(?:[几两兩三四五\d]支?)?[队隊])')
 # Public Haneoka controls, checked 2026-12-15. UI directions alone cannot
 # substantiate personal results, live availability or game mechanics.
@@ -152,6 +153,9 @@ def site_directions(question, *, continuing=False):
 def multi_song_setup(question):
     """Only a settings request. A new chart, score or gameplay ask needs its own read."""
     text = re.sub(r'[\s,，]', '', unicodedata.normalize('NFKC', question))
+    if re.fullmatch(r'(?:换主意了|改一下|那|所以)?(?:我)?(?:只?想|要)?用同一[支个個]?[队隊]打[这這那]?'
+                    r'(?:两|兩|二|2|多|几)首(?:歌|曲子|曲目)?[。!?]*', text):
+        return _MULTI_STEPS + _TEAM_LINK
     if re.fullmatch(
             r'(?:那|所以)?(?:我是?|我就)?(?:只?想[要让讓]?|要)?[这這那]?(?:两|兩|二|2|多|几)首(?:歌|曲子|曲目)?'
             r'(?:(?:共?用|配)同?一[支个個]?[队隊]|(?:一起|分[开開別别])(?:算|配[队隊]?))'
@@ -160,11 +164,17 @@ def multi_song_setup(question):
     return ''
 
 
-def required_card_setup(question):
+def required_card_setup(question, previous=''):
     """A correction of the required card, without accepting a new gameplay request."""
     text = re.sub(r'[\s,，]', '', unicodedata.normalize('NFKC', question))
     match = re.fullmatch(r'(?:那|我|我刚才)?(?:[说說]错了|搞错了|改一下)?(?:我)?(?:想|要)?(?:强制|必选|固定|必带|指定)'
                          r'(?:上|带)?(?:的是|的|改成|换成)?(?:一张|那个)?(留影|成员卡?)(?:呢|吗)?[?。!]*', text)
+    if not match and re.search(r'必带|必选|指定|固定|强制',previous):
+        # "改成留影，别选成员" only has meaning after a required-card question.
+        change = re.fullmatch(r'(?:更正(?:一?下)?|改成|换成|[说說]错了)(?:是|要)?(?:一张)?'
+                              r'(留影|成员卡?)(?:(?:别选|不要|不是)(留影|成员卡?))?[。!]*',text)
+        if change and (not change[2] or change[1][0]!=change[2][0]):
+            match = change
     if not match:
         return ''
     label = '必选留影' if match[1]=='留影' else '必选成员'
@@ -250,8 +260,18 @@ def public_event_followup(previous, text):
     if (len(text)>80 or not (_QUESTION.search(text) or re.search(r'[呢吗嗎][,，。]', text))
             or avoid_spoilers(text)
             or private_context(text) or private_context(previous) or PUBLIC_IP_NAME.search(text)
-            or not public_event_question(previous) or multiple_questions(previous)):
+            or not public_event_question(previous)):
         return False
+    if multiple_questions(previous):
+        # A weekday and a local rendering of the start time refer to one
+        # show. Keep separate events or any other second subject ambiguous.
+        first, _, rest = previous.replace('？','?').partition('?')
+        if not (public_event_question(first+'?') and re.search(r'星期|[周週][几幾一二三四五六日天]|哪天|日期', first)
+                and re.fullmatch(
+                    r'\s*(?:我在[\u3400-\u9fff]{2,4}看(?:时间表|日程)[，, ]*)?'
+                    r'(?:(?:按|用|[换換](?:成|算成)?|折合)?[\u3400-\u9fff]{2,4}[时時][间間])?'
+                    r'[，, ]*[几幾][点點](?:[开開][始演場场]|入[场場])\s*\??\s*',rest)):
+            return False
     return bool(re.match(
         r'^(?:那[么麼]?|所以|还有|還有|换成|換成|改成)\s*'
         r'(?:[\w・]{1,8}(?<![市上下入登出])[场場](?:次|呢|也|的|有|还|会|[?？])|'
@@ -285,7 +305,7 @@ def catalog_profile_question(text):
         return True
     return bool(re.search(r'声优|聲優|声優|配音|[谁誰]配的|配[她他]的人|(?<![a-z])cv(?![a-z])|角色(?:档案|资料|表)', text, re.I)
                 and (_QUESTION.search(text) or re.search(
-                    r'[誰几幾哪]|各写|各列|列出|对不对|没问题|配音表|分别|查[找询詢]|给我', text)))
+                    r'角色(?:表|档案|资料).{0,6}找|(?:我要|我想要|列一下).{0,18}(?i:cv|配音|声优)|[誰几幾哪]|各写|各列|列出|对不对|没问题|配音表|分别|查[找询詢]|给我', text)))
 
 
 def fixed_role_question(text):

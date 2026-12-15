@@ -3712,7 +3712,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                                                          site_page_hint, web_excluded)
         for q in ('高松灯的配音是谁？','日服角色资料里是谁弹吉他？','MyGO 乐队的 CV 有写吗？',
                   '我说鼓子配立希没问题吧。','乐奈和青木阳菜可以直接当同一个人理解吗？别透剧情。',
-                  '米澤茜是祥子的配音吗？'):
+                  '米澤茜是祥子的配音吗？','在 ON 角色表里找一家Dumb Rock! 的两位吉他主唱，我要本名和 CV 的对应关系。'):
             self.assertTrue(catalog_profile_question(q),q)
         for q in ('在动画官网查高松灯的配音','请联网查 MyGO 声优名单','高松灯演出现场谁临时代打？',
                   '今天给语音助手配音好好玩','Haneoka 的日服角色档案在哪？','MyGO 的配音真好听！',
@@ -3724,11 +3724,32 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(required_card_setup(q),q)
         self.assertIn('必选留影',required_card_setup('我说错了，想强制的是一张留影。'))
         self.assertIn('必选成员',required_card_setup('那必选成员卡呢'))
+        prior = '在羽丘配队怎么必带一张卡？'
+        self.assertIn('必选留影',required_card_setup('更正下，是留影，别选成员。',prior))
+        self.assertIn('必选成员',required_card_setup('换成成员卡，不要留影',prior))
+        self.assertFalse(required_card_setup('改成留影，不要留影',prior))
+        self.assertFalse(required_card_setup('改成留影','配队工具怎么选歌？'))
         self.assertIn('招募记录',site_page_hint('羽丘在哪看自己抽过什么？'))
         self.assertIn('招募记录',site_page_hint('那后者呢？','日服羽丘站招募池和抽卡记录在哪找？'))
         self.assertIn('社区故事',site_page_hint('羽丘网站的同人对话去哪个菜单找？'))
         self.assertIn('谱面编辑器',site_page_hint('想在 Haneoka 自己做一张谱，给个入口。'))
         self.assertIn('谱面编辑器',site_page_hint('那我想自己做一个呢？','羽丘社区里别人的自制谱在哪里？'))
+
+    async def test_menu_only_multi_song_followup_after_ack_stays_local(self):
+        from ournotes_bot.application.chat_topics import multi_song_setup, site_directions
+        question='我想把两首歌丢给 Haneoka，各自配一队，入口是哪个？'
+        self.assertIn('各曲分别配队',site_directions(question))
+        self.assertFalse(multi_song_setup('我想用同一队打两首歌，能拿多少分？'))
+        self.assertFalse(multi_song_setup('用同一队打这两首，再换首歌。'))
+        self.client.request.return_value=self.result('各曲分别配队。')
+        plan,_=await self.prepare_native('/聊 '+question)
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+        next_plan,attempts=await self.prepare_native('/聊 换主意了，我只想用同一队打这两首。',seq=2)
+        self.assertEqual(attempts,[])
+        self.assertIn('多曲平均最优',next_plan['parts'][0]['text'])
+        self.event(next_plan,'intent')
+        self.event(next_plan,'ack')
 
     async def test_required_card_correction_after_ack_stays_local(self):
         self.client.request.return_value=self.result('必选成员。')
@@ -13954,6 +13975,11 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         prior = 'MyGO 巡演东京场延期了吗？'
         self.assertTrue(public_event_followup(prior, '那主办方改时间了吗？'))
         self.assertTrue(public_event_followup(prior, '那仙台场呢，也按日本时间。'))
+        date = 'Roselia 十周年巡演爱知场是星期六吗？'
+        self.assertTrue(public_event_followup(date+'我在香港看时间表，换成香港时间几点开演？','那东京场呢？'))
+        self.assertTrue(public_event_followup(date+'几点入场？','那东京场呢？'))
+        for other in ('那札幌场呢？','另外 MyGO 巡演几时开演？','还有余票吗？','群里说好几点集合？'):
+            self.assertFalse(public_event_followup(date+other,'那东京场呢？'))
         for prompt in ('那你想去吗？', '那我上场呢？', '那这个市场呢？', '那群里约好几点出发？'):
             self.assertFalse(public_event_followup(prior, prompt), prompt)
         self.assertFalse(public_event_followup('今天晚饭吃啥？', '那大阪场呢？'))
