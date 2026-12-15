@@ -25,7 +25,7 @@ class PlatformBoundaryTests(unittest.TestCase):
                 def find_spec(self, fullname, path=None, target=None):
                     if fullname.startswith(('ournotes_bot.application.chat_', 'ournotes_bot.sources.chat_')) or fullname in {
                         'ournotes_bot.application.personal_runtime','ournotes_bot.application.model_runtime',
-                        'ournotes_bot.application.haneoka_link',
+                        'ournotes_bot.application.haneoka_link','ournotes_bot.application.haneoka_group_link',
                         'ournotes_bot.application.persona','ournotes_bot.application.story_service',
                         'ournotes_bot.application.knowledge_service','ournotes_bot.sources.knowledge_embeddings'}:
                         raise AssertionError('personal import: '+fullname)
@@ -39,7 +39,8 @@ class PlatformBoundaryTests(unittest.TestCase):
                 return create(backend,*args)
             read=Path.read_bytes
             def query_digest(path):
-                if path.name in {'model_runtime.py','chat_agent.py','personal_runtime.py','persona.py','haneoka_link.py'}:
+                if path.name in {'model_runtime.py','chat_agent.py','personal_runtime.py','persona.py','haneoka_link.py',
+                                  'haneoka_group_link.py'}:
                     raise AssertionError('personal digest read: '+path.name)
                 return read(path)
             with tempfile.TemporaryDirectory() as folder:
@@ -88,6 +89,7 @@ class PlatformBoundaryTests(unittest.TestCase):
             from PIL import Image
             from ournotes_bot.ai_query import AIQueryParser
             from ournotes_bot.application.haneoka_link import HaneokaLink
+            from ournotes_bot.application.haneoka_group_link import HaneokaGroupLink
             from ournotes_bot.sources.chart_data import score_name
             from ournotes_bot.commands import CommandResult, handle_command, resolve_command
             from ournotes_bot.config import Settings
@@ -152,23 +154,25 @@ class PlatformBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-class PrivateHaneokaBoundaryTests(unittest.IsolatedAsyncioTestCase):
-    """Synthetic device approvals only, through the existing private request contract."""
-
-    def request(self, user='owner', *, kind='c2c', app='app', body='/确认'):
+class _HaneokaRequests(unittest.IsolatedAsyncioTestCase):
+    def request(self, user='owner', *, kind='c2c', app='app', body='/确认', room='room', instance='test'):
         from ournotes_bot.application.backend_protocol import CAPABILITY, PROTOCOL, Request, digest
 
         self.seq += 1
-        conversation = user if kind == 'c2c' else 'room'
+        conversation = user if kind == 'c2c' else room
         msg = f'm{self.seq}'
         return Request.parse(dict(
-            request_id=digest(['test', app, 'qq', kind, conversation, user, msg]),
-            protocol=PROTOCOL, instance_id='test', app_id=app, platform='qq', kind=kind,
+            request_id=digest([instance, app, 'qq', kind, conversation, user, msg]),
+            protocol=PROTOCOL, instance_id=instance, app_id=app, platform='qq', kind=kind,
             user_id=user, conversation_id=conversation, message_id=msg, timestamp_ms=self.now,
             body=body, capability=CAPABILITY, gateway_epoch='epoch', ingress_seq=self.seq,
             trigger='command', reference=None, interaction=None,
             policy=dict(natural_query='off', epoch='fixture', global_revision=0, group_revision=0),
-        ), 'test', app, self.now)
+        ), instance, app, self.now)
+
+
+class PrivateHaneokaBoundaryTests(_HaneokaRequests):
+    """Synthetic device approvals only, through the existing private request contract."""
 
     def setUp(self):
         from unittest.mock import AsyncMock, create_autospec
@@ -354,6 +358,145 @@ class PrivateHaneokaBoundaryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(LinkError, 'not_ready'):
             await self.link.query(self.request(), self.deliver)
         self.deliver.assert_awaited_once()
+
+
+class GroupHaneokaBoundaryTests(_HaneokaRequests):
+    def setUp(self):
+        from unittest.mock import create_autospec
+        from ournotes_bot.application.haneoka_group_link import ApprovalSource, HaneokaGroupLink
+
+        self.now = 1_800_000_000_000
+        self.seq = 0
+        self.owner = self.request(kind='group', body='/关联')
+        self.source = create_autospec(ApprovalSource, instance=True, spec_set=True)
+        self.source.active.return_value = True
+        self.link = HaneokaGroupLink(self.owner.context_id, self.source, now_ms=lambda: self.now)
+        self.invite = self.link.begin(self.owner)
+        self.ticket = self.link.resolve(self.invite.reference)
+
+    def offer(self):
+        from uuid import uuid4
+        from ournotes_bot.application.haneoka_group_link import GroupApproval
+
+        grant = GroupApproval(uuid4(), self.now + 86_400_000)
+        return grant, self.link.offer(self.ticket.id, grant)
+
+    def confirmation(self, receipt, **identity):
+        return self.request(kind='group', body=f'/确认关联 {receipt}', **identity)
+
+    async def test_first_or_last_visitor_cannot_capture_the_middle_selection(self):
+        from dataclasses import asdict
+        from ournotes_bot.application.haneoka_link import LinkError, State
+
+        self.assertEqual(set(asdict(self.invite)), {'request_id', 'reference', 'expires_at_ms'})
+        self.assertRegex(self.invite.reference, r'^R[0-9A-F]{12}$')
+        self.assertEqual(self.invite.request_id, self.owner.request_id)
+        self.assertEqual(self.link.begin(self.owner), self.invite)
+        first, a = self.offer()
+        self.assertEqual(self.ticket, self.link.resolve(self.invite.reference))
+        chosen, b = self.offer()
+        last, c = self.offer()
+        self.assertEqual(len({a, b, c}), 3)
+        self.assertEqual(set(asdict(chosen)), {'id', 'expires_at_ms'})
+        self.assertRegex(b, r'^H[0-9A-F]{12}$')
+        self.assertEqual(self.link.offer(self.ticket.id, chosen), b)
+        self.assertEqual(self.link.status(chosen.id), State.CONFIRM)
+        self.assertEqual(self.source.mock_calls, [])
+        reply = await self.link.confirm(self.confirmation(b))
+        self.assertEqual(reply, '请到 Haneoka 的「应用授权」查看处理结果。')
+        for receipt in (a, b, c):
+            self.assertEqual(await self.link.confirm(self.confirmation(receipt)), reply)
+        self.source.active.assert_awaited_once_with(chosen, pairing_id=self.ticket.id)
+        with self.assertRaisesRegex(LinkError, 'invalid_pairing'):
+            self.link.resolve(self.invite.reference)
+        self.now = self.ticket.expires_at_ms
+        self.assertEqual(self.link.status(first.id), State.EMPTY)
+        self.assertEqual(self.link.status(last.id), State.EMPTY)
+        self.link.withdrawn(first.id)
+        self.assertEqual(self.link.status(chosen.id), State.LINKED)
+        with self.assertRaisesRegex(LinkError, 'already_pending_or_linked'):
+            self.link.begin(self.request(kind='group', body='/关联'))
+        self.link.withdrawn(chosen.id)
+        self.assertEqual(self.link.status(chosen.id), State.EMPTY)
+
+    async def test_copied_receipt_in_other_scopes_cannot_consume_it(self):
+        from dataclasses import replace
+        from ournotes_bot.application.haneoka_link import LinkError, State
+
+        chosen, receipt = self.offer()
+        valid = self.confirmation(receipt)
+        for invalid in (self.confirmation(receipt, user='guest'), self.confirmation(receipt, room='other'),
+                        self.confirmation(receipt, instance='other'), self.confirmation(receipt, app='other'),
+                        self.request(body=valid.body), replace(valid, quoted_text='quote'),
+                        replace(valid, attachments=('image',)), replace(valid, trigger='observation'),
+                        replace(valid, interaction={}), replace(valid, reference={}),
+                        replace(valid, request_id=self.owner.request_id)):
+            self.assertEqual(await self.link.confirm(invalid), self.link.reply)
+        for body in ('/确认关联', valid.body + ' 多余', '转发 ' + valid.body, '/关联', '/确认关联 ' + self.invite.reference):
+            self.assertEqual(await self.link.confirm(replace(valid, body=body)), self.link.reply)
+        with self.assertRaisesRegex(LinkError, 'group_owner_only'):
+            self.link.begin(self.request(user='guest', kind='group', body='/关联'))
+        self.assertEqual(self.source.mock_calls, [])
+        self.assertEqual(self.link.status(chosen.id), State.CONFIRM)
+        self.assertEqual(await self.link.confirm(valid), self.link.reply)
+        self.assertEqual(self.link.status(chosen.id), State.LINKED)
+        self.now = chosen.expires_at_ms
+        self.assertEqual(self.link.status(chosen.id), State.EMPTY)
+
+    async def test_wrong_changed_expired_or_unverified_approvals_never_link(self):
+        from dataclasses import replace
+        from uuid import uuid4
+        from ournotes_bot.application.haneoka_link import Grant, LinkError, Mode, State
+
+        grant, receipt = self.offer()
+        private = Grant(uuid4(), uuid4(), 'jp', Mode.REMEMBER, grant.expires_at_ms)
+        for mismatch in (private, replace(grant, id='account-name'), replace(grant, expires_at_ms=self.now),
+                         replace(grant, expires_at_ms=grant.expires_at_ms + 1)):
+            with self.assertRaisesRegex(LinkError, 'invalid_grant'):
+                self.link.offer(self.ticket.id, mismatch)
+        with self.assertRaisesRegex(LinkError, 'invalid_pairing'):
+            self.link.offer(uuid4(), grant)
+        self.source.active.side_effect = [TimeoutError(), None, False]
+        for expected in (State.CONFIRM, State.CONFIRM, State.EMPTY):
+            self.assertEqual(await self.link.confirm(self.confirmation(receipt)), self.link.reply)
+            self.assertEqual(self.link.status(grant.id), expected)
+        other, second = self.offer()
+        self.now = self.invite.expires_at_ms
+        self.assertEqual(await self.link.confirm(self.confirmation(second)), self.link.reply)
+        self.assertEqual(self.link.status(other.id), State.EMPTY)
+        self.assertEqual(self.source.active.await_count, 3)
+
+    async def test_concurrent_confirmation_withdrawal_and_expiry(self):
+        import asyncio
+        from ournotes_bot.application.haneoka_link import State
+
+        chosen, receipt = self.offer()
+        other, second = self.offer()
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        async def paused(grant, *, pairing_id):
+            started.set()
+            await finish.wait()
+            return True
+
+        self.source.active.side_effect = paused
+        task = asyncio.create_task(self.link.confirm(self.confirmation(receipt)))
+        await asyncio.wait_for(started.wait(), 2)
+        self.assertEqual(await self.link.confirm(self.confirmation(second)), self.link.reply)
+        self.source.active.assert_awaited_once()
+        self.link.withdrawn(chosen.id)
+        finish.set()
+        self.assertEqual(await task, self.link.reply)
+        self.assertEqual(self.link.status(chosen.id), State.EMPTY)
+        self.assertEqual(self.link.status(other.id), State.CONFIRM)
+
+        async def expire(grant, *, pairing_id):
+            self.now = self.ticket.expires_at_ms
+            return True
+
+        self.source.active.side_effect = expire
+        self.assertEqual(await self.link.confirm(self.confirmation(second)), self.link.reply)
+        self.assertEqual(self.link.status(other.id), State.EMPTY)
 
 
 class KnowledgeAuthorityTests(unittest.TestCase):

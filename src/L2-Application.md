@@ -93,6 +93,17 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 
 [离线用例](../tests/test_platform_boundary.py)使用虚构身份和模拟来源。在仓库根目录设置 `PYTHONPATH=src`，运行 `python -B -m unittest discover -s tests -p test_platform_boundary.py -k PrivateHaneokaBoundaryTests`。真实设备授权、私聊收发隔离、跨重启撤销和持久化都未接入。
 
+### 群聊确认
+
+[HaneokaGroupLink](ournotes_bot/application/haneoka_group_link.py) 只记录一项关联。预先指定允许的 `Request.context_id`，它同时限定实例、应用、平台、群聊类型、群和发送者。每个允许的身份单独建实例，网关先验明身份、检查使用范围并去重。普通查询、私聊读取和群聊关联各自独立。
+
+1. 原群里的 `@Taki /关联` 由 `begin(request)` 生成有效期 5 分钟的公开请求号。只把 `GroupInvitation` 的请求标识、公开请求号和到期时间交给[发送器](../koishi/README.md#群聊关联按钮)。不得把 QQ 身份或内部配对编号放在链接里。
+2. 站内适配器用 `resolve(reference)` 查配对，打开页面不会占用名额。登录者在站内核对自己发起的请求、选定一份档案并明确同意用途和期限。站点用独立的随机 UUID 代表这次选择，通过 `offer(pairing_id, GroupApproval)` 传入该编号和期限。每份授权各有一个公开回执号，同一次授权重复提交返回原回执。每笔请求最多暂存 16 份候选。
+3. 本人用另一条原群消息发送站内显示的 `@Taki /确认关联 H…`。只使用自己页面的回执，不转发他人的确认指令。`await confirm(request)` 核对原身份和回执，再由 `ApprovalSource.active` 核对本次配对、站内身份、选择和期限。仅明确有效时保留该项关联，其余回执一起失效。群友复制回执、本人换群、过期、站点离线或站内撤回都不能完成关联。群里统一提示回站内查看结果。
+4. 仅由已核验站内身份的适配器按本人的授权编号调用 `status` 查询本地状态，或在站内取消、解绑后调用 `withdrawn` 通知 Taki。确认后按授权期限到期。请求号和回执号均可公开，单独持有它们没有读取、分享或管理权限。
+
+以上站内交互是接口约定。站点仍需实现登录确认、单档案选择、撤销通知和独立过期处理。群聊接口不接收档案内容、游戏账号、区服或站点凭证，也不能通过原来的私聊接口读档。服务重建后内存状态丢失。离线验证可运行 `python -B -m unittest discover -s tests -p test_platform_boundary.py -k GroupHaneokaBoundaryTests`。
+
 ## 管理任务
 
 Backend 的 operations.py 拥有独立有界运维任务库与单执行器；与发送/通知账本隔离。Admin 提供脱敏导出。Console RPC 与网关管理审计契约见 [运维控制台](../docs/koishi/OPERATIONS.md)。

@@ -8,6 +8,14 @@ M3 已接通查询、续查与逐片段交付；`enabled` 默认 false，仅注�
 
 配置、生命周期、行为差异和验收范围见 [M3 接线说明](../docs/KOISHI_MIGRATION_M3.md)，HTTP 见 [后端协议](../docs/KOISHI_BACKEND_V1.md)。生产切换另行确认；后台任务、主动通知和组合发布见 [M4 运行准备](../docs/KOISHI_MIGRATION_M4.md)。现有 Python bot 入口保留，本目录不进入 Python 离线包。
 
+## 群聊关联按钮
+
+[后端群聊确认](../src/L2-Application.md#群聊确认)在离线模拟中只把 `GroupInvitation` 交给 [QQDelivery.deliverHaneokaInvite](src/delivery.ts)。该方法只接受与原群消息匹配、仍有效的 `/关联` 请求。普通回复不能指定按钮或目标用户。
+
+- 默认只显示公开请求号和手动操作提示。只有受信调用方确认当前应用具备自定义按钮和目标地址的使用权限，并提供匹配的应用标识，才附加跳转按钮。按钮固定打开 Haneoka 账号页，不携带查询参数。权限取原消息发送者，固定为 `permission.type = 0` 和唯一的 `specify_user_ids`。按钮只减少误点，最终确认仍由后端核对原群、本人和站内回执。
+- [QQ 消息按钮文档](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/msg-btn.html)说明自定义按钮须内邀，模板不支持变量。能发 Markdown 或设置群快捷指令不能证明已获邀。发送仍走原有序号、意图和回执流程，拒绝、待审和回执不明都不会触发自动补发。
+- [离线探针](scripts/probe.cjs)用模拟群事件和拦截的 HTTP 检查实际适配器请求。未注册线上指令、站内页面或按钮回调，也未验证真实账号权限、链接放行及客户端表现。
+
 ## 重现离线探针
 
 Koa 的 Content-Type 缓存使用[本地CJS适配](compat/cache-content-type/README.md)和固定上游2.1.0；干净安装必须带上compat目录。版本材料、定向HTTP/浏览器验收及09封装接口见[适配记录](../docs/task08-integration/CACHE_CONTENT_TYPE.md)。

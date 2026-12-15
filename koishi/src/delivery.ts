@@ -11,6 +11,16 @@ export type Part =
   | { kind: 'text'; text: string }
   | { kind: 'image'; bytes: Uint8Array; caption: string; box?: ImageBox }
 export type Outcome = { status: 'success' | 'failure' | 'uncertain' | 'aborted' | 'upload_failed'; reason?: string; messageId?: string }
+/** Offline port for the Python GroupInvitation, outside the generic reply wire. */
+export interface GroupInvitation {
+  request_id: string
+  reference: string
+  expires_at_ms: number
+}
+interface InvitationOptions {
+  button: boolean
+  expiresAt: number
+}
 export interface Attempt {
   requestId: string; deliveryId: string; partId: string; attemptId: string; gatewayEpoch: string
 }
@@ -45,6 +55,18 @@ function imageMarkdown(material: MaterialLease, box?: ImageBox): string {
   const scale = box ? Math.min(1, box[0] / width, box[1] / height) : 1
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale))
   return `![查询结果 #${w}px #${h}px](${url})`
+}
+
+function haneokaKeyboard(userId: string) {
+  return { content: { rows: [{ buttons: [{
+    id: 'haneoka-account',
+    render_data: { label: '前往 Haneoka', visited_label: '再次打开', style: 1 },
+    action: {
+      type: 0, data: 'https://haneoka.org/zh-CN/account/',
+      permission: { type: 0, specify_user_ids: [userId] },
+      unsupport_tips: '请手动打开 Haneoka 账号页，输入请求号。',
+    },
+  }] }] } }
 }
 
 function fingerprint(part: Part): string {
@@ -101,6 +123,26 @@ export class QQDelivery {
     return !this.disposed && this.alive() && age >= 0 && age < this.limits.replyWindowMs
   }
   deliver(partId: string, index: number, part: Part): Promise<Outcome> {
+    return this.enqueue(partId, index, part)
+  }
+  /** Only a trusted caller can opt in a verified QQ app. No live route calls this port. */
+  deliverHaneokaInvite(partId: string, index: number, invite: GroupInvitation, customButtonAppId?: string): Promise<Outcome> {
+    const input = this.inbound
+    const now = this.now()
+    if (input.platform !== 'qq' || input.kind !== 'group' || input.body !== '/关联'
+        || (input.trigger !== undefined && input.trigger !== 'command') || input.reference || input.quotedIndex
+        || input.verifiedQuoteSourceId || input.quotedText || input.quoteHint || input.quotedAttachments?.length
+        || input.attachments?.length || input.proactiveId || !invite || invite.request_id !== input.requestId
+        || typeof invite.reference !== 'string' || !/^R[0-9A-F]{12}$/u.test(invite.reference)
+        || !Number.isSafeInteger(invite.expires_at_ms) || invite.expires_at_ms <= now || invite.expires_at_ms > now + 300_000) {
+      return Promise.resolve({ status: 'aborted', reason: 'invalid_invitation' })
+    }
+    const text = `关联请求 ${invite.reference}（5 分钟有效）\n请到 Haneoka 账号页输入请求号，再回本群发送自己页面上的确认指令。请勿使用他人发来的指令。`
+    return this.enqueue(partId, index, { kind: 'text', text }, {
+      button: Boolean(customButtonAppId) && customButtonAppId === input.appId, expiresAt: invite.expires_at_ms,
+    })
+  }
+  private enqueue(partId: string, index: number, part: Part, invite?: InvitationOptions): Promise<Outcome> {
     if (!partId || !Number.isInteger(index) || index < 0) return Promise.reject(new Error('invalid part identity'))
     if ([...this.content(part)].length > this.limits.maxTextChars || (part.kind === 'image'
       ? !part.bytes.length || part.bytes.length > this.limits.maxImageBytes
@@ -112,7 +154,8 @@ export class QQDelivery {
       try { imageShape(part.bytes) }
       catch { return Promise.resolve({status:'upload_failed',reason:'image_encoding'}) }
     }
-    const key = fingerprint(part), existing = this.parts.get(partId)
+    const key = (invite ? `invite:${invite.button}:${invite.expiresAt}:` : '') + fingerprint(part)
+    const existing = this.parts.get(partId)
     if (existing) {
       if (existing.fingerprint !== key || existing.index !== index) return Promise.reject(new Error('conflicting part replay'))
       return existing.promise
@@ -120,7 +163,7 @@ export class QQDelivery {
     if (this.parts.size >= this.limits.maxSends * 2) return Promise.resolve({ status: 'aborted', reason: 'part_capacity' })
     // Capture bytes now; queued callers cannot alter the payload after its digest.
     const captured: Part = part.kind === 'image' ? { ...part, bytes: Uint8Array.from(part.bytes), box: part.box && [...part.box] } : { ...part }
-    const promise = this.tail.then(() => this.send(partId, index, captured)).then(result => {
+    const promise = this.tail.then(() => this.send(partId, index, captured, invite)).then(result => {
       // No upload/intent/send occurred: a caller may retry after the prerequisite ACK.
       if (result.reason === 'previous_part_unresolved' || result.reason === 'out_of_order') this.parts.delete(partId)
       return result
@@ -161,7 +204,7 @@ export class QQDelivery {
     this.tail = work.catch(() => undefined)
     return work
   }
-  private async send(partId: string, index: number, part: Part): Promise<Outcome> {
+  private async send(partId: string, index: number, part: Part, invite?: InvitationOptions): Promise<Outcome> {
     if (index !== this.nextIndex) return { status: 'aborted', reason: 'out_of_order' }
     if (this.halted || this.pendingAck) return { status: 'aborted', reason: 'previous_part_unresolved' }
     if (!this.valid()) return { status: 'aborted', reason: 'inactive_or_expired' }
@@ -209,13 +252,14 @@ export class QQDelivery {
       this.halted = true
       return { status: 'aborted', reason: 'intent_not_granted' }
     }
-    if (!this.valid() || this.events.current?.() === false) {
+    if (!this.valid() || (invite && this.now() >= invite.expiresAt) || this.events.current?.() === false) {
       this.halted = true
       return this.ack(attempt, { status: 'aborted', reason: 'inactive_or_expired' }, false)
     }
     const payload = { msg_id: this.inbound.messageId, msg_seq: ++this.sequence,
       msg_type: markdown ? 2 : part.kind === 'image' ? 7 : 0,
       ...(markdown ? { markdown: { content: body, ...(material ? { force_verify_image_resource: true } : {}) } } : { content: body }),
+      ...(invite?.button ? { keyboard: haneokaKeyboard(this.inbound.userId) } : {}),
       ...(media ? { media } : {}) }
     let result: Outcome
     const started = performance.now()
