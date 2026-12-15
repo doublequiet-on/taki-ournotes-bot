@@ -69,7 +69,7 @@ export async function putMaterial(url: string, bytes: Uint8Array, type: string):
     || !/^[a-zA-Z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/.test(parsed.hostname)) throw Error('invalid material upload host')
   // Deliberately separate from bot.http: no QQ headers, redirects or retries.
   const response=await fetch(url,{method:'PUT',headers:{'Content-Type':type},body:Buffer.from(bytes),
-    redirect:'error',signal:AbortSignal.timeout(15000)})
+    redirect:'error',signal:AbortSignal.timeout(45_000)})
   await response.body?.cancel()
   if (!response.ok) throw Error('material PUT rejected')
   return (response.headers.get('etag') || '').replace(/^"|"$/g,'').toLowerCase()

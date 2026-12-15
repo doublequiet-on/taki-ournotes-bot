@@ -302,6 +302,7 @@ async function main(){
     ['初判后生成许可未获通过','已完成，无输出','初判后生成许可未获通过'])
   const noHits={business_outcome:'unavailable',delivery_state:'complete',
     chat_events:[{kind:'evidence',data:{action:'story_search',status:'no_results'}}]}
+  assert.match(requestConclusion({...noHits,business_outcome:'ok',spans:[{kind:'upload',outcome:'error',duration_ms:15748},{kind:'send',outcome:'ok'}]}),/图片上传失败 1 次，最近一次耗时 15.7 秒/)
   assert.equal(requestConclusion(noHits),'资料阶段 · 检索无结果')
   assert.equal(requestConclusion({...noHits,business_outcome:'ok'}),'交付阶段 · 平台已确认各部分发送')
   for(const [status,label] of Object.entries({
