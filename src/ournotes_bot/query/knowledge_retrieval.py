@@ -24,6 +24,71 @@ def normalized(text):
     return unicodedata.normalize('NFKC', text).casefold()
 
 
+# Only rewrite a search copy. These terms link ON UI vocabulary to the
+# Chinese section headings. Do not use them to infer scope or change facts.
+_CHAT_TERMS = (
+    ('ライブスキップ|スキップ|掃蕩|扫荡|跳過', '演出跳过'),
+    ('チャレンジライブ', '挑战演出'), ('フリーライブ', '自由演出'),
+    ('未プレイ|未打过|没打过|沒打過|沒玩過|没玩过', '未游玩'), ('報酬|獎勵', '奖励'), ('スコアランク', '评分档'),
+    ('スナップ|snapshots?', '留影'), ('バンド評価値|band rank', '乐队评价值'),
+    ('メンバー|成員', '成员'), ('未所持', '缺少'),
+    ('撃奏アリーナ', '激奏竞技场'), ('シーズンミッションパス|通行證', '赛季任务通行证'),
+    ('ピック(?!アップ)', '拨片'), ('ガチャチケット|轉蛋券|保底票', '抽卡券'),
+    # A ticket already exchanged is governed by its usage window, not the shop deadline.
+    ('(?<!已)(?<!已經)兌換', '兑换'), ('終了時刻', '结束'), ('過期', '过期'), ('補償', '补偿'),
+    ('編成シミュレーター|组队器|配隊器|配队器|team builder', '配队工具'),
+    ('所持カード|卡牌範圍|持有卡牌', '我的卡牌'), ('衝榜', '冲榜'), ('記錄|紀錄', '纪录'),
+    ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}留影', '必选留影'),
+    ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}成[员員]', '必选成员'),
+    ('必帶|必带|鎖定', '必选'), ('(?:歌|曲|演出)(?:直接)?跳(?:了|过|過)', '演出跳过'),
+    ('(?:上季|上赛季|赛季|兑换|換好|换好).{0,8}(?:券|票).{0,10}(?:作废|过期|失效|有效|用到|到期)', '使用期限'),
+    ('(?:券|票).{0,6}抽.{0,6}卡|(?:券|票).{0,6}卡池', '招募券'),
+    ('受け取り忘|受け取り損|受け取っていな|忘了領|忘记领|忘領|未受取', '尚未领取'),
+)
+
+
+def chat_search_terms(query):
+    """Bounded query expansion for chat, after determining the original scope."""
+    folded = normalized(query)
+    extra = [term for pattern, term in _CHAT_TERMS if term not in folded and re.search(pattern, folded)]
+    if '照片' in folded and '留影' not in folded and re.search('乐队|评价|成员卡|育成', folded):
+        extra.append('留影')
+    # A more specific match already includes e.g. 成员 inside 必选成员.
+    terms = dict.fromkeys(extra)
+    specific = [term for term in terms if not any(term != other and term in other for other in terms)]
+    expanded = ' '.join([query, *specific])
+    return expanded if len(expanded) <= 500 else query
+
+
+# These checks only report missing literal conditions. A hit still needs its
+# surrounding rule, date and server. Do not infer that a feature is impossible.
+_SEASON = re.compile(r'(?:(?<![a-z0-9])s(?:eason)?|[赛賽]季)\s*(\d{1,3})(?!\d)|第?\s*(\d{1,3})\s*[赛賽]季')
+_CONDITIONS = (
+    ('兑换期限', r'(?:兑换|兌換|换到|换券).{0,6}(?:截止|期限|最晚|到期|哪天)|最晚.{0,8}换', r'兑换|兌換|交換'),
+    ('到手后的使用期限', r'使用期限|可用至|用到哪天|(?:换好|换了|背包|到手|已兑换).{0,12}(?:作废|有效|到期|过期|留到)',
+     r'可用至|使用期限|失效|作废|有[效効]期|有效至|到期|过期'),
+    ('分解', r'分解|拆解', r'分解|拆解'),
+    ('星石', r'星石', r'星石|スター'),
+    ('会员', r'[会會][员員]', r'[会會][员員]|メンバーシップ'),
+    ('比例', r'百分比|比例(?:是|为|精确|多少)', r'\d\s*%|百分之|[零一二三四五六七八九十]+成'),
+    ('价格', r'[价價]格|多少[钱錢]|售[价價]', r'\d\s*(?:元|円|星石|拨片|撥片)|(?:[价價]格|售[价價]).{0,8}\d'),
+    ('次数', r'(?<!好)(?:几|幾|多少)\s*次|次[数數].{0,5}上限',
+     r'\d+\s*次|(?:每日|每天|一天|最多|上限).{0,8}[一二三四五六七八九十两]+\s*次'),
+)
+
+
+def chat_evidence_gaps(question, chunks):
+    """Compare the original terms to read passages, never the document labels."""
+    asked = normalized(question)
+    wanted = {'S'+(a or b) for a, b in _SEASON.findall(asked)}
+    fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
+    if not wanted and not fields:
+        return []
+    body = normalized('\n'.join(chunk.text for chunk in chunks))
+    found = {'S'+(a or b) for a, b in _SEASON.findall(body)}
+    return sorted(wanted-found) + [label for label, pattern in fields if not re.search(pattern, body)]
+
+
 def tokens(text):
     words = []
     for part in re.findall(r'[a-z_]+|[0-9]+|[\u3400-\u9fff]+', normalized(text)):
@@ -32,6 +97,12 @@ def tokens(text):
         else:
             words.append(part)
     return Counter(words)
+
+
+def _latin_terms(text):
+    # Keep S distinct from season S1. Multi-letter names such as SSR must
+    # still align between “SSR50” and “SSR 50”.
+    return frozenset(re.findall(r'[a-z_]{2,}|[a-z_]\d*', normalized(text)))
 
 
 @dataclass(frozen=True)
@@ -48,7 +119,7 @@ class IndexRow:
 
     @cached_property
     def passage_terms(self) -> frozenset[str]:
-        return frozenset(tokens(self.chunk.text))
+        return _latin_terms(self.chunk.text)
 
 
 class SemanticBuildError(KnowledgeError):
@@ -184,7 +255,7 @@ def rank(query, rows, query_vector):
     # ON identifies this entire corpus, not a gameplay entity. Treating it as
     # one promotes source footers ("ON新手教程") above actual skill passages.
     query_text = normalized(query)
-    entities = set(re.findall(r'[a-z_]+', query_text))-{'lv','jp','intl','id','on'}
+    entities = _latin_terms(query_text)-{'lv','jp','intl','id','on'}
     features = [row.lexical for row in rows]
     average = sum(length for _, length, _ in features)/len(features) or 1
     # Corpus statistics belong to the rows authorized for this request.

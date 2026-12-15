@@ -24,6 +24,7 @@ from .chat_jobs import (
 )
 from .proactive_chat import ProactiveController, ProactivePolicy, select_topic_context, topic_keys
 from .chat_followup import Followups
+from .chat_topics import avoid_spoilers, public_event_question, web_excluded
 from .persona import (contextual_just_evidence_route, explicit_evidence_route,
                       lightweight_image_reference, lightweight_needs_evidence, public_lookup_candidate,
                       team_builder_help_question)
@@ -534,6 +535,9 @@ class ProactiveChat:
                             or _WEB_URL.search(unicodedata.normalize('NFKC', request.body))):
             self.control_event(request,'chat_service_lightweight_skip')
             return None
+        if lightweight and avoid_spoilers(request.body):
+            self.control_event(request,'chat_service_lightweight_skip')
+            return None
         evidence_route = explicit_evidence_route(request.body) if lightweight else ''
         if (not evidence_route and not continuation and profile.wire_profile=='openai-responses-v1'
                 and not (request.attachments or request.reference or request.quote_hint or request.quoted_text)
@@ -572,7 +576,8 @@ class ProactiveChat:
                 evidence_route = 'public_lookup'
                 peer_reply_id = peer.message_id
         if (lightweight and not evidence_route and request.conversation_id in self.one_pass_groups
-                and public_lookup_candidate(request.body)):
+                and (public_lookup_candidate(request.body)
+                     or public_event_question(request.body) and not web_excluded(request.body))):
             evidence_route = 'public_lookup'
         if lightweight and not evidence_route and lightweight_needs_evidence(request.body):
             self.control_event(request,'chat_service_lightweight_evidence_required')

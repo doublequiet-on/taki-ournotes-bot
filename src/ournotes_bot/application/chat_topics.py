@@ -1,0 +1,165 @@
+# L3: Explicit chat topics, public navigation and search cues. No I/O.
+"""Keep local directions distinct from gameplay claims and real-time news."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+import unicodedata
+
+from .persona import PUBLIC_IP_NAME, explicit_evidence_route, team_builder_help_question
+
+
+_SITE = re.compile(r'haneoka|羽丘(?:站|网|那个|的|上|怎么|老给我配|配队)|网站|網[站頁]|网页|配[队隊](?:工具|器|页)|组队器|team[ -]?builder', re.I)
+_TEAM = re.compile(r'配[队隊]|组队器|team[ -]?builder|多曲(?:设置|平均)|各曲分别|老给我配', re.I)
+_HELP = re.compile(r'怎么|怎麼|怎样|如何|哪里|哪裡|哪[个個儿项]|在哪|入口|找不到|看不到|没有的卡|没抽到|想用|想看|想让|想自己|想做|共用|最强|一定最优|保证最优|[?？]')
+_OTHER = re.compile(r'原神|崩铁|世界计划|世界計畫|pjsk|プロセカ|ガルパ|gbp|代配|代登|帮我(?:直接)?(?:配|算|登|绑)|替我|密码|登录|账号|帐号', re.I)
+_MULTI = re.compile(r'多曲|多首|[几两兩三四五\d]首|共用|同一[支个]?队|一队打')
+_OWNED = re.compile(r'(?:自己|我)(?:已有|有|持有)?的卡|自有卡|持有卡|没有的卡|没抽到|录入卡|卡牌范围|卡库')
+_SELECT_CHART = re.compile(r'选[择擇]?(?:乐曲|曲|歌)|挑歌|选谱面|换歌|指定.{0,10}(?:谱面|曲目|歌曲)')
+_OBVIOUS_TOOL = re.compile(r'多曲平均最优|各曲分别配队|多曲设置|配[队隊].{0,8}(?:时间上限|搜.{0,6}秒)|'
+                           r'(?:多首|[两三四五\d]首).{0,8}(?:共用|同一[支个]?[队隊])')
+# Public Haneoka controls, checked 2026-12-15. UI directions alone cannot
+# substantiate personal results, live availability or game mechanics.
+_TOOLS = (
+    (r'乐曲进度|歌曲进度|进度统计|best\s*20|(?:fc|ap|全连).{0,8}(?:进度|统计|记录|哪里看|在哪看)',
+     'song-progress', '去「乐曲进度」导入成绩，再看统计。'),
+    (r'谱面编辑|自制谱|做谱|写谱', 'chart-editor/create', '从「工具」打开「谱面编辑器」。'),
+    (r'招募记录|抽卡记录|抽过什么', 'gacha-history', '从「工具」打开「招募记录」。'),
+)
+
+
+def site_directions(question, *, continuing=False):
+    """Return only public page controls. A follow-up needs a confirmed topic."""
+    text = unicodedata.normalize('NFKC', question).strip()
+    if _OTHER.search(text) or re.search(r'已经解决|我会了|不用了', text):
+        return ''
+    if continuing and re.search(r'(?:没(?:有|看见|找到|看到)?|找不到|看不到).{0,6}(?:按钮|选项)|旧版|不一样', text):
+        return '先确认页面上选的是哪种玩法、使用哪个版本的界面，不重复上一条按钮路径。'
+    if not _HELP.search(text) or re.search(r'旧版|旧界面', text):
+        return ''
+    site = _SITE.search(text) or team_builder_help_question(text)
+    for pattern, path, instruction in _TOOLS:
+        if (site or re.search(r'哪里看|在哪看|自己做谱|想做谱|谱面编辑器', text)) and re.search(pattern, text, re.I):
+            return f'{instruction}\nhttps://haneoka.org/zh-CN/{path}/'
+    select_chart = _SELECT_CHART.search(text)
+    if not ((site and (_TEAM.search(text) or _OWNED.search(text) or select_chart))
+            or _OBVIOUS_TOOL.search(text) or continuing):
+        return ''
+    steps = []
+    if _OWNED.search(text):
+        steps.append('用「录入卡牌」填好自己的卡，再把「卡牌范围」设成「我的卡牌」。')
+    if select_chart:
+        steps.append('在配队工具里点「选择乐曲」，再选曲目和难度。')
+    if _MULTI.search(text) and (_TEAM.search(text) or _OBVIOUS_TOOL.search(text) or continuing):
+        steps.append('「乐曲 → 多曲设置」里，共用一队选「多曲平均最优」，分开算选「各曲分别配队」。')
+    if re.search(r'时间上限|搜索时限|限时|搜.{0,6}秒|超时', text):
+        steps.append('配队工具里可以看「时间上限」。限时内找到的队伍只能当候选，只有明确证明最优时，才算在这次设置下最优。')
+    if re.search(r'必选|必带|强制[上带选]|锁定|固定上场|(?:指定|固定|强制).{0,8}(?:留影|成[员員]|卡牌)', text):
+        steps.append('在「卡牌与限制」里用「必选成员」或「必选留影」添加指定卡牌。')
+    if not steps and re.search(r'在哪|入口|怎么用|怎么打开', text) and _TEAM.search(text):
+        steps.append('打开 Haneoka「配队工具」，先选你要玩的模式。')
+    return ''.join(steps) + '\nhttps://haneoka.org/zh-CN/team-builder/' if steps else ''
+
+
+def previous_team_question(text):
+    return bool((_SITE.search(text) or _OBVIOUS_TOOL.search(text))
+                and (_TEAM.search(text) or _OWNED.search(text) or _OBVIOUS_TOOL.search(text))
+                and not _OTHER.search(text))
+
+
+_PUBLIC_EVENT = re.compile(r'演唱会|巡演|公演|演出名单|出席|出演|到场|登场|阵容|开票|延期|直播|生放送|'
+                           r'开播|播出|首播|放送|配信|特番|上映|发售|官宣|定档|新作|(?<![a-z])(?:xr|live)(?![a-z])', re.I)
+_GROUP = re.compile(r'本群|群[里裡内]|群友|咱们群|咱群|我们群|群聊|QQ群', re.I)
+_HISTORY = re.compile(r'你还记得|上次说|聊天记录|暗号|谁说的|谁提的|约好的?|说过|群规|原聊天|以前.{0,6}说')
+_NO_WEB = re.compile(r'(?:别|別|不[许許]|禁止|请勿|不准|不要|不用|不需要|无需|不)(?:再|去|给我|帮我)*'
+                     r'(?:搜|网搜|联网|聯網|上网|上網|外搜|查网|查资料|(?:在)?(?:互联)?网上(?:搜|查|找))|只(?:查|用|看)本地')
+_SPOILERS = re.compile(r'(?:别|不要|不想|不许|请勿|求无|无|避免|禁止|不要给我)(?:给我|被|再)?[剧劇]透|'
+                       r'(?:才|刚|只)(?:刚)?(?:看|追)到第?.{1,4}[集话話章]')
+_QUESTION = re.compile(r'[?？]|怎么|如何|哪里|在哪|什么时候|哪天|什么|多少|谁|为何|为什么|几[点号级]|求证|核实|查[查下]|[吗呢嘛]$')
+
+
+def avoid_spoilers(text):
+    return bool(_SPOILERS.search(text))
+
+
+def private_context(text):
+    return bool(_GROUP.search(text) or _HISTORY.search(text))
+
+
+def web_excluded(text):
+    if _NO_WEB.search(text) or _HISTORY.search(text):
+        return True
+    # Users may bring a rumour from a group and ask for a public announcement.
+    return bool(_GROUP.search(text) and not (public_event_question(text)
+                and re.search(r'官方|主办方|官宣|[核求][实证]|公告', text)))
+
+
+def public_event_question(text):
+    """Require named public evidence only for factual, non-game event questions."""
+    return bool(PUBLIC_IP_NAME.search(text) and _PUBLIC_EVENT.search(text) and _QUESTION.search(text)
+                and not (_HISTORY.search(text) or avoid_spoilers(text) or re.search(
+                    r'你觉得|你喜欢|最喜欢|你想|好听|好看|假设|如果|游戏里|自由演出|活动加成|谱面|配队|官配|同人|海希|希海|'
+                    r'剧情|剧中|活动奖励|活动开始|活动结束|哪张卡|哪[集话話]|难度|怎么玩|怎么打|怎么配', text)))
+
+
+def multiple_questions(text):
+    """Give multi-part questions room for independent supporting passages."""
+    clauses = re.split(r'(?<=[?？])|[,，;；。\n]', text)
+    return sum(bool(_QUESTION.search(clause)) for clause in clauses) > 1
+
+
+def source_guidance(text):
+    if (re.search(r'那张(?:票|券)|那张.{1,4}券|上季.{0,10}票|(?:新|旧)券.{0,10}(?:抽|卡)', text)
+            and not re.search(r'演唱会|巡演|门票|车票', text)):
+        return ('\n先确认具体票券与赛季，分开查兑换截止和已兑换券的使用期限。'
+                '仅凭相似的检索段落不能认定是哪张票，上文也没说清时只问票名。')
+    if not (PUBLIC_IP_NAME.search(text) or re.search(r'梗|二创|声优|声優|配音|官配|剧透|同人|海希|希海', text)):
+        return ''
+    if not (_QUESTION.search(text) or re.search(r'出处|梗|声优|配音|官配|同人', text)):
+        return ''
+    hint = ('\n分清动画、游戏各作和现实活动。角色、扮演者、乐队与同名曲的不同版本分开查。'
+            '角色登场不代表声优到场。外号、组合简称只帮定位，二创和群内玩笑不证明原作关系或真人表现。'
+            '随口玩梗顺着接，问出处才查。简介只支持梗概，要引原话先读对应场景。')
+    if public_event_question(text):
+        hint += ('问新消息时主动查公开的日文原名和官方公告，核对节目、场次、频道、时区、更正和生效时间。'
+                 '预告不代表已经发生。没查到和官方否认要分开。')
+    return hint
+
+
+@dataclass(frozen=True)
+class Topic:
+    text: str
+    route: str
+    directions: str
+
+    @property
+    def needs_tools(self):
+        return not (self.route or self.directions)
+
+
+def independent_topics(question):
+    """Split only independent, differently sourced asks. Preserve qualifiers."""
+    text = unicodedata.normalize('NFKC', question)
+    if len(text) > 1000 or avoid_spoilers(text):
+        return ()
+    parts = [s.strip() for s in re.split(r'(?<=\?)|[;。\n]+|[,，]\s*(?=(?:另外|顺便|还有|再问|Haneoka|羽丘|配队工具|激奏\s*JUST|JUST))', text, flags=re.I) if s.strip()]
+    if not 2 <= len(parts) <= 6 or not all(_QUESTION.search(s) for s in parts):
+        return ()
+    topics = tuple(Topic(s, explicit_evidence_route(s), site_directions(s)) for s in parts)
+    # A dependent follow-up ("那另一个呢？") belongs to the original resolver.
+    if any(re.match(r'^(?:那|所以|然后|随后|接着|后来|那之后|当时|之后)?\s*(?:他|她|它|这|那|另一个|第[一二两三\d]+[个张首])', t.text)
+           and not (t.route or t.directions or PUBLIC_IP_NAME.search(t.text)) for t in topics):
+        return ()
+    if all(t.directions and not t.route for t in topics):
+        return topics if len({t.directions for t in topics}) > 1 else ()
+    # Calendar-only follow-ups can contain an unrecognized second time field.
+    # The calendar resolver has its own region and countdown continuation.
+    if not any(t.route in ('just_score', 'just_window', 'story_fact') or t.directions for t in topics):
+        return ()
+    if any(t.route not in ('', 'story_fact', 'just_score', 'just_window', 'activity_time') for t in topics):
+        return ()
+    if not any(t.route or public_event_question(t.text) for t in topics):
+        return ()
+    if len({t.route or ('site' if t.directions else 'chat') for t in topics}) == 1:
+        return ()
+    return topics

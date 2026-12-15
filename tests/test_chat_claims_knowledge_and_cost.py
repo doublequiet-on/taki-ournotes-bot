@@ -28,6 +28,37 @@ class KnowledgeTableTests(unittest.TestCase):
 
 
 class KnowledgeApplicabilityTests(unittest.TestCase):
+    def test_agent_aliases_are_bounded_and_do_not_conflate_pickup_or_personal_photos(self):
+        from ournotes_bot.query.knowledge_retrieval import chat_search_terms
+        for question, phrase in (('国服ライブスキップの報酬', '演出跳过 奖励'),
+                                 ('編成シミュレーター 所持カード', '配队工具 我的卡牌'),
+                                 ('羽丘配队能指定一张留影吗', '必选留影'),
+                                 ('配隊如何固定成員', '必选成员'),
+                                 ('ＢＡＮＤ ＲＡＮＫ 和成员卡照片', '乐队评价值 留影'),
+                                 ('撃奏アリーナのピック', '激奏竞技场 拨片')):
+            self.assertEqual(chat_search_terms(question), question+' '+phrase)
+        for text in ('ピックアップ', '我的旅游照片', 'スキップ 演出跳过', 'x'*498+'扫荡',
+                     '同名留影固定加分吗', '配队里指定谱面', '已兌換的券還能用嗎'):
+            self.assertEqual(chat_search_terms(text), text)
+
+    def test_agent_knowledge_gaps_check_actual_passages_and_separate_deadlines(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+        exchange = SimpleNamespace(text='Season 2 赛季中可以继续兑换 S1 券。')
+        expiry = SimpleNamespace(text='已兑换的 S1 券可用至指定日期。')
+        self.assertEqual(chat_evidence_gaps('S3 什么时候结束？', [exchange]), ['S3'])
+        self.assertEqual(chat_evidence_gaps('赛季５兑换截止是哪天？', [exchange]), ['S5'])
+        self.assertEqual(chat_evidence_gaps('第2赛季是什么时候？', [exchange]), [])
+        self.assertEqual(chat_evidence_gaps('S1 券兑换截止和使用期限一样吗？', [exchange]), ['到手后的使用期限'])
+        self.assertEqual(chat_evidence_gaps('S1 券兑换截止和使用期限一样吗？', [exchange, expiry]), [])
+        self.assertEqual(chat_evidence_gaps('S2券分解给多少星石？', [exchange]), ['分解', '星石'])
+        vague = SimpleNamespace(text='1.2.0 的说明只写着每日次数有限。')
+        exact = SimpleNamespace(text='合成数值为每天三次，价格 50 星石，比例 20%。')
+        question = '每天能用几次，价格和百分比呢？'
+        self.assertEqual(chat_evidence_gaps(question, [vague]), ['比例', '价格', '次数'])
+        self.assertEqual(chat_evidence_gaps(question, [exact]), [])
+        self.assertFalse(chat_evidence_gaps('好几次都找不到配队入口', [vague]))
+
     def test_approved_document_server_order_is_preserved_on_each_retrieved_chunk(self):
         from test_platform_boundary import KnowledgeAuthorityTests
 
@@ -40,6 +71,16 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         lease = fixture.retrieve(server="common").lease
         self.assertTrue(lease.chunks)
         self.assertEqual([part.servers for part in lease.chunks], [servers] * len(lease.chunks))
+
+    def test_agent_letter_grades_and_numbered_seasons_are_distinct_body_matches(self):
+        from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, rank
+        chunk = EvidenceChunkV1('fixture','0'*64,1,'a','1'*64,'竞技场 S1',(),
+                                Applicability('current',None,None,None,''),'official',())
+        rows = [IndexRow(replace(chunk,chunk_id=ident,text=body),'挑战 S S1 S2',())
+                for ident,body in (('a','赛季 S1'),('b','赛季 S2'),('c','挑战评分档 S'))]
+        for prompt, expected in (('挑战 S','c'),('赛季Ｓ１','a'),('S2','b')):
+            self.assertEqual(rank(prompt,rows,None)[0].chunk_id, expected)
 
     def test_legacy_evidence_keeps_unknown_servers_and_ranks_split_names(self):
         from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1

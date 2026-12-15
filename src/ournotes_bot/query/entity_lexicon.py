@@ -497,6 +497,31 @@ def _mentioned(text: str, name: str) -> bool:
     return needle in normalize(text)
 
 
+def named_song_versions(text: str, repository: SongRepository):
+    """Resolve a plural, literal title without expanding a normal single-song lookup."""
+    if not re.search(r'(?:两|兩|二|2)首|同名|(?:两|兩|2)(?:个|個|种|種)?版本|两个版|不同版本', text):
+        return ()
+    question = normalize(text)
+    groups = {}
+    for song in repository.songs:
+        for title in (song.title, *song.localized.get('title', {}).values()):
+            name = re.sub(r'\([^()]{1,64}(?:ver\.?|版)\)$', '', normalize(title))
+            if len(name) >= 2 and not name.isdecimal() and name in question:
+                groups.setdefault(name, {})[song.id] = song
+    # Neither an ambiguous translation nor an incomplete pair can select versions.
+    pairs = {tuple(sorted(rows)): rows for rows in groups.values() if len(rows) > 1}
+    if len(pairs) != 1:
+        return ()
+    ids, rows = next(iter(pairs.items()))
+    if len(ids) != 2:
+        return ()
+    pair = tuple(rows[ident] for ident in ids)
+    bands = [normalize(song.band) for song in pair]
+    if all(band and band in question for band in bands) and question.index(bands[1]) < question.index(bands[0]):
+        return pair[::-1]
+    return pair
+
+
 def _explicit_card_id(text: str, number: int) -> bool:
     text = unicodedata.normalize("NFKC", text)
     card = r"(?:成员卡|角色卡|卡牌|卡|card)"

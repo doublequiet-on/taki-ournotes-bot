@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import time
 import re
 
-from ..query.entity_lexicon import EntityRef, find_anchor
+from ..query.entity_lexicon import EntityRef, find_anchor, named_song_versions
 from ..structured_query import QuerySpec, resolve_query
 
 
@@ -183,6 +183,14 @@ def explicit_entities(repository, text):
             if row is not None:
                 ref = entity_ref(kind, ident)
                 identities[ref] = dict(ref=ref, kind=kind, id=ident, name=row.title)
+    versions = named_song_versions(text, repository)
+    song_ids = {row['id'] for row in identities.values() if row['kind']=='song'}
+    if versions and song_ids <= {song.id for song in versions}:
+        # A literal title may have selected just the unqualified version first.
+        identities = {ref:row for ref,row in identities.items() if row['kind']!='song'}
+        for song in versions:
+            ref = entity_ref('song', song.id)
+            identities[ref] = dict(ref=ref, kind='song', id=song.id, name=song.title, band=song.band)
     return identities if len(identities) <= 4 else {}
 
 

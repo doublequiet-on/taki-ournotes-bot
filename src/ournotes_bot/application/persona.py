@@ -110,6 +110,10 @@ _JUST_MINIMUM = re.compile(
 _STORY_PERSON = r'立希|爱音|愛音|海铃|海鈴|高松[灯燈]|[乐楽]奈|爽世|祥子|若[叶葉]睦|初[华華]|初音(?!未[来來])|清告|定治|祥爹'
 _BAND_STORY = re.compile(
     rf'{_STORY_PERSON}|海希|希海|邦邦|BanG\s*Dream|MyGO|Ave\s*Mujica|CRYCHIC|一[辈輩]子[乐樂][队隊]|ANON TOKYO', re.I)
+PUBLIC_IP_NAME = re.compile(
+    r'ban[gＧ]\s*dream|邦邦|バンドリ|(?<![a-z])mygo(?![a-z])|ave\s*mujica|母鸡卡|crychic|roselia|poppin.?party|'
+    r'afterglow|pastel.palettes|ハロー、ハッピーワールド|raise a suilen|morfonica|'
+    r'[梦夢]限大|mewtype|millsage|一家\s*dumb\s*rock|春日影|高松[灯燈]|羊[宫宮]妃那|椎名立希|[灯燈].{0,12}石川', re.I)
 _STORY_FACT_ASK = re.compile(
     r'什[么麼]关[系係]|什麼關係|[关關][系係](?:怎么[样樣]|怎麼樣)|'
     r'(?:啥|什[么麼])\s*(?:[辈輩][分份]|亲属关系|親屬關係|血[缘緣]关系|血[缘緣]關係)|'
@@ -118,7 +122,7 @@ _STORY_FACT_ASK = re.compile(
     r'(?:真正的|本来的|本來的)(?:三角)?初[华華]|(?:本名|真名)(?:是)?(?:什[么麼]|啥|谁|誰)|'
     r'(?:父亲|父親|爸爸|母亲|母親|妈妈|媽媽)(?:是)?(?:谁|誰)|'
     r'(?:是|算)(?:官配|官方情侣)吗|(?:是不是|算不算)官配|出自|出处|哪来的|哪[一几]?[集话話章]|'
-    r'第几[集话話章]|谁(?:说|配音|负责)|(?:谁|誰).{0,5}(?:作曲|作[词詞])|'
+    r'第几[集话話章]|谁(?:说|负责)|(?:谁|誰).{0,5}(?:作曲|作[词詞])|'
     r'生日(?:.{0,8}(?:[哪几]|什[么麼]|何时)|\s*\?)|喜[欢歡]吃什[么麼]|[爱愛]吃什[么麼]|'
     r'喜[欢歡]的食物.{0,5}(?:什[么麼]|有哪)|(?:有|什么|什麼).{0,5}(?:[兴興]趣|[爱愛]好)|'
     r'哪[里裡].{0,6}打工|在哪.{0,6}(?:打工|兼[职職])|'
@@ -375,6 +379,17 @@ def contextual_just_evidence_route(question, previous):
     return ''
 
 
+def public_story_subject(text):
+    """Only public credits or an explicitly named reference may fall back to open search."""
+    if not (_BAND_STORY.search(text) or PUBLIC_IP_NAME.search(text)):
+        return ''
+    if re.search(r'(?:声优|聲優|声優|配音|cv)\s*(?:是|叫|为|は)?\s*[谁誰]|[谁誰](?:给.{1,8})?配(?:音|的)',text,re.I):
+        return '配音名单'
+    if re.search(r'什么梗|梗.{0,6}(?:怎么来|出处|哪来|来源|出自)|(?:出处|出自).{0,8}梗',text):
+        return '这个梗的出处'
+    return ''
+
+
 def _explicit_evidence_clause(text):
     if (_JUST_TERM.search(text) and not _OTHER_RHYTHM_GAME.search(text)
             and not re.search(r'保底|抽卡|招募|掉率|出货率|概率', text)):
@@ -393,7 +408,10 @@ def _explicit_evidence_clause(text):
             if (score or score_comparison) and not window:
                 return 'just_score'
             return 'just_clarify'
-    if _BAND_STORY.search(text) and (_STORY_FACT_ASK.search(text) or _STORY_ACQUAINTANCE.search(text)):
+    if re.search(r'(?:海希|希海).{0,10}官宣', text) and re.search(r'是不是|[吗嗎?]|真假|真的', text):
+        return 'story_fact'
+    if public_story_subject(text) or (_BAND_STORY.search(text) and (
+            _STORY_FACT_ASK.search(text) or _STORY_ACQUAINTANCE.search(text))):
         return 'story_fact'
     if _STORY_PAIR_CHECK.search(text) and (_QUESTION_END.search(text) or _STORY_PAIR_QUESTION.search(text)):
         names = set(re.findall(_STORY_PERSON, text.translate(str.maketrans('華鈴愛燈楽葉','华铃爱灯乐叶'))))
@@ -455,7 +473,7 @@ def team_builder_help_question(question):
     """Select public tool help, without treating team discussion as a help request."""
     text = unicodedata.normalize('NFKC', question).strip()
     tool_name = r'配[队隊](?:工具|器|[页頁]面)|[编編]成(?:工具|模[拟擬]器)|team[ -]?builder'
-    branded = rf'haneoka[ \t]*(?:的[ \t]*)?(?:{tool_name}|配[队隊])'
+    branded = rf'(?:haneoka|羽丘(?:站|网)?)[ \t]*(?:的[ \t]*|那个)?(?:{tool_name}|配[队隊]|组队器)'
     lead = (r'(?:^|[，,。；;！!?\n])\s*'
             r'(?:(?:(?:有人|有?[谁誰])知道|(?:我)?想[问問](?:一下)?|[问問]一下|[请請][问問]|'
             r'[这這那][个個]|那(?:么|麼)?)\s*){0,2}')
@@ -473,7 +491,7 @@ def team_builder_help_question(question):
         r'(?:(?:我?自己|我)(?:已有|有|持有)?的|(?:自有|已有|已持有)的?)'
         r'(?:成[员員]卡|卡[牌库庫]?|留影)[ \t]*[吗嗎]')
     feature = (r'(?:入口|我的[资資]料|卡牌[范範][围圍]|卡[库庫]|搜索[时時]限|搜索[进進]度|'
-               r'平均分|[单單]次最高分|最高[综綜]合力|[冲沖]榜|'
+               r'平均分|[单單]次最高分|最高[综綜]合力|[冲沖]榜|多曲平均最[优優]|多曲[设設]置|各曲分[别別]配[队隊]|必[选選](?:成[员員]|留影)|'
                r'(?:算出[来來]?的)?(?:分[数數]|得分|[结結]果))')
     return bool(re.search(
         rf'{tool_subject}[ \t]*(?:(?:(?:[里裡]面?|中|上)[ \t]*的?|的)[ \t]*)?,?[ \t]*'
