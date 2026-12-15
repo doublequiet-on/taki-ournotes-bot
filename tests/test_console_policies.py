@@ -3873,6 +3873,12 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('/jp/', hint)
             self.assertIn('不能保证个人单局得分', hint)
         self.assertIn('/jp/zh-CN/song-meta/', site_page_hint('那日服呢？', question))
+        prior = '日服羽丘站有能横着比平均分的表吗？'
+        self.assertIn('/jp/zh-CN/song-meta/', site_page_hint(prior))
+        switched = site_page_hint('那国际服呢，直接发一下对应链接。', prior)
+        self.assertIn('/intl/zh-CN/song-meta/', switched)
+        self.assertNotIn('/jp/', switched)
+        self.assertNotIn('乐曲分析', site_page_hint('网站上配队的平均分表现如何？'))
         self.assertIn('/intl/zh-CN/song-meta/', site_page_hint('國際服羽丘站的效率表在哪裡？'))
         self.assertNotIn('乐曲分析', site_page_hint('网站上配队的平均分目标怎么用？'))
         self.assertFalse(site_page_hint('我昨晚几首歌的平均分多少？'))
@@ -4074,6 +4080,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         plan, attempts = await self.prepare_native('/聊 为什么要演奏春日影？我只看到第六集，别剧透')
         self.assertEqual(len(attempts), 1, plan['parts'])
         self.assertIn('不剧透', bodies[0]['messages'][0]['content'])
+        self.assertIn('不用角色平时的设定代答', bodies[0]['messages'][0]['content'])
         tools = {item['function']['name'] for item in bodies[0].get('tools',[])}
         self.assertTrue({'story_search','story_read','web_search'}.isdisjoint(tools))
         agent.story.search.assert_not_called()
