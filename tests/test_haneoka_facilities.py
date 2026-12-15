@@ -119,6 +119,25 @@ class Session(Response):
 
 
 class HaneokaFacilityTests(unittest.TestCase):
+    def test_public_image_condition_is_request_local_and_304_has_no_body(self):
+        session = Session()
+        session.status = 304
+        tag = '"' + 'a' * 32 + '"'
+        session.headers = {'ETag': tag}
+        url = transport.ORIGIN + '/assets/jp/fixture'
+        with patch('aiohttp.ClientSession', return_value=session), transport.public_http_scope():
+            self.assertEqual(transport.public_response(url, 100, 2, if_none_match=tag),
+                             (304, b'', {'etag': tag}))
+            self.assertEqual(session.options['headers']['If-None-Match'], tag)
+            self.assertNotIn('Authorization', session.options['headers'])
+            session.status = 200
+            transport.public_get(url, 100, 2)
+            self.assertNotIn('If-None-Match', session.options['headers'])
+            transport.authorized_get(url, 100, 2, 'hnk_' + 'x' * 43)
+            self.assertNotIn('If-None-Match', session.options['headers'])
+            with self.assertRaises(ChartDataError):
+                transport.public_response(url, 100, 2, if_none_match='*')
+
     def test_haneoka_credential_bypasses_proxy_and_never_reaches_other_origins(self):
         import os
 
