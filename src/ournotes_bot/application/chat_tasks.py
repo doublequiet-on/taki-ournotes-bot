@@ -174,7 +174,10 @@ def explicit_entities(repository, text):
     identities = {}
     support = bool(re.search(r'SNAP|留影卡|支援卡', text, re.I))
     intents = ('song', 'support_card' if support else 'card')
-    for part in re.split(r'和|与|跟|、|，|,|\n|比较|对比|换成|改成|\bvs\.?\b', text, flags=re.I)[:24]:
+    # Keep punctuation and conjunctions inside a quoted title. Independent
+    # clauses can each contain an exact match, even for a one-character song.
+    boundary = r'(?:[和与與跟、，,。？?；;\n]|比[较較]|[对對]比|[换換]成|改成|\bvs\.?\b)(?![^《》\n]{0,96}》)'
+    for part in re.split(boundary, text, maxsplit=24, flags=re.I)[:24]:
         if not part.strip(): continue
         for intent in intents:
             anchor = find_anchor(intent, part, repository, explicit_card_ids=True)
@@ -184,9 +187,9 @@ def explicit_entities(repository, text):
             if row is not None:
                 ref = entity_ref(kind, ident)
                 identities[ref] = dict(ref=ref, kind=kind, id=ident, name=row.title)
-    versions = named_song_versions(text, repository)
     song_ids = {row['id'] for row in identities.values() if row['kind']=='song'}
-    if versions and song_ids <= {song.id for song in versions}:
+    versions = named_song_versions(text, repository, anchored_ids=song_ids)
+    if versions:
         # A literal title may have selected just the unqualified version first.
         identities = {ref:row for ref,row in identities.items() if row['kind']!='song'}
         for song in versions:
@@ -232,7 +235,7 @@ def read_entity_fields(repository, identity, fields, difficulty=''):
                 values[name] = {chart.difficulty: (chart.display_level if name == 'level' else chart.notes)
                                 for chart in result.chart[1] if name != 'notes' or chart.notes is not None}
                 if name == 'notes' and any(chart.notes is None for chart in result.chart[1]): incomplete.add(name)
-                if name == 'level' and 'play_level' in fields and repository.metadata.get('data_source') == 'haneoka':
+                if name == 'level' and repository.metadata.get('data_source') == 'haneoka':
                     levels = {c.difficulty: c.level for c in result.chart[1] if type(c.level) is int and 0 < c.level < 100}
                     if levels:
                         values['play_level'] = levels
@@ -242,5 +245,12 @@ def read_entity_fields(repository, identity, fields, difficulty=''):
             elif song.traits: values[name] = getattr(song.traits, name)
     selected = {name: values[name] for name in fields if name in values}
     missing = [name for name in fields if name not in selected or name in incomplete]
-    return dict(entity_ref=entity_ref(kind, ident), fields=selected, missing_fields=missing,
-                difficulty=difficulty,status='ok' if not missing else 'partial' if selected else 'not_available')
+    result = dict(entity_ref=entity_ref(kind, ident), fields=selected, missing_fields=missing,
+                  difficulty=difficulty,status='ok' if not missing else 'partial' if selected else 'not_available')
+    if 'level' in selected:
+        # The display value and the game's integer belong to the same chart.
+        # Context does not satisfy a task field the caller didn't request.
+        result['level_note'] = 'level 是网站显示等级。游戏内等级只看 play_level，不用小数取整。问几级先报游戏等级。'
+        if 'play_level' not in fields:
+            result['play_level'] = values.get('play_level', {})
+    return result

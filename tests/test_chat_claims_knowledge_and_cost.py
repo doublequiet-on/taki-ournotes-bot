@@ -33,6 +33,7 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         for question, phrase in (('国服ライブスキップの報酬', '演出跳过 奖励'),
                                  ('編成シミュレーター 所持カード', '配队工具 我的卡牌'),
                                  ('羽丘配队能指定一张留影吗', '必选留影'),
+                                 ('指定一张留影和指定一首乐曲要从什么地方加', '必选留影 选择乐曲'),
                                  ('配隊如何固定成員', '必选成员'),
                                   ('跨赛季能留几枚 Picks', '拨片'),
                                   ('隊伍是全局最佳嗎', '证明最优'),
@@ -63,6 +64,13 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         self.assertEqual(chat_evidence_gaps('S1 券兑换截止和使用期限一样吗？', [exchange]), ['到手后的使用期限'])
         self.assertEqual(chat_evidence_gaps('S1 券兑换截止和使用期限一样吗？', [exchange, expiry]), [])
         self.assertEqual(chat_evidence_gaps('S2券分解给多少星石？', [exchange]), ['分解', '星石'])
+        listing = SimpleNamespace(text='S2 券的名单有变化。S1 券可用至本月底。')
+        self.assertEqual(chat_evidence_gaps('S2 券的抽卡最后一天？',[listing]), ['S2券使用期限'])
+        self.assertEqual(chat_evidence_gaps('S1 券和 S2 券的使用期限？',[listing]), ['S2券使用期限'])
+        self.assertEqual(chat_evidence_gaps('S2 券的使用期限？',[listing,SimpleNamespace(text='S2 券月底失效。')]),[])
+        self.assertEqual(chat_evidence_gaps('竞技场第3期开始日期？',[listing]), ['S3'])
+        self.assertEqual(chat_evidence_gaps('第3期活动的开始日期？',[listing]), [])
+        self.assertEqual(chat_evidence_gaps('跳过是否同步帮我改分？',[listing]), [])
         vague = SimpleNamespace(text='1.2.0 的说明只写着每日次数有限。')
         exact = SimpleNamespace(text='合成数值为每天三次，价格 50 星石，比例 20%。')
         question = '每天能用几次，价格和百分比呢？'
@@ -120,6 +128,10 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
                 ('哪天重置次数？', '刷新日期', '每日刷新'),
                 ('会自动领取吗？', '自动领取', '到期自动发放'),
                 ('贡献系数是多少', '系数', '倍率为一'),
+                ('怎么邀请好友一起编辑卡库', '协作编辑', '允许多人编辑'),
+                ('榜单几分钟刷新', '刷新间隔', '每 20 分钟刷新'),
+                ('跳过会加多少角色羁绊？', '羁绊值', '每次 3 点羁绊'),
+                ('每张留影加多少具体评价值？', '乐队评价值', '乐队评价值 + 30'),
                 ('给多少经验值', '经验值', '获得 1 EXP')):
             self.assertIn(gap, chat_evidence_gaps(question,[base]))
             self.assertEqual(chat_evidence_gaps(question,[SimpleNamespace(text=evidence)]), [])

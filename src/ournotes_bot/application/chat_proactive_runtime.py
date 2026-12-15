@@ -24,7 +24,7 @@ from .chat_jobs import (
 )
 from .proactive_chat import ProactiveController, ProactivePolicy, select_topic_context, topic_keys
 from .chat_followup import Followups
-from .chat_topics import avoid_spoilers, private_context, public_event_question, web_excluded
+from .chat_topics import avoid_spoilers, private_context, public_source_question, web_excluded
 from .persona import (contextual_just_evidence_route, explicit_evidence_route,
                       lightweight_image_reference, lightweight_needs_evidence, public_lookup_candidate,
                       team_builder_help_question)
@@ -577,7 +577,7 @@ class ProactiveChat:
                 peer_reply_id = peer.message_id
         if (lightweight and not evidence_route and request.conversation_id in self.one_pass_groups
                 and (public_lookup_candidate(request.body)
-                     or public_event_question(request.body) and not web_excluded(request.body))):
+                     or public_source_question(request.body) and not web_excluded(request.body))):
             evidence_route = 'public_lookup'
         # A staged Responses decision can also end without a tool call.
         # For plain questions in the same opt-in pilot, keep the participation
@@ -589,7 +589,7 @@ class ProactiveChat:
                 and not (avoid_spoilers(request.body) or web_excluded(request.body) or private_context(request.body)
                          or _WEB_URL.search(unicodedata.normalize('NFKC', request.body))
                          or replies.is_ai_request(request.body) or explicit_evidence_route(request.body))
-                and (public_event_question(request.body) or public_lookup_candidate(request.body))):
+                and (public_source_question(request.body) or public_lookup_candidate(request.body))):
             evidence_route = 'public_lookup'
         if lightweight and not evidence_route and lightweight_needs_evidence(request.body):
             self.control_event(request,'chat_service_lightweight_evidence_required')

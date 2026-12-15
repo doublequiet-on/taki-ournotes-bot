@@ -3698,6 +3698,89 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                      'Haneoka怎么改登录密码？', '这次没抽到，有点难受', 'Haneoka旧版配队工具怎么选曲？'):
             self.assertFalse(site_directions(text), text)
 
+    def test_unqualified_fan_nickname_does_not_establish_identity(self):
+        from ournotes_bot.application.chat_topics import source_guidance
+        for text in ('我是猫厨。','我是羊推！','今天开始推猫了'):
+            self.assertIn('别擅自补人名',source_guidance(text))
+        for text in ('我是青木阳菜粉，群里也叫猫厨。','我给家里的宠物猫当猫厨。',
+                     '羊姐是谁？','猫厨在本群约好几点集合？','我是羊推，MyGO 的新巡演在哪？'):
+            self.assertNotIn('别擅自补人名',source_guidance(text))
+        self.assertIn('未核实具体演出',source_guidance('在台上的是青木，还是乐奈给青木配音？'))
+
+    def test_role_scope_and_narrow_team_corrections(self):
+        from ournotes_bot.application.chat_topics import (catalog_profile_question, required_card_setup,
+                                                         site_page_hint, web_excluded)
+        for q in ('高松灯的配音是谁？','日服角色资料里是谁弹吉他？','MyGO 乐队的 CV 有写吗？',
+                  '我说鼓子配立希没问题吧。','乐奈和青木阳菜可以直接当同一个人理解吗？别透剧情。',
+                  '米澤茜是祥子的配音吗？'):
+            self.assertTrue(catalog_profile_question(q),q)
+        for q in ('在动画官网查高松灯的配音','请联网查 MyGO 声优名单','高松灯演出现场谁临时代打？',
+                  '今天给语音助手配音好好玩','Haneoka 的日服角色档案在哪？','MyGO 的配音真好听！',
+                  '高松灯怎么配队？','这种节奏配立希的鼓好听吗？','立希的声优私下和谁交往？'):
+            self.assertFalse(catalog_profile_question(q),q)
+        for q in ('只按日服 ON 角色表说','只查游戏角色资料','只看 ON 的角色资料','我和朋友约好看 MyGO 坐哪班车？'):
+            self.assertTrue(web_excluded(q),q)
+        for q in ('那我想指定一个成员要多少钱？','怎么选曲','必选留影的乐队评分怎么算？','帮我指定留影'):
+            self.assertFalse(required_card_setup(q),q)
+        self.assertIn('必选留影',required_card_setup('我说错了，想强制的是一张留影。'))
+        self.assertIn('必选成员',required_card_setup('那必选成员卡呢'))
+        self.assertIn('招募记录',site_page_hint('羽丘在哪看自己抽过什么？'))
+        self.assertIn('招募记录',site_page_hint('那后者呢？','日服羽丘站招募池和抽卡记录在哪找？'))
+        self.assertIn('社区故事',site_page_hint('羽丘网站的同人对话去哪个菜单找？'))
+        self.assertIn('谱面编辑器',site_page_hint('想在 Haneoka 自己做一张谱，给个入口。'))
+        self.assertIn('谱面编辑器',site_page_hint('那我想自己做一个呢？','羽丘社区里别人的自制谱在哪里？'))
+
+    async def test_required_card_correction_after_ack_stays_local(self):
+        self.client.request.return_value=self.result('必选成员。')
+        plan,_=await self.prepare_native('/聊 Haneoka 配队怎么指定成员？')
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+        corrected,attempts=await self.prepare_native('/聊 我说错了，想强制的是一张留影。',seq=2)
+        self.assertEqual(attempts,[])
+        self.assertIn('必选留影',corrected['parts'][0]['text'])
+        self.event(corrected,'intent')
+        self.event(corrected,'ack')
+
+    def test_public_site_pages_separate_browsing_creation_and_regional_links(self):
+        from ournotes_bot.application.chat_topics import site_page_hint
+        cases = (
+            ('在羽丘网站哪里反查台词？还想做带字的表情。', ('台词检索', '表情制作', '导出PNG')),
+            ('Haneoka 在哪找现成的谱面？', ('谱面预览', '社区谱面', '谱面编辑器')),
+            ('羽丘网站想新建小剧场，入口在哪？', ('故事制作器', '社区故事')),
+            ('Haneoka 乐曲的排行榜在哪里？', ('歌曲排行榜', '乐曲分析')),
+            ('国际服网站哪里有玩家等级和演出奖励？', ('/intl/zh-CN/player-ranks/', '/live-rewards/')),
+            ('在羽丘想玩封面小游戏，叫什么？', ('乐曲封面华容道', '/zh-CN/song-puzzle/')),
+        )
+        for question, expected in cases:
+            hint = site_page_hint(question)
+            for label in expected:
+                self.assertIn(label, hint, question)
+            self.assertNotIn('/jp/', hint)
+        for question in ('羽丘女子学园有表情包吗？','我在羽丘课桌上做谱，笑死','Haneoka 配队怎么固定留影？',
+                         '点哪里？', '国际服的留影能加多少评价？', '登录网站替我修改账号？'):
+            self.assertEqual(site_page_hint(question), '', question)
+        prior = '国际服，网站上哪里查留影图鉴？'
+        self.assertIn('/intl/zh-CN/characters/',site_page_hint('角色档案是同一栏吗？',prior))
+        changed = site_page_hint('那日服角色图鉴呢？',prior)
+        self.assertIn('/jp/zh-CN/characters/',changed)
+        self.assertNotIn('/intl/',changed)
+        self.assertFalse(site_page_hint('那你饿了吗？',prior))
+
+    async def test_site_page_followup_needs_own_acknowledged_website_topic(self):
+        bodies=self.capture_native_bodies()
+        self.client.request.return_value=self.result('从目录进去。')
+        for seq, (user,question,expected) in enumerate((
+                ('u1','我在 Haneoka 想自己写故事，入口在哪？', True),
+                ('u1','那别人做的同人在哪看？', True),
+                ('u1','Haneoka 的小剧场在哪里做？', True),
+                ('u2','那别人做的同人在哪看？', False)), 1):
+            self.current_user=user
+            plan,_=await self.prepare_native('/聊 '+question,seq=seq)
+            prompts=[row['content'] for row in bodies[-1]['messages'] if row['role']=='system']
+            self.assertEqual('社区故事' in ''.join(prompts),expected,question)
+            self.event(plan,'intent')
+            self.event(plan,'ack')
+
     async def test_agent_mixed_missing_mechanic_retains_site_steps_in_either_order(self):
         first, second = '激奏JUST区间怎么计分？', 'Haneoka配队工具怎么选曲？'
         for seq, text in enumerate((first+second, second+first, '海希什么关系？'+second), 1):
@@ -5571,6 +5654,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.client.request.side_effect=[self.result(calls=(self.task_call(refs,['notes','level'],'EXPERT'),
             self.call('read_entity_fields',entity_refs=refs,fields=['notes','level'],difficulty='EXPERT'))),
             self.result('两首 EXPERT 都是 25 级、200 个音符。\n\n来源：Haneoka（日服）\n'
+                        '来源：Haneoka 日服数据\n来源：Haneoka 日服角色档案\n'
                         '来源：Haneoka 日服（r-fixture）\n来源：Haneoka / 日服 / 版本 r-fixture')]
         plan,attempts=await self.prepare_native('/聊 比较合成曲100001和合成曲100002的EXPERT等级和Note')
         self.assertEqual(len(attempts),2);self.assertEqual(plan['parts'][0]['business_status'],'success')
@@ -5692,12 +5776,72 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         def read():
             return read_entity_fields(self.repo, target, ['level','play_level'], 'EXPERT')
         self.assertEqual(read()['fields'], {'level':{'EXPERT':22.5}, 'play_level':{'EXPERT':21}})
+        site = read_entity_fields(self.repo, target, ['level'], 'EXPERT')
+        self.assertEqual(site['fields'], {'level':{'EXPERT':22.5}})
+        self.assertEqual(site['play_level'], {'EXPERT':21})
+        self.assertIn('网站显示等级',site['level_note'])
         self.repo.metadata['data_source'] = 'yume'
         self.assertEqual(read()['fields'], {'level':{'EXPERT':22.5}})
         self.assertEqual(read()['missing_fields'], ['play_level'])
         self.repo.metadata['data_source'] = 'haneoka'
         self.repo.songs[0] = replace(song, charts=(replace(expert, level=0),))
         self.assertEqual(read()['missing_fields'], ['play_level'])
+        self.assertEqual(read_entity_fields(self.repo, target, ['level'], 'EXPERT')['play_level'], {})
+
+    async def test_agent_uses_directory_credit_for_visible_roles_only(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.info_catalog import CharacterInfo
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        self.catalog()
+        self.backend.model_runtime.agent.story=None
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,
+            provider='openai',wire_profile='openai-responses-v1'))
+        self.backend.model_runtime.capabilities.web=Mock(return_value=WebCapability(2,10000,'fixture'))
+        def role(i, name, cv, excluded=False):
+            return CharacterInfo(i,name,{'ja':name},1,'MyGO!!!!!',
+                fields={'bandPart':{'ja':'Gt.'}, 'voiceActor':{'ja':cv}},non_playable=excluded)
+        self.repo.characters=(role(1,'合成甲','配音甲'),role(2,'合成乙',''),role(3,'不入选','不公开',True))
+        self.repo.metadata['info_catalog_available']={'characters':True}
+        bodies=ChatWebTests.capture_native_bodies(self)
+        self.client.request.side_effect=[
+            self.result(calls=(ToolCall('members','catalog_info','{"kind":"character","query":"MyGO"}'),)),
+            self.result('合成甲由配音甲演绎，合成乙的声优栏未填写。')]
+        plan, attempts=await self.prepare_native('/聊 只看 ON 角色资料，MyGO 两位吉他手的 CV 是谁？')
+        self.assertEqual(len(attempts),2,plan['parts'])
+        self.assertEqual([t['name'] for t in bodies[0]['tools']],['catalog_info'])
+        self.assertNotIn('web_search',[t['name'] for t in bodies[1]['tools']])
+        delivered=next(item['output'] for item in bodies[1]['input'] if item.get('type')=='function_call_output')
+        credits=json.loads(delivered)['lineup']
+        self.assertEqual([(row['character'],row['voice_actor']) for row in credits],[('合成甲','配音甲'),('合成乙',None)])
+        self.assertNotIn('不公开',delivered)
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+
+    async def test_credit_when_story_unavailable_tries_character_table_before_search(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.info_catalog import CharacterInfo
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        self.catalog()
+        self.backend.model_runtime.agent.story=None
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,
+            provider='openai',wire_profile='openai-responses-v1'))
+        self.backend.model_runtime.capabilities.web=Mock(return_value=WebCapability(2,10000,'fixture'))
+        self.repo.characters=(CharacterInfo(1,'高松燈',{'ja':'高松燈'},1,'MyGO!!!!!',
+            fields={'voiceActor':{'ja':'合成配音'}}),)
+        self.repo.metadata['info_catalog_available']={'characters':True}
+        bodies=ChatWebTests.capture_native_bodies(self)
+        self.client.request.side_effect=[
+            self.result(calls=(ToolCall('one','catalog_info','{"kind":"character","query":"高松燈"}'),)),
+            self.result('合成配音。')]
+        plan, attempts=await self.prepare_native('/聊 高松燈的声优是谁？')
+        self.assertEqual(len(attempts),2,plan['parts'])
+        self.assertEqual([t['name'] for t in bodies[0]['tools']],['catalog_info'])
+        self.assertIn('合成配音',str(bodies[1]['input']))
+        self.assertIn('web_search',[t['name'] for t in bodies[1]['tools']])
+        self.event(plan,'intent')
+        self.event(plan,'ack')
 
     async def test_fixed_role_prefers_local_roster_but_not_guest_or_empty_catalog(self):
         from ournotes_bot.application.chat_capabilities import WebCapability
@@ -5734,6 +5878,14 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         await self.prepare_native('/聊 Ave Mujica 的贝斯手是谁？',seq=2)
         self.assertIn('web_search',[t['name'] for t in bodies[2]['tools']])
 
+    def test_quoted_titles_keep_internal_separators_and_split_sentences(self):
+        from ournotes_bot.application.chat_tasks import explicit_entities
+        self.catalog()
+        for i, name in enumerate(('顔','甲、乙和丙。')):
+            self.repo.songs[i]=replace(self.repo.songs[i],title=name,titles=(name,),localized={})
+        names = explicit_entities(self.repo,'日服《顔》这首 EX 有几个键。《甲、乙和丙。》也是这个数吗？')
+        self.assertEqual(list(names),['song:100001','song:100002'])
+
     async def test_agent_named_song_versions_use_distinct_bands_and_refresh_difficulty(self):
         from ournotes_bot.query.entity_lexicon import named_song_versions
         self.catalog()
@@ -5744,6 +5896,14 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
             song = self.repo.songs[i]
             self.repo.songs[i] = replace(song, title=title, titles=(title,), band=band, charts=(
                 replace(song.charts[0], notes=hard, level=14+i), replace(song.charts[1], notes=expert, level=20+2*i)))
+        from ournotes_bot.application.chat_tasks import explicit_entities
+        query = '别再发「为什么要演奏合成晴空」了，我问的是甲那首 EX 有几个键。'
+        self.assertEqual(list(explicit_entities(self.repo, query)), refs[:1])
+        self.assertEqual([s.id for s in named_song_versions(query, self.repo, anchored_ids={100002})],[100001])
+        self.assertFalse(named_song_versions(query, self.repo, anchored_ids={100003}))
+        with patch('ournotes_bot.query.entity_lexicon.band_aliases',return_value=(('小团','甲'),('牛','甲'))):
+            self.assertEqual(list(explicit_entities(self.repo, '「合成晴空」小团版几键？')), refs[:1])
+            self.assertFalse(named_song_versions('牛，合成晴空 EX 几键？', self.repo))
         self.assertFalse(named_song_versions('听听甲版这首歌', self.repo))
         self.assertEqual([s.id for s in named_song_versions('合成晴空 EX 是876还是894？', self.repo)], [100001,100002])
         self.assertEqual([s.id for s in named_song_versions('甲版合成晴空 EX 物量是多少？', self.repo)], [100001])
@@ -6085,6 +6245,9 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         knowledge.prepare_evidence.return_value={'text':'已审核规则'}
         knowledge.validate_current.return_value=True
         cases=(('我玩国际服，LUCK区间怎么算','intl','jp'),
+               ('国际服更新里 Band Rank 加了啥，缺少对应成员也一定按日服那套吗？','intl','common'),
+               ('日服这个规则跟国际服一样吗？','jp','common'),
+               ('国际服怎么判，不要用日服资料代替','intl','intl'),
                ('按国际服查询LUCK规则','intl','intl'),
                ('国际服这张卡的技能是什么','intl','intl'),
                ('比较日服与国际服的技能','common','common'),
@@ -6093,6 +6256,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.client.request.side_effect=[self.result(calls=(self.call('knowledge_search',server=model_server,date=None,version=None),)),self.result('按已审核规则解释。')]
             plan,_=await self.prepare_native('/聊 '+question,seq=seq)
             self.assertEqual(plan['parts'][0]['business_status'],'success')
+            self.assertEqual(knowledge.retrieve.call_count,seq)
             self.assertEqual(knowledge.retrieve.call_args.args[1].server,server)
             self.event(plan,'intent');self.event(plan,'ack')
 
@@ -11602,6 +11766,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         last = str(bodies[1])
         self.assertIn('我的资料',last)
         self.assertIn('我的卡牌',last)
+        self.assertIn('录入卡牌',last)
         self.assertNotIn('红色夹具标记',last)
         self.event(plan,'intent');self.event(plan,'ack')
 
@@ -11681,6 +11846,23 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(attempts),1)
             self.assertFalse(plan['parts'])
             self.agent.proactive.one_pass_groups=frozenset({'g1'})
+
+    async def test_staged_public_menu_reaches_both_the_vote_and_the_reply(self):
+        self.enable_lightweight_fact_fixture()
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,model='fixture-staged'))
+        bodies=ChatWebTests.capture_native_bodies(self)
+        self.client.request.side_effect=[
+            self.result(json.dumps(dict(participation='reply',text='',delay_seconds=None))),
+            self.result('在「故事」菜单里点「台词检索」。')]
+        value=self.observation('有人知道羽丘网站的台词检索在哪个菜单里？')
+        self.tick+=1.6
+        plan,attempts,candidate=await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route,'')
+        self.assertTrue(plan['send_allowed'],plan)
+        self.assertEqual(len(attempts),2)
+        for body in bodies:
+            self.assertIn('故事 → 台词检索',str(body['input']))
+        self.event(plan,'intent');self.event(plan,'ack')
 
     async def test_staged_public_search_does_not_run_after_a_skip(self):
         self.enable_lightweight_fact_fixture()
@@ -13754,10 +13936,24 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertTrue(premiere_question('新作 MyGO 首播几点？'))
         self.assertFalse(premiere_question('明天巡演 MyGO 几点开始？'))
 
+    def test_official_sources_cover_shows_music_and_profiles_but_not_private_plans(self):
+        from ournotes_bot.application.chat_topics import public_source_question, web_excluded
+        for q in ('鸡团第二天几点开演？','millsage 是晚上六点开唱吗？',
+                  'Roselia 巡演爱知场是周六吗？','Roselia 那个 2027 爱知场是周六还是周日？',
+                  'MyGO 新单曲是哪天上线的？','MyGO 的动画官网角色介绍提到捡石头吗？'):
+            self.assertTrue(public_source_question(q),q)
+        for q in ('游戏里 MyGO 自由演出是几点？','咱们看 MyGO 开演前在哪集合？',
+                  '你觉得 MyGO 新单曲好听吗？','想去看 MyGO 开演！',
+                  '这次的场馆在哪？','我看完动画了，官网角色介绍里有吗？'):
+            self.assertFalse(public_source_question(q),q)
+        for q in ('别查了，MyGO 哪天开演我知道了。','不用查，钱包活下来了。'):
+            self.assertTrue(web_excluded(q),q)
+
     def test_agent_public_events_are_distinct_from_jokes_mechanics_and_private_context(self):
         from ournotes_bot.application.chat_topics import public_event_followup, public_event_question, web_excluded, avoid_spoilers
         prior = 'MyGO 巡演东京场延期了吗？'
         self.assertTrue(public_event_followup(prior, '那主办方改时间了吗？'))
+        self.assertTrue(public_event_followup(prior, '那仙台场呢，也按日本时间。'))
         for prompt in ('那你想去吗？', '那我上场呢？', '那这个市场呢？', '那群里约好几点出发？'):
             self.assertFalse(public_event_followup(prior, prompt), prompt)
         self.assertFalse(public_event_followup('今天晚饭吃啥？', '那大阪场呢？'))
@@ -13875,6 +14071,7 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         prior = 'MyGO 巡演东京场延期了吗？'
         await lookup(1, prior, 'MyGO 東京 公演 延期 公式')
         await lookup(2, '那大阪场呢？', 'MyGO 大阪 公演 延期 公式')
+        self.assertIn('不复制历史链接',str(bodies[-3]['input']))
         await lookup(3, prior, 'MyGO 東京 公演 延期 公式')
         self.current_user = 'u2'
         self.client.request.side_effect = [self.result('你指哪场演出？')]

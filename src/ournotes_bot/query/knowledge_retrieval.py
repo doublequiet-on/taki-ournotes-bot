@@ -51,6 +51,9 @@ _CHAT_TERMS = (
     ('(?:配[队隊]|[编編][队隊]|[编編]成).{0,28}(?:[选選][歌曲]|指定.{0,6}[谱譜]面|挑[难難]度|固定.{0,8}曲)', '选择乐曲'),
     ('自有卡|自己有的卡|[已持]有的卡', '我的卡牌'), ('活[动動][奖獎]品', '活动奖励'),
     ('(?:必[须須][带帶].{0,8}留影|留影.{0,8}必[须須][带帶]).{0,12}(?:[开開][关關]|[设設]置|[哪怎])', '必选留影'),
+    # A request for more than one control may omit the tool name entirely.
+    ('(?:指定|固定|[锁鎖]定)(?:一[张張]|这[张張])?留影.{0,26}(?:[哪怎]|入口|地方|[设設]置)', '必选留影'),
+    ('(?:指定|固定)(?:一首|这首)?(?:[乐樂]曲|歌曲).{0,24}(?:[哪怎]|入口|地方|[设設]置)', '选择乐曲'),
 )
 
 
@@ -79,6 +82,7 @@ _SEASON_CN = re.compile(r'第\s*([一二三四五六七八九十])\s*[赛賽]季
 def _seasons(text):
     values = {'S'+(a or b) for a, b in _SEASON.findall(text)}
     values.update('S'+str('一二三四五六七八九十'.index(n)+1) for n in _SEASON_CN.findall(text))
+    values.update('S'+n for n in re.findall(r'(?:[竞競]技[场場]|激奏舞台)\s*第?\s*(\d{1,3})\s*期', text))
     return values
 
 
@@ -96,16 +100,22 @@ _MISSING_MEMBER = (
     r'メンバー(?:を|が)?(?:未所持|いな|いません|所持していな)')
 
 
+_TICKET_SEASON = re.compile(r'(?<![a-z0-9])s\s*(\d{1,3})(?!\d)(?=[^。!?;,、\n]{0,14}[券票])')
+_USE_WINDOW = r'可用至|使用期限|失效|作废|有[效効]期|有效至|到期|过期|過期'
+_USE_LABEL = '到手后的使用期限'
+
+
 _CONDITIONS = (
     ('兑换期限', r'(?:兑换|兌換|换到|换券).{0,6}(?:截止|期限|最晚|到期|哪天)|最晚.{0,8}换', r'兑换|兌換|交換'),
-    ('到手后的使用期限', r'使用期限|可用至|用到哪天|(?:换好|换了|背包|到手|已兑换).{0,12}(?:作废|有效|到期|过期|留到)',
-     r'可用至|使用期限|失效|作废|有[效効]期|有效至|到期|过期'),
+    (_USE_LABEL, r'使用期限|可用至|用到哪天|(?:换好|换了|背包|到手|已兑换).{0,12}(?:作废|有效|到期|过期|留到)|'
+     r'[券票].{0,10}(?:抽卡|用券|使用|能用).{0,6}(?:最后一天|截止|期限|哪天|几号)', _USE_WINDOW),
     ('分解', r'分解|拆解', r'分解|拆解'),
     ('星石', r'星石', r'星石|スター'),
     ('会员', r'[会會][员員]', r'[会會][员員]|メンバーシップ'),
     ('概率', r'概率|[机機几幾]率|掉率|排出率', r'概率|[机機几幾]率|掉率|排出率|出[现現]率|確率'),
     ('转赠', r'[转轉][赠贈]|送[给給]好友', r'[转轉][赠贈]|送[给給](?:好友|其他玩家)|譲渡'),
-    ('同步', r'同步', r'同步|データ同期'),
+    ('同步', r'同步(?![帮幫给給让讓]我|把)', r'同步|データ同期'),
+    ('协作编辑', r'(?:好友|朋友|他人|多人).{0,6}(?:共同|一起|[协協]作)?[编編][辑輯]', r'(?:一起|共同|[协協]作|多人)[编編][辑輯]'),
     ('分享链接', r'分享.{0,6}(?:[链連]接|[连鏈]結|只[读讀])|只[读讀].{0,6}分享', r'分享|共有[链鏈]|シェア'),
     ('自动读卡', r'自[动動].{0,5}(?:[读讀]|[导導]入).{0,4}卡', r'自[动動].{0,6}(?:[读讀]|[导導]入|同步).{0,6}卡'),
     ('自动领取', r'自[动動].{0,4}[领領]', r'自[动動].{0,6}(?:[领領]|[发發]放)|自動受取'),
@@ -113,6 +123,8 @@ _CONDITIONS = (
      rf'{_RESET}.{{0,14}}{_CLOCK}|{_CLOCK}.{{0,14}}{_RESET}'),
     ('刷新日期', rf'[哪何]天.{{0,6}}{_RESET}|{_RESET}.{{0,6}}[哪何]天',
      rf'{_RESET}.{{0,14}}{_DAY}|{_DAY}.{{0,14}}{_RESET}'),
+    ('刷新间隔', rf'{_RESET}.{{0,8}}{_COUNT}分[钟鐘]|{_COUNT}分[钟鐘].{{0,6}}{_RESET}',
+     rf'{_RESET}.{{0,12}}{_NUMBER}\s*分[钟鐘]|{_NUMBER}\s*分[钟鐘].{{0,8}}{_RESET}'),
     ('系数', r'系[数數]', r'系[数數]|倍率'),
     ('经验值', r'[经經][验驗]值', r'[经經][验驗]|経験値|(?<![a-z])exp(?![a-z])'),
     ('自动写入游戏', r'自[动動].{0,6}(?:上[传傳]|[写寫]).{0,5}[游遊][戏戲]',
@@ -140,7 +152,8 @@ _AMOUNTS = (
      rf'通行[证證][^。!?;\n]{{0,24}}{_NUMBER}[档檔](?!招募|卡池|[转轉]蛋)|{_NUMBER}[档檔]的?通行[证證]'),
     ('体力数量', _COUNT + '[点點]?[体體]力', rf'{_NUMBER}[点點]?[体體]力|[体體]力[×x+:]{_NUMBER}'),
     ('拨片数量', _COUNT + '[拨撥]片', rf'{_NUMBER}[枚个個]?[拨撥]片|[拨撥]片[×x+:]{_NUMBER}'),
-    ('乐队评价值', _COUNT + '[点點]?[乐樂][队隊][评評][价價]', rf'{_NUMBER}[点點]?[乐樂][队隊][评評][价價]|[乐樂][队隊][评評][价價]值?[+:]{_NUMBER}'),
+    ('乐队评价值', _COUNT + '(?:[点點]?[乐樂][队隊]|具[体體])[评評][价價]', rf'{_NUMBER}[点點]?[乐樂][队隊][评評][价價]|[乐樂][队隊][评評][价價]值?[+:]{_NUMBER}'),
+    ('羁绊值', _COUNT + '(?:角色)?[羁羈][绊絆]', rf'{_NUMBER}(?:[点點]|角色)?[羁羈][绊絆]|[羁羈][绊絆]值?[+:]{_NUMBER}'),
 )
 
 
@@ -158,6 +171,14 @@ def chat_evidence_gaps(question, chunks):
     body = normalized('\n'.join(chunk.text for chunk in chunks))
     found = _seasons(body)
     gaps = sorted(wanted-found) + [label for label, pattern in fields if not re.search(pattern, body)]
+    if _USE_LABEL not in gaps and any(name == _USE_LABEL for name, _ in fields):
+        # The exchange list for S2 can share a passage with an S1 expiry.
+        # Require usage evidence for the named ticket in the same sentence.
+        seasons = set(_TICKET_SEASON.findall(asked))
+        for statement in re.split(r'[。!?;\n]', body):
+            if re.search(_USE_WINDOW, statement):
+                seasons.difference_update(_TICKET_SEASON.findall(statement))
+        gaps.extend('S'+s+'券使用期限' for s in sorted(seasons) if 'S'+s in found)
     gaps.extend(name for name in controls if name not in body)
     # Ignore Markdown emphasis and spaces. Keep line boundaries between passages.
     if amounts:

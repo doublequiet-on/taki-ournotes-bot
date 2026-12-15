@@ -497,10 +497,10 @@ def _mentioned(text: str, name: str) -> bool:
     return needle in normalize(text)
 
 
-def named_song_versions(text: str, repository: SongRepository):
-    """Resolve explicitly compared versions or conflicting chart values for a literal title."""
+def named_song_versions(text: str, repository: SongRepository, *, anchored_ids=()):
+    """Match a title pair before applying a more specific band qualifier."""
     plural = re.search(r'(?:两|兩|二|2)首|同名|(?:两|兩|2)(?:个|個|种|種)?版|不同版本', text)
-    chart = re.search(r'物量|音符|谱面|譜面|等级|等級|难度|難度|(?<![a-z])(?:notes?|ex(?:pert)?|hard|normal|easy)(?![a-z])', text, re.I)
+    chart = re.search(r'物量|音符|(?:[几幾]|多少)[个個]?[键鍵]|谱面|譜面|等级|等級|难度|難度|(?<![a-z])(?:notes?|ex(?:pert)?|hard|normal|easy)(?![a-z])', text, re.I)
     conflict = chart and re.search(r'\d+(?:\.\d+)?\s*(?:个|個|级|級|notes?)?\s*(?:还是|還是|或是?|vs\.?|/)\s*\d+', text, re.I)
     if chart and re.search(r'哪[个個]|分[别別]是|[对對][应應]哪', text):
         plural = plural or re.search(r'\d+(?:\.\d+)?\s*(?:和|跟|与|與|、)\s*\d+(?:\.\d+)?', text)
@@ -518,24 +518,35 @@ def named_song_versions(text: str, repository: SongRepository):
     if len(pairs) != 1:
         return ()
     ids, rows = next(iter(pairs.items()))
-    if len(ids) != 2:
+    # A previous literal lookup can match the unqualified sibling.
+    # Only refine that pair. Never discard an unrelated song in the turn.
+    if len(ids) != 2 or not set(anchored_ids).issubset(ids):
         return ()
     pair = tuple(rows[ident] for ident in ids)
     bands = [normalize(song.band) for song in pair]
-    mentioned = [i for i, band in enumerate(bands) if band and band in question]
+    terms = [[band] if band else [] for band in bands]
+    for alias, target in band_aliases():
+        token = normalize(alias)
+        if len(token) >= 2 and token in question:
+            for i, song in enumerate(pair):
+                if normalize(target) in band_name_variants(song.band):
+                    terms[i].append(token)
+    positions = {i: min(question.index(term) for term in group if term in question)
+                 for i, group in enumerate(terms) if any(term in question for term in group)}
+    mentioned = sorted(positions, key=positions.get)
     if not plural:
         # A band qualifier identifies the chart even when the literal title
         # happens to be the unqualified name of the other band's version.
         if mentioned and bands[0] != bands[1]:
             selected = [i for i in mentioned if not re.search(
-                r'(?<!是)不是$|(?:不看|不要|不问|除了|排除)$', question.split(bands[i], 1)[0])]
+                r'(?<!是)不是$|(?:不看|不要|不问|除了|排除)$', question[:positions[i]])]
             if not selected:
                 return ()
             if len(selected) == 1:
                 return (pair[selected[0]],)
         if not conflict and len(mentioned) < 2:
             return ()
-    if len(mentioned) == 2 and question.index(bands[1]) < question.index(bands[0]):
+    if mentioned == [1, 0]:
         return pair[::-1]
     return pair
 
