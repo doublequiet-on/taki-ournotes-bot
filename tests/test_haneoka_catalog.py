@@ -285,6 +285,46 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(download.call_args.kwargs, {"token_file": token_file})
         self.assertEqual(list((self.path.parent / "haneoka-asset-cache").glob("*.png")), [])
 
+    def test_old_public_art_does_not_bypass_new_visibility_or_cache_private_bytes(self):
+        from ournotes_bot import visuals
+        from ournotes_bot.domain.query_policy import ExecutionPolicy
+        from ournotes_bot.sources.haneoka import catalog_assets, transport
+
+        path = "/assets/jp/Assets/AddressableResources/MemberCard/51/member_full.png"
+        old, new = "r-" + "3" * 20, "r-" + "4" * 20
+        previous, current = (asset_url(path, release) for release in (old, new))
+        cache = self.path.parent / "haneoka-asset-cache"
+        cache.mkdir()
+        public_file = cache / (hashlib.sha256(previous.encode()).hexdigest() + ".png")
+        with io.BytesIO() as stream, Image.new("RGB", (12, 12), "red") as image:
+            image.save(stream, "PNG")
+            public = stream.getvalue()
+        with io.BytesIO() as stream, Image.new("RGB", (12, 12), "blue") as image:
+            image.save(stream, "PNG")
+            private = stream.getvalue()
+        public_file.write_bytes(public)
+        row = {"file": public_file.name, "bytes": len(public), "sha256": hashlib.sha256(public).hexdigest()}
+        (cache / "prepared-artwork-v1.json").write_text(json.dumps({
+            "schema": 1, "identities": {"jp": {"releaseId": old}}, "assets": {previous: row}}))
+        headers = {"x-haneoka-release-id": new, "x-haneoka-source-id": "fixture"}
+        with patch.object(visuals, "runtime_data_dir", return_value=cache.parent), \
+             patch.object(visuals, "haneoka_token_file", return_value=self.path), \
+             patch.object(catalog_assets, "public_response", return_value=(403, b"", {})) as check, \
+             patch("ournotes_bot.sources.haneoka.catalog_access.read_token", return_value="fixture"), \
+             patch.object(transport, "authorized_get", return_value=(private, headers)) as authorized:
+            self.assertIsNone(visuals.encoded_visual_asset(current))
+            authorized.assert_not_called()
+            token = CURRENT_POLICY.set(ExecutionPolicy(haneoka_unpublished=True))
+            try:
+                self.assertEqual(visuals.encoded_visual_asset(current), private)
+            finally:
+                CURRENT_POLICY.reset(token)
+            self.assertIsNone(visuals.encoded_visual_asset(current))
+            authorized.assert_called_once_with(current, 6_000_000, 12, "fixture")
+            self.assertEqual(check.call_count, 3)
+            self.assertEqual(list(cache.glob("*.png")), [public_file])
+            self.assertEqual(public_file.read_bytes(), public)
+
     def test_derived_budget_bypass_preserves_queries(self):
         self.repo.derived_cache_bytes = 0
         self.repo.load(refresh=True)

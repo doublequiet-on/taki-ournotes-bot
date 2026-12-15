@@ -1,5 +1,7 @@
 """Preparation verifies persistent assets without starting QQ."""
 import hashlib
+import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +12,69 @@ from ournotes_bot.sources.haneoka import game_assets
 
 
 class NoteAssetPreparationTests(unittest.TestCase):
+    def test_public_preparation_revalidates_exact_path_and_uses_changed_response(self):
+        from PIL import Image
+        from ournotes_bot.sources.haneoka import catalog_assets, prepare_catalog_assets
+
+        def png(color):
+            with Image.new('RGB', (12, 12), color) as image, io.BytesIO() as stream:
+                image.save(stream, 'PNG')
+                return stream.getvalue()
+
+        first, changed = png('red'), png('blue')
+        tag = '"' + hashlib.md5(first, usedforsecurity=False).hexdigest() + '"'
+        old, new = 'r-' + '1' * 20, 'r-' + '2' * 20
+        path = '/assets/jp/Assets/AddressableResources/Image/Jacket/test.png'
+        previous, current = (catalog_assets.asset_url(path, version) for version in (old, new))
+        saved = {'identities': {'jp': {'releaseId': old}}}
+        headers = {'etag': tag, 'x-haneoka-release-id': new, 'x-haneoka-source-id': 'source'}
+        with patch.object(prepare_catalog_assets, 'catalog_urls', return_value=(previous,)):
+            prior = prepare_catalog_assets.prepare(saved, self.root, 0, download=lambda *a, **k: first)
+        old_file = self.root / prior['assets'][previous]['file']
+        with patch.object(catalog_assets, 'public_response', return_value=(304, b'', headers)) as check:
+            self.assertEqual(catalog_assets.download_asset(current, cache_dir=self.root), first)
+            check.assert_called_once_with(current, 6_000_000, 12, if_none_match=tag)
+            for invalid in ({'etag': 'W/' + tag}, {'etag': ''}, {'x-haneoka-release-id': old},
+                            {'x-haneoka-source-id': ''}):
+                check.return_value = 304, b'', {**headers, **invalid}
+                with self.assertRaises(ValueError):
+                    catalog_assets.download_asset(current, cache_dir=self.root)
+            for status in (403, 404, 500):
+                check.return_value = status, b'', headers
+                with self.assertRaises(ChartDataError):
+                    catalog_assets.download_asset(current, cache_dir=self.root)
+            check.return_value = 200, changed, {k: v for k, v in headers.items() if k != 'etag'}
+            self.assertEqual(catalog_assets.download_asset(current, cache_dir=self.root), changed)
+            check.return_value = 304, b'', headers
+            saved['identities']['jp']['releaseId'] = new
+            with patch.object(prepare_catalog_assets, 'catalog_urls', return_value=(current,)):
+                result = prepare_catalog_assets.prepare(saved, self.root, 0)
+            self.assertEqual((self.root / result['assets'][current]['file']).read_bytes(), first)
+            self.assertEqual(old_file.read_bytes(), first)
+
+    def test_untrusted_or_missing_prior_art_cannot_supply_an_image(self):
+        from ournotes_bot.sources.haneoka import catalog_assets
+        path = '/assets/jp/Assets/AddressableResources/MemberCard/51/member_full.png'
+        old, new = 'r-' + '1' * 20, 'r-' + '2' * 20
+        previous, current = (catalog_assets.asset_url(path, version) for version in (old, new))
+        file = self.root / (hashlib.sha256(previous.encode()).hexdigest() + '.png')
+        data = b'prior'
+        row = {'bytes': len(data), 'file': file.name, 'sha256': hashlib.sha256(data).hexdigest()}
+        manifest = self.root / 'prepared-artwork-v1.json'
+        manifest.write_text(json.dumps({'schema': 1, 'assets': {previous: row},
+                                        'identities': {'jp': {'releaseId': old}}}))
+        headers = {'x-haneoka-release-id': new, 'x-haneoka-source-id': 'source'}
+        with patch.object(catalog_assets, 'public_get', return_value=(b'new', headers)), \
+             patch.object(catalog_assets, 'public_response', side_effect=AssertionError('invalid candidate')):
+            self.assertEqual(catalog_assets.download_asset(current, cache_dir=self.root), b'new')
+            file.write_bytes(b'wrong')
+            self.assertEqual(catalog_assets.download_asset(current, cache_dir=self.root), b'new')
+            file.write_bytes(data)
+            for other in (current.replace('/jp/', '/intl/'), current.replace('/51/', '/52/')):
+                self.assertEqual(catalog_assets.download_asset(other, cache_dir=self.root), b'new')
+            manifest.write_text('{')
+            self.assertEqual(catalog_assets.download_asset(current, cache_dir=self.root), b'new')
+
     def test_verified_hard_link_preserves_old_release_after_atomic_replacement(self):
         from ournotes_bot.sources.haneoka.prepare_catalog_assets import atomic_write, store_artwork
         source = self.root/'old.png'

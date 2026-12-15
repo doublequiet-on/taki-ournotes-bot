@@ -85,7 +85,7 @@ class SourceOperations:
             if not repair:
                 return url,None,'missing_or_invalid'
             try:
-                raw = artwork.download_asset(url,timeout=45);digest=artwork.check_asset(raw)
+                raw = artwork.download_asset(url,timeout=45,cache_dir=cache);digest=artwork.check_asset(raw)
                 artwork.atomic_write(path,raw)
                 return url,{'sha256':digest,'bytes':len(raw),'file':path.name},'repaired'
             except (OSError,ValueError,ChartDataError):
