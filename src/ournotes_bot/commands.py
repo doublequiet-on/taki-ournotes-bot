@@ -35,7 +35,7 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 如 /查曲 MyGO just 或 /查曲 激奏 just。just 表示包含，纯JUST 表示全段同类，混合 表示多种类型，JUST/JUST/COMBO 按顺序匹配。类型大小写均可。
 /查谱面 歌名或ID [难度] [镜像／反转] [5/6.5/8/5/5]：歌名或 ID 在前，参数顺序不限；100001 可简写为 1
 /主服务器 [日服/港澳台服/韩服/英服/重置]：查看或设置当前群或私聊的个人主服，未设置时跟随群默认服。
-指令后加区服可临时切换，例如 /查卡池 港服 30、/查卡 日服 88。
+歌曲、谱面、角色、卡牌和卡面共用图鉴。活动、卡池和榜线按服查询，例如 /查卡池 港服 30。
 /查榜线 [jp/hk/kr/en] [id7或活动="完整名称"] [总榜或单曲 [曲名或曲ID=100071]] [排名] [仅数值]。默认综合榜及各曲六档走势，id7 查该期已保存观测。
 单曲不写曲名时查本期全部课题曲。总榜独立取分。
 /查活动 [区服] [列表/当前/最近/历史/ID/名称] 查看活动和加成
@@ -59,7 +59,7 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 /帮助：查看本说明
 /介绍：了解 Taki 与数据来源
 示例：/查曲 蓝色 MyGO EX 激奏 just、/查 哪些歌是纯COMBO、/查谱面 100001 EX
-歌曲颜色和激奏来自所查服的 Haneoka 资料。"""
+歌曲颜色和激奏来自 Haneoka 图鉴。"""
 HELP_TEXTS = {
     "zh": HELP_TEXT + "\n/语言：查看英文和日文指令",
     "en": """Our Notes commands
@@ -69,7 +69,7 @@ HELP_TEXTS = {
 /support <character, title or ID>: search support cards, use /继续 for unsent results
 /查活动 [ID or title], /查卡池 [ID or title], /查角色 [name or ID]: catalog information in Chinese
 /一图流 [jp/hk/kr/en] shows the current or latest event guide in Chinese.
-/主服务器 [jp/hk/kr/en] sets your default server. Use /card hk 88 for one query.
+Songs, charts, characters and cards share a catalog. /主服务器 [jp/hk/kr/en] sets the server for events, gachas and rankings.
 /ask <query>: song, chart, member-skill or SNAP lookup; bounded Chinese event/gacha/profile questions also run locally
 /status: process and data status  /language: language guide  /help: this guide
 Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
@@ -78,9 +78,9 @@ Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
 /譜面 <曲名またはID> [難易度]：レベルとノーツ数
 /カード <キャラクター名・カード名・ID> [ページN]：カードを検索
 /サポート <キャラクター名・カード名・ID>：サポートカードを検索。未送信分は /继续
-/查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]：各サーバーの情報（中国語表示）
+/查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]（中国語表示）
 /一图流 [jp/hk/kr/en]：開催中または直近のイベント早見表（中国語表示）
-/主服务器 [jp/hk/kr/en] で既定のサーバーを設定。今回だけ変更する場合は /カード hk 88
+楽曲・譜面・キャラクター・カードの図鑑は全サーバー共通です。/主服务器 [jp/hk/kr/en] でイベント・ガチャ・ランキングのサーバーを設定。
 /問 <内容>：楽曲・譜面・メンバースキル・SNAPを検索。中国語の定型文でイベント・ガチャ・人物資料もローカル検索
 /状態：プロセスとデータの状態  /言語：言語案内  /ヘルプ：この案内
 例：/曲 mygo 27、/譜面 100001 EXPERT、/カード ともり""",
@@ -880,7 +880,7 @@ def handle_command(content: str, repository: SongRepository,
         saved = traits.saved
         main_catalog = getattr(repository, "data_source", "yume") == "haneoka"
         if main_catalog:
-            status = status.replace("Project Yume", "Haneoka JP")
+            status = status.replace("Project Yume", "Haneoka JP + INTL")
             saved = {"release": catalog.metadata.get("data_version", "未知"),
                      "fetched_at": catalog.metadata.get("cached_at")}
         count = sum(bool(s.traits and s.traits.color and s.traits.missions) for s in catalog.songs)
@@ -899,7 +899,7 @@ def handle_command(content: str, repository: SongRepository,
             detail = "、".join(f"{label} {value}" for label, value in zip(labels, counts.values()) if value)
             catalog_text = "\n" + tr(locale, "unknown_catalog", count=sum(counts.values()), detail=detail or "0")
             catalog_text += "\n" + _catalog_change_text(catalog, locale)
-        return (status + "\n" + tr(locale, "aliases_" + alias_status()) + tr(locale, "aliases_unverified", count=unverified_alias_count(repository)) + f"\n歌曲颜色／激奏：{count}/{len(catalog.songs)} · Haneoka 日服 · "
+        return (status + "\n" + tr(locale, "aliases_" + alias_status()) + tr(locale, "aliases_unverified", count=unverified_alias_count(repository)) + f"\n歌曲颜色／激奏：{count}/{len(catalog.songs)} · Haneoka · "
                 + ("旧缓存" if (catalog.cache_state == "stale" if main_catalog else traits.stale) else "有效缓存" if saved else "等待后台获取")
                 + (f"\n属性版本：{saved['release']}\n本机获取：{_safe_sync_time(saved['fetched_at'], locale)}" if saved else "") + catalog_text + history_text)
 

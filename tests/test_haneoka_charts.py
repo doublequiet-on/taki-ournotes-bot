@@ -119,7 +119,9 @@ class HaneokaChartTests(unittest.TestCase):
         self.fetch.side_effect = None
         self.fetch.return_value = self.responses.raw, {'x-haneoka-source-id':identity['sourceId'],
                                                       'x-haneoka-release-id':identity['releaseId']}
-        self.assertEqual(self.load().notice('zh'), 'Haneoka INTL')
+        loaded = self.load()
+        self.assertEqual(loaded.server, 'intl')
+        self.assertEqual(loaded.notice('zh'), 'Haneoka')
         self.assertEqual(self.load().cache_state, 'cached')
         self.assertEqual(self.path().read_bytes(), jp)
         row['difficulty'][3]['file'] = self.responses.song['difficulty'][3]['file']

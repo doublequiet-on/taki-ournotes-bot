@@ -18,7 +18,8 @@ from PIL import Image
 from ournotes_bot.config import Settings
 from ournotes_bot.domain.query_policy import CURRENT_POLICY
 from ournotes_bot.commands import _catalog_unknowns, handle_command
-from ournotes_bot.data import DataError, SongRepository
+from ournotes_bot.data import DataError, SongRepository, regional_catalog
+from ournotes_bot.domain.regions import REGIONS
 from ournotes_bot.query.card_catalog import query_cards, detail_text
 from ournotes_bot.query.continuation import catalog_version
 from ournotes_bot.sources.haneoka import catalog as source
@@ -156,11 +157,52 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual((second[1]['identity_checked_at'], latest['identity_checked_at']),
                          (self.now - 1, self.now))
 
+    def test_shared_guide_preserves_source_and_separates_operations(self):
+        from ournotes_bot.commands import resolve_command
+
+        original = copy.deepcopy(self.saved)
+        for server, resource, key in (("intl", "songs", "100091"), ("jp", "cards", "51"),
+                                      ("jp", "support-cards", "51"), ("jp", "characters", "15")):
+            doc = self.saved["documents"][server]
+            del doc[resource][key]
+            doc["catalog"]["resources"][resource]["count"] -= 1
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        for region in REGIONS.values():
+            with self.subTest(region=region.code):
+                view = bot.for_query_region(region)
+                self.assertEqual([s.id for s in view.songs], [100014, 100091])
+                self.assertEqual(sum(c.id == 15 for c in view.characters), 1)
+                self.assertEqual(resolve_command("/查角色 15", view).status, "success")
+                for command in ("/查卡 51", "/查卡面 51", "/查留影卡 51", "/查留影卡面 51"):
+                    card, = resolve_command(command, view).catalog.cards
+                    self.assertEqual(card.catalog["server"], "intl")
+                    self.assertIn("/assets/intl/", card.full_url)
+                local = regional_catalog(view.capture_catalog())
+                self.assertEqual(51 in {c.id for c in local.cards}, region.catalog == "intl")
+                self.assertEqual(51 in {c.id for c in local.support_cards}, region.catalog == "intl")
+                self.assertEqual(15 in {c.id for c in local.characters}, region.catalog == "intl")
+                self.assertEqual(100091 in {s.id for s in local.songs}, region.catalog == "jp")
+                self.assertEqual(view.songs[0].catalog["chart_source"]["identity"]["server"], region.catalog)
+                self.assertEqual(view.songs[1].catalog["chart_source"]["identity"]["server"], "jp")
+                if region.catalog != "jp":
+                    self.assertFalse(view.songs[1].catalog["available_at"])
+                    self.assertFalse(view.songs[1].catalog["song_events"])
+                    self.assertFalse(view.songs[1].start_at)
+        # The second edition catching up does not add the same item twice.
+        added = source.added_since(self.saved, original)
+        self.assertFalse(any(added["ids"].values()))
+
     def test_normal_card_commands_include_authorized_catalog_and_fall_back_to_public(self):
         from ournotes_bot.commands import resolve_command
         from ournotes_bot.sources.errors import ChartDataError
 
         authorized = copy.deepcopy(self.saved)
+        # A song visible only on the authorized international release.
+        for doc in (*self.saved["documents"].values(), authorized["documents"]["jp"]):
+            del doc["songs"]["100014"]
+            doc["catalog"]["resources"]["songs"]["count"] -= 1
+        authorized["documents"]["intl"]["songs"]["100014"]["musicTitle"] = ["Fixture Solo"] * 5
         for server in ("jp", "intl"):
             documents = self.saved["documents"][server]
             for resource in ("cards", "support-cards"):
@@ -207,6 +249,15 @@ class CatalogTests(unittest.TestCase):
         token = CURRENT_POLICY.set(SimpleNamespace(haneoka_unpublished=True))
         self.addCleanup(CURRENT_POLICY.reset, token)
         selected = bot.for_query_access(True)
+        for region in REGIONS.values():
+            private = selected.for_query_region(region)
+            public = selected.for_query_access(False).for_query_region(region)
+            for command in ("/查曲 Fixture Solo", "/查谱面 Fixture Solo EX"):
+                song, = resolve_command(command, private).songs
+                self.assertEqual(song.catalog["chart_source"]["identity"], authorized["identities"]["intl"])
+                self.assertFalse(resolve_command(command, public).songs)
+        self.assertNotIn(b"Fixture Solo", self.path.read_bytes())
+        self.assertNotIn(100014, {s.id for s in regional_catalog(selected.capture_catalog()).songs})
         self.assertFalse(resolve_command("/查卡 51", selected.for_query_access(False)).catalog.cards)
         self.assertEqual([card.id for card in resolve_command("/查卡 51", selected).catalog.cards], [51])
         self.assertEqual([card.id for card in resolve_command("/查留影卡 51", selected).catalog.cards], [51])
@@ -228,6 +279,7 @@ class CatalogTests(unittest.TestCase):
         )
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
             current = bot.for_query_access(True).current_query_view()
+            self.assertEqual(resolve_command("/查谱面 Fixture Solo EX", current).status, "success")
             self.assertEqual([card.id for card in resolve_command("/查卡 51", current).catalog.cards], [51])
         self.assertNotIn("51", self.repo.metrics_documents("jp", authorized["identities"]["jp"])["cards"])
 
@@ -257,6 +309,7 @@ class CatalogTests(unittest.TestCase):
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get",
                    side_effect=ChartDataError("Haneoka resource HTTP 401")):
             current = bot.for_query_access(True).current_query_view()
+            self.assertFalse(resolve_command("/查曲 Fixture Solo", current).songs)
             self.assertNotIn(51, [card.id for card in current.cards])
             self.assertNotIn(51, [card.id for card in bot.for_query_access(True).cards])
             with patch.object(self.repo, "_collect", side_effect=OSError("public origin unavailable")):
@@ -1270,12 +1323,14 @@ class CatalogTests(unittest.TestCase):
             repo.refresh_song_traits()
         self.assertTrue(repo.member_skill_index_ready())
         text = detail_text(repo.cards[0])
-        self.assertIn("Haneoka JP", text)
+        self.assertEqual(repo.cards[0].catalog["server"], "jp")
+        self.assertIn("资料与完整卡面：Haneoka", text)
+        self.assertNotIn("Haneoka JP", text)
         self.assertIn("得意乐曲：映射未确认", text)
         self.assertNotIn("Project Yume", text)
         from ournotes_bot.commands import handle_command
         status = handle_command("/数据状态", repo)
-        self.assertIn("Haneoka JP", str(status))
+        self.assertIn("Haneoka JP + INTL", str(status))
         self.assertNotIn("Project Yume", str(status))
         self.assertEqual(repo.cache_state, "fresh")
         self.assertFalse(repo.cache_file.exists())

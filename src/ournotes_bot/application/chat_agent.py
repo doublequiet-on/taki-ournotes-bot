@@ -138,7 +138,7 @@ SITUATIONAL_REPLY_STYLE = (
 )
 
 SOURCE_SEMANTICS = '''
-普通卡片、歌曲、技能和玩法机制未指定区服时默认用日服资料。“我玩国际服”只是用户背景；明确询问国际服的卡片、歌曲、技能或规则，以及要求比较不同区服时，必须保留对应服务器，不能用日服资料冒充国际服。每项资料按实际来源标识区服；缺少对应服别的数据时说明缺口。查询排行榜、活动进度、当前卡池和公告等状态也按指定服务器回答。
+歌曲、谱面、角色、卡片和技能共用图鉴。图鉴收录不能证明某服已实装。玩法机制未指定区服时默认用日服资料。“我玩国际服”只是用户背景。明确问某服、比较区服或查排行榜、活动、卡池、公告和实装时间时，按所问服核对。只查到另一版资料时说明来源和本服缺口。
 知识库结果是否足够回答比是否搜到更重要：缺具体字段、细节或当前资料时，主动用 site_search/site_read 查 Haneoka 的详情和已知关联，结合审核规则分析。一次检索没找到时可换关键词或资源类型，不立即让用户自行找资料。只在完成问题需要时补查，已有充分依据就回答。
 检索沿用当前讨论的对象与事件类型，例如演奏失误的追问继续查演奏，不用无关生活趣事填补结果。主观的“最好笑／最难绷”可以举有依据的例子并表达偏好，不要求穷尽所有事件；具体发生了什么仍据来源回答。
 用已查数据和已确认规则做比较与推导，区别资料事实与分析。只报告对答案有用的来源、日期、区服和结论，缺哪项就说哪项不知道。
@@ -1021,9 +1021,6 @@ class ChatAgent:
         # Current queries verify a private view without publishing it to the owner.
         # A later owner publication may match that view; a different version revokes it.
         if not work.entity_owner_version:work.entity_owner_version=owner_version
-        if view.metadata.get('data_source')=='haneoka':
-            note='Haneoka / 日服 / 版本 '+str(view.metadata.get('data_version',''))
-            if note not in site.source_notes:site.source_notes.append(note)
         items=[]
         for ref in args['entity_refs']:
             identity=task.entities[ref]
@@ -1035,6 +1032,13 @@ class ChatAgent:
             self.runtime.check(work,turn_deadline,leases)
             if isinstance(result,PreparedReply):
                 result=dict(entity_ref=ref,status=result.business_status or 'not_available',fields={},missing_fields=args['fields'])
+            if view.metadata.get('data_source')=='haneoka':
+                source=row.catalog.get('chart_source',{}).get('identity',row.catalog)
+                server=source.get('server',view.metadata.get('catalog_server','jp'))
+                release=source.get('releaseId') or source.get('release') or view.metadata.get('data_version')
+                result.update(server=server,release=release)
+                note=f'Haneoka / {_REGION_NAME[server]} / 版本 {release}'
+                if note not in site.source_notes:site.source_notes.append(note)
             items.append(result)
             evidence=EntityEvidence(identity['kind'],identity['id'],ref,identity['name'])
             work.entity_evidence=tuple(dict.fromkeys((*work.entity_evidence,evidence)))
@@ -1046,8 +1050,7 @@ class ChatAgent:
                     differences[field_name]={key:right[key]-value for key,value in left.items()
                         if type(value) in (int,float) and type(right.get(key)) in (int,float)}
         return dict(status='ok' if all(item['status']=='ok' for item in items) else 'partial',
-                    data=dict(source=view.metadata.get('data_source'),server='jp',release=view.metadata.get('data_version'),
-                              items=items,second_minus_first=differences))
+                    data=dict(source=view.metadata.get('data_source'),items=items,second_minus_first=differences))
 
     async def lightweight_turn(self,work,prompt,natural_prompt,history,user,group,deadline):
         runtime=self.runtime
@@ -1745,7 +1748,7 @@ class ChatAgent:
         prompt+='\n'+REPLY_STYLE
         scoped_question=chat_query_question(tool_question)
         background_only=chat_background_only(tool_question,scoped_question)
-        scope_note=('本轮资料查询范围已按产品约定确定为日服；用户的游玩服务器只是背景，并未要求跨服核对。直接回答数值和分析，来源尾注由程序添加。'
+        scope_note=('用户的游玩服务器只是背景，未要求跨服核对。图鉴按实际读到的条目回答，玩法机制默认核对日服。来源尾注由程序添加。'
                     if background_only else '')
         saved_scope=self.knowledge_scopes.get((self.context.scope(request),request.user_id))
         if explicit_text and not has_quote and not route and saved_scope and saved_scope[0] in history_ids:
@@ -2614,7 +2617,7 @@ class ChatAgent:
                         text=re.sub(r'(?im)^[ \t]*(?:来源|資料來源|资料来源|source)[：:][ \t]*Haneoka'
                             r'(?:[ \t]*[（(](?:日服|国际服(?:英文)?)[）)]|[ \t]*(?:日服|国际服(?:英文)?)'
                             r'(?:[ \t]*[（(](?:版本[ \t]*)?[\w.-]+[）)]|[ \t]*(?:角色)?(?:数据|资料|档案))'
-                            r'|[ \t]*/[ \t]*(?:日服|国际服英文)'
+                            r'|[ \t]*/[ \t]*(?:日服|国际服(?:英文)?)'
                             r'(?:[ \t]*/[ \t]*版本[ \t]+[\w.-]+)?)?[ \t]*$', '', text).rstrip()
                     attribution = site.attribution() if site.source_notes else ''
                     draft, sources = cited_web_answer(text, web_citations.values())
@@ -3232,7 +3235,7 @@ class ChatAgent:
                     resource,row=site.handles[args['handle']]
                     kind={'songs':'song','cards':'card','support_cards':'support_card'}.get(resource)
                     if kind:
-                        version=catalog_version(site.catalog)
+                        version=catalog_version(site.source_catalog)
                         require(not work.entity_source_version or work.entity_source_version==version,'query_source_changed')
                         work.entity_source_version=version
                         name=getattr(row,'title','') or getattr(row,'name','')
