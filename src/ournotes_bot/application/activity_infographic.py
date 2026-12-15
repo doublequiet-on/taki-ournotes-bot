@@ -75,9 +75,18 @@ class ActivityInfographic:
         check_cancelled()
         if getattr(event, 'server', server) != server:
             raise ChartDataError('foreign live activity')
-        if not event.start_ms or not event.end_ms:
-            return {'code': 'pending'}
-        period = ActivityPeriod(event.event_id, event.title, event.start_ms, event.end_ms, server)
+        start, end = event.start_ms, event.end_ms
+        needs_confirmation = start is None or end is None
+        if needs_confirmation:
+            # Tracker hides boundaries that conflict with the timezone-less Master.
+            # Only capture against the pinned intl release can confirm the API pair.
+            if region.catalog != 'intl' or event.source != 'tracker' or event.stale:
+                return {'code': 'pending'}
+            start, end = event.api_start_ms, event.api_end_ms
+            if (event.start_ms not in (None, start) or event.end_ms not in (None, end)
+                    or not start or not end or start >= end):
+                return {'code': 'pending'}
+        period = ActivityPeriod(event.event_id, event.title, start, end, server)
         if period.start / 1000 > self.clock():
             return {'code': 'empty'}
         try:
@@ -91,7 +100,7 @@ class ActivityInfographic:
         if (not rebuild and last and last.image_name == period.image_name
                 and self.retry_after.get(server, 0) > self.clock() and store.ready(period, preview=True)):
             return {'code': 'preview', 'event_id': period.event_id}
-        if last is None or (last.event_id, last.start) != (period.event_id, period.start):
+        if not needs_confirmation and (last is None or (last.event_id, last.start) != (period.event_id, period.start)):
             store.observe(period)
         song_ids = tuple(dict.fromkeys(song.music_id for song in event.songs if song.enabled))
         with public_http_scope(), game_assets(partial(asset_bytes, cache_dir=self.data_root / 'game-assets')):

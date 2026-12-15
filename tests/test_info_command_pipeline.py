@@ -159,6 +159,46 @@ class InfographicPipelineTests(unittest.TestCase):
             clock = SimpleNamespace(region=REGIONS[code])
             self.assertEqual(InfographicCanvas.date(clock, display.start_ms), f'2026-12-09 {hour}:00:00')
 
+    def test_intl_tracker_conflict_waits_for_verified_capture_before_replacing_the_image(self):
+        from dataclasses import replace
+        from ournotes_bot.application.activity_infographic import ActivityInfographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.sources.moenotes_events import ACTIVITY_STALE_NOTE, EventSnapshot
+
+        event = EventSnapshot('tw', '8', '本期', 'nowOn', None, None, (),
+                              api_start_ms=1796785200000, api_end_ms=1797573599000)
+        live = Mock(foreground_active=False)
+        source = Mock()
+        jpg = b'\xff\xd8new\xff\xd9'
+        with tempfile.TemporaryDirectory() as directory:
+            worker = ActivityInfographic(SimpleNamespace(event_cutoffs=live), source=source, directory=directory,
+                                         clock=lambda: 1797000000, render=Mock(return_value=jpg))
+            store = worker.stores['tw']
+            last = ActivityPeriod('7', '上期', 1796000000000, 1796700000000, 'tw')
+            store.publish(last, b'\xff\xd8old\xff\xd9')
+            store.observe(last)
+            for changes in ({'server': 'jp'}, {'source': 'haneoka'}, {'notes': (ACTIVITY_STALE_NOTE,)},
+                            {'api_start_ms': None}, {'api_end_ms': event.api_start_ms},
+                            {'end_ms': event.api_end_ms + 1}):
+                live.event.return_value = replace(event, **changes)
+                self.assertEqual(worker.refresh(server=live.event.return_value.server)['code'], 'pending')
+            source.capture.assert_not_called()
+
+            live.event.return_value = event
+            source.capture.side_effect = [ChartDataError('activity detail identity not ready'), SimpleNamespace(event={})]
+            with self.assertRaises(ChartDataError):
+                worker.refresh(server='tw')
+            self.assertEqual(store.period(), last)
+            self.assertEqual(store.lookup()[1], b'\xff\xd8old\xff\xd9')
+            self.assertEqual(worker.refresh(server='tw')['code'], 'ready')
+            current = ActivityPeriod('8', '本期', event.api_start_ms, event.api_end_ms, 'tw')
+            source.capture.assert_called_with(current, ())
+            self.assertEqual(store.period(), current)
+            self.assertEqual(store.lookup()[1], jpg)
+            self.assertEqual(worker.refresh(server='tw')['code'], 'cached')
+            self.assertEqual(source.capture.call_count, 2)
+
     def test_repeated_cards_share_art_and_keep_attribute_and_badge_on_top(self):
         from io import BytesIO
         from PIL import Image
