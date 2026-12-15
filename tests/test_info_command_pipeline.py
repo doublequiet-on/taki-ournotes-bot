@@ -159,6 +159,39 @@ class InfographicPipelineTests(unittest.TestCase):
             clock = SimpleNamespace(region=REGIONS[code])
             self.assertEqual(InfographicCanvas.date(clock, display.start_ms), f'2026-12-09 {hour}:00:00')
 
+    def test_repeated_cards_share_art_and_keep_attribute_and_badge_on_top(self):
+        from PIL import Image
+        from ournotes_bot.domain.regions import REGIONS
+        from ournotes_bot.rendering.activity_infographic import InfographicCanvas
+
+        images = {}
+
+        def load(url, size):
+            images[url] = Image.new('RGB', size, 'red' if url == 'attribute' else 'blue')
+            return images[url]
+
+        data = SimpleNamespace(image=lambda path: path, attribute=lambda value: 'attribute')
+        canvas = InfographicCanvas(data, Mock(side_effect=load), REGIONS['tw'])
+        self.addCleanup(canvas.image.close)
+        card = {'rarity': 4, 'image': 'member', 'attribute': 1}
+        for x in (20, 220):
+            canvas.draw_card(card, x, 20, 108, 144)
+
+        def draw_badge(rarity, right, bottom, width, height):
+            canvas.image.putpixel((right-10, bottom-10), (0, 255, 0))
+
+        with patch.object(canvas, 'rarity_badge', side_effect=draw_badge) as badge:
+            canvas.paint_artwork()
+        self.assertEqual(canvas.load.call_count, 2)
+        self.assertEqual(badge.call_count, 2)
+        for x in (20, 220):
+            self.assertEqual(canvas.image.getpixel((x+16, 36))[:3], (255, 0, 0))
+            self.assertEqual(canvas.image.getpixel((x+54, 92))[:3], (0, 0, 255))
+            self.assertEqual(canvas.image.getpixel((x+93, 149))[:3], (0, 255, 0))
+        for image in images.values():
+            with self.assertRaises(ValueError):
+                image.getpixel((0, 0))
+
     def test_cold_start_populates_the_latest_ended_activity(self):
         from ournotes_bot.application.activity_infographic import ActivityInfographic
 

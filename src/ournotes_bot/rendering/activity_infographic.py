@@ -9,7 +9,9 @@ from ..domain.regions import REGIONS
 from ..domain.activity_infographic import (
     ITEM_LABELS, exchange_summary, reward_summary, source_date, source_name,
 )
-from .haneoka_theme import ACCENT, DIFFICULTIES, INK, LINE, MUTED, Canvas, frame, lines
+from .haneoka_theme import (
+    ACCENT, DIFFICULTIES, INK, LINE, MUTED, Canvas, frame, lines, prepared_render_assets,
+)
 from .image_output import encode_image, reclaim_after_render
 
 LEFT, RIGHT = 54, 1026
@@ -20,6 +22,7 @@ class InfographicCanvas(Canvas):
     def __init__(self, data, load, region):
         super().__init__(1080, 8192)
         self.data, self.load = data, load
+        self.artwork, self.badges = [], []
         self.y = 0
         self.region = region
 
@@ -39,14 +42,20 @@ class InfographicCanvas(Canvas):
         self.y += 70
 
     def art(self, path, x, y, w, h):
-        image = self.load(self.data.image(path), (w, h)) if path else None
-        if image is None:
-            return
-        try:
-            self.paste(image, x, y, w, h, True, radius=8)
-        finally:
-            if image is not None:
-                image.close()
+        if path:
+            self.artwork.append((self.data.image(path), (w, h), x, y, 8))
+
+    def paint_artwork(self):
+        # Load unique requests in the existing bounded pool, then layer each
+        # card, attribute and rarity in order on the drawing thread.
+        requests = [(url, size) for url, size, *_ in self.artwork]
+        with prepared_render_assets(requests, self.load) as assets:
+            for url, size, x, y, radius in self.artwork:
+                image = assets[url, size]
+                if image is not None:
+                    self.paste(image, x, y, *size, contain=True, radius=radius)
+        for rarity, right, bottom in self.badges:
+            self.rarity_badge(rarity, right, bottom, 40, 30)
 
     def paragraph_row(self, title, value):
         self.text(LEFT, self.y + 22, title, 32, INK, True)
@@ -186,11 +195,8 @@ class InfographicCanvas(Canvas):
         self.art(card.get('image'), x, y, width, height)
         url = self.data.attribute(card.get('attribute'))
         if url:
-            icon = self.load(url, (28, 28))
-            if icon is not None:
-                try: self.paste(icon, x+2, y+2, 28, 28, True)
-                finally: icon.close()
-        self.rarity_badge(card['rarity'], x+width-5, y+height-5, 40, 30)
+            self.artwork.append((url, (28, 28), x+2, y+2, 0))
+        self.badges.append((card['rarity'], x+width-5, y+height-5))
 
     def challenge(self):
         data = self.data
@@ -276,6 +282,7 @@ def render_infographic(period, data, *, load):
         canvas.text(LEFT, y+20, f'Taki · 资料来源 Haneoka {canvas.region.label}', 31, MUTED)
         if y + 46 > canvas.height:
             raise ValueError('activity infographic too tall')
+        canvas.paint_artwork()
         return encode_image(canvas.image.crop((0, 0, 1080, y+46)), close_input=True, preserve_size=True)
     finally:
         canvas.image.close()

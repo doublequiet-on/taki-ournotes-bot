@@ -123,6 +123,7 @@ class ActivityInfographic:
 
             def load(url, size):
                 nonlocal missing_art
+                check_cancelled()
                 art = visual_asset(url, size)
                 if art is None and '/Item/' not in url:
                     # Item names, counts and prices remain complete without
