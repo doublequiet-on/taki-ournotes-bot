@@ -3,7 +3,13 @@
   <a href="#常用指令"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav0-small.png"><img src="tools/readme/nav0.png" width="25%" alt="常用指令"></picture></a><a href="#查询手册"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav1-small.png"><img src="tools/readme/nav1.png" width="25%" alt="查询手册"></picture></a><a href="#切换区服"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav2-small.png"><img src="tools/readme/nav2.png" width="25%" alt="切换区服"></picture></a><a href="#部署与维护"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav3-small.png"><img src="tools/readme/nav3.png" width="25%" alt="部署与维护"></picture></a>
 </p>
 
-<p align="center">资料来自 <strong><a href="https://haneoka.org/jp/zh-CN/">Haneoka</a></strong>&emsp;<a href="https://haneoka.org/jp/zh-CN/songs/">曲库</a>&emsp;<a href="https://haneoka.org/zh-CN/team-builder/">配队工具</a></p>
+**Taki** 是《BanG Dream! Our Notes》的非官方 QQ 查询机器人。[doublequiet-on](https://github.com/doublequiet-on) 负责项目开发和维护，并运营个人版 QQ 服务。
+
+Taki 的代码托管在 [Haneoka 的 GitHub 组织](https://github.com/haneoka-gakuen)下。歌曲、卡牌和活动等资料主要来自 [Haneoka](https://haneoka.org/jp/zh-CN/)，Taki 将查询结果整理成文字和图片，在 QQ 里回复。
+
+查这些资料无需登录 Haneoka。Taki 目前不支持绑定 Haneoka 账号。
+
+<p align="center"><a href="https://haneoka.org/jp/zh-CN/songs/">Haneoka 曲库</a>&emsp;<a href="https://haneoka.org/zh-CN/team-builder/">配队工具</a></p>
 
 <a name="现在能做什么"></a>
 
@@ -310,6 +316,8 @@ T50 指榜上第 50 个位置。遇到并列，玩家的实际名次可能更靠
 
 ## 部署与维护
 
+如果你用这份代码搭建自己的机器人，QQ 应用、功能设置和用户反馈由你负责。
+
 [Koishi](koishi/README.md)　[Windows](LOCAL_QQ_TEST.md)　[Linux](deploy/LINUX_OFFLINE.md)　[更新日志](更新日志.md)
 
 <details>
@@ -474,7 +482,7 @@ CI 会检查 Python 3.10 和 3.12、构建 wheel 和源码包，并验证 Linux 
 <details>
 <summary>开发文档与项目来源</summary>
 
-Taki 基于 [NeriWST/ournotes-qq-bot](https://github.com/NeriWST/ournotes-qq-bot) 开发。游戏素材和数据的使用范围见[第三方说明](THIRD_PARTY.md)。
+Taki 基于 [NeriWST/ournotes-qq-bot](https://github.com/NeriWST/ournotes-qq-bot) 开发。早期原型的版权声明见 [LICENSE](LICENSE)，游戏素材和数据的使用范围见[第三方说明](THIRD_PARTY.md)。
 
 Taki 默认从 [Haneoka](https://haneoka.org/jp/zh-CN/) 读取歌曲、卡牌、角色、活动、卡池和完整谱面。挑战曲单曲榜和活动总榜来自 Haneoka Game Records。
 
