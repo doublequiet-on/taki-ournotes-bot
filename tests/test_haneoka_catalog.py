@@ -193,6 +193,26 @@ class CatalogTests(unittest.TestCase):
         added = source.added_since(self.saved, original)
         self.assertFalse(any(added["ids"].values()))
 
+    def test_legacy_intl_card_without_progression_keeps_public_cache_readable(self):
+        saved = json.loads(FIXTURE.read_bytes())["snapshot"]
+        intl = saved["documents"]["intl"]
+        intl.pop("progression", None)
+        jp = saved["documents"]["jp"]
+        for resource in ("cards", "support-cards"):
+            del jp[resource]["51"]
+            jp["catalog"]["resources"][resource]["count"] -= 1
+        self.repo._write(saved)
+        bot = self.main_repo()
+        with patch.object(self.repo, "_collect", side_effect=AssertionError("unexpected refresh")):
+            bot.load(prefer_public_cache=True)
+            for view in (bot, bot.for_query_region(REGIONS["tw"])):
+                for cards in (view.cards, view.support_cards):
+                    card = next(c for c in cards if c.id == 51)
+                    self.assertEqual(card.catalog["server"], "intl")
+                    self.assertIsNone(card.catalog["stats_level1"])
+                    self.assertFalse(card.catalog["level_curve"])
+        self.assertNotIn("progression", self.repo.saved["documents"]["intl"])
+
     def test_normal_card_commands_include_authorized_catalog_and_fall_back_to_public(self):
         from ournotes_bot.commands import resolve_command
         from ournotes_bot.sources.errors import ChartDataError
