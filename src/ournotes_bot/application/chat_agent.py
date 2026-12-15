@@ -28,6 +28,7 @@ from ..natural_query.query_validation import EntityEvidence
 from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
+from ..query.info_query import available as info_available
 from ..query.song_metrics import execute_meta, parse_band_ranking_question
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query
 from ..query.knowledge_retrieval import chat_evidence_gaps, chat_search_terms
@@ -37,7 +38,7 @@ from .runtime_tasks import finish_thread
 from .site_lookup import SiteLookup
 from .notice_deadline import continued_notice_deadline, deadline_followup, quoted_notice_deadline, quoted_notice_end
 from .chat_context import ChatContext
-from .chat_topics import (avoid_spoilers, independent_topics, multi_song_setup, multiple_questions, previous_team_question,
+from .chat_topics import (avoid_spoilers, fixed_role_question, independent_topics, multi_song_setup, multiple_questions, previous_team_question,
                           premiere_question, private_context, public_event_followup, public_event_question, site_directions,
                           source_guidance, web_excluded)
 from .chat_tasks import (CHART_FIELDS, FIELDS, RESOURCES, ResearchTask, TaskContexts, entity_ref, explicit_entities,
@@ -1942,12 +1943,17 @@ class ChatAgent:
                 local_answer='告诉我'+'、'.join(missing)+'。'
         work.chat_task=(self.tasks.begin(request,valid_source,inherit=not (quote_focus or standalone),transition=transition)
                         if retain_turn and task_enabled else ResearchTask())
+        if (plain_request and task_enabled and not (lookup or route or topics or event_lookup or work.chat_task.goal)
+                and fixed_role_question(user_question) and requested_server(user_question) in (None,'jp')):
+            role_catalog = catalog.capture_catalog()
+            if role_catalog.characters and info_available(role_catalog, 'characters'):
+                lookup = 'catalog_info'
         if task_enabled:
             work.chat_task.entities.update(named)
             if named:
                 note = '宿主从当前用户原文核对的对象身份，可直接用于read_entity_fields。这里只提供身份，尚未读取字段。'
                 if sum('band' in item for item in named.values()) == 2:
-                    note += ('同名曲按乐队和版本区分。数字冲突时按同一难度读取两条，列出各自对应的数值，不凭其中一条否定另一条。'
+                    note += ('同名曲按乐队和版本区分。数字冲突时按同一难度读取两条，列出各自对应的数值，站点版本来源由程序附上。'
                              'second_minus_first 是后一条减前一条。'
                              '音符数只说明物量，手感和游戏等级须另看。')
                 messages.append({'role':'user','content':json.dumps(
@@ -2050,7 +2056,8 @@ class ChatAgent:
         directions = site_directions(user_question) if plain_request and not topics else ''
         if directions:
             messages[0]['content'] += ('\nHaneoka 公开导航（2026-12-15 核对）：'+directions+
-                '\n按用户当前步骤指路。旧版界面可能不同。公开导航不能证明个人数据、使用效果或游戏机制。')
+                '\n只问以上操作且没有额外核验要求时直接按这些步骤答，不必再搜索。旧版界面可能不同。'
+                '公开导航不能证明个人数据、使用效果或游戏机制。')
         initial_tools = [] if force_final or local_answer or standalone or story_fact or just_evidence or draw_guarantee else (
             [registry[lookup].wire()] if lookup else [tool.wire() for tool in registry.values()])
         if (self.named_group_turn(work) and quote_images and initial_tools
@@ -2538,7 +2545,8 @@ class ChatAgent:
                     if site.source_notes:
                         # Replace standalone model-written Haneoka labels with the verified footer.
                         text=re.sub(r'(?im)^[ \t]*(?:来源|資料來源|资料来源|source)[：:][ \t]*Haneoka'
-                            r'(?:[ \t]*[（(](?:日服|国际服(?:英文)?)[）)]|[ \t]*/[ \t]*(?:日服|国际服英文)'
+                            r'(?:[ \t]*[（(](?:日服|国际服(?:英文)?)[）)]|[ \t]*(?:日服|国际服(?:英文)?)'
+                            r'[ \t]*[（(](?:版本[ \t]*)?[\w.-]+[）)]|[ \t]*/[ \t]*(?:日服|国际服英文)'
                             r'(?:[ \t]*/[ \t]*版本[ \t]+[\w.-]+)?)?[ \t]*$', '', text).rstrip()
                     attribution = site.attribution() if site.source_notes else ''
                     draft, sources = cited_web_answer(text, web_citations.values())

@@ -91,6 +91,22 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
             # No label hit on the leader. Keep the full list for paraphrases.
             self.assertEqual(rank('奖励', rows, vector, distinct_documents=True), rank('奖励', rows, vector))
 
+    def test_chat_conditions_require_specific_rule_in_the_read_scope(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+
+        basic = SimpleNamespace(text='有留影可以参与乐队评价。挑战记录每期重置，每天刷新跳过次数。')
+        detailed = SimpleNamespace(text='缺少成员时，有留影也生效。跳过次数会在 04:00 刷新。')
+        for question in ('留影加评价，没成员卡也算不算', '只有 SNAP，没有对应的成员卡',
+                         '国際版でメンバー未所持でもスナップが反映される？'):
+            self.assertEqual(chat_evidence_gaps(question, [basic]), ['未持有成员'])
+            self.assertEqual(chat_evidence_gaps(question, [basic,detailed]), [])
+        self.assertEqual(chat_evidence_gaps('活动有成员和留影吗', [basic]), [])
+        self.assertEqual(chat_evidence_gaps('跳过次数几点刷新？', [basic]), ['刷新时间'])
+        self.assertEqual(chat_evidence_gaps('跳过次数几点刷新？', [detailed]), [])
+        self.assertEqual(chat_evidence_gaps('哪天刷新？', [basic]), [])
+        self.assertEqual(chat_evidence_gaps('周一几点刷新次数？', [SimpleNamespace(text='每周一刷新')]), ['刷新时间'])
+
     def test_chat_marks_missing_controls_and_season_spelled_in_chinese(self):
         from types import SimpleNamespace
         from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
@@ -101,7 +117,7 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
                 ('S3 奖励', 'S3', '第三赛季的奖励'),
                 ('配队可以分享只读链接吗', '分享链接', '暂不支持分享。'),
                 ('能自动从账号读卡吗', '自动读卡', '自动同步卡牌'),
-                ('哪天重置次数？', '刷新时间', '每日刷新'),
+                ('哪天重置次数？', '刷新日期', '每日刷新'),
                 ('会自动领取吗？', '自动领取', '到期自动发放'),
                 ('贡献系数是多少', '系数', '倍率为一'),
                 ('给多少经验值', '经验值', '获得 1 EXP')):

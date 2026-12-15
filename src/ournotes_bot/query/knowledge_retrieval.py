@@ -87,6 +87,15 @@ _COUNT = r'(?<![好哪这這那])(?:几|幾|多少)\s*'
 # Match controls in passages themselves. Page-level tags often name every
 # setting, even on chunks that only explain how score estimates work.
 _CONTROLS = ('必选成员', '必选留影', '多曲设置', '多曲平均最优', '各曲分别配队', '选择乐曲', '卡牌范围', '录入卡牌')
+_RESET = r'(?:刷新|重置|リセット)'
+_CLOCK = r'(?:\d{1,2}:\d{2}|[零一二三四五六七八九十\d]+[点點時时])'
+_DAY = r'(?:每[天日]|(?:[周週]|星期)[一二三四五六日天]|\d{1,2}[日号號])'
+_MISSING_MEMBER = (
+    r'(?:[没沒]有?|缺(?:少|的是)?|未|[无無]|不)(?:[拥擁]有|持有|[获獲]得|[拿抽]到|解[锁鎖])?'
+    r'(?:[对對][应應]的?|[该該]|[这這那]个(?:角色的)?)?成[员員]|'
+    r'メンバー(?:を|が)?(?:未所持|いな|いません|所持していな)')
+
+
 _CONDITIONS = (
     ('兑换期限', r'(?:兑换|兌換|换到|换券).{0,6}(?:截止|期限|最晚|到期|哪天)|最晚.{0,8}换', r'兑换|兌換|交換'),
     ('到手后的使用期限', r'使用期限|可用至|用到哪天|(?:换好|换了|背包|到手|已兑换).{0,12}(?:作废|有效|到期|过期|留到)',
@@ -100,8 +109,10 @@ _CONDITIONS = (
     ('分享链接', r'分享.{0,6}(?:[链連]接|[连鏈]結|只[读讀])|只[读讀].{0,6}分享', r'分享|共有[链鏈]|シェア'),
     ('自动读卡', r'自[动動].{0,5}(?:[读讀]|[导導]入).{0,4}卡', r'自[动動].{0,6}(?:[读讀]|[导導]入|同步).{0,6}卡'),
     ('自动领取', r'自[动動].{0,4}[领領]', r'自[动動].{0,6}(?:[领領]|[发發]放)|自動受取'),
-    ('刷新时间', r'(?:几[点點]|[哪何]天|何[时時]).{0,6}(?:刷新|重置)|(?:刷新|重置).{0,6}(?:几[点點]|何[时時])',
-     r'刷新|重置|リセット'),
+    ('刷新时间', rf'(?:[几幾][点點時]|何[时時]).{{0,6}}{_RESET}|{_RESET}.{{0,6}}(?:[几幾][点點時]|何[时時])',
+     rf'{_RESET}.{{0,14}}{_CLOCK}|{_CLOCK}.{{0,14}}{_RESET}'),
+    ('刷新日期', rf'[哪何]天.{{0,6}}{_RESET}|{_RESET}.{{0,6}}[哪何]天',
+     rf'{_RESET}.{{0,14}}{_DAY}|{_DAY}.{{0,14}}{_RESET}'),
     ('系数', r'系[数數]', r'系[数數]|倍率'),
     ('经验值', r'[经經][验驗]值', r'[经經][验驗]|経験値|(?<![a-z])exp(?![a-z])'),
     ('自动写入游戏', r'自[动動].{0,6}(?:上[传傳]|[写寫]).{0,5}[游遊][戏戲]',
@@ -138,6 +149,8 @@ def chat_evidence_gaps(question, chunks):
     asked = normalized(question)
     wanted = _seasons(asked)
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
+    if re.search(r'留影|照片|スナップ|snap', asked) and re.search(_MISSING_MEMBER, asked):
+        fields.append(('未持有成员', _MISSING_MEMBER))
     amounts = [(label, pattern) for label, trigger, pattern in _AMOUNTS if re.search(trigger, asked)]
     controls = [name for name in _CONTROLS if name in asked]
     if not wanted and not fields and not amounts and not controls:

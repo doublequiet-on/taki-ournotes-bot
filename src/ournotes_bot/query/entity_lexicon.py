@@ -502,6 +502,8 @@ def named_song_versions(text: str, repository: SongRepository):
     plural = re.search(r'(?:两|兩|二|2)首|同名|(?:两|兩|2)(?:个|個|种|種)?版|不同版本', text)
     chart = re.search(r'物量|音符|谱面|譜面|等级|等級|难度|難度|(?<![a-z])(?:notes?|ex(?:pert)?|hard|normal|easy)(?![a-z])', text, re.I)
     conflict = chart and re.search(r'\d+(?:\.\d+)?\s*(?:个|個|级|級|notes?)?\s*(?:还是|還是|或是?|vs\.?|/)\s*\d+', text, re.I)
+    if chart and re.search(r'哪[个個]|分[别別]是|[对對][应應]哪', text):
+        plural = plural or re.search(r'\d+(?:\.\d+)?\s*(?:和|跟|与|與|、)\s*\d+(?:\.\d+)?', text)
     if not (plural or chart):
         return ()
     question = normalize(text)
