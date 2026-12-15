@@ -4085,6 +4085,11 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue({'story_search','story_read','web_search'}.isdisjoint(tools))
         agent.story.search.assert_not_called()
         self.event(plan, 'intent'); self.event(plan, 'ack')
+        await self.prepare_native('/聊 MyGO 第三集花那里我只看到一半，灯是几年级？别往后讲。', seq=2)
+        self.assertIn('不剧透', bodies[1]['messages'][0]['content'])
+        tools = {item['function']['name'] for item in bodies[1].get('tools', [])}
+        self.assertTrue({'story_search', 'story_read', 'web_search'}.isdisjoint(tools))
+        agent.story.search.assert_not_called()
 
     async def test_seen_episode_only_reads_its_summary_without_exposing_followup_tools(self):
         from test_platform_boundary import StoryPublicationTests

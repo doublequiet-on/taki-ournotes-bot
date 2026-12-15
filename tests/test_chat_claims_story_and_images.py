@@ -89,12 +89,21 @@ class StoryCandidateTests(unittest.TestCase):
         self.assertFalse(sources('MyGO 动画第12集说了什么？'))
 
     def test_seen_episode_requires_a_completed_episode_and_clear_spoiler_boundary(self):
-        from ournotes_bot.query.story_retrieval import seen_episode_query
+        from ournotes_bot.query.story_retrieval import avoid_spoilers, seen_episode_query
 
         self.assertIn('第六集', seen_episode_query('看完 MyGO 第六集，谁说要入团？第七集开始别剧透'))
         self.assertIn('第三集', seen_episode_query('我看完 MyGO 第三集了，灯遇到花时读几年级？后面别剧透。'))
         self.assertIn('第3話', seen_episode_query('看完 MyGO 第3話，燈當時讀幾年級？別劇透後面'))
         self.assertEqual(seen_episode_query('刚看到 MyGO 第三集一半，灯读初几？后面别剧透'), '')
+        for partial in ('MyGO 第三集花那里我只看到一半，灯是几年级？别往后讲。',
+                        '第三集才看到一半，灯读几年级？', '剛看了半集 MyGO，燈讀幾年級？',
+                        '看完 MyGO 第3話，燈讀幾年級？別再往後說。',
+                        'MyGO 第三集還沒看完，花是哪一種？', 'MyGO 第三集前半段，后面的先别说'):
+            self.assertTrue(avoid_spoilers(partial), partial)
+        for text in ('公告只看了一半，帮我查官网', '第三集的收视率减了一半', '新曲听了一半，谁唱的？'):
+            self.assertFalse(avoid_spoilers(text), text)
+        self.assertEqual(seen_episode_query('看完 MyGO 第三集的前半集，别往后讲'), '')
+        self.assertIn('第3話', seen_episode_query('看完 MyGO 第3話，燈讀幾年級？別再往後說。'))
         for text in ('刚看完 MyGO 第六集开头，是谁说的？别剧透', 'MyGO 第6集和第7集分别讲了什么？别剧透',
                      '刚看到 MyGO 第六集，谁要入团？别剧透', '看完 MyGO 第6集，谁要入团？第5集开始别剧透',
                      '看完 MyGO 第六集，是谁？第十十集开始别剧透', '刚看完 MyGO 第6集太难过了，不要剧透',
