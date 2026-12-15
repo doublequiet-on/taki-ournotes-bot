@@ -1,15 +1,61 @@
 """A whole song list shares artwork within a render and releases it on completion."""
 import unittest
 import threading
+from contextlib import contextmanager
 from unittest.mock import patch
 from PIL import Image
 from ournotes_bot.data import Song
-from ournotes_bot.rendering import song_layout
+from ournotes_bot.domain.query_policy import CURRENT_POLICY, ExecutionPolicy
+from ournotes_bot.rendering import song_html, song_layout
 from ournotes_bot.rendering.image_output import ImageBudgetError
 
 class SongAssetReuseTests(unittest.TestCase):
     def songs(self,urls):
         return tuple(Song(i,'固定歌名',('固定歌名',),'乐队','','','','',url,()) for i,url in enumerate(urls))
+
+    def test_html_workers_share_no_scope_and_keep_policy_order_and_missing_rows(self):
+        barrier = threading.Barrier(4, timeout=5)
+        active, finished, loaded, owned = set(), [], [], []
+        policy = ExecutionPolicy(haneoka_unpublished=True)
+
+        @contextmanager
+        def scope():
+            ident = threading.get_ident()
+            active.add(ident)
+            try:
+                yield
+            finally:
+                active.remove(ident)
+                finished.append(ident)
+
+        def load(url, size):
+            self.assertIs(CURRENT_POLICY.get(), policy)
+            self.assertIn(threading.get_ident(), active)
+            loaded.append(url)
+            if url in ('red', 'green', 'blue', 'missing'):
+                barrier.wait()
+            if url == 'missing':
+                return None
+            image = Image.new('RGB', size, url)
+            owned.append(image)
+            return image
+
+        songs = self.songs(['red', 'green', 'blue', 'missing', 'red', '', 'white'])
+        token = CURRENT_POLICY.set(policy)
+        try:
+            sheet = song_html.build_song_list(songs, '乐队', load=load, load_scope=scope)
+        finally:
+            CURRENT_POLICY.reset(token)
+        self.assertCountEqual(loaded, ['red', 'green', 'blue', 'missing', 'white'])
+        self.assertEqual((active, len(finished)), (set(), 4))
+        rows = sheet.model['rows']
+        self.assertEqual([row['id'] for row in rows], [str(i) for i in range(len(songs))])
+        self.assertEqual([i for i, row in enumerate(rows) if not row['cover']], [3, 5])
+        self.assertEqual(sheet.assets[rows[0]['cover']], sheet.assets[rows[4]['cover']])
+        self.assertNotEqual(sheet.assets[rows[0]['cover']], sheet.assets[rows[1]['cover']])
+        for image in owned:
+            with self.assertRaises(ValueError):
+                image.getpixel((0, 0))
 
     def test_repeated_art_loaded_once_per_render_and_released(self):
         owned=[]

@@ -69,10 +69,11 @@ def public_get(url, limit, timeout, *, retry_http_500=False):
     return body, headers
 
 
-def public_response(url, limit, timeout, *, header_retry=True, error_body=False, retry_http_500=False):
+def public_response(url, limit, timeout, *, header_retry=True, error_body=False, retry_http_500=False,
+                    if_none_match=None):
     """Bounded anonymous response, including pending and rate-limit status."""
     return _response(url, limit, timeout, header_retry=header_retry, error_body=error_body,
-                     retry_http_500=retry_http_500)
+                     retry_http_500=retry_http_500, if_none_match=if_none_match)
 
 
 def authorized_get(url, limit, timeout, token, *, header_retry=False, retry_http_500=False):
@@ -86,7 +87,8 @@ def authorized_get(url, limit, timeout, token, *, header_retry=False, retry_http
     return body, headers
 
 
-def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, token=None):
+def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, token=None,
+              if_none_match=None):
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.netloc != "haneoka.org" or parts.fragment:
         raise ChartDataError("Invalid Haneoka URL")
@@ -94,6 +96,10 @@ def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, 
     request_headers = {"User-Agent": "Taki-chart/1", "Accept-Encoding": "gzip"}
     if token is not None:
         request_headers["Authorization"] = "Bearer " + token
+    elif if_none_match is not None:
+        if not re.fullmatch(r'"[0-9a-f]{32}"', if_none_match):
+            raise ChartDataError("Invalid public artwork validator")
+        request_headers["If-None-Match"] = if_none_match
 
     async def read():
         import aiohttp

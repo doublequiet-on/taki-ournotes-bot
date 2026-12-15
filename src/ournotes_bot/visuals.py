@@ -442,7 +442,7 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             elif catalog_asset:
                 from .sources.errors import ChartDataError
                 try:
-                    raw = download_asset(url)
+                    raw = download_asset(url, cache_dir=cache)
                 except ChartDataError:
                     if getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is not True:
                         raise

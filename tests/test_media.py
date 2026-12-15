@@ -72,6 +72,36 @@ class MediaTests(unittest.TestCase):
         }})
         dispatch.assert_called_once()
 
+    def test_group_sticker_requires_self_mention_and_dispatches_without_slash(self) -> None:
+        from ournotes_bot.application.replies import prepare_reply
+
+        parser, dispatch = {}, Mock()
+        register_group_message_parser(parser, FakeApi(), dispatch, "12345")
+
+        def receive(content, **data):
+            parser["group_message_create"]({"id": "event", "d": {
+                "id": "message", "group_openid": "group", "content": content, **data,
+            }})
+
+        receive("有车吗？")
+        receive("<@!other> ycm")
+        receive("<@!12345> 有车吗是什么意思")
+        receive("<@!12345> ycm", author={"bot": True})
+        dispatch.assert_not_called()
+
+        for content, data in (("<@!12345> 有车吗？", {}), ("<@12345> ycm", {}),
+                              ("YCM?!", {"mentions": [{"is_you": True}]})):
+            with self.subTest(content=content):
+                dispatch.reset_mock()
+                with patch("ournotes_bot.application.replies.files", side_effect=AssertionError("early file read")):
+                    receive(content, **data)
+                dispatch.assert_called_once()
+                event, message = dispatch.call_args.args
+                self.assertEqual(event, "group_at_message_create")
+                reply = prepare_reply(message.content, None, None)
+                self.assertEqual(reply.text, "没有车")
+                self.assertTrue(reply.image.startswith(b"\x89PNG\r\n\x1a\n"))
+
     def test_parser_installs_on_legacy_sdk_connection(self) -> None:
         connection = SimpleNamespace(parser={}, state=SimpleNamespace(api=FakeApi()))
         install_group_parser(connection, Mock(), "12345")

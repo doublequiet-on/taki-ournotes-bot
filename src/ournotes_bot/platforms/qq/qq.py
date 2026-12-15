@@ -103,7 +103,8 @@ def _is_group_query(content: object) -> bool:
         return True
     first = cleaned.split(None, 1)[0].casefold()
     return (first in ALIASES or parse_operation(cleaned) is not None
-            or first in {"帮助", "help", "ヘルプ", "数据状态", "状态", "status", "状態"})
+            or first in {"帮助", "help", "ヘルプ", "数据状态", "状态", "status", "状態"}
+            or any(is_no_car_question(command) for command in split_commands(cleaned)))
 
 
 def _mentions_bot(data: dict, app_id: str) -> bool:
@@ -153,6 +154,7 @@ from ...application.replies import (
     private_image_copy,
     PRIVATE_IMAGE_OUTPUT,
     image_from_result as _image_from_result,
+    is_no_car_question,
     easter_egg_reply as _easter_egg_reply,
     prepare_reply as _prepare_reply,
     prepare_followup as _prepare_followup,

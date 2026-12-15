@@ -1,76 +1,51 @@
-<h1 align="center">Taki</h1>
-
 <p align="center">
-  <strong>Our Notes 非官方 QQ 机器人</strong><br>
-  群里先 @Taki，私聊直接发指令。
+  <picture><source media="(max-width: 640px)" srcset="tools/readme/cover-small.png"><img src="tools/readme/cover.png" width="100%" alt="Taki　BanG Dream! Our Notes 非官方 QQ 机器人"></picture><br>
+  <a href="#常用指令"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav0-small.png"><img src="tools/readme/nav0.png" width="25%" alt="常用指令"></picture></a><a href="#查询手册"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav1-small.png"><img src="tools/readme/nav1.png" width="25%" alt="查询手册"></picture></a><a href="#切换区服"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav2-small.png"><img src="tools/readme/nav2.png" width="25%" alt="切换区服"></picture></a><a href="#部署与维护"><picture><source media="(max-width: 640px)" srcset="tools/readme/nav3-small.png"><img src="tools/readme/nav3.png" width="25%" alt="部署与维护"></picture></a>
 </p>
 
-<p align="center">
-  <a href="tools/member-cards/previews/card-65.png"><img src="tools/member-cards/previews/card-65.png" width="40%" alt="成员卡 65 号「划破薄明」的详情样图，millsage 彩窗主题"></a>
-  &nbsp;
-  <a href="tools/member-cards/previews/card-69.png"><img src="tools/member-cards/previews/card-69.png" width="47.2%" alt="成员卡 69 号「火花初绽」的详情样图，一家Dumb Rock! 挂历主题"></a>
-</p>
+**Taki** 是《BanG Dream! Our Notes》的非官方 QQ 查询机器人。[doublequiet-on](https://github.com/doublequiet-on) 负责项目开发和维护，并运营个人版 QQ 服务。
 
-<p align="center">
-  <code>/查卡 65</code> 和 <code>/查卡 69</code> 的详情样图
-</p>
+Taki 的代码托管在 [Haneoka 的 GitHub 组织](https://github.com/haneoka-gakuen)下。歌曲、卡牌和活动等资料主要来自 [Haneoka](https://haneoka.org/jp/zh-CN/)，Taki 将查询结果整理成文字和图片，在 QQ 里回复。
 
-<p align="center">
-  <a href="#切换区服">区服</a>　<a href="#查询手册">查询手册</a>　<a href="#快速开始">自己部署</a>　<a href="#文档与项目来源">文档</a>
-</p>
+查这些资料无需登录 Haneoka。Taki 目前不支持绑定 Haneoka 账号。
 
-## 现在能做什么
+<p align="center"><a href="https://haneoka.org/jp/zh-CN/songs/">Haneoka 曲库</a>&emsp;<a href="https://haneoka.org/zh-CN/team-builder/">配队工具</a></p>
 
-| 想查什么 | 这样发 |
-| --- | --- |
-| 难度和 Note 数 | `/查曲 迷星叫` |
-| EX 谱面 | `/查谱面 焚音打 EX` |
-| 高松灯的 SSR | `/查卡 高松灯 SSR` |
-| 技能延长卡 | `/查留影卡 EX 延长` |
-| 乐队成员和担当 | `/查角色 MyGO` |
-| 本期活动加成 | `/查活动 当前` |
-| 开放中的卡池 | `/查卡池 当前` |
-| 总榜 T50 分差 | `/查榜线 总榜 T50` |
-| 下轮激奏属性 | `/查激奏舞台 MyGO` |
-| 激奏 AP 榜线 | `/查激奏榜线 MyGO` |
+<a name="现在能做什么"></a>
 
-**从列表看详情**　点开原图，看卡框左下角的编号。看到 `#65`，发 `/查卡 65` 看技能和加成，发 `/查卡面 65` 看原画。留影卡有自己的编号，用 `/查留影卡 51` 和 `/查留影卡面 51`。
+## 常用指令
 
-**记不住指令？** 发 `/帮助` 看用法，也可以直接问 `/查 迷星叫 EX 多少 Note`。群里开了聊天，还可以发 `/聊 试炼的 EX 怎么解锁`。
-
-## 切换区服
-
-比如你在港服群里打日服，想看日服卡池，有两种办法。
-
-- **只查一次**，发 `/查卡池 日服 当前`。下次还按原来的服查。
-- **以后都查日服**，单独发 `/主服务器 日服`。只影响你在这个群里的查询。发 `/主服务器 重置` 就能跟回群默认服。
-
-发 `/主服务器` 可以看当前生效的区服、时区和设置来源。私聊和各个群的偏好分开保存。都没设时，默认查日服。
-
-| 区服 | 常用写法 | 当地时间 |
-| --- | --- | --- |
-| 日服 | `日服`、`jp` | UTC+9 |
-| 港澳台服 | `港服`、`台服`、`hk`、`tw`、`国际服`、`intl` | UTC+8 |
-| 韩服 | `韩服`、`kr` | UTC+9 |
-| 英服 | `英服`、`en` | UTC |
-
-<details>
-<summary>哪些查询跟着切服？</summary>
-
-歌曲、谱面、角色、卡牌、卡面、活动、卡池、激奏舞台和两类榜线都能指定区服。把区服写在指令名后面，例如 `/查卡 港服 88`、`/查谱面 jp 焚音打 EX`。接着发 `/继续` 或查看原列表的详情时，仍用原来那次查询的服。
-
-群里优先用你这次写的区服，其次是你在本群的个人设置，再看群默认服。只有站点所有者能在控制台修改群默认服。切服不会改变群里的资料权限。
-
-日服用日本版资料，港澳台服、韩服和英服用国际版资料。四服榜单各自独立。活动和卡池临时改期时，优先显示同服、同一期已核实的公告时间。所查服缺资料时，不会拿日服的图顶上。
-
-`/切换服务器 日服`、`/服务器模式 日服`、`/日服模式` 都能设置个人主服。换成其他服名也可以。
-
-</details>
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="tools/readme/song.png" width="100%" alt="迷星叫歌曲详情的上半部分，四档难度和 Note 数"><br><code>/查曲 迷星叫</code></td>
+    <td align="center" width="50%"><img src="tools/readme/band.png" width="100%" alt="MyGO!!!!! 的五位成员、担当和角色编号"><br><code>/查角色 MyGO</code></td>
+  </tr>
+  <tr>
+    <td align="center"><code>/查谱面 焚音打</code></td>
+    <td align="center"><code>/查卡 高松灯</code></td>
+  </tr>
+  <tr>
+    <td align="center"><code>/查卡面 65</code></td>
+    <td align="center"><code>/查留影卡 扩判</code></td>
+  </tr>
+  <tr>
+    <td align="center"><code>/查活动 当前</code></td>
+    <td align="center"><code>/查卡池 当前</code></td>
+  </tr>
+  <tr>
+    <td align="center"><code>/查榜线 T50</code></td>
+    <td align="center"><code>/查激奏舞台</code></td>
+  </tr>
+  <tr>
+    <td align="center"><code>/帮助</code></td>
+    <td align="center"><code>/数据状态</code></td>
+  </tr>
+</table>
 
 ## 查询手册
 
 <details>
-<summary><strong>歌曲与谱面</strong>　按激奏类型找歌、看镜像谱、标技能时间</summary>
+<summary><picture><source media="(max-width: 640px)" srcset="tools/readme/notes-small.png"><img src="tools/readme/notes.png" width="93%" align="absmiddle" alt="歌曲与谱面"></picture></summary>
 
 ### 歌曲颜色与激奏组合
 
@@ -86,9 +61,11 @@
 
 颜色可选红、蓝、绿、黄、紫。列表里能看到曲封、歌名、乐队、歌曲 ID、三段激奏和四档等级。想看每档的 Note 数、技能时间轴和奖励，直接发 `/查曲 迷星叫`。
 
-图上显示游戏内的整数等级。筛选时可以更细，比如《影色舞》EX 显示 25 级，用 `/查曲 EX Lv.25.7` 也能找到。查整个 25 级和精确查 25.0 的范围不同。
+图上沿用游戏内的整数等级，筛选支持小数。《影色舞》EX 显示 25 级，用 `/查曲 EX Lv.25.7` 也能找到。查整个 25 级和精确查 25.0 的范围不同。
 
 ### 谱面怎么看
+
+查《焚音打》的 EXPERT 用 `/查谱面 焚音打 EX`。
 
 从**最左边谱道的底部**开始，向上读完一栏，再看右边一栏。镜像会翻转音符、长条和划键方向，阅读顺序不变。
 
@@ -106,14 +83,18 @@
 </details>
 
 <details>
-<summary><strong>成员卡与留影卡</strong>　按角色、技能、稀有度和获取方式筛卡</summary>
+<summary><picture><source media="(max-width: 640px)" srcset="tools/readme/cards-small.png"><img src="tools/readme/cards.png" width="93%" align="absmiddle" alt="成员卡与留影卡"></picture></summary>
 
 ### 卡牌稀有度与技能
+
+**从列表看详情**　点开原图，看卡框左下角的编号。看到 `#65`，发 `/查卡 65` 看技能和加成，发 `/查卡面 65` 看原画。留影卡有自己的编号，用 `/查留影卡 51` 和 `/查留影卡面 51`。
 
 查成员卡用 `/查卡`。查留影卡用 `/查留影卡`，也可以写 `/查支援卡` 或 `/查SNAP`。按条件筛卡会得到列表，哪怕只找到一张。成员卡每人一行，留影卡按同框的成员组合分行。
 
 | 想查什么 | 指令 |
 | --- | --- |
+| 高松灯的 SSR | `/查卡 高松灯 SSR` |
+| 技能延长卡 | `/查留影卡 EX 延长` |
 | MyGO!!!!! 的红色或蓝色 SSR | `/查卡 MyGO SSR 颜色=红色,蓝色` |
 | 立希的黄色限定卡 | `/查卡 立希 黄 限定` |
 | 卡名里有“流星”的成员卡 | `/查卡 卡名=流星` |
@@ -124,7 +105,7 @@
 | 能扩大 JUST 判定范围的留影卡 | `/查留影卡 扩判` |
 | 只看 51 号留影卡的原画 | `/查留影卡面 51` |
 
-**同样写 150，怎么区分卡号和加分？**
+**卡号和加分的区别**
 
 | 写法 | 查的是什么 |
 | --- | --- |
@@ -135,9 +116,11 @@
 
 普通加成和满足条件后的加成都参与筛选，触发条件看详情。
 
-**怎样组合条件？** 乐队、角色、颜色等不同条件要同时满足。同一项写多个值时，通常符合其中一个就行。比如 `角色=tmr,skk` 表示出现其中一人即可。成员卡的多个得意乐曲标签要全部满足。卡名里有空格或筛选词，可以写 `卡名="Radiant Pass"`。
+**组合筛选**
 
-**怎么查技能？**
+不同条件要同时满足。同一项填多个值时，通常满足其中一个就行。比如 `角色=tmr,skk` 表示出现其中一人即可。成员卡的多个得意乐曲标签要全部满足。卡名里有空格或筛选词，可以写 `卡名="Radiant Pass"`。
+
+**技能筛选**
 
 - 队长技能可写 `同色`、`同技`、`同激`、`异色`。同技看演出技能类型，同激看激奏类型，异色按非指定属性的成员人数算加成。
 - 演出技能可写 `分卡`、`奶卡`、`判卡`。成员卡还能查 `血量加分`、`PERFECT加分`。留影卡可以查 `延长`，例如 `/查留影卡 LIVE=技能延长`。
@@ -158,22 +141,32 @@
 | 联动（预留） | 联动、联动卡、联动限定、合作卡、联名合作、collab、campaign |
 | 分类未确认 | 未知、未分类、分类未确认、unknown |
 
-获取方式也可以写成 `分类=`、`获取=` 或 `获取方式=`，例如 `/查留影卡 EX 分类=通行证,赠送`。预留分类只有在资料源收录相应卡牌后才有结果。旧版 Project Yume 资料不提供这项筛选。
+获取方式也可以写成 `分类=`、`获取=` 或 `获取方式=`，例如 `/查留影卡 EX 分类=通行证,赠送`。没标获取方式的卡牌不会出现在这类结果里。
 
 可用 `红赤`、`绀碧`、`翡翠`、`琉金`、`紫苑` 筛留影卡颜色。二、三、四星旧写法分别对应 R、SR、SSR。
 
-[成员卡详情](https://github.com/doublequiet-on/taki-ournotes-bot/pull/281)跟着乐队换风格。MyGO!!!!! 是手写歌词本，梦限大 MewType 是调音台，Ave Mujica 是剧场。页首两张样图分别是 millsage 的彩窗和一家Dumb Rock! 的挂历。[成员卡列表](https://github.com/doublequiet-on/taki-ournotes-bot/pull/282)把队长、演出和激奏技能并排放，方便横向比较。
+[成员卡详情](https://github.com/doublequiet-on/taki-ournotes-bot/pull/281)跟着乐队换风格。MyGO!!!!! 是手写歌词本，梦限大 MewType 是调音台，Ave Mujica 是剧场。下方两张是 millsage 的彩窗和一家Dumb Rock! 的挂历。[成员卡列表](https://github.com/doublequiet-on/taki-ournotes-bot/pull/282)把队长、演出和激奏技能并排放，方便横向比较。
+
+<p align="center">
+  <a href="tools/member-cards/previews/card-65.png"><img src="tools/member-cards/previews/card-65.png" width="40%" alt="成员卡 65 号「划破薄明」的详情样图，millsage 彩窗主题"></a>
+  &nbsp;
+  <a href="tools/member-cards/previews/card-69.png"><img src="tools/member-cards/previews/card-69.png" width="47.2%" alt="成员卡 69 号「火花初绽」的详情样图，一家Dumb Rock! 挂历主题"></a>
+</p>
+
+<p align="center">
+  <code>/查卡 65</code> 和 <code>/查卡 69</code> 的详情样图
+</p>
 
 原画指令返回公开卡面，暂不能选择觉醒前后。更多说明见[图片输出](docs/IMAGE_OUTPUT.md)和[卡牌资料](docs/更新说明-成员卡与支援卡查询.md)。
 
 </details>
 
 <details>
-<summary><strong>活动、卡池与角色</strong>　看加成、找 UP 卡、查人物档案</summary>
+<summary><picture><source media="(max-width: 640px)" srcset="tools/readme/events-small.png"><img src="tools/readme/events.png" width="93%" align="absmiddle" alt="活动、卡池与角色"></picture></summary>
 
 ### 活动、卡池与人物资料
 
-**想知道这期该带哪些卡？** 发 `/查活动 当前` 看加成档位、奖励、活动曲和关联卡池。有榜的活动再发 `/查榜线` 看分数。
+`/查活动 当前` 列出加成档位、奖励、活动曲和关联卡池。有榜的活动可以用 `/查榜线` 看分数。
 
 日服玩家还可以发 `/一图流`，一张图看完拿卡门槛、活动曲、满档加成和模拟配队。其他服的玩家用 `/一图流 日服`。目前收录第 7、8 期，只提供当前或最近一期已发布的攻略。
 
@@ -192,12 +185,12 @@
 - 活动可以组合乐队、角色、颜色和类型，例如 `乐队 MyGO`、`角色 高松灯`、`挑战演出`。卡池可以组合类别和编号，例如 `/查卡池 分类=星钻 ID 2到12`。范围包含两端，单个数字查详情。
 - 星钻池详情按类别列出卡牌构成和已核实的概率。券池可以看用券信息和兑换期限。只收录了目录、缺少详情时会回复「暂无资料」。
 - `/查角色` 按乐队展示可用角色。也可以用中、日、英文姓名、昵称或角色 ID 查档案。把角色 ID 填到 `/查卡 角色ID=2` 这样的指令里，就能接着找卡。
-- 想问时间可以发 `/查 这期活动结束了吗` 或 `/查 下一次活动什么时候开始`。时间以回复里标明的区服和时区为准。
+- 查询时间用 `/查 这期活动结束了吗` 或 `/查 下一次活动什么时候开始`。时间以回复里标明的区服和时区为准。
 
 </details>
 
 <details>
-<summary><strong>活动榜与激奏榜</strong>　查分差、看走势、对比前十名</summary>
+<summary><picture><source media="(max-width: 640px)" srcset="tools/readme/score-small.png"><img src="tools/readme/score.png" width="93%" align="absmiddle" alt="活动榜与激奏榜"></picture></summary>
 
 ### 活动挑战歌曲榜线
 
@@ -205,6 +198,7 @@
 
 | 想查什么 | 指令 |
 | --- | --- |
+| 总榜 T50 附近的分差 | `/查榜线 总榜 T50` |
 | 只看综合榜 | `/查榜线 总榜` |
 | 港澳台服所有单曲榜 | `/查榜线 港服 单曲` |
 | 日服第 7 期《鳴らす》的单曲榜 | `/查榜线 jp id7 单曲 鳴らす` |
@@ -212,6 +206,10 @@
 | 只要英服总榜第 50 位的分数 | `/查榜线 en 总榜 单档 50 仅数值` |
 
 默认看前 100 位中的 T1、T2、T3、T10、T50、T100 和近 24 小时走势。查往期可以写 `id7` 或 `活动="完整活动名称"`。往期只查得到当时存下来的分数，最后一次记录可能早于结算。`/榜线` 和 `/查榜線` 也能用。
+
+<a name="后续开发方向"></a>
+
+`/一图流` 里的阵容按固定条件模拟。想用自己的卡算分，可以在 [Haneoka 配队工具](https://haneoka.org/zh-CN/team-builder/) 录入卡牌、选歌配队。QQ 里暂时还不能关联个人卡库。
 
 ### 激奏舞台与激奏榜线
 
@@ -238,11 +236,11 @@ T50 指榜上第 50 个位置。遇到并列，玩家的实际名次可能更靠
 </details>
 
 <details>
-<summary><strong>连续查询与聊天</strong>　一条消息查多项、追问上一条结果</summary>
+<summary><picture><source media="(max-width: 640px)" srcset="tools/readme/talk-small.png"><img src="tools/readme/talk.png" width="93%" align="absmiddle" alt="连续查询与聊天"></picture></summary>
 
 ### 连续查询
 
-在一条 QQ 消息里每行写一条指令，默认最多执行四条，按顺序回复。例如同时查两种卡的 51 号。
+一条消息里每行写一条指令，默认最多执行四条，按顺序回复。下面两条分别查 51 号成员卡和留影卡。
 
 ```text
 /查卡 51
@@ -251,7 +249,7 @@ T50 指榜上第 50 个位置。遇到并列，玩家的实际名次可能更靠
 
 - 每个查询结果发一张完整图。还有没发完的回复，单独发 `/继续`。
 - 发 `/查 第三个` 选上一份列表的第三项。已选中一项时，可以发 `/详情`。查过谱面后，可以发 `/查 换成 HARD`。
-- 要接着问，先单独发一条查询。一次发来好几份列表时，Taki 不会替你猜要接哪一份。
+- 一次查出多份列表时，无法接着选其中一项。请先单独查询。
 - 续查只认你在当前群或私聊里收到的结果。超过 10 分钟没成功续查、机器人重启、资料或昵称表更新后，请重新查一次。
 
 ### 用自己的话问
@@ -265,17 +263,65 @@ T50 指榜上第 50 个位置。遇到并列，玩家的实际名次可能更靠
 /查 成员卡 1 LIVE技能
 ```
 
-群里开了聊天，可以发 `/聊` 加上想聊的内容，也可以在正文里叫“立希”或“Taki”。没 @ 时，需要 QQ 把这条消息转给 Taki 才能触发聊天。查资料时 Taki 会 @ 你，聊天时直接接话。
+群聊开启后，可以用 `/聊` 提问，例如 `/聊 试炼的 EX 怎么解锁`。也可以在正文里叫“立希”或“Taki”。没 @ 时，只有 QQ 把消息转给 Taki 才能触发聊天。查资料时 Taki 会 @ 你，聊天时直接接话。
 
 群里开启看图功能后，还可以引用 Taki 刚发的图，点名问她。原图最多在内存里保留 5 分钟。
 
 普通指令和常见问法在本地处理。复杂问题和聊天可能发给部署者配置的 AI 服务，请别在消息里放密码或私人资料。更多例子见[自然语言查询](docs/ON_LANGUAGE.md)。
 
-`/介绍` 可以看 Taki 的资料来源，`/语言` 可以看英文和日文指令。想试试彩蛋，可以在 QQ 发 `/查卡 947`。
+`/介绍` 查看资料来源，`/语言` 查看英文和日文指令。QQ 彩蛋指令为 `/查卡 947`。
 
 </details>
 
-## 快速开始
+## 切换区服
+
+<table>
+  <tr>
+    <td width="500" align="center">查看当前服<br><code>/主服务器</code></td>
+    <td width="500" align="center">临时查日服<br><code>/查卡 日服 88</code></td>
+  </tr>
+  <tr>
+    <td width="500" align="center">默认查日服<br><code>/主服务器 日服</code></td>
+    <td width="500" align="center">跟随本群<br><code>/主服务器 重置</code></td>
+  </tr>
+</table>
+
+<details>
+<summary>区服简称、时区和资料范围</summary>
+
+`/主服务器` 会显示当前区服、时区和设置来源。私聊和各群的偏好分开保存，未设置时默认查日服。
+
+临时查日服卡池用 `/查卡池 日服 当前`，不会改变默认服。
+
+| 区服 | 常用写法 | 当地时间 |
+| --- | --- | --- |
+| 日服 | `日服`、`jp` | UTC+9 |
+| 港澳台服 | `港服`、`台服`、`hk`、`tw`、`国际服`、`intl` | UTC+8 |
+| 韩服 | `韩服`、`kr` | UTC+9 |
+| 英服 | `英服`、`en` | UTC |
+
+### 区服与资料
+
+歌曲、谱面、角色、卡牌、卡面、活动、卡池、激奏舞台和两类榜线都能指定区服。把区服写在指令名后面，例如 `/查卡 港服 88`、`/查谱面 jp 焚音打 EX`。接着发 `/继续` 或查看原列表的详情时，仍用原来那次查询的服。
+
+群里优先用你这次写的区服，其次是你在本群的个人设置，再看群默认服。只有站点所有者能在控制台修改群默认服。切服不会改变群里的资料权限。
+
+日服用日本版资料，港澳台服、韩服和英服用国际版资料。四服榜单各自独立。活动和卡池临时改期时，优先显示同服、同一期已核实的公告时间。所查服缺资料时，不会拿日服的图顶上。
+
+`/切换服务器 日服`、`/服务器模式 日服`、`/日服模式` 都能设置个人主服。换成其他服名也可以。
+
+</details>
+
+<a name="快速开始"></a>
+
+## 部署与维护
+
+如果你用这份代码搭建自己的机器人，QQ 应用、功能设置和用户反馈由你负责。
+
+[Koishi](koishi/README.md)　[Windows](LOCAL_QQ_TEST.md)　[Linux](deploy/LINUX_OFFLINE.md)　[更新日志](更新日志.md)
+
+<details>
+<summary>本地运行与 QQ 接入</summary>
 
 ### 先在本地查资料
 
@@ -294,15 +340,6 @@ python -m venv .venv
 首次 `sync` 需要联网，会下载资料并建立技能索引。`query` 查一次就退出，`repl` 可以连着问，输入 `exit` 退出。部分卡牌详情、图片和实时榜单仍需联网获取。
 
 ### 再连接 QQ
-
-| 想怎样使用 | 从这里开始 |
-| --- | --- |
-| 给群友查资料，也想开聊天 | [Koishi 网关](koishi/README.md) |
-| 在 Windows 上运行独立查询机器人 | [QQ 接入与验收](LOCAL_QQ_TEST.md) |
-| 部署到 Linux 服务器 | [离线安装与更新](deploy/LINUX_OFFLINE.md) |
-
-<details>
-<summary>Windows 上怎样启动独立机器人？</summary>
 
 从模板创建 `.env`。如果已经有这个文件，下面的命令会直接打开它。
 
@@ -323,10 +360,10 @@ notepad .env
 
 </details>
 
-## 自然语言、数据与运行设置
+<a name="自然语言、数据与运行设置"></a>
 
 <details>
-<summary><strong>查询和聊天</strong>　哪些功能需要模型，哪些内容会保留？</summary>
+<summary>数据、聊天与图片设置</summary>
 
 ### `/问` 的工作方式
 
@@ -356,16 +393,11 @@ AI_DAILY_LIMIT=100
 
 联网、看图和知识检索取决于群设置和模型能力。参见[聊天设置与回退](docs/CHAT_AGENT_RUNBOOK.md)、[能力说明](docs/CHAT_AGENT_F1.md)和[验收记录](docs/CHAT_AGENT_ACCEPTANCE.md)。
 
-</details>
-
-<details>
-<summary><strong>资料、昵称与图片</strong>　查不到新卡或别名时先看哪里？</summary>
-
 ### 缓存与昵称
 
 发 `/数据状态` 查看上次成功同步的时间、最近新增的资料、未确认字段和昵称表状态。这里显示的是这台机器取得资料的时间。同一编号的内容修订不算新增。
 
-- **主资料**　运行中的机器人在香港时间每个整点和半点尝试刷新。刷新失败会保留上次通过校验的同源资料。Haneoka 与旧版 Project Yume 使用不同缓存。
+- **主资料**　运行中的机器人在香港时间每个整点和半点尝试刷新。刷新失败会保留上次通过校验的同源资料。不同来源的资料分开缓存。
 - **技能摘要**　随资料刷新重建。技能机制有变化时，按同版本的完整说明重新生成各等级简写。未确认的参数保留标记。
 - **榜线**　历史从开始记录时积累。活动榜周期采样需要单独开启。激奏榜的实时结果在内存中缓存 60 秒。来源限流或暂时不可用时会单独提示。
 - **昵称**　例如 `/查卡 tmr`。新增昵称前请核对[别名来源](docs/ALIAS_SOURCES.md)和[词表维护规范](昵称词表维护规范.md)。
@@ -380,18 +412,17 @@ QQ 查询按每个结果一张完整图发送。体积超限时先保留原尺�
 
 随包提供 Noto Sans SC 和 Roboto 字体。部署端可以设置 `OURNOTES_HTML_SOCKET`，由隔离的 Chromium 渲染 HTML/CSS 模板。详见[图片输出说明](docs/IMAGE_OUTPUT.md)和[查询素材准备](deploy/LINUX_OFFLINE.md#查询素材准备)。
 
-</details>
-
-<details>
-<summary><strong>常用配置</strong>　缓存路径、并发、发送顺序和通知</summary>
+### 常用配置
 
 完整模板见 [.env.example](.env.example)。修改设置后需重启生效。
 
 **资料来源**
 
-- `OURNOTES_DATA_SOURCE` 默认用 `haneoka`。旧来源可设为 `yume`。
-- `OURNOTES_CHART_SOURCE` 单独选择完整谱面来源，默认用 `haneoka`。
-- `OURNOTES_CUTOFF_SOURCE` 控制活动和榜线，默认用 `haneoka`。另保留旧版 `tracker` 和待验证的 `open`。
+以下三项默认都用 `haneoka`。已有配置会保留，详见 [Haneoka 接入说明](docs/HANEOKA_UNIFIED.md)。
+
+- `OURNOTES_DATA_SOURCE`　歌曲、卡牌、角色、活动和卡池
+- `OURNOTES_CHART_SOURCE`　完整谱面
+- `OURNOTES_CUTOFF_SOURCE`　活动单曲榜和总榜
 
 **文件位置**
 
@@ -416,10 +447,10 @@ QQ 查询按每个结果一张完整图发送。体积超限时先保留原尺�
 
 </details>
 
-## 自动更新与群通知
-
 <details>
-<summary>合并到 main 后，机器人什么时候更新？哪些群会收到消息？</summary>
+<summary>更新通知与测试</summary>
+
+### 自动更新与群通知
 
 安装 Python 包不会自动开启更新。Windows 可单独安装[五分钟自动更新任务](自动更新说明.md)。Linux 的安装条件和流程见[离线发布与更新](deploy/LINUX_OFFLINE.md)。
 
@@ -431,12 +462,7 @@ QQ 查询按每个结果一张完整图发送。体积超限时先保留原尺�
 
 已登记且允许主动消息的群才会收到通知。旧群可先 @Taki 发一次 `/数据状态` 登记。普通本地查询和手动启动不会触发广播。发送记录保存在缓存旁的 `update-notices.sqlite3`，排查漏发请看[更新通知机制](docs/更新通知机制.md)，请保留原记录。
 
-</details>
-
-## 验证与贡献
-
-<details>
-<summary>怎样跑离线测试，哪些步骤需要在 QQ 里验收？</summary>
+### 验证与贡献
 
 在项目根目录打开 PowerShell，使用不含真实凭据的测试环境。
 
@@ -451,19 +477,22 @@ CI 会检查 Python 3.10 和 3.12、构建 wheel 和源码包，并验证 Linux 
 
 </details>
 
-## 文档与项目来源
+<a name="文档与项目来源"></a>
 
-Taki 是《BanG Dream! Our Notes》的非官方 QQ 机器人，基于 [NeriWST/ournotes-qq-bot](https://github.com/NeriWST/ournotes-qq-bot) 开发。歌曲、卡牌和谱面默认来自 [Haneoka](https://haneoka.org/jp/zh-CN/songs/)，活动和挑战歌曲榜通过 Haneoka Game Records 读取。自部署可按需选择 Project Yume、MoeNotes 等旧来源。
+<details>
+<summary>开发文档与项目来源</summary>
 
-| 用途 | 入口 |
-| --- | --- |
-| 安装与运维 | [QQ 接入与验收](LOCAL_QQ_TEST.md)　[Linux 更新](deploy/LINUX_OFFLINE.md)　[自动更新与群通知](自动更新说明.md) |
-| 资料与查询 | [统一来源说明](docs/HANEOKA_UNIFIED.md)　[榜线规则](docs/EVENT_CUTOFFS.md)　[历史采样配置](docs/CUTOFF_HISTORY.md)　[昵称词表规范](昵称词表维护规范.md) |
-| 开发与维护 | [更新日志](更新日志.md)　[仓库地图](L1.md)　[开发导航](docs/DEV_GUIDE.md)　[Codex 开发约定](AGENTS.md)　[交接文档](交接文档.md) |
-| 项目与许可 | [数据与素材说明](THIRD_PARTY.md)　[MIT 许可证](LICENSE) |
+Taki 基于 [NeriWST/ournotes-qq-bot](https://github.com/NeriWST/ournotes-qq-bot) 开发。早期原型的版权声明见 [LICENSE](LICENSE)，游戏素材和数据的使用范围见[第三方说明](THIRD_PARTY.md)。
 
-项目代码沿用 MIT 许可证。游戏素材和第三方数据的使用范围见[数据与素材说明](THIRD_PARTY.md)。早期卡牌改版记录见 [2026 年 9 月更新报告](docs/RELEASE_2026-09-28.md)。
+Taki 默认从 [Haneoka](https://haneoka.org/jp/zh-CN/) 读取歌曲、卡牌、角色、活动、卡池和完整谱面。挑战曲单曲榜和活动总榜来自 Haneoka Game Records。
 
-## 后续开发方向
+- **安装与运维**　[QQ 接入与验收](LOCAL_QQ_TEST.md)　[Linux 更新](deploy/LINUX_OFFLINE.md)　[自动更新与群通知](自动更新说明.md)
+- **资料与查询**　[Haneoka 接入](docs/HANEOKA_UNIFIED.md)　[榜线规则](docs/EVENT_CUTOFFS.md)　[历史采样](docs/CUTOFF_HISTORY.md)　[昵称词表](昵称词表维护规范.md)
+- **开发与维护**　[仓库地图](L1.md)　[开发导航](docs/DEV_GUIDE.md)　[开发约定](AGENTS.md)　[交接文档](交接文档.md)
+- **版本记录**　[2026 年 9 月卡牌改版](docs/RELEASE_2026-09-28.md)
 
-**想用自己的卡组算分？** 现在可以去 [Haneoka 配队工具](https://haneoka.org/zh-CN/team-builder/)。Taki 的 `/一图流` 展示固定条件下的模拟配队。授权关联个人卡库、在 QQ 里算配队还在计划中。
+</details>
+
+[上游项目](https://github.com/NeriWST/ournotes-qq-bot)　[MIT](LICENSE)
+
+<a href="#常用指令"><img src="tools/readme/bottom.png" width="100%" alt="返回常用指令"></a>

@@ -1,7 +1,11 @@
 """HTML bindings for the reviewed song and full-score artwork."""
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
+from contextvars import copy_context
 from hashlib import sha256
 from io import BytesIO
+from queue import Empty, SimpleQueue
 from threading import Lock
 from urllib.parse import urlsplit
 import math
@@ -24,7 +28,7 @@ _cover_lock = Lock()
 
 
 def _encode_png(image: Image.Image, size: tuple[int, int] | None) -> bytes:
-    with image, BytesIO() as stream:
+    with closing(image), BytesIO() as stream:
         if size is not None:
             image.thumbnail(size, Image.Resampling.LANCZOS)
         image.save(stream, format="PNG", compress_level=2)
@@ -52,16 +56,16 @@ def _cover_thumbnail(raw: bytes, size: tuple[int, int]) -> bytes:
     return blob
 
 
-def _asset(assets, load, url, name, size, *, thumbnail=False):
+def _asset(assets, load, url, name, size):
     if not url:
         return ""
     path = "/live/" + name + ".png"
     if path not in assets:
         result = load(url, size)
         if isinstance(result, bytes) and result:
-            assets[path] = _cover_thumbnail(result, size) if thumbnail else result
+            assets[path] = result
         elif isinstance(result, Image.Image):
-            assets[path] = _encode_png(result, size if thumbnail else None)
+            assets[path] = _encode_png(result, None)
         else:
             return ""
     return path
@@ -82,15 +86,51 @@ def _row(song, locale):
     }
 
 
-def build_song_list(songs, query, locale="zh", *, load, notice=""):
+def _list_covers(urls, load, load_scope):
+    """One connection scope per worker. Keep only thumbnails, never a list of originals."""
+    pending = SimpleQueue()
+    for url in urls:
+        pending.put(url)
+
+    def worker():
+        covers = {}
+        size = (256, 256)
+        with load_scope():
+            while True:
+                try:
+                    url = pending.get_nowait()
+                except Empty:
+                    return covers
+                image = load(url, size)
+                if isinstance(image, bytes) and image:
+                    covers[url] = _cover_thumbnail(image, size)
+                elif isinstance(image, Image.Image):
+                    covers[url] = _encode_png(image, size)
+
+    if len(urls) < 2:
+        return worker() if urls else {}
+    count = min(4, len(urls))
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        jobs = [pool.submit(copy_context().run, worker) for _ in range(count)]
+        return {url: data for job in jobs for url, data in job.result().items()}
+
+
+def build_song_list(songs, query, locale="zh", *, load, notice="", load_scope=nullcontext):
     """Preserve query order and one image, even when a catalog row has no artwork."""
-    rows, assets = [], {}
+    rows, assets, urls = [], {}, []
     for song in songs:
         row = _row(song, locale)
-        row["cover"] = _asset(assets, load, song.jacket_url, "cover-" + row["id"], (256, 256), thumbnail=True)
+        urls.append(song.jacket_url)
         rows.append(row)
     if not rows:
         return None
+    covers = _list_covers(dict.fromkeys(filter(None, urls)), load, load_scope)
+    for row, url in zip(rows, urls):
+        row["cover"] = ""
+        if url in covers:
+            path = "/live/cover-" + row["id"] + ".png"
+            assets[path] = covers[url]
+            row["cover"] = path
     return HtmlSheet("song", {"rows": rows, "notice": notice}, assets, 1024, 2)
 
 
