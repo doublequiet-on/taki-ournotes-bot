@@ -111,8 +111,17 @@ def seen_episode_query(text):
     # Require the completion verb to govern this very episode. In
     # particular "看完前五集，想知道第六集" does not authorize episode 6.
     lead = re.sub(r'[\s!《》]', '', text[:seen.start()].replace(titles[0].group(), ''))
-    if (not re.fullmatch(r'(?:taki[,。:]?)?(?:我|本人)?(?:才|刚刚?|刚才|已经|[剛才仅只])?[看追补補]完了?(?:[动動][画畫]|tv版)?', lead)
-            or not re.match(r'了?(?:[,.。!?:\s]|$)', text[seen.end():])):
+    tail = text[seen.end():]
+    speaker = r'(?:我|本人)?(?:才|刚刚?|刚才|剛剛?|剛才|已[经經]?|[仅僅只])?(?:完整)?[看追补補]完'
+    address = r'(?:taki[,。:]?)?'
+    medium = r'(?:[动動][画畫]|tv版)?'
+    before = (re.fullmatch(address + speaker + r'了?' + medium, lead)
+              and re.match(r'了?(?:[,.。!?:\s]|$)', tail))
+    # When the episode comes first, require an actual completion statement.
+    # "第三集看完了吗" and "第三集看完再说" don't establish the viewer's progress.
+    after = (re.fullmatch(address + medium, lead)
+             and re.match(speaker + r'了(?:\s*[,。.!:]|$)', tail.strip()))
+    if not (before or after):
         return ''
     if len(episodes) == 2:
         boundary = episodes[1]

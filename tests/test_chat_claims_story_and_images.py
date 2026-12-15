@@ -104,6 +104,13 @@ class StoryCandidateTests(unittest.TestCase):
             self.assertFalse(avoid_spoilers(text), text)
         self.assertEqual(seen_episode_query('看完 MyGO 第三集的前半集，别往后讲'), '')
         self.assertIn('第3話', seen_episode_query('看完 MyGO 第3話，燈讀幾年級？別再往後說。'))
+        for done in ('MyGO 第三集完整看完了，灯被花吸引时是几年级？别往后讲。',
+                     'MyGO 第三集我已經補完了，燈讀幾年級？別劇透。',
+                     '我已经完整看完 MyGO 第三集，灯当时读几年级？别剧透后面。'):
+            self.assertIn('第三集', seen_episode_query(done), done)
+        for partial in ('MyGO 第三集看完了吗，灯读几年级？别剧透', 'MyGO 第三集同学看完了，灯读几年级？别剧透',
+                        'MyGO 第三集预告我看完了，灯读几年级？别剧透', 'MyGO 第三集看完再告诉我谁登场，别剧透'):
+            self.assertEqual(seen_episode_query(partial), '', partial)
         for text in ('刚看完 MyGO 第六集开头，是谁说的？别剧透', 'MyGO 第6集和第7集分别讲了什么？别剧透',
                      '刚看到 MyGO 第六集，谁要入团？别剧透', '看完 MyGO 第6集，谁要入团？第5集开始别剧透',
                      '看完 MyGO 第六集，是谁？第十十集开始别剧透', '刚看完 MyGO 第6集太难过了，不要剧透',
