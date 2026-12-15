@@ -10,7 +10,7 @@ import re
 import unicodedata
 
 from ..commands import split_page
-from ..domain.regions import REGION_ALIASES
+from ..domain.regions import REGION_ALIASES, strip_query_prefix
 from ..query.entity_lexicon import known_alias_names, resolve_entity, find_anchor
 from ..query.song_identity import QueryProblem
 from ..query.song_query import parse_filter
@@ -129,7 +129,7 @@ def information_command(question, repository):
     text, saved = protected_text(question, repository)
     if re.search(r"[红蓝绿黄紫黑白橙青灰]色|颜色|属性", color_conditions(text)):
         return None  # Colored members refer to cards, not character profiles.
-    text = re.sub(r"^(?:(?:请|帮我|查一下|查询|查看|看看|想看)\s*)+", "", text).strip(" ？?。！!")
+    text = strip_query_prefix(text).strip(" ？?。！!")
     calendar = re.fullmatch(
         REGION_PREFIX +
         r"(现在|当前|最近|这期|本期|这次|下期|下一期|下次|下一次|下一个)(?:的)?\s*活动\s*"

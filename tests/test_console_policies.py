@@ -1606,6 +1606,22 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.005)
         self.fail('native did not finish')
 
+    def test_polite_question_selects_catalog_before_local_parsing(self):
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS, natural_arguments
+
+        token = CURRENT_REGION.set(REGIONS['tw'])
+        try:
+            for prefix in ('请查一下日服', '帮我查一下 日服 ', 'JP', '請查詢 ＪＰ'):
+                self.assertEqual(natural_arguments('问 ' + prefix + '这期卡池有哪些'),
+                                 (REGIONS['jp'], '问 这期卡池有哪些'))
+            for question in ('问 这期卡池有哪些', '问 请查一下“日服之歌”', '问 看看Ending',
+                             '问 请查一下日服和韩服的卡池'):
+                self.assertEqual(natural_arguments(question), (REGIONS['tw'], question))
+            with self.assertRaises(ValueError):
+                natural_arguments('问 请查一下日服 韩服 当前卡池')
+        finally:
+            CURRENT_REGION.reset(token)
+
     async def test_group_personal_and_temporary_region_for_guide_and_calendar(self):
         from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
         from ournotes_bot.domain.regions import CURRENT_REGION
@@ -1622,6 +1638,8 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
             ('/一图流 英服', '英服'),
             ('/查 这期活动什么时候结束', '韩服'),
             ('/问 英服这期活动什么时候结束', '英服'),
+            ('/问 请查一下英服这期活动什么时候结束', '英服'),
+            ('/查 幫我查一下TW这期活动什么时候结束', '港澳台服'),
             ('/一图流', '韩服'),
             ('/主服务器 重置', '港澳台服'),
             ('/一图流', '港澳台服'),

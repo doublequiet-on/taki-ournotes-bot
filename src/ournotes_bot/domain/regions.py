@@ -69,13 +69,27 @@ def natural_arguments(content: str) -> tuple[Region, str]:
     if len(parts) < 2:
         return CURRENT_REGION.get(), content
     head, question = parts
+    # Match the same polite lead-in as the local information parser before
+    # selecting a catalog. Never strip it from an unscoped title or question.
+    bare = strip_query_prefix(question)
+    word = bare.split(None, 1)[0] if bare else ''
+    token = unicodedata.normalize('NFKC', word).casefold()
+    if token in REGION_ALIASES or re.match(r'^(?:server|服务器|伺服器)[=:]', token):
+        return catalog_arguments(head + ' ' + bare)
     for alias in REGION_ALIASES:
-        if not alias.isascii() and question.startswith(alias):
-            tail = question[len(alias):]
-            if tail and not tail.startswith(('和', '与', '跟', '、', '或')):
-                question = alias + ' ' + tail
+        if not token.startswith(alias):
+            continue
+        tail = bare[len(alias):]
+        if tail.startswith(('和', '与', '跟', '、', '或')):
             break
-    return catalog_arguments(head + ' ' + question)
+        if alias.isascii() and not re.match(r'[\u3400-\u9fff]', tail):
+            continue  # English words such as "ending" are not selectors.
+        return catalog_arguments(head + ' ' + alias + ' ' + tail)
+    return CURRENT_REGION.get(), content
+
+
+def strip_query_prefix(question: str) -> str:
+    return re.sub(r'^(?:(?:请|請|帮我|幫我|查一下|查询|查詢|查看|看看|想看)\s*)+', '', question)
 
 
 def preference_argument(command: str) -> str | None:
