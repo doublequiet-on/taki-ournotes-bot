@@ -1,5 +1,5 @@
 # L3
-# Input: Song／Chart 身份、Haneoka JP release／歌曲实体／原始谱面，以及可选缓存目录。
+# Input: Song／Chart 身份、Haneoka JP/intl release／歌曲实体／原始谱面，以及可选缓存目录。
 # Output: ChartData 保留完整 score、release/source 身份和 fresh/cached/stale/unsaved 状态。
 # Pos: Data / Sources 的日服完整谱面适配；见 ../L2-2.md。
 # Effects/Dependencies: 公共 transport/identity/JSON、谱面专属路径权限、固定版本及原子独立缓存；失败不访问其他来源，不调用 QQ。
@@ -88,15 +88,15 @@ def _select(row, song, chart):
     return entry
 
 
-def _snapshot(saved, song, chart, now):
+def _snapshot(saved, song, chart, now, server="jp"):
     if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("source") != "haneoka":
         raise ChartDataError("Invalid Haneoka chart cache")
-    identity = release_identity(saved.get("identity"), "jp")
+    identity = release_identity(saved.get("identity"), server)
     fetched_at = saved.get("fetched_at")
     if type(fetched_at) not in (float, int) or not 0 < fetched_at <= now or not math.isfinite(fetched_at):
         raise ChartDataError("Invalid Haneoka chart cache time")
     entry = _select(saved.get("song"), song, chart)
-    chart_asset_url(entry.get("file"), identity["releaseId"])
+    chart_asset_url(entry.get("file"), identity["releaseId"], server)
     encoded = saved.get("raw_chart")
     if not isinstance(encoded, str) or len(encoded) > (MAX_CHART_BYTES + 2) // 3 * 4:
         raise ChartDataError("Invalid Haneoka chart cache body")
@@ -105,7 +105,7 @@ def _snapshot(saved, song, chart, now):
         raise ChartDataError("Haneoka chart cache checksum mismatch")
     decode_json(raw)
     score = _parse_score(raw)
-    return ChartData(score, "haneoka", identity["releaseId"], identity["sourceId"], "cached")
+    return ChartData(score, "haneoka", identity["releaseId"], identity["sourceId"], "cached", server)
 
 
 def _read(path):
@@ -133,19 +133,29 @@ def load_chart(song: Song, chart: Chart, cache_dir: Path | None = None) -> Chart
     if (type(song.id) is not int or not 0 < song.id <= 2**53 - 1
             or chart.difficulty not in DIFFICULTIES or chart not in song.charts):
         raise ChartDataError("Invalid requested chart identity")
-    path = (cache_dir or runtime_data_dir()) / CACHE_NAME / f"{song.id}_{chart.difficulty}.json"
     captured = song.catalog.get('chart_source')
+    server = 'jp'
     if captured is not None:
-        identity = release_identity(captured['identity'], 'jp')
-        row = captured['song']
+        if not isinstance(captured, dict) or not isinstance(captured.get('identity'), dict):
+            raise ChartDataError("Invalid chart catalog")
+        server = captured['identity'].get('server')
+        if server not in ('jp', 'intl'):
+            raise ChartDataError("Unknown chart server")
+        try:
+            identity = release_identity(captured['identity'], server)
+        except ValueError as exc:
+            raise ChartDataError("Invalid chart identity") from exc
+        row = captured.get('song')
         entry = _select(row, song, chart)
-        chart_asset_url(entry.get('file'), identity['releaseId'])
+        chart_asset_url(entry.get('file'), identity['releaseId'], server)
+    directory = CACHE_NAME if server == 'jp' else 'haneoka-chart-intl-v1'
+    path = (cache_dir or runtime_data_dir()) / directory / f"{song.id}_{chart.difficulty}.json"
     with _cache_lock(path):
         now = time.time()
         cached = None
         try:
             saved = _read(path)
-            cached = _snapshot(saved, song, chart, now)
+            cached = _snapshot(saved, song, chart, now, server)
             if (now - saved["fetched_at"] < CHART_CACHE_TTL
                     and (captured is None or cached.release_id == identity['releaseId'])):
                 return cached
@@ -173,7 +183,7 @@ def load_chart(song: Song, chart: Chart, cache_dir: Path | None = None) -> Chart
                 check_headers(headers, identity)
                 row = decode_json(raw)
                 entry = _select(row, song, chart)
-            raw, headers = get(chart_asset_url(entry.get("file"), identity["releaseId"]), MAX_CHART_BYTES)
+            raw, headers = get(chart_asset_url(entry.get("file"), identity["releaseId"], server), MAX_CHART_BYTES)
             check_headers(headers, identity)
             saved = {"schema": 1, "source": "haneoka", "identity": identity, "fetched_at": now,
                      "song": {"musicId": row["musicId"], "musicTitle": row["musicTitle"],
@@ -181,7 +191,7 @@ def load_chart(song: Song, chart: Chart, cache_dir: Path | None = None) -> Chart
                               "difficulty": [{key: entry.get(key) for key in
                                               ("difficulty", "difficultyName", "scoreId", "playLevel", "noteCount", "file")}]},
                      "raw_chart": base64.b64encode(raw).decode("ascii"), "sha256": hashlib.sha256(raw).hexdigest()}
-            result = replace(_snapshot(saved, song, chart, now), cache_state="fresh")
+            result = replace(_snapshot(saved, song, chart, now, server), cache_state="fresh")
             try:
                 _save(path, saved)
             except OSError:

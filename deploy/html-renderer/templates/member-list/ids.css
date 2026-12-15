@@ -1,0 +1,53 @@
+.art .copy {
+  position: absolute;
+  white-space: nowrap;
+  color: #fcfcfd;
+  background: rgb(18 19 41 / 86%);
+  font-weight: 620;
+  font-size: 16px;
+  line-height: 24px;
+  padding: 0 6px;
+  min-width: 38px;
+  text-shadow: 0 1px 2px #151629;
+}
+.art .copy strong { font-size: 19px; font-weight: 730; margin-left: 1px }
+[data-id="a"] .copy {
+  top: 7px;
+  right: 7px;
+  padding-left: 8px;
+  clip-path: polygon(5px 0,100% 0,100% 100%,0 100%,0 5px);
+  border-radius: 0 3px 3px 3px;
+  box-shadow: inset 0 1px 0 #fcfcfd80;
+}
+[data-id="b"] .copy {
+  left: var(--inset,9px);
+  bottom: var(--inset,9px);
+  line-height: 22px;
+  background: rgb(22 23 47 / 91%);
+  padding: 0 12px 0 6px;
+  clip-path: polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%);
+  box-shadow: inset 0 1px 0 #d0d7eeaa;
+}
+
+[data-flush] .frame { z-index: 2 }
+[data-flush] .tile__mark { top: 8px; left: 8px; z-index: 3 }
+[data-flush] .art .copy {
+  z-index: 1;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 11px 5px 12px;
+  clip-path: polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);
+}
+[data-flush] .copy .hash { position: relative; top: 1px }
+[data-flush] .copy strong { position: relative; top: 2px }
+
+[data-flush] .skill-strip {
+  grid-template-columns: 52px 52px 60px;
+  column-gap: 1px;
+}
+[data-flush] .skill + .skill::before { left: -1px }
+[data-flush] .number { height: 23px }
+[data-flush] .unit:empty { display: none }
+[data-flush] .copy.ends-one > *,
+[data-flush] .number .ends-one { position: relative; left: 1px }
+[data-flush] .effect { line-height: 21px }

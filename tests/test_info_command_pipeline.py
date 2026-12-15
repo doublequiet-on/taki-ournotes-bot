@@ -128,7 +128,11 @@ class InfographicPipelineTests(unittest.TestCase):
             self.assertEqual(worker.refresh()['code'], 'cached')
             self.assertEqual(source.capture.call_count, 2)
             self.assertEqual(prepare_reply('／一图流', None, None).image, jpg)
-            self.assertEqual(prepare_reply('/一图流 jp', None, None).business_status, 'invalid_arguments')
+            self.assertEqual(prepare_reply('/一图流 jp', None, None).image, jpg)
+            other = prepare_reply('/一图流 港服', None, None)
+            self.assertIsNone(other.image)
+            self.assertEqual(other.business_status, 'data_unavailable')
+            self.assertEqual(prepare_reply('/一图流 jp 1', None, None).business_status, 'invalid_arguments')
             self.assertEqual(source.capture.call_count, 2)
             self.assertEqual(worker.store.lookup(now=(now+61_000)/1000)[0], '日服 · 《测试活动》 · 已结束')
             render.assert_called_once()
@@ -159,6 +163,14 @@ class InfoCommandPipelineTests(unittest.TestCase):
         assets.start()
         self.addCleanup(assets.stop)
 
+    def test_explicit_server_with_no_international_snapshot_never_uses_jp(self):
+        with patch('ournotes_bot.query.activity_query.execute_activity') as execute:
+            reply = _prepare_reply('/查活动 hk', self.repo, self.parser)
+            self.assertEqual(reply.business_status, 'data_unavailable')
+            self.assertIsNone(reply.image)
+            self.assertIn('港澳台服', reply.text)
+            execute.assert_not_called()
+
     def test_three_commands_select_once_and_render_the_identical_result_without_ai(self):
         for command, module, function, field in (
             ('/查角色 tmr', 'character_query', 'execute_character', 'info'),
@@ -169,6 +181,7 @@ class InfoCommandPipelineTests(unittest.TestCase):
             ('/查激奏榜线 hk MyGO!!!!! T100', 'public_queries', 'execute_arena', 'info'),
         ):
             with self.subTest(command=command), \
+                 patch.object(self.repo, 'for_query_region', return_value=self.repo) as selected, \
                  patch(f'ournotes_bot.query.{module}.{function}', return_value=self.answer) as execute, \
                  patch('ournotes_bot.rendering.info_layout.render_info',
                        return_value=(InfoPage(self.answer.text, b'image'),)) as render:
@@ -177,6 +190,9 @@ class InfoCommandPipelineTests(unittest.TestCase):
                 self.assertEqual(reply.image, b'image')
                 execute.assert_called_once()
                 self.assertIs(render.call_args.args[0], self.answer)
+                if command == '/查活动 hk':
+                    selected.assert_called_once()
+                    self.assertEqual(selected.call_args.args[0].code, 'tw')
         self.assertFalse(self.parser.mock_calls)
 
     def test_local_questions_reach_real_reply_pipeline_without_model(self):

@@ -1,0 +1,18 @@
+/* As on the other three jackets, the lineup shares the member credit row;
+   the title and the skill copy keep the full measure of the middle fold. */
+main[data-band-id="5"] .ikka-member-dock {
+  display: grid;
+  grid-template-columns: minmax(max-content, .78fr) minmax(0, 1.62fr);
+  gap: 5px;
+  align-items: center;
+}
+main[data-band-id="5"] .ikka-member-dock .member-line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+}
+main[data-band-id="5"] .ikka-member-dock .band { max-width: min(66px, 100%); max-height: 25px; }
+main[data-band-id="5"] .ikka-member-dock strong { font-size: 18px; line-height: 1.22; }
+main[data-band-id="5"] .ikka-lineup { display: block; width: 100%; height: auto; aspect-ratio: 456/185; }

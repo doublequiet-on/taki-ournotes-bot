@@ -47,7 +47,9 @@ class CutoffQueryV2Tests(unittest.TestCase):
         event = self.halloween_event()
         song = event.songs[0]
         board = BoardSnapshot(song, (225,) * 100, fetched_ms=event.start_ms + 1000)
-        archive = SimpleNamespace(events=Mock(return_value=(event,)), latest=Mock(return_value=board))
+        from ournotes_bot.sources.cutoff_history import HistoryView
+        archive = SimpleNamespace(events=Mock(return_value=(event,)), read=Mock(return_value=HistoryView()),
+                                  latest=Mock(side_effect=lambda e, song: replace(board, song=song)))
         source = self.source
         repository = SimpleNamespace(event_cutoffs=source)
         request = parse_cutoff('锁定活动4 仅数值')
@@ -55,10 +57,11 @@ class CutoffQueryV2Tests(unittest.TestCase):
         self.assertEqual(parse_cutoff(request.command_label()), request)
         self.assertTrue(parse_cutoff('锁定活动4 id4').error)
         with patch.object(source, 'event', return_value=event) as current, \
-                patch.object(source, 'boards', return_value=(board,)) as boards, \
+                patch.object(source, 'boards', return_value=tuple(replace(board, song=s) for s in event.songs)) as boards, \
                 patch.object(source, 'history', archive):
             live = execute_cutoff(request, repository)
             self.assertFalse(live.historical)
+            self.assertEqual(tuple(b.song for b in live.boards), event.songs)
             self.assertEqual(live.event.event_id, '4')
             boards.assert_called_once()
             archive.latest.assert_not_called()
@@ -594,7 +597,8 @@ class TotalRankingOfflineTests(unittest.TestCase):
         with patch('ournotes_bot.rendering.ranking_layout.render',side_effect=ValueError('synthetic render failure')):
             failed=render_prepared(result.cutoff.text,result,self.case.repo,'zh')
         self.assertFalse(failed.image)
-        self.assertEqual(failed.text,result.cutoff.text)
+        self.assertEqual(failed.text,prepared.text)
+        self.assertIn(result.cutoff.text, failed.text)
         self.assertEqual(self.calls,1)
         from ournotes_bot.sources.moenotes_events import BoardSnapshot
         boards=tuple(BoardSnapshot(s,(10_000_000,)*100) for s in self.event.songs)
@@ -602,12 +606,13 @@ class TotalRankingOfflineTests(unittest.TestCase):
             overview=resolve_command('/查榜线',self.case.repo)
         with patch('ournotes_bot.rendering.event_cutoff_visuals.load_artwork',return_value={}):
             prepared=render_prepared(overview.cutoff.text,overview,self.case.repo,'zh')
-        self.assertTrue(prepared.pages)
-        self.assertIn('60000000',prepared.pages[0].text)
-        self.assertNotIn('60000000',prepared.pages[1].text)
+        self.assertTrue(prepared.image)
+        self.assertFalse(prepared.pages)
+        self.assertIn('60000000', prepared.text)
+        self.assertLess(prepared.text.index('60000000'), prepared.text.index(boards[0].song.title))
 
     @patch('ournotes_bot.sources.haneoka.game_assets.asset_bytes', return_value=None)
-    def test_current_qq_renderer_scopes_each_overview_fallback(self, _game_art):
+    def test_current_qq_renderer_keeps_a_complete_overview_when_scaled(self, _game_art):
         from ournotes_bot.commands import resolve_command
         from ournotes_bot.application.replies import render_prepared
         from ournotes_bot.sources.moenotes_events import BoardSnapshot
@@ -616,10 +621,31 @@ class TotalRankingOfflineTests(unittest.TestCase):
                 patch.object(self.case.source, 'boards', return_value=boards), \
                 patch('ournotes_bot.rendering.event_cutoff_visuals.load_artwork', return_value={}):
             result = resolve_command('/查榜线 单曲', self.case.repo)
-            prepared = render_prepared(result.cutoff.text, result, self.case.repo, 'zh')
-        self.assertGreater(len(prepared.pages), 1)
+            full = render_prepared(result.cutoff.text, result, self.case.repo, 'zh')
+            self.assertTrue(full.image)
+            self.assertFalse(full.pages)
+            self.assertNotIn('60000000', full.text)
+            for board in boards:
+                self.assertIn(board.song.title, full.text)
+            with patch('ournotes_bot.rendering.readable_pages.MAX_IMAGE_PIXELS', 12_000_000), \
+                    patch('ournotes_bot.rendering.readable_pages.MAX_IMAGE_EDGE', 8192):
+                legacy = render_prepared(result.cutoff.text, result, self.case.repo, 'zh')
+            self.assertTrue(legacy.image)
+            self.assertFalse(legacy.pages)
+            self.assertEqual(legacy.text, full.text)
+            # A constrained canvas must still fit every board in one image.
+            with patch('ournotes_bot.rendering.night_board.MAX_IMAGE_EDGE', 1800):
+                prepared = render_prepared(result.cutoff.text, result, self.case.repo, 'zh')
+        self.assertFalse(prepared.pages)
+        self.assertTrue(prepared.image)
+        from io import BytesIO
+        from PIL import Image
+        with Image.open(BytesIO(prepared.image)) as image:
+            self.assertLessEqual(image.height, 1800)
+        self.assertEqual(prepared.text, full.text)
+        self.assertNotIn('60000000', prepared.text)
         for board in boards:
-            self.assertEqual(sum(board.song.title in page.text for page in prepared.pages), 1)
+            self.assertIn(board.song.title, prepared.text)
 
     def test_concurrent_capture_coalesces_and_corrupt_cache_is_replaced(self):
         import sqlite3

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="flower-art" viewBox="-3 -67 246 332" x="-3" y="-67" width="246" height="332" aria-hidden="true">
+  <title>从花田中取形的一枝白百合</title>
+  <defs>
+    <filter id="bloom-contact" filterUnits="userSpaceOnUse" x="-5" y="-68" width="252" height="304">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.3"/>
+      <feOffset dx="2" dy="4" result="shadow"/>
+      <feFlood flood-color="#655f75" flood-opacity=".38"/>
+      <feComposite in2="shadow" operator="in"/>
+    </filter>
+    <mask id="rear-petal-ink" maskUnits="userSpaceOnUse" x="-3" y="-67" width="246" height="290" style="mask-type:alpha">
+      <use href="#rear-petals"/>
+    </mask>
+  </defs>
+  <path id="lily-stalk" d="M4 250C72 257 175 252 218 239C244 231 235 185 196 150C175 126 140 106 115 93"
+        fill="none" stroke="#819d87" stroke-width="2.3" stroke-linecap="round"/>
+  <use href="lily-field.svg#blade" transform="translate(93 253.1) rotate(74) scale(.40 .17)"/>
+  <use href="lily-field.svg#blade" transform="translate(227.5 203) rotate(-14) scale(.43 .57)"/>
+  <path d="M136 119Q120 115 109 99Q108 107 105 114Q102 98 111 86Q125 91 132 102Z" fill="#91a889"/>
+  <!-- Each view uses the same painted tepal as the foreground flower; only its pose changes. -->
+  <g id="rear-petals">
+    <use data-surface="visual" href="lily-field.svg#paint-upright-turned" transform="matrix(3.6952 -0.1658 -0.5749 2.3745 116.7248 85.8764)"/>
+    <use data-surface="training" href="lily-field.svg#paint-lower-left" transform="matrix(2.1081 0.3473 0.6773 2.4375 112.9682 85.6875)"/>
+    <use data-surface="awakening" href="lily-field.svg#paint-side-falling" transform="matrix(1.6991 0.2993 -0.0135 3.373 115.0406 82.8811)"/>
+  </g>
+  <g mask="url(#rear-petal-ink)"><use href="#front-petals" filter="url(#bloom-contact)"/></g>
+  <g id="front-petals">
+    <use data-surface="performance" href="lily-field.svg#paint-upper-left" transform="matrix(2.1303 -0.8178 -0.2864 2.7216 115.8592 84.8353)"/>
+    <use data-surface="technique" href="lily-field.svg#paint-upper-right" transform="matrix(2.1449 0.6244 -0.0475 2.1962 115.1425 86.4114)"/>
+    <use data-surface="full-bloom" href="lily-field.svg#paint-turned-front" transform="matrix(3.4857 0.4819 -2.4473 1.8379 122.3419 87.4864)"/>
+  </g>
+  <use href="lily-field.svg#open-stamens" transform="translate(114 86) rotate(-10) scale(1.55 1.55)"/>
+</svg>

@@ -1,0 +1,97 @@
+/* A cloth-bound household ledger. Rulings follow the live table rows. */
+.stat-ledger {
+  position: relative;
+  isolation: isolate;
+  margin-block-start: 10px;
+  flex: none;
+}
+.stat-ledger::before {
+  content: "";
+  position: absolute;
+  inset: -1px -4px -7px -6px;
+  z-index: -1;
+  background: url("./ledger-paper.svg") center / 100% 100% no-repeat;
+  filter: drop-shadow(.5px 1px .6px #443d303d);
+}
+main[data-band-id="5"] .stat-ledger > :is(.numbers, .cultivation) { background: transparent; }
+main[data-band-id="5"] .stat-ledger > .numbers { margin-block-start: 0; }
+
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) {
+  --ledger-line: #46736254;
+  --ledger-red: #b2685159;
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .stats thead th {
+  box-shadow: inset 0 1px #61807580, inset 0 -1px #61807580;
+  background-color: #6987730c;
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .stats .reading th {
+  background-image: linear-gradient(to left, transparent 5px, var(--ledger-red) 5px 5.75px, transparent 5.75px);
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .stats :is(thead, .reading, tfoot) :is(td,th):last-child {
+  background-image: linear-gradient(to right, transparent 4px, var(--ledger-red) 4px 4.75px, transparent 4.75px);
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .stats .rail td {
+  box-shadow: inset 0 -.7px var(--ledger-line);
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .stats tfoot :is(td,th) {
+  box-shadow: inset 0 1px #41655191, inset 0 -1px var(--ledger-line);
+  background-color: #75927c0c;
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .growth-total strong {
+  position: relative;
+}
+:is(.stat-ledger, .wall-study[data-ledger] .art-page) .growth-total strong::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 2px;
+  border-block: 1px solid #b36452;
+}
+
+/* A single posting for each distinct set of cultivation amounts. */
+.bonus-entry {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-family: var(--reading, "Roboto Variable", "Noto Sans SC Variable", sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: #284538;
+}
+.bonus-entry + .bonus-entry { margin-top: 5px; }
+.bonus-entry caption {
+  text-align: left;
+  padding: 3px 0 4px;
+  color: #344c3e;
+  font-size: 14px;
+  font-weight: 520;
+  line-height: 1.3;
+}
+.bonus-entry .entry-heading {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1px 4px;
+  align-items: baseline;
+}
+.bonus-entry .entry-total { margin-inline-start: auto; white-space: nowrap; }
+.bonus-entry .entry-total b { font-weight: 680; color: #174a36; }
+.bonus-entry :is(th,td) { padding: 0 1px; text-align: center; white-space: nowrap; }
+.bonus-entry th {
+  font-size: 14px;
+  font-weight: 630;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--stat, #467059) 43%, #182e24);
+}
+.bonus-entry td { font-size: 17px; font-weight: 590; line-height: 1.3; }
+.bonus-entry :is(th,td):first-child { text-align: left; padding-left: 0; }
+.bonus-entry :is(th,td):last-child {
+  text-align: right;
+  padding-right: 0;
+}
+.bonus-entry tbody tr { border-bottom: .7px solid var(--ledger-line); }
+.wall-study[data-ledger] .art-page:has(.bonus-breakdown) .stats .free-sweep .spray-range {
+  height: 16px;
+  color: oklch(from var(--stat) calc(l - .04) calc(c * 1.2) h);
+}

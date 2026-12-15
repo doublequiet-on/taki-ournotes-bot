@@ -50,6 +50,8 @@ class Ledger:
                 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS epochs(epoch TEXT PRIMARY KEY, active INTEGER NOT NULL);
                 CREATE TABLE IF NOT EXISTS highwater(context TEXT PRIMARY KEY, seq INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS personal_regions(
+                    context TEXT PRIMARY KEY, region TEXT NOT NULL CHECK(region IN ('jp','tw','kr','en')));
                 CREATE TABLE IF NOT EXISTS requests(
                     id TEXT PRIMARY KEY, digest TEXT NOT NULL, epoch TEXT NOT NULL, runtime TEXT NOT NULL,
                     status TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL,
@@ -95,6 +97,10 @@ class Ledger:
 
     def parts(self, delivery):
         return [dict(row) for row in self.db.execute('SELECT * FROM parts WHERE delivery=? ORDER BY position', (delivery,))]
+
+    def sent_message(self, message_id):
+        return self.db.execute("SELECT 1 FROM parts WHERE message=? AND receipt='success' LIMIT 1",
+                               (message_id,)).fetchone() is not None
 
     def admin_rows(self):
         """Bounded read of retained facts, without expiry or lifecycle transitions."""
@@ -145,7 +151,11 @@ class Ledger:
         with self.db:
             self.db.execute('UPDATE epochs SET active=0 WHERE epoch=?', (epoch,))
 
-    def admit(self, request, runtime, delivery, now):
+    def personal_region(self, context_id):
+        row = self.db.execute('SELECT region FROM personal_regions WHERE context=?', (context_id,)).fetchone()
+        return row[0] if row else None
+
+    def admit(self, request, runtime, delivery, now, *, region_change=None):
         require(self.active(request.gateway_epoch), 'inactive_epoch', 409)
         row = self.db.execute('SELECT seq FROM highwater WHERE context=?', (request.context_id,)).fetchone()
         require(row is None or request.ingress_seq > row[0], 'stale_admission', 409)
@@ -162,6 +172,10 @@ class Ledger:
                             (request.request_id, request.content_digest, request.gateway_epoch, runtime, 'preparing',
                              now, request.timestamp_ms/1000+298, delivery, request.context_id, request.ingress_seq))
             self.db.execute('INSERT OR REPLACE INTO highwater VALUES(?,?)', (request.context_id, request.ingress_seq))
+            if region_change == '':
+                self.db.execute('DELETE FROM personal_regions WHERE context=?', (request.context_id,))
+            elif region_change is not None:
+                self.db.execute('INSERT OR REPLACE INTO personal_regions VALUES(?,?)', (request.context_id, region_change))
 
     def processing_hint(self, delivery):
         with self.db:
@@ -206,11 +220,16 @@ class Ledger:
     def ack(self, delivery, part_id, attempt, status, message, *, allow_context=True, now=None):
         row = next((p for p in self.parts(delivery) if p['id'] == part_id), None)
         require(row is not None and row['attempt'] == attempt, 'attempt_mismatch', 409)
-        if row['receipt'] is not None:
+        duplicate = row['receipt'] is not None
+        if duplicate:
             require(row['receipt'] == status and row['message'] == message, 'receipt_conflict', 409)
-            return False
-        require(row['status'] in ('sending', 'uncertain'), 'receipt_transition', 409)
+        else:
+            require(row['status'] in ('sending', 'uncertain'), 'receipt_transition', 409)
         with self.db:
+            if not allow_context:
+                self.db.execute("UPDATE projections SET state='blocked' WHERE delivery=? AND state IN ('candidate','pending')",
+                                (delivery,))
+            if duplicate: return False
             self.db.execute('UPDATE parts SET status=?,receipt=?,message=? WHERE delivery=? AND id=?',
                             (status, status, message, delivery, part_id))
             self.db.execute("UPDATE projections SET state=CASE WHEN state='blocked' THEN state ELSE ? END,"

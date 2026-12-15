@@ -77,7 +77,7 @@ class CurrentSource:
 
 
 class InformationQueryTests(unittest.TestCase):
-    def test_activity_list_is_default_and_id_contains_all_former_sections(self):
+    def test_activity_list_is_default_and_detail_omits_materials_and_missions(self):
         from ournotes_bot.commands import resolve_command
         from ournotes_bot.sources.haneoka.activity_details import project_details
 
@@ -97,8 +97,10 @@ class InformationQueryTests(unittest.TestCase):
                 self.assertEqual(tuple(row.command for row in result.views[0].rows), ('/查活动 5', '/查活动 2'))
         result = resolve_command('/查活动 5', repo).activity
         self.assertEqual(result.views[0].layout, 'activity-summary')
-        for value in ('档位1：+10%', '夹具材料', '完成一场演出', '/查卡池 18'):
+        for value in ('档位1：+10%', '/查卡池 18'):
             self.assertIn(value, result.text)
+        self.assertNotIn('夹具材料', result.text)
+        self.assertNotIn('完成一场演出', result.text)
         for suffix in ('加成', '奖励', '任务', '卡池'):
             for query in (suffix, '5 ' + suffix, 'hk ' + suffix):
                 retired = execute_activity(query, repo, now=NOW)
@@ -149,7 +151,7 @@ class InformationQueryTests(unittest.TestCase):
         result = execute_activity('历史 角色=Tomori Takamatsu 类型id=２', repo, now=NOW)
         self.assertEqual([row.command for row in result.views[0].rows], ['/查活动 1'])
         self.assertIn('加成角色 · 高松灯', result.text)
-        self.assertIn('活动类型 ID 2', result.text)
+        self.assertIn('演出试炼（类型 ID 2）', result.text)
         self.assertEqual(details[0].facts[0].group, '指定角色')
 
     def test_activity_shorthand_can_mix_known_aliases_colors_and_typed_values(self):
@@ -312,6 +314,54 @@ class InformationQueryTests(unittest.TestCase):
         self.assertIn('图片 5/7；/继续', batch[-1].image_caption)
         self.assertEqual(len(batch[-1].context.remaining), 2)
 
+    def test_trial_aliases_and_cp_reminders_follow_type_not_ranking(self):
+        from ournotes_bot.application.replies import activity_time_reply
+
+        for kind in (1, 2, 99, None):
+            record = activity(1, '活动', event_type_id=kind)
+            repo, source = self._current_repository(record)
+            with self.subTest(kind=kind):
+                self.assertEqual('清 CP' in execute_activity('日程', repo, now=NOW).text, kind == 1)
+                self.assertEqual('清 CP' in activity_time_reply(execute_activity('当前', repo), 'end'), kind == 1)
+                if kind == 2:
+                    for term in ('试炼演出', '演出试炼', '演出試煉', '类型 试炼演出', '类型2'):
+                        reply = execute_activity(term, repo, now=NOW)
+                        self.assertEqual(reply.status, 'success')
+                        self.assertEqual([r.command for r in reply.views[0].rows], ['/查活动 1'])
+                        self.assertIn('演出试炼', reply.text)
+                if kind == 99:
+                    self.assertIn('类型名称未确认', execute_activity('1', repo, now=NOW).text)
+
+    def test_trial_points_badges_and_power_keep_distinct_effects(self):
+        from ournotes_bot.sources.haneoka.activity_details import project_details
+
+        effects = [dict(bonusType=kind, resourceTypeConstraint=constraint,
+                        targets={'band': {'name': ['MyGO!!!!!']}},
+                        perRank=[{'rank': 1, 'percent': value}])
+                   for kind, constraint, value in ((0, 2, 31), (2, 2, 17), (1, 3, 22), (2, 3, 12))]
+        details = project_details(dict(eventType=2, effects=effects))
+        record = activity(1, '活动', event_type_id=2, details=details)
+        reply = execute_activity('1', Repository(catalog(activities=(record,))), now=NOW)
+        self.assertIn('PT +31% · 徽章 +22%', info_text(reply.views[:1]))
+        for label in ('活动 PT 加成：档位1：+31%', '徽章加成：档位1：+22%',
+                      '战力加成：档位1：+17%', '战力加成：档位1：+12%'):
+            self.assertIn(label, reply.text)
+
+    def test_disabled_rankings_are_distinct_from_missing_source_flags(self):
+        from ournotes_bot.sources.haneoka.info_catalog import convert_info
+
+        identity = dict(releaseId='r-test', sourceId='s-test')
+        event = dict(id=1, kind='game-event', eventType=2, title=['活动'],
+                     rankingDisabled=True, musicRankingDisabled=True, totalMusicRankingDisabled=True)
+        for known in (True, False):
+            if not known:
+                del event['musicRankingDisabled']
+            info = convert_info({'jp': {'events': {'1': event}}, 'intl': {}}, identity, NOW)
+            reply = execute_activity('1', Repository(catalog(activities=info.activities)), now=NOW)
+            self.assertEqual(info.activities[0].ranking_modes, () if known else None)
+            self.assertNotIn('本期不设排行榜', reply.text)
+            self.assertEqual('开放榜制未获取' in reply.text, not known)
+
     def test_calendar_gap_boundary_next_and_missing_times(self):
         ended = activity(1, '上一期', NOW-100, NOW, display_end_at=NOW+500)
         repo = Repository(catalog(activities=(ended,)))
@@ -322,7 +372,7 @@ class InformationQueryTests(unittest.TestCase):
             self.assertNotIn(metadata, result.text)
         self.assertIn('还不能确定下一期', result.text)
         self.assertNotIn('清 CP', result.text)
-        future = activity(2, '下一期', NOW+50, NOW+100)
+        future = activity(2, '下一期', NOW+50, NOW+100, event_type_id=1)
         repo.snapshot = catalog(activities=(ended, future))
         self.assertIn('下一期《下一期》将于', execute_activity('日程', repo, now=NOW).text)
         self.assertIn('目前还没开始', execute_activity('日程', repo, now=NOW).text)
@@ -627,7 +677,7 @@ class InformationQueryTests(unittest.TestCase):
                 self.assertEqual(execute_gacha(query, repo, now=NOW).status, 'invalid_arguments')
         self.assertEqual(execute_gacha('ID=12', repo, now=NOW).views[0].title, '已结束的池')
 
-    def test_gacha_list_marks_up_coverage_and_detail_only_links_explicit_activity(self):
+    def test_gacha_list_reserves_up_for_detail_and_only_links_explicit_activity(self):
         from ournotes_bot.domain.info_catalog import ActivityFact, ActivitySection
 
         picked = CardRef(2, 7)
@@ -640,10 +690,12 @@ class InformationQueryTests(unittest.TestCase):
         unknown = gacha(13, '标记缺失', available_relations=frozenset({'featured_cards'}))
         repo = Repository(catalog(gachas=(record, unknown), activities=(event, coincident)))
         listing = execute_gacha('', repo, now=NOW)
-        self.assertIn('已确认 UP 卡 1 张，部分 UP 标记未确认', listing.text)
-        self.assertIn('已收录展示卡，UP 标记未确认', listing.text)
-        self.assertIn('有展示条件', listing.text)
+        self.assertNotIn('UP', listing.text)
+        self.assertIn('限定', listing.text)
+        self.assertIn('已收录展示卡，UP 标记未确认', execute_gacha('13', repo, now=NOW).text)
         detail = execute_gacha('12', repo, now=NOW)
+        self.assertIn('已确认 UP 卡 1 张，部分 UP 标记未确认', detail.text)
+        self.assertIn('有展示条件', detail.text)
         self.assertEqual(detail.text.count('/查活动 4'), 1)
         self.assertNotIn('/查活动 5', detail.text)
         self.assertIn('来源分类：fixture', detail.text)
@@ -704,7 +756,8 @@ class InformationQueryTests(unittest.TestCase):
         self.assert_same_text(result)
 
     def test_activity_list_embeds_typed_card_strips_and_partial_relation_notice(self):
-        record=activity(1,'活动',bonus_cards=(CardRef(2,7),),reward_cards=(CardRef(3,7),),
+        record=activity(1,'活动',bonus_cards=(CardRef(2,8),),reward_cards=(CardRef(2,7),),
+                        pt_cards=(CardRef(2,7),),exchange_cards=(CardRef(3,7),),
                         available_relations=frozenset({'bonus_cards'}))
         result=execute_activity('列表',Repository(catalog(activities=(record,),cards=(card(7),),
                                 support_cards=(card(7,support=True),))),now=NOW)
@@ -712,6 +765,8 @@ class InformationQueryTests(unittest.TestCase):
         self.assertEqual(entry.kind,'banner')
         cards=[r for r in entry.children if r.kind=='card']
         self.assertEqual([r.image_kind for r in cards],['portrait','wide'])
+        self.assertEqual([r.label for r in cards],['PT','兑换'])
+        self.assertNotIn('/查卡 8',result.text)
         self.assertIn('/查卡 7',result.text)
         self.assertIn('/查留影卡 7',result.text)
         self.assertIn('卡牌奖励关联不完整',result.text)
@@ -734,64 +789,44 @@ class InformationQueryTests(unittest.TestCase):
         repo = SimpleNamespace(event_cutoffs=source, capture_catalog=lambda: catalog(activities=(static,), cards=(card(7),)))
         return repo, source
 
-    def test_current_activity_picture_includes_total_only_for_supported_event(self):
+    def test_current_activity_links_confirmed_total_without_fetching_scores(self):
         from dataclasses import replace
         from unittest.mock import Mock
-        from ournotes_bot.domain.total_rankings import TotalRankingSnapshot
         from ournotes_bot.rendering.info_layout import render_info
         repo, source = self._current_repository(activity(1, '活动'))
         source.total_rankings = Mock(connected=True)
-        source.total_rankings.capture.return_value = TotalRankingSnapshot(
-            'key', 'haneoka', (9007199254740993, 0, 30), NOW * 1000, NOW * 1000)
-        self.assertNotIn('挑战综合分数榜', execute_activity('当前', repo).text)
-        source.total_rankings.capture.assert_not_called()
+        self.assertNotIn('挑战歌曲总榜', execute_activity('当前', repo).text)
         source.value = replace(source.value, total_ranking_enabled=True)
         answer = execute_activity('当前', repo)
-        source.total_rankings.capture.assert_called_once_with(source.value, 0)
-        self.assertIn('T1  9,007,199,254,740,993', answer.text)
         self.assertIn('/查榜线 jp 锁定活动1 总榜', answer.text)
-        self.assertIn('T2  0', answer.text)
-        self.assertIn('T100  暂无数据', answer.text)
-        pages = render_info(answer)
-        self.assertTrue(any(p.image and '挑战综合分数榜' in p.text for p in pages))
-        self.assertNotIn('挑战综合分数榜', execute_activity('加成', repo).text)
-        source.total_rankings.capture.assert_called_once()
+        self.assertNotIn('T100', answer.text)
+        self.assertTrue(any(p.image and '挑战歌曲总榜' in p.text for p in render_info(answer)))
+        self.assertNotIn('挑战歌曲总榜', execute_activity('加成', repo).text)
+        source.total_rankings.capture.assert_not_called()
 
-    def test_ended_activity_uses_confirmed_archived_total_and_omits_older_events(self):
+    def test_ended_activity_links_only_unambiguous_local_history_and_omits_scores(self):
         from dataclasses import replace
         from unittest.mock import Mock
-        from ournotes_bot.domain.total_rankings import TotalRankingSnapshot
         total = activity(4, '已结束有总榜', start=NOW - 2000, end=NOW - 100, ranking_modes=('挑战歌曲总榜',))
         old = activity(1, '旧榜制', start=NOW - 4000, end=NOW - 3000)
         source = CurrentSource(None)
         source.total_rankings = Mock(connected=True)
-        source.total_rankings.history.source = 'haneoka'
         source.total_rankings.history.events.return_value = ()
-        source.total_rankings.archived.return_value = TotalRankingSnapshot(
-            'key', 'haneoka', (1234,), (NOW - 10) * 1000, NOW * 1000, stale=True)
         repo = SimpleNamespace(event_cutoffs=source, capture_catalog=lambda: catalog(activities=(old, total)))
-        self.assertNotIn('挑战综合分数榜', execute_activity('1', repo, now=NOW).text)
-        source.total_rankings.archived.assert_not_called()
+        self.assertNotIn('挑战歌曲总榜', execute_activity('1', repo, now=NOW).text)
         result = execute_activity('4', repo, now=NOW)
-        self.assertIn('T1  1,234', result.text)
-        self.assertIn('最后可读观测', result.text)
+        self.assertIn('挑战歌曲总榜', result.text)
         self.assertNotIn('/查榜线', result.text)
-        event, deadline = source.total_rankings.archived.call_args.args
-        self.assertEqual((event.event_id, event.end_ms, deadline), ('4', (NOW - 100) * 1000, 0))
-        self.assertEqual(source.calls, [])
+        event = EventSnapshot('jp', '4', total.title, 'end', (NOW - 2000)*1000, (NOW - 100)*1000, ())
         source.total_rankings.history.events.return_value = (event,)
-        source.total_rankings.history.latest.return_value = source.total_rankings.archived.return_value
         self.assertIn('/查榜线 jp id4 总榜', execute_activity('4', repo, now=NOW).text)
-        source.total_rankings.history.events.return_value = (replace(event, start_ms=event.start_ms - 1000), event)
-        selected = execute_activity('4', repo, now=NOW)
-        self.assertIn('T1  1,234', selected.text)
-        self.assertNotIn('/查榜线', selected.text)
-        source.total_rankings.history.events.return_value = (event, replace(event, songs=(EventSong('1', '10', '别曲'),)))
-        conflicts = execute_activity('4', repo, now=NOW)
-        self.assertIn('多份综合榜档案', conflicts.text)
-        self.assertNotIn('1,234', conflicts.text)
-        self.assertNotIn('/查榜线', conflicts.text)
-        source.total_rankings.archived.assert_called_once()
+        wrong = replace(event, start_ms=event.start_ms - 1000)
+        for candidates in ((wrong,), (wrong, event), (event, event)):
+            source.total_rankings.history.events.return_value = candidates
+            self.assertNotIn('/查榜线', execute_activity('4', repo, now=NOW).text)
+        self.assertEqual(source.calls, [])
+        source.total_rankings.archived.assert_not_called()
+        source.total_rankings.history.latest.assert_not_called()
 
     def test_current_activity_same_id_and_dates_can_attach_static_cards(self):
         record = activity(1, '静态标题', bonus_cards=(CardRef(2, 7),), available_relations=frozenset({'bonus_cards'}))
@@ -929,9 +964,11 @@ class PublicQueryContractTests(unittest.TestCase):
         from ournotes_bot.domain.public_queries import PublicQueryError
 
         for text, expected in [
-            ('MyGO', (1, 100, (1, 2, 3, 10, 100))),
+            ('MyGO', (1, 1000, (1, 2, 3, 10, 50, 100, 200, 500, 1000))),
             ('MyGO 榜单', (1, 20, ())),
-            ('MyGO T1000', (1000, 1000, (1000,))),
+            ('MyGO T1000', (990, 1010, ())),
+            ('MyGO 单档 1000', (1000, 1000, (1000,))),
+            ('MyGO T1 T101', (1, 101, (1, 101))),
             ('MyGO 50', (40, 60, ())),
             ('MyGO 20 - 40', (20, 40, ())),
             ('T100 T10 Ｔ１ MyGO 仅数值', (1, 100, (1, 10, 100))),
@@ -939,7 +976,7 @@ class PublicQueryContractTests(unittest.TestCase):
             with self.subTest(text=text):
                 request = parse_arena(text, command='查激奏榜线')
                 self.assertEqual((request.first, request.last, request.positions), expected)
-        for text in ('MyGO 2-1', 'MyGO 1-101', 'MyGO T1 T101', 'MyGO 人数 T1', 'MyGO 50 T100'):
+        for text in ('MyGO 2-1', 'MyGO 1-101', 'MyGO T1 T2 T3 T4 T5 T6', 'MyGO 人数 T1', 'MyGO 50 T100'):
             with self.subTest(text=text), self.assertRaises(PublicQueryError):
                 parse_arena(text, command='查激奏榜线')
 
@@ -979,7 +1016,8 @@ class PublicQueryContractTests(unittest.TestCase):
             elif url.endswith('/tw/arena/seasons/7/leagues/1/ranking?start=1'):
                 scores = [dict(rank=i, point=101-i, name='fixture') for i in range(1, 100)]
                 scores.append(dict(rank=99, point=0, name='隐藏昵称', profileId='21234567890'))
-                data = dict(region='tw', seasonId='7', bandId='1', start=1, end=100, maxRank=200, rows=scores)
+                data = dict(region='tw', seasonId='7', bandId='1', start=1, end=100, maxRank=200,
+                            rows=scores, observedAtMs=1500, serverTimeMs=1500, provider='official')
             elif url.endswith('/tw/arena/seasons/7/leagues/1/population?thresholds=0%2C50%2C100'):
                 data = dict(region='tw', seasonId='7', bandId='1', maxRank=5,
                             tiers=[dict(threshold=0, count=0), dict(threshold=50, count=3), dict(threshold=100, count=2)])
@@ -996,45 +1034,24 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertIn('08:00:04', overview.text)
         self.assertNotIn('08:00:05', overview.text)
         self.assertEqual(len(calls), 2)
-        reward_view = execute_arena('hk MyGO 段位与奖励', repo, now=1.5, command='查激奏舞台')
-        self.assertIn('积分门槛：0', reward_view.text)
-        self.assertIn('测试奖励 ×3', reward_view.text)
-        empty = execute_arena('hk MyGO 乐曲', repo, now=1.5, command='查激奏舞台')
-        self.assertEqual(empty.status, 'no_results')
-        self.assertIn('暂无已公开乐曲', empty.text)
-        values = execute_arena('hk MyGO T100 仅数值', repo, now=1.5, command='查激奏榜线')
-        self.assertEqual(values.status, 'success')
+        for removed in ('规则', '排期', '日程', '乐曲', '曲池', '段位', '奖励', '段位与奖励',
+                        '人数', '人数明细', '段位人数', '段位人数明细'):
+            for command in ('查激奏舞台', '查激奏榜线', None):
+                result = execute_arena('hk MyGO ' + removed, repo, now=1.5, command=command)
+                self.assertEqual(result.status, 'invalid_arguments')
+                self.assertFalse(result.views)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(json.loads(source.arena('tw').body)['entries']['7']['leagues'][0]['ranks'][0]['points'], 0)
+        values = execute_arena('hk MyGO 单档 100 仅数值', repo, now=1.5, command='查激奏榜线')
+        self.assertEqual(values.status, 'no_history')
         self.assertFalse(values.views)
-        self.assertIn('T100\n舞台积分（AP）：0', values.text)
+        self.assertIn('当前AP 0', values.text)
         self.assertNotIn('隐藏昵称', values.text)
         self.assertEqual(len(calls), 3)
         also_first = execute_arena('hk MyGO T1 T100', repo, now=1.5, command='查激奏榜线')
-        self.assertIn('T100 · 显示名次 99', also_first.text)
+        self.assertIn('实际名次 99', also_first.text)
+        self.assertIn('隐藏昵称', also_first.text)
         self.assertEqual(len(calls), 3)
-        population = execute_arena('hk MyGO 人数', repo, now=1.5, command='查激奏榜线')
-        self.assertEqual(population.status, 'success')
-        self.assertIn('联赛上榜人数\n5', population.text)
-        self.assertIn('新手\n舞台积分 0–99 · 人数：3', population.text)
-        self.assertIn('青铜\n舞台积分 100+ · 人数：2', population.text)
-        self.assertNotIn('新手1', population.text)
-        divisions = execute_arena('hk MyGO 人数明细', repo, now=1.5, command='查激奏榜线')
-        self.assertIn('新手1\n舞台积分 0–49 · 人数：0', divisions.text)
-        self.assertIn('新手2\n舞台积分 50–99 · 人数：3', divisions.text)
-        self.assertNotIn('青铜2', divisions.text)
-        self.assertEqual(len(calls), 4)
-
-        league['ranks'] = [ranks[-1]]
-        source.cache.clear()
-        future = execute_arena('hk MyGO 人数', repo, now=1.5, command='查激奏榜线')
-        self.assertIn('暂无已开放的段位', future.text)
-        self.assertTrue(calls[-1].split('?')[0].endswith('/servers/intl/arena'))
-
-        league['ranks'] = []
-        source.cache.clear()
-        missing = execute_arena('hk MyGO 人数', repo, now=1.5, command='查激奏榜线')
-        self.assertEqual(missing.status, 'data_unavailable')
-        self.assertIn('暂无段位门槛资料', missing.text)
-        self.assertTrue(calls[-1].split('?')[0].endswith('/servers/intl/arena'))
 
     def test_public_projection_preserves_positions_states_and_snapshot_times(self):
         import json
@@ -1044,15 +1061,19 @@ class PublicQueryContractTests(unittest.TestCase):
         league = {'id': 1, 'bandId': 1, 'name': 'MyGO!!!!!', 'rules': [], 'ranks': []}
         catalog = {'entries': {'1': {'seasonId': 1, 'title': 'fixture', 'startAt': 1, 'endAt': 9999999999999, 'leagues': [league]}}}
         board = {'rows': [{'position': 99, 'rank': 99, 'point': 0, 'pointState': 'source_zero', 'name': 'zero'}, {'position': 100, 'rank': 99, 'point': None, 'pointState': 'null', 'name': 'unknown'}]}
-        snapshot = PublicSnapshot(json.dumps(board).encode(), 1791388500, 'arena-board', provider='official', observed_ms=1791388000000, server_ms=1791388500000, game_region='jp', snapshot_id='fixture')
+        board['rows'][:0] = [dict(position=i, rank=i, point=100-i, pointState='value') for i in range(1, 99)]
+        board.update(region='jp', seasonId='1', bandId='1', start=1, end=100,
+                     provider='official', observedAtMs=1791388000000)
+        snapshot = PublicSnapshot(json.dumps(board).encode(), 1791388500, 'arena-board', provider='official', observed_ms=1791388000000, server_ms=1791388500000, game_region='jp', snapshot_id='fixture', time_kind='source_observed', freshness='fresh')
         source = SimpleNamespace(arena=lambda region: PublicSnapshot(json.dumps(catalog).encode(), 1791388500, 'arena'), board=lambda *a: snapshot)
         repo = SimpleNamespace(public_queries=source, capture_catalog=lambda: SimpleNamespace(source_snapshot=None))
         result = execute_arena('jp MyGO 榜单 排名=99-100', repo, now=1791388500)
-        self.assertEqual(result.status, 'success')
+        self.assertEqual(result.status, 'partial')
         rows = [r for r in result.views[0].rows if r.kind == 'standing']
         self.assertEqual([(r.position, r.point_state) for r in rows], [(99, 'source_zero'), (100, 'null')])
         self.assertIn('来源观测：' + stamp(snapshot.observed_ms), result.text)
-        self.assertIn('本机接收：' + stamp(1791388500000), result.text)
+        self.assertIn('本机接收：' + stamp(1791388500000), quality_lines(snapshot))
+        self.assertNotIn('来源观测：' + stamp(1791388500000), result.text)
         self.assertIn('source_zero', result.text)
         self.assertIn('null', result.text)
         from dataclasses import replace
@@ -1193,7 +1214,7 @@ class PublicQueryContractTests(unittest.TestCase):
                              'perRank': [{'rank': 1, 'percent': 15}, {'rank': 2, 'percent': 20}]}],
                  'rewards': [{'unresolvedRewardId': 71}], 'missions': [], 'recruitments': []}
         sections = project_details(value)
-        self.assertEqual(sections[0].facts[0].table, (('活动道具加成','档位1：+15%','档位2：+20%'),))
+        self.assertEqual(sections[0].facts[0].table, (('战力加成','档位1：+15%','档位2：+20%'),))
         self.assertFalse(next(s for s in sections if s.name == '奖励').complete)
         result = detail_rows(SimpleNamespace(details=sections), '加成')
         text = '\n'.join('\n'.join(r.body) for r in result)
@@ -1205,13 +1226,13 @@ class PublicQueryContractTests(unittest.TestCase):
         from ournotes_bot.query.contracts.info import InfoRow
         record = SimpleNamespace(details=sections, event_type_id=1, ranking_modes=('歌曲榜',))
         ordered = overview_rows(record, (InfoRow('挑战曲', label='挑战歌曲', kind='song'),))
-        self.assertEqual(ordered[0].title, '活动类型与榜制')
+        self.assertEqual(ordered[0].title, '活动类型')
         self.assertEqual(ordered[1].kind,'bonus-summary')
         self.assertEqual(ordered[1].children[0].children[0].title,'MyGO!!!!!')
         self.assertGreater(next(i for i,r in enumerate(ordered) if r.title=='挑战曲'),
                            next(i for i,r in enumerate(ordered) if r.title=='活动奖励'))
 
-    def test_activity_overview_summarizes_bonuses_keeps_cards_and_reward_condition_pairs(self):
+    def test_activity_overview_deduplicates_reward_cards_but_preserves_source_thresholds(self):
         from ournotes_bot.domain.info_catalog import ActivityFact,ActivitySection
         from ournotes_bot.query.activity_query import overview_rows
         from ournotes_bot.query.contracts.info import InfoRow,info_text,InfoView
@@ -1229,12 +1250,12 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertIn('+10～15%',bonuses.children[0].body[0])
         self.assertEqual(len(bonuses.children[0].children),2)
         reward=next(r for r in rows if r.title=='奖励卡牌')
-        self.assertEqual(len(reward.children),2)
-        self.assertEqual(reward.children[0].body,('累计积分','数量：1','所需积分：100','所需积分：200','成员卡 ID 3'))
-        self.assertEqual(reward.children[1].body,('累计积分','数量：2','所需积分：300','成员卡 ID 3'))
+        self.assertEqual(len(reward.children),1)
+        self.assertEqual(reward.children[0].body, ('成员卡 ID 3',))
+        self.assertEqual([f.lines[2] for f in record.details[1].facts], ['所需积分：100','所需积分：200','所需积分：300'])
         self.assertTrue(any(r.title=='已投影卡' for r in rows))
         self.assertTrue(any(r.title=='额外奖励关联' for r in rows))
-        self.assertIn('所需积分：300',info_text((InfoView('活动',rows=rows),)))
+        self.assertNotIn('所需积分：300',info_text((InfoView('活动',rows=rows),)))
         self.assertIn('档位1',info_text((InfoView('活动',rows=rows),)))
         from ournotes_bot.query.activity_query import detail_rows
         self.assertIn('档位1：+10%', '\n'.join(v for r in detail_rows(record,'加成') for v in r.body))

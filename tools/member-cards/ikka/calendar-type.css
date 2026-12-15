@@ -1,0 +1,58 @@
+/* The date strip, banners and first table column use one paper margin.
+   Give the week grid the whole line, including at a month boundary. */
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) .relation-page {
+  --calendar-margin: 8px;
+  --calendar-meta: #516253;
+  & .calendar-head:has(.event-window), & .calendar-head + .relations { padding-inline: var(--calendar-margin); }
+  & .event-window { grid-template-columns: minmax(0,1fr); gap: 3px; }
+  & .period-heading { grid-column: auto; }
+  & .period-heading strong { font-size: 16px; font-weight: 680; }
+  & .period-heading > span { font-size: 12px; font-weight: 520; color: var(--calendar-meta); }
+  & .period-limits {
+    display: flex; align-items: baseline; gap: 5px;
+    padding: 0; border: 0; margin: 0 0 2px;
+  }
+  & .period-limits time { display: flex; align-items: baseline; }
+  & .period-limits time:last-child { flex: 1; justify-content: space-between; gap: 4px; }
+  & .period-limits b { font-size: 24px; font-weight: 760; letter-spacing: -.025em; }
+  & .period-limits .period-dash { font-size: 17px; font-weight: 550; color: #855e47; }
+  & .period-limits time > span { font-size: 13px; font-weight: 570; color: var(--cal-green); }
+  & .period-weeks { row-gap: 1px; }
+  & .week-label { font-size: 12px; line-height: 17px; font-weight: 560; }
+  & .week-date, & .week-date:has(small) { font-size: 15px; line-height: 19px; }
+  & .week-date small { font-size: 11px; }
+
+  & .calendar-head + .relations { padding-block: 6px 8px; }
+  & .relations dt { font-size: 22px; line-height: 1.2; margin-bottom: 5px; }
+  & .relations dd { row-gap: 4px; }
+  & .events .relation-caption {
+    display: grid; grid-template-columns: minmax(0,1fr) max-content;
+    align-items: baseline; gap: 5px;
+  }
+  & .relation-name { font-size: 17px; line-height: 1.28; font-weight: 660; }
+  & .events .relation-id, & .pool-photo .relation-id {
+    margin: 0;
+    font: 550 13px/1.15 "Roboto Variable","Noto Sans SC Variable",sans-serif;
+    font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--calendar-meta);
+  }
+  & .events .relation-id { order: 1; }
+  & .event-targets { align-items: center; gap: 4px 13px; }
+  & .target-group, & .event-role { font-size: 14px; line-height: 1.3; }
+  & .target-group > span:first-child { font-weight: 560; }
+  & .target-group img { height: 18px; }
+
+  & .bonus-table { table-layout: fixed; margin-top: 2px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  & .bonus-table caption { margin-bottom: 4px; font-size: 15px; line-height: 1.3; font-weight: 620; }
+  & .bonus-table :is(th:first-child, tr.included th) {
+    width: 4.4em; padding-inline: 0 2px; font-size: 13px; line-height: 1.3; font-weight: 550;
+  }
+  & .bonus-table thead th:not(:first-child) { font-size: 14px; font-weight: 580; }
+  & .bonus-table :is(thead,tbody) :is(th,td) { padding-block: 3px; }
+  & .bonus-table tbody tr:first-child td { font-weight: 690; }
+  & .bonus-table tr.included td { font-weight: 520; color: var(--calendar-meta); }
+
+  & .relations .gachas dd { align-items: start; }
+  & .gachas .relation-name { font-size: 16px; line-height: 1.34; font-weight: 620; text-wrap: balance; }
+  & .gachas dd .relation-caption { line-height: 1.34; }
+  & .pool-list .pool-qualifier { display: inline-flex; flex-wrap: wrap; vertical-align: top; }
+}

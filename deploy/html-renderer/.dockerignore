@@ -1,0 +1,5 @@
+*
+!server.cjs
+!package.json
+!package-lock.json
+!Dockerfile

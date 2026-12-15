@@ -16,17 +16,20 @@ function configuration(env) {
   const password = env.TAKI_CONSOLE_PASSWORD || ''
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('console port')
   if (password.length < 20 || password.length > 256 || password === env.OURNOTES_BACKEND_TOKEN || password === env.QQ_APP_SECRET) throw Error('console requires a separate password of 20-256 characters')
+  const ownerPassword = env.TAKI_CONSOLE_OWNER_PASSWORD || ''
+  if (ownerPassword && (ownerPassword.length < 20 || ownerPassword.length > 256
+      || [password,env.OURNOTES_BACKEND_TOKEN,env.QQ_APP_SECRET].includes(ownerPassword))) throw Error('console owner password must be separate')
   if (!env.TAKI_CONSOLE_STATE_DIR || !path.isAbsolute(env.TAKI_CONSOLE_STATE_DIR)) throw Error('console state directory required')
   const state=env.TAKI_POLICY_RECOVERY_STATE||'unknown',reason=env.TAKI_POLICY_RECOVERY_REASON||null
   if(!['unknown','current','restored','frozen','conflict'].includes(state)||reason&&!['settings_changed','policy_changed'].includes(reason))throw Error('policy recovery state')
   if(env.TAKI_ACTION_SOCKET&&env.TAKI_ACTION_SOCKET!=='/run/taki-actions/control.sock')throw Error('controller socket')
-  return { port, password, directory: env.TAKI_CONSOLE_STATE_DIR, recoveryPolicy:{state,reason},actionSocket:env.TAKI_ACTION_SOCKET }
+  return { port, password, ownerPassword, directory: env.TAKI_CONSOLE_STATE_DIR, recoveryPolicy:{state,reason},actionSocket:env.TAKI_ACTION_SOCKET }
 }
 
 function install(ctx, config, manifest, assetsDirectory = path.join(__dirname, 'node_modules/taki-console-assets')) {
   const management = new Management(config.directory, config.identity, config.scope, config.assertRecoveryCurrent)
   const readHealth = config.readHealth || require('./health.cjs').healthReader(ctx, manifest, config.identity || {})
-  const methods = ['overview', 'requests/list', 'requests/detail', 'sources', 'notices/list', 'query-metrics', 'groups/list', 'groups/update', 'settings/update',
+  const methods = ['overview', 'requests/list', 'requests/detail', 'sources', 'notices/list', 'query-metrics', 'groups/list', 'groups/update', 'groups/region', 'settings/update',
     'ops/jobs/list','ops/jobs/detail','ops/jobs/start','ops/export','ops/audit','ops/host','ops/notice-target',
     'ops/controls','ops/controls/start','ops/controls/restore',
     'library/status','library/preview','library/compare','library/publish','library/withdraw','chat/status','chat/group/status','chat/group/memory','chat/memory/update','chat/group/settings','chat/group/settings/save','model/budget/save','model/proactive/limits/settings','model/proactive/limits/save','model/proactive/settings','model/proactive/save','model/proactive/probe','model/fallback/settings','model/fallback/save','model/web-search/save','model/proactive/web-search/save','model/settings','model/save','model/probe','model/group','ops/trusted','ops/trusted/prepare','ops/trusted/start']
@@ -67,6 +70,8 @@ function install(ctx, config, manifest, assetsDirectory = path.join(__dirname, '
   const sessionIds = new WeakMap()
   const hash = value => createHash('sha256').update(value).digest()
   const passwordHash = hash(config.password)
+  const ownerHash = config.ownerPassword && config.ownerPassword !== config.password && hash(config.ownerPassword)
+  const owners = new WeakSet()
   // Failed guesses must not reserve the login budget of other connections.
   const nextLogin = new WeakMap()
   let closing = false, closePromise
@@ -123,16 +128,22 @@ function install(ctx, config, manifest, assetsDirectory = path.join(__dirname, '
     // A bounded 200-user exclusion list can exceed 32 KiB with Chinese remarks.
     scoped.server._ws.options.maxPayload = 131072
     scoped.console.addEntry(assetsDirectory)
-    listen('taki/login', function(password) {
+    listen('taki/login', function(password, ownerPassword) {
       if (Date.now() < (nextLogin.get(this) || 0)) throw Error('请稍后再登录')
       nextLogin.set(this, Date.now() + 1000)
+      owners.delete(this)
       if (typeof password !== 'string' || password.length > 256 || !timingSafeEqual(hash(password), passwordHash)) throw Error('登录失败')
+      if (ownerPassword !== undefined) {
+        if (!ownerHash || typeof ownerPassword !== 'string' || ownerPassword.length > 256
+            || !timingSafeEqual(hash(ownerPassword),ownerHash)) throw Error('登录失败')
+        owners.add(this)
+      }
       sessions.set(this, Date.now() + 30 * 60 * 1000)
       sessionIds.set(this,randomUUID())
       management.record('管理员已登录')
       return true
     })
-    listen('taki/logout', function() { sessions.delete(this); return true })
+    listen('taki/logout', function() { sessions.delete(this); owners.delete(this); return true })
     listen('taki/status', function() {
       const receiver = ctx.takiTransport?.receiver
       const health = receiver?.health()
@@ -294,7 +305,8 @@ function install(ctx, config, manifest, assetsDirectory = path.join(__dirname, '
       return readBackend('requests/'+id)
     }, { authority: 5 })
     listen('taki/groups/list', async function(params = {}) {
-      if(!params||typeof params!=='object'||Array.isArray(params)||Object.keys(params).some(k=>!['limit','cursor'].includes(k))
+      if(!params||typeof params!=='object'||Array.isArray(params)||Object.keys(params).some(k=>!['limit','cursor','selected'].includes(k))
+        || params.selected!==undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(params.selected)
         || Object.values(params).some(v=>typeof v!=='string'||v.length>256))throw Error('admin_parameters')
       const limit=Number(params.limit||25)
       if(!Number.isInteger(limit)||limit<1||limit>100)throw Error('admin_limit')
@@ -304,10 +316,11 @@ function install(ctx, config, manifest, assetsDirectory = path.join(__dirname, '
         readBackend('groups').then(value=>{observation=value;lastObservedGroups=value}).catch(()=>{observation=lastObservedGroups;stale=true}),
         readBackend('notices').then(value=>{notice=value;lastNoticeGroups=value}).catch(()=>{notice=lastNoticeGroups;stale=true})])
       const policy=management.groups.snapshot(),guard=management.snapshot().guard
+      const regions=management.regions?.list() || {}
       for (const row of observation?.sections?.groups?.data || []) candidates.set(row.group_id, {...row, origins:['observed']})
       for (const row of notice?.sections?.notices?.data?.groups || []) candidates.set(row.group_id,
         {...candidates.get(row.group_id),...row,origins:[...(candidates.get(row.group_id)?.origins||[]),'notice']})
-      for (const id of [...management.snapshot().settings.groupAllowlist,...Object.keys(policy.groups)])
+      for (const id of [...management.snapshot().settings.groupAllowlist,...Object.keys(policy.groups),...Object.keys(regions)])
         candidates.set(id,{...candidates.get(id),group_id:id,origins:[...(candidates.get(id)?.origins||[]),'configured']})
       const sorted=[...candidates.keys()].sort((a,b)=>Number(Object.hasOwn(policy.groups,b))-Number(Object.hasOwn(policy.groups,a))||a.localeCompare(b))
       for(const [key,entry] of groupPages)if(entry.until<Date.now())groupPages.delete(key)
@@ -322,17 +335,24 @@ function install(ctx, config, manifest, assetsDirectory = path.join(__dirname, '
         next_cursor=randomUUID();groupPages.set(next_cursor,{ids,offset:offset+limit,owner:this.id,revision:policy.revision,guard:JSON.stringify(guard),until:Date.now()+300000})
         while(groupPages.size>16)groupPages.delete(groupPages.keys().next().value)
       }
-      return {policy,generated_at:Date.now()/1000,sections:{groups:{availability:policy.reason_code?'unavailable':'partial',reason_code:policy.reason_code||'observed_groups_not_platform_roster',
+      const selected=params.selected && {group_id:params.selected,effective:management.effective(params.selected)}
+      return {policy,selected,regions,region_editable:!!management.regions && owners.has(this),generated_at:Date.now()/1000,sections:{groups:{availability:policy.reason_code?'unavailable':'partial',reason_code:policy.reason_code||'observed_groups_not_platform_roster',
         observed_at:observation?.generated_at||null,stale:stale||!observation,next_cursor,total:ids.length,
         data:ids.slice(offset,offset+limit).map(id=>({...candidates.get(id),group_id:id,
           policy:management.groups.get(id),effective:management.effective(id)}))}}}
     }, { authority:5 })
+    listen('taki/groups/region', function(value) {
+      if (!valid(this) || !owners.has(this) || !management.regions) throw Error('owner_required')
+      const result = management.regions.update(value)
+      management.record('所有者凭据会话保存了群默认服')
+      return result
+    }, { authority:5 })
     listen('taki/groups/update', function(value) {
       if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).sort().join()!=='group_id,policy,revision')throw Error('group_update_shape')
       if(typeof value.group_id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(value.group_id))throw Error('invalid_group_id')
-      validateGroupPolicy(value.policy)
-      const result=journal.apply('groups/update',management.groups.get(value.group_id),value.policy,
-        ()=>management.groups.update(value.group_id,value.policy,value.revision),{group_id:value.group_id,session:sessionIds.get(this),accepted_guard:{group_revision:management.groups.snapshot().revision}})
+      const policy=validateGroupPolicy(value.policy)
+      const result=journal.apply('groups/update',management.groups.get(value.group_id),policy,
+        ()=>management.groups.update(value.group_id,policy,value.revision),{group_id:value.group_id,session:sessionIds.get(this),accepted_guard:{group_revision:management.groups.snapshot().revision}})
       management.record('管理员保存了分群策略')
       return result
     }, { authority:5 })

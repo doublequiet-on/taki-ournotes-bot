@@ -10,7 +10,7 @@
 
 ## Core Contracts
 
-QQ 新卡牌／歌曲入口接收完整捕获结果；旧兼容入口仍接受已分页列表。`visuals._bytes → image_output.encode_image` 汇总编码预算。预算常量是项目保守策略，不宣称是 QQ 官方硬限制。
+QQ 入口接收完整捕获结果。启用 `OURNOTES_HTML_SOCKET` 时，`application.replies` 通过 [html_sheet](ournotes_bot/rendering/html_sheet.py) 将类型化数据与按本次权限加载的素材交给[本地浏览器](../deploy/html-renderer/README.md)。截图在相同设备像素坐标下拼接，失败按查询文字回退。旧兼容入口仍接受已分页列表。`visuals._bytes → image_output.encode_image` 汇总编码预算。预算常量是项目保守策略，不宣称是 QQ 官方硬限制。
 
 ## Dependencies
 
@@ -26,7 +26,7 @@ CPU/内存密集绘图、字体文件读取、素材缓存和允许来源的下�
 
 ## 当前实现与边界
 
-visuals.py 的主体实现原位保留；六个既有独立绘图文件位于 rendering/。Core、Song、Card 是职责切面，不创建空 core/song 子目录，不拆主题或歌曲绘制。成员摘要的绘图时读取及共享 helper 回边保留。
+新查询由 [卡牌](ournotes_bot/rendering/L2-2-Card.md)、[歌曲与榜线](ournotes_bot/rendering/L2-2-Song.md) 及 [info_layout](ournotes_bot/rendering/info_layout.py) 分派到对应模板。固定图案由 [night_assets](ournotes_bot/rendering/night_assets.py) 按摘要加载。旧版 visuals.py 委托入口仍可使用。
 
 向上阅读：[仓库 L1](../L1.md)。源码文件头提供唯一 L3，具体行为与字段以实现为准。
 

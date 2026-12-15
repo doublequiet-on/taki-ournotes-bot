@@ -107,13 +107,13 @@ async function verifyReconnect(page){
   await nav().getByText('群管理',{exact:true}).click()
   assert.equal(await page.getByLabel('群备注',{exact:true}).inputValue(),'重连保留草稿')
   await page.getByRole('button',{name:'保存群策略',exact:true}).click()
-  await page.getByText('群策略已保存。新查询使用新规则，在途查询继续完成。',{exact:true}).waitFor()
+  await page.getByText('群策略已保存。发送前会再次核对未公开资料权限。',{exact:true}).waitFor()
   await nav().getByText('设置',{exact:true}).click()
   await nav().getByText('模型配置',{exact:true}).click()
   await page.getByRole('button',{name:'放弃 AI 草稿并刷新',exact:true}).click()
   await nav().getByText('设置',{exact:true}).click()
   await page.getByRole('button',{name:'保存设置',exact:true}).click()
-  await page.getByText('已保存生效；在途查询继续完成。',{exact:true}).waitFor()
+  await page.getByText('全局设置已保存。',{exact:true}).waitFor()
   assert.equal(await page.locator('.draft-dot').count(),0)
   await reconnect(0)
   await nav().getByText('设置',{exact:true}).click()
@@ -148,7 +148,7 @@ async function verifySettingsScroll(page){
   box=current.box
   await page.screenshot({path:path.join(output,'settings-scroll-desktop.png')})
   await page.mouse.click(box.x+box.width/2,box.y+box.height/2)
-  await page.getByText('已保存生效；在途查询继续完成。',{exact:true}).waitFor()
+  await page.getByText('全局设置已保存。',{exact:true}).waitFor()
   await page.getByText('当前显示已载入的全局设置。',{exact:true}).waitFor()
 
   await page.setViewportSize({width:320,height:640})
@@ -167,7 +167,7 @@ async function verifySettingsScroll(page){
   box=current.box
   await page.screenshot({path:path.join(output,'settings-scroll-mobile.png')})
   await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2)
-  await page.getByText('已保存生效；在途查询继续完成。',{exact:true}).waitFor()
+  await page.getByText('全局设置已保存。',{exact:true}).waitFor()
   await page.getByText('当前显示已载入的全局设置。',{exact:true}).waitFor()
   assert.equal(await toggle.isChecked(),initial)
   await touch.detach()
@@ -253,7 +253,7 @@ async function main(){
       await other.getByRole('button',{name:'查询策略',exact:true}).click()
       await other.getByLabel('群备注',{exact:true}).fill('服务器已保存乙')
       await other.getByRole('button',{name:'保存群策略',exact:true}).click()
-      await other.getByText('群策略已保存。新查询使用新规则，在途查询继续完成。',{exact:true}).waitFor()
+      await other.getByText('群策略已保存。发送前会再次核对未公开资料权限。',{exact:true}).waitFor()
       await page.bringToFront()
       await page.getByRole('button',{name:'保存群策略',exact:true}).click()
       await page.getByText('群策略版本冲突或保存未确认；草稿仍保留。',{exact:true}).waitFor()
@@ -321,7 +321,7 @@ async function main(){
     }
     if(!manager){await page.getByRole('button',{name:'打开导航'}).tap();await nav.getByText('设置',{exact:true}).tap()}
     await page.getByRole('button',{name:'保存设置',exact:true}).click()
-    await page.getByText('已保存生效；在途查询继续完成。',{exact:true}).waitFor()
+    await page.getByText('全局设置已保存。',{exact:true}).waitFor()
     assert.deepEqual(errors,[])
     assert.deepEqual(failed,[])
     fs.writeFileSync(path.join(output,'browser.json'),JSON.stringify({passed:true,errors,failed,viewport:[1280,320],installedAssets:true,groupConflict:!!manager,backendFailureDraft:!!manager},null,2))

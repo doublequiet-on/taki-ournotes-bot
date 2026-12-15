@@ -6,6 +6,7 @@ import os
 from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 import uuid
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from PIL import Image
 
 from ournotes_bot.config import Settings
+from ournotes_bot.domain.query_policy import CURRENT_POLICY
 from ournotes_bot.commands import _catalog_unknowns, handle_command
 from ournotes_bot.data import DataError, SongRepository
 from ournotes_bot.query.card_catalog import query_cards, detail_text
@@ -89,6 +91,46 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(repository.cache_state, "stale")
         self.assertEqual(len(repository.songs), len(self.saved["documents"]["jp"]["songs"]))
 
+    def test_cold_public_cache_validates_once_with_zero_derived_budget(self):
+        self.repo.load(refresh=True)
+        for age, state in ((0, "cached"), (self.repo.ttl + 1, "stale")):
+            with self.subTest(state=state):
+                offline = Mock(side_effect=AssertionError("startup made a public request"))
+                cold = source.CatalogRepository(
+                    self.path, clock=lambda: self.now + age, fetch=offline, derived_cache_bytes=0,
+                )
+                with patch.object(source, "validate", wraps=source.validate) as validate:
+                    records, metadata, info = cold.load_with_info(prefer_public_cache=True)
+                validate.assert_called_once()
+                offline.assert_not_called()
+                expected = source.validate(self.repo.saved, self.now + age, stale=state == "stale")
+                self.assertEqual((records, info), (expected[0], expected.info))
+                self.assertEqual(cold.state, state)
+                self.assertIsNotNone(metadata["last_successful_sync_at"])
+                self.assertEqual(cold.cache_metrics()["retained_bytes"], 0)
+
+    def test_song_name_index_stays_with_the_captured_catalog(self):
+        from ournotes_bot.commands import resolve_command
+
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        previous = bot.capture_query_view()
+        song = previous.songs[0]
+        query = f"/查曲 {song.title}"
+        self.assertEqual(resolve_command(query, previous).songs[0].id, song.id)
+        self.assertIs(previous.song_name_index.exact[str(song.id)][0], song)
+
+        new_title = "Published replacement song title"
+        for server in ("jp", "intl"):
+            self.saved["documents"][server]["songs"][str(song.id)]["musicTitle"] = [new_title, "", "", "", ""]
+        bot.load(refresh=True)
+        current = bot.capture_query_view()
+        self.assertEqual(previous.metadata["data_version"], current.metadata["data_version"])
+        self.assertIsNot(previous.song_name_index, current.song_name_index)
+        self.assertEqual(resolve_command(query, previous).songs[0].title, song.title)
+        self.assertEqual(resolve_command(f"/查曲 {new_title}", current).songs[0].title, new_title)
+        self.assertNotEqual(resolve_command(query, current).songs, (song,))
+
     def test_current_cache_reuses_verified_conversion_and_bounds_shared_slot(self):
         self.repo.load(refresh=True)
         original_size = self.repo.cache_metrics()['retained_bytes']
@@ -126,18 +168,20 @@ class CatalogTests(unittest.TestCase):
                 documents["catalog"]["resources"][resource]["count"] -= 1
         bot = self.main_repo()
         bot.load(refresh=True)
-        public_bytes = self.path.read_bytes()
+        self.assertNotIn("51", self.repo._read()["documents"]["jp"]["cards"])
         token_file = self.path.with_name("resource-token")
         token_file.write_text("hnk_" + "x" * 43, encoding="ascii")
         self.repo.token_file = token_file
         bot.haneoka_token_file = token_file
         calls = []
 
-        def authenticated(url, limit, timeout, token):
+        def authenticated(url, limit, timeout, token, *, header_retry=False, retry_http_500=False):
             self.assertEqual(token, "hnk_" + "x" * 43)
             parts = urlsplit(url)
             self.assertEqual(parts.netloc, "haneoka.org")
             calls.append(parts.path)
+            self.assertEqual(header_retry, parts.path != "/api/v1/content-visibility")
+            self.assertEqual(retry_http_500, header_retry)
             if parts.path == "/api/v1/content-visibility":
                 return source.encoded({"group": "admin", "version": 5}), {}
             server, resource = parts.path.split("/")[-2:]
@@ -156,14 +200,22 @@ class CatalogTests(unittest.TestCase):
             bot.refresh()
         self.assertIn("/api/v1/servers/jp/cards", calls)
         self.assertIn("/api/v1/servers/intl/support-cards", calls)
-        self.assertEqual([card.id for card in resolve_command("/查卡 51", bot).catalog.cards], [51])
-        self.assertEqual([card.id for card in resolve_command("/查留影卡 51", bot).catalog.cards], [51])
-        art = resolve_command("/查卡面 51", bot).catalog
+        public_bytes = self.path.read_bytes()
+        self.assertNotIn("51", self.repo._read()["documents"]["jp"]["cards"])
+        self.assertFalse(resolve_command("/查卡 51", bot).catalog.cards)
+        self.assertFalse(resolve_command("/查卡 51", bot.for_query_access(True)).catalog.cards)
+        token = CURRENT_POLICY.set(SimpleNamespace(haneoka_unpublished=True))
+        self.addCleanup(CURRENT_POLICY.reset, token)
+        selected = bot.for_query_access(True)
+        self.assertFalse(resolve_command("/查卡 51", selected.for_query_access(False)).catalog.cards)
+        self.assertEqual([card.id for card in resolve_command("/查卡 51", selected).catalog.cards], [51])
+        self.assertEqual([card.id for card in resolve_command("/查留影卡 51", selected).catalog.cards], [51])
+        art = resolve_command("/查卡面 51", selected).catalog
         self.assertEqual(art.request.mode, "art")
         self.assertEqual([card.id for card in art.cards], [51])
         self.assertEqual(self.path.read_bytes(), public_bytes)
         self.assertNotIn("51", bot.capture_source_snapshot()["documents"]["jp"]["cards"])
-        self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+        self.assertNotIn("51", self.repo.metrics_documents("jp", authorized["identities"]["jp"])["cards"])
         with patch.object(self.repo, "_read_public_snapshot", return_value=None):
             artwork = bot.capture_source_snapshot()
         self.assertNotIn("51", artwork["documents"]["jp"]["cards"])
@@ -175,9 +227,9 @@ class CatalogTests(unittest.TestCase):
             else self.respond(url, limit, timeout)
         )
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
-            current = bot.current_query_view()
+            current = bot.for_query_access(True).current_query_view()
             self.assertEqual([card.id for card in resolve_command("/查卡 51", current).catalog.cards], [51])
-        self.assertIsNone(self.repo.metrics_documents("jp", authorized["identities"]["jp"]))
+        self.assertNotIn("51", self.repo.metrics_documents("jp", authorized["identities"]["jp"])["cards"])
 
         captured = current.capture_query_view()
         public = captured.capture_source_snapshot()
@@ -192,10 +244,10 @@ class CatalogTests(unittest.TestCase):
 
         authorized["documents"]["jp"]["progression"]["memberCardLevels"] = None
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get", side_effect=authenticated):
-            records, _, _, report = self.repo.synchronize_with_info(force=True)
-        self.assertNotIn(51, [card.id for card in records[1]])
+            report = bot.synchronize_catalog(force=True)
+        self.assertNotIn(51, [card.id for card in bot.for_query_access(True).cards])
         self.assertTrue(report["persisted"])
-        self.assertIsNone(report["added_counts"])
+        self.assertEqual(report["added_counts"]["cards"], 0)
         self.assertNotIn("51", self.repo.metrics_documents("jp", identities["jp"])["cards"])
 
         authorized["documents"]["jp"]["progression"]["memberCardLevels"] = self.saved["documents"]["jp"]["progression"]["memberCardLevels"]
@@ -204,8 +256,9 @@ class CatalogTests(unittest.TestCase):
 
         with patch("ournotes_bot.sources.haneoka.catalog_access.authorized_get",
                    side_effect=ChartDataError("Haneoka resource HTTP 401")):
-            current = bot.current_query_view()
+            current = bot.for_query_access(True).current_query_view()
             self.assertNotIn(51, [card.id for card in current.cards])
+            self.assertNotIn(51, [card.id for card in bot.for_query_access(True).cards])
             with patch.object(self.repo, "_collect", side_effect=OSError("public origin unavailable")):
                 bot.refresh()
         self.assertEqual(bot.cache_state, "stale")
@@ -220,6 +273,8 @@ class CatalogTests(unittest.TestCase):
         token_file = self.path.with_name("resource-token")
         payload = io.BytesIO()
         Image.new("RGB", (32, 32), "red").save(payload, "PNG")
+        token = CURRENT_POLICY.set(SimpleNamespace(haneoka_unpublished=True))
+        self.addCleanup(CURRENT_POLICY.reset, token)
         with patch.dict(os.environ, {"OURNOTES_HANEOKA_TOKEN_FILE": str(token_file)}), \
              patch("ournotes_bot.visuals.runtime_data_dir", return_value=self.path.parent), \
              patch("ournotes_bot.sources.haneoka.catalog_assets.download_asset",
@@ -229,6 +284,46 @@ class CatalogTests(unittest.TestCase):
         image.close()
         self.assertEqual(download.call_args.kwargs, {"token_file": token_file})
         self.assertEqual(list((self.path.parent / "haneoka-asset-cache").glob("*.png")), [])
+
+    def test_old_public_art_does_not_bypass_new_visibility_or_cache_private_bytes(self):
+        from ournotes_bot import visuals
+        from ournotes_bot.domain.query_policy import ExecutionPolicy
+        from ournotes_bot.sources.haneoka import catalog_assets, transport
+
+        path = "/assets/jp/Assets/AddressableResources/MemberCard/51/member_full.png"
+        old, new = "r-" + "3" * 20, "r-" + "4" * 20
+        previous, current = (asset_url(path, release) for release in (old, new))
+        cache = self.path.parent / "haneoka-asset-cache"
+        cache.mkdir()
+        public_file = cache / (hashlib.sha256(previous.encode()).hexdigest() + ".png")
+        with io.BytesIO() as stream, Image.new("RGB", (12, 12), "red") as image:
+            image.save(stream, "PNG")
+            public = stream.getvalue()
+        with io.BytesIO() as stream, Image.new("RGB", (12, 12), "blue") as image:
+            image.save(stream, "PNG")
+            private = stream.getvalue()
+        public_file.write_bytes(public)
+        row = {"file": public_file.name, "bytes": len(public), "sha256": hashlib.sha256(public).hexdigest()}
+        (cache / "prepared-artwork-v1.json").write_text(json.dumps({
+            "schema": 1, "identities": {"jp": {"releaseId": old}}, "assets": {previous: row}}))
+        headers = {"x-haneoka-release-id": new, "x-haneoka-source-id": "fixture"}
+        with patch.object(visuals, "runtime_data_dir", return_value=cache.parent), \
+             patch.object(visuals, "haneoka_token_file", return_value=self.path), \
+             patch.object(catalog_assets, "public_response", return_value=(403, b"", {})) as check, \
+             patch("ournotes_bot.sources.haneoka.catalog_access.read_token", return_value="fixture"), \
+             patch.object(transport, "authorized_get", return_value=(private, headers)) as authorized:
+            self.assertIsNone(visuals.encoded_visual_asset(current))
+            authorized.assert_not_called()
+            token = CURRENT_POLICY.set(ExecutionPolicy(haneoka_unpublished=True))
+            try:
+                self.assertEqual(visuals.encoded_visual_asset(current), private)
+            finally:
+                CURRENT_POLICY.reset(token)
+            self.assertIsNone(visuals.encoded_visual_asset(current))
+            authorized.assert_called_once_with(current, 6_000_000, 12, "fixture")
+            self.assertEqual(check.call_count, 3)
+            self.assertEqual(list(cache.glob("*.png")), [public_file])
+            self.assertEqual(public_file.read_bytes(), public)
 
     def test_derived_budget_bypass_preserves_queries(self):
         self.repo.derived_cache_bytes = 0
@@ -457,7 +552,9 @@ class CatalogTests(unittest.TestCase):
             value = ident
         else:
             self.assertEqual(query["release"], [ident["releaseId"]])
-            value = ({"entries": {}} if resource in {"events","gacha"} else self.saved["documents"][server][resource])
+            value = self.saved["documents"][server].get(resource, {})
+            if resource in {"events", "gacha"} and "id" not in query:
+                value = {"entries": value}
             if "id" in query:
                 self.assertLessEqual(len(query["id"]), 100)
                 value = {"items": {k: value[k] for k in query["id"]}, "missing": []}
@@ -465,6 +562,49 @@ class CatalogTests(unittest.TestCase):
 
     def records(self):
         return source.validate(self.saved, self.now)[0]
+
+    def test_ticket_rates_and_exchange_come_from_the_captured_pool(self):
+        from ournotes_bot.commands import resolve_command
+
+        jp = self.saved["documents"]["jp"]
+        jp["catalog"]["resources"]["gacha"] = {"count": 2}
+        jp["gacha"] = {key: {"id": key, "kind": "gacha", "title": ["同名"], "featured": [],
+                             "category": "ticket"} for key in ("71", "72")}
+        calls = []
+
+        def fetch(url, limit, timeout):
+            resource = urlsplit(url).path.split("/")[-1]
+            ids = parse_qs(urlsplit(url).query).get("id", [])
+            if resource == "gacha" and ids:
+                value = {"items": {key: dict(jp["gacha"][key], ticketItem={"id": int(key)+100},
+                    rewards=[{"resourceType": 2, "resourceId": 51, "rarity": 4, "rate": rate, "pickup": False},
+                             {"resourceType": 3, "resourceId": 51, "rarity": 4, "rate": 1-rate, "pickup": False}])
+                    for key, rate in (("71", 0.25), ("72", 0.5))}, "missing": []}
+            elif resource == "exchange":
+                entry = {"category": ["SPシール交換所"], "id": "91"}
+                shop = dict(entry, currency={"resourceType": 1, "resourceId": 543},
+                            products=[{"cost": 42, "limit": 1, "resetType": 1, "reward": {
+                                "resourceType": 1, "resourceId": 171, "count": 1}}])
+                value = {"items": {"91": shop}, "missing": []} if ids else {"entries": {"91": entry}}
+            else:
+                return self.respond(url, limit, timeout)
+            calls.append(resource)
+            ident = self.saved["identities"]["jp"]
+            return source.encoded(value), {"x-haneoka-release-id": ident["releaseId"],
+                                           "x-haneoka-source-id": ident["sourceId"]}
+
+        self.repo.fetch = fetch
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        first = resolve_command("/查卡池 71", bot).info.text
+        second = resolve_command("/查卡池 72", bot).info.text
+        self.assertIn("可抽 · 25%", first)
+        self.assertIn("可抽 · 75%", first)
+        self.assertIn("42 SP 贴纸", first)
+        self.assertEqual(second.count("可抽 · 50%"), 2)
+        self.assertNotIn("42 SP 贴纸", second)
+        bot.load(refresh=True)
+        self.assertEqual(calls, ["gacha", "exchange", "exchange"])
 
     def test_acquisition_uses_jp_type_for_both_card_catalogs(self):
         documents = self.saved["documents"]
@@ -547,6 +687,36 @@ class CatalogTests(unittest.TestCase):
         docs["song-meta"]["970001"] = {"musicId": 970001}
         resources["song-meta"]["count"] = 3
         with self.assertRaisesRegex(ValueError, "Incomplete song metadata"):
+            self.repo._collect()
+
+    def test_event_details_use_release_pinned_small_batches(self):
+        rows = self.saved["documents"]["jp"]["events"] = {
+            str(i): {"id": str(i), "kind": "game-event"}
+            for i in range(1, source.EVENT_BATCH_SIZE + 2)
+        }
+        rows["99"] = {"id": "99", "kind": "campaign"}
+        expected = {key: row for key, row in rows.items() if key != "99"}
+        observed = []
+
+        def respond(url, limit, timeout):
+            raw, headers = self.respond(url, limit, timeout)
+            parts = urlsplit(url)
+            ids = parse_qs(parts.query).get("id")
+            if parts.path.endswith("/events") and ids:
+                observed.append(ids)
+                if missing:
+                    data = json.loads(raw)
+                    data["missing"] = [ids[0]]
+                    return source.encoded(data), headers
+            return raw, headers
+
+        self.repo.fetch = respond
+        missing = False
+        snapshot = self.repo._collect()
+        self.assertEqual(snapshot["documents"]["jp"]["events"], expected)
+        self.assertEqual([len(ids) for ids in observed], [source.EVENT_BATCH_SIZE, 1])
+        missing = True
+        with self.assertRaisesRegex(ValueError, "incomplete Catalog batch"):
             self.repo._collect()
 
     def test_download_budget_counts_all_decoded_responses_at_exact_boundary(self):
@@ -1061,6 +1231,19 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(category("supportSkill", {"effects": effects}), "score")
         self.assertIsNone(category("liveSkill", {"effects": effects}))
         self.assertIsNone(category("supportSkill", {"effects": [*effects, {"level": 5, "effectType": 99999}]}))
+
+    def test_snap_life_guard_does_not_block_or_match_recovery(self):
+        for docs in self.saved["documents"].values():
+            skill = docs["support-cards"]["1"]["resolvedSkills"]["support"][0]
+            for effect in skill["effects"]:
+                effect["effectType"] = effect["raw"]["_skillEffectType"] = 3003
+        repo = self.main_repo()
+        repo.support_cards = self.records()[2]
+        for query, expected in (("奶卡", [61]), ("LIVE=LIFE减少无效", [1])):
+            with self.subTest(query=query):
+                answer = query_cards(query, repo, support=True, direct_command=True)
+                self.assertEqual(answer.status, "success")
+                self.assertEqual([card.id for card in answer.cards], expected)
 
     def test_unknown_templates_are_explicit_and_never_executed(self):
         for template in ('{__import__("os").system("whoami")}', '{effects[0].__class__}', '{effects[0].value/0}', '{broken}', '{unclosed'):

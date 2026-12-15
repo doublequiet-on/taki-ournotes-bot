@@ -25,22 +25,25 @@ from .query.card_catalog import CardAnswer, query_cards
 from .query.event_cutoff_query import CutoffAnswer, parse_cutoff, execute_cutoff
 from .query.contracts.info import InfoAnswer
 from .bot_info import INTRO
+from .domain.regions import CURRENT_REGION, RANKING_HEADS, ranking_arguments
 
 
-HELP_TEXT = """Taki · Our Notes 日服资料查询
+HELP_TEXT = """Taki · Our Notes 资料查询
 群内查询先 @机器人，回复 @发送者；启用聊天后，/聊 或叫立希、taki 无需 @，回复不 @。
 /查曲 [歌名关键词/ID/乐队] [颜色] [激奏条件] [EX] [25以下]（歌名关键词用空格分隔，如 /查曲 迷 叫）
 颜色：红、蓝、绿、黄、紫；例 /查曲 颜色=蓝/绿
 如 /查曲 MyGO just 或 /查曲 激奏 just。just 表示包含，纯JUST 表示全段同类，混合 表示多种类型，JUST/JUST/COMBO 按顺序匹配。类型大小写均可。
 /查谱面 歌名或ID [难度] [镜像／反转] [5/6.5/8/5/5]：歌名或 ID 在前，参数顺序不限；100001 可简写为 1
-/查榜线 [jp/hk/kr/en] [id1或活动="名称"] [单曲或总榜] [50或20-40] [仅数值]：顺序不限，默认日服全部歌曲；无排名看趋势，有排名看表。50查40～60，20-40查区间，50-50查一名，1-100全榜；id1查往期本地末次观测，非确认终榜，裸数仍为排名
-单曲查全部课题曲，总榜查独立综合分数榜；T50也查附近，多T排名最多五个
-/查活动：日服活动列表；/查活动 ID或名称 查看详情；/查活动 [jp/hk/kr/en] 当前 查看当前／最近活动及可用的五档综合榜
-/一图流：读取日服当前／最近一期活动一图流
-/查卡池：日服卡池列表；/查卡池 当前 或 历史 筛选；/查卡池 ID或名称 查看详情
+/主服务器 [日服/港澳台服/韩服/英服/重置]：查看或设置当前群或私聊的个人主服，未设置时跟随群默认服。
+指令后加区服可临时切换，例如 /查卡池 港服 30、/查卡 日服 88。
+/查榜线 [jp/hk/kr/en] [id7或活动="完整名称"] [总榜或单曲 [曲名或曲ID=100071]] [排名] [仅数值]。默认综合榜及各曲六档走势，id7 查该期已保存观测。
+单曲不写曲名时查本期全部课题曲。总榜独立取分。
+/查活动 [区服] [列表/当前/最近/历史/ID/名称] 查看活动和加成
+/一图流 日服 查看日服当前或最近一期活动攻略
+/查卡池 [区服] [列表/当前/最近/历史/ID/名称] 查看卡池和 UP 卡
 /查角色 [姓名/昵称/ID/乐队]：人物档案和关联卡；无参数查看目录，可用 乐队=MyGO 担当=吉他
-榜线当前排名同时显示分数、数字ID与用户名；缺失会标注，历史曲线仅记录分数。
-四服：日服（jp）、国服（hk）、韩服（kr）、英服（en）；仅数值只回文字
+榜线按位置查分，实际名次可能并列。已保存观测不代表终榜。
+四服：日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。仅数值只回文字。
 /查卡 [BD/SSR/SR/R] [分类=限定] [颜色=红色] [角色=tmr] [乐队=MyGO] [LIVE=分数提升] [击奏=JUST] [页N]：条件卡牌列表；指定ID看详情
 /查留影卡 [卡名] [分类=通行证,赠送] [稀有度/颜色/角色/乐队] [LIVE分类] [激奏类型]：留影列表，支持 EX 延长、黄 just、扩判，发不完用 /继续（兼容 /查支援卡、/查SNAP）
 /查卡面 ID、/查留影卡面 ID：只输出卡面；条件多选用逗号，同维度任选、跨维度同时满足
@@ -56,7 +59,7 @@ HELP_TEXT = """Taki · Our Notes 日服资料查询
 /帮助：查看本说明
 /介绍：了解 Taki 与数据来源
 示例：/查曲 蓝色 MyGO EX 激奏 just、/查 哪些歌是纯COMBO、/查谱面 100001 EX
-歌曲颜色／激奏来自 Haneoka 日服；未获取与旧缓存分别标注。"""
+歌曲颜色和激奏来自所查服的 Haneoka 资料。"""
 HELP_TEXTS = {
     "zh": HELP_TEXT + "\n/语言：查看英文和日文指令",
     "en": """Our Notes commands
@@ -64,7 +67,8 @@ HELP_TEXTS = {
 /chart <title or ID> [difficulty]: view level and note count
 /card <character, title or ID> [page N]: search cards
 /support <character, title or ID>: search support cards, use /继续 for unsent results
-/查活动 [ID or title], /查卡池 [ID or title], /查角色 [name or ID]: JP information in Chinese
+/查活动 [ID or title], /查卡池 [ID or title], /查角色 [name or ID]: catalog information in Chinese
+/主服务器 [jp/hk/kr/en] sets your default server. Use /card hk 88 for one query.
 /ask <query>: song, chart, member-skill or SNAP lookup; bounded Chinese event/gacha/profile questions also run locally
 /status: process and data status  /language: language guide  /help: this guide
 Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
@@ -73,15 +77,16 @@ Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
 /譜面 <曲名またはID> [難易度]：レベルとノーツ数
 /カード <キャラクター名・カード名・ID> [ページN]：カードを検索
 /サポート <キャラクター名・カード名・ID>：サポートカードを検索。未送信分は /继续
-/查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]：日本版資料（中国語表示）
+/查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]：各サーバーの情報（中国語表示）
+/主服务器 [jp/hk/kr/en] で既定のサーバーを設定。今回だけ変更する場合は /カード hk 88
 /問 <内容>：楽曲・譜面・メンバースキル・SNAPを検索。中国語の定型文でイベント・ガチャ・人物資料もローカル検索
 /状態：プロセスとデータの状態  /言語：言語案内  /ヘルプ：この案内
 例：/曲 mygo 27、/譜面 100001 EXPERT、/カード ともり""",
 }
-HELP_TEXT += ('\n/查激奏舞台 [服] [乐队] [概览/规则/排期/乐曲/段位与奖励] [赛季=N]'
-              '\n/查激奏榜线 [服] 乐队 [榜单/人数/人数明细] [赛季=N] [50或20-40或T100] [仅数值]'
-              '\n/查活动 ID 2到5 MyGO 红,蓝 挑战演出：筛选日服活动'
-              '\n/查活动 [jp/intl] 日程/日程开始/下期：静态日程，北京时间')
+HELP_TEXT += ('\n/查激奏舞台 [服] [乐队] [赛季=N] 查看五队或单队概览，兼容 /查竞技场'
+              '\n/查激奏榜线 [服] 乐队 [赛季=N] [排名] [仅数值]。可用 单档 100 历史 或 前十竞速 30分 对比 T3'
+              '\n两种榜线都可用 50 或 T50 查附近，单档 50 看走势，榜单 查前20，20-40 查区间，T1 T10 T50 自选五档以内。国际服或 intl 指港澳台服。'
+              '\n/查活动 ID 2到5 MyGO 红,蓝 挑战演出：筛选活动')
 HELP_TEXTS['zh'] = HELP_TEXT + '\n/语言：查看英文和日文指令'
 
 COMMAND_HELP = {
@@ -104,7 +109,8 @@ COMMAND_HELP = {
     "support_cards": (
         "/查留影卡 [卡名] [SSR/EX/SR/R] [颜色] [角色] [乐队] [LIVE分类] [激奏类型]\n"
         "获取分类可用 /查留影卡 EX 分类=通行证,赠送，也可直接用 pass、gift 等简称。\n例如 /查留影卡 EX 延长、/查留影卡 黄 just。LIVE 可写分卡、奶卡、判卡、延长，"
-        "也可写 LIVE 延长 或 LIVE=技能延长。激奏可直接写 JUST、COMBO、LUCK，也可写 激奏 just。"
+        "也可写 LIVE 延长 或 LIVE=技能延长。用 LIVE=LIFE减少无效 查防止扣血的支援，奶卡只查 LIFE 回复。"
+        "激奏可直接写 JUST、COMBO、LUCK，也可写 激奏 just。"
         "扩判筛 JUST 判定范围扩大，也可写 激奏 扩判。\n"
         "颜色可用红、蓝、绿、黄、紫，也可用红赤、绀碧、翡翠、琉金、紫苑。"
         "支持完整卡名和一段连续卡名，重名用 卡名=。条件可换序，同类多选任选。\n"
@@ -637,6 +643,8 @@ class CommandResult:
     info: InfoAnswer | None = None
     chart_mirror: bool = False
     chart_coverage: tuple[float, ...] = ()
+    # Direct song and chart commands show the in-game level. /问 keeps its original scale.
+    game_levels: bool = True
 
     def __post_init__(self):
         for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info):
@@ -649,18 +657,21 @@ class CommandResult:
 
 
 def resolve_command(content: str, repository: SongRepository, *,
-                    direct_song_keywords=True) -> CommandResult | None:
+                    direct_song_keywords=True, apply_ranking_region=True, calendar_lookup=False) -> CommandResult | None:
     """Select records once so text and image use the same request result."""
     text = _clean_message(content)
     parts = text.split(None, 1)
     head = parts[0].casefold() if parts else ""
-    if head in {"查激奏舞台", "查激奏榜线"}:
+    if head in RANKING_HEADS:
+        arguments = parts[1] if len(parts) > 1 else ""
+        if apply_ranking_region:
+            arguments = ranking_arguments(arguments, CURRENT_REGION.get().code)
+        if head in {"查榜线", "榜线", "查榜線", "榜線"}:
+            answer = execute_cutoff(parse_cutoff(f"{head} {arguments}"), repository)
+            return CommandResult(("event_cutoff", "", answer.request.rank), cutoff=answer)
         from .query.public_queries import execute_arena
-        answer = execute_arena(parts[1] if len(parts) > 1 else "", repository, command=head)
-        return CommandResult(("arena", text, None), info=answer)
-    if head == "查竞技场":
-        from .query.public_queries import execute_arena
-        answer = execute_arena(parts[1] if len(parts) > 1 else "", repository)
+        answer = (execute_arena(arguments, repository) if head == "查竞技场"
+                  else execute_arena(arguments, repository, command=head))
         return CommandResult(("arena", text, None), info=answer)
     if head == "查角色":
         from .query.character_query import execute_character
@@ -671,12 +682,13 @@ def resolve_command(content: str, repository: SongRepository, *,
         answer = execute_gacha(parts[1] if len(parts) > 1 else "", repository)
         return CommandResult(("gacha", text, None), info=answer)
     if head in {"查活动", "event", "イベント"}:
-        from .query.activity_query import execute_activity
-        answer = execute_activity(parts[1] if len(parts) > 1 else "", repository)
+        from .query.activity_query import execute_activity, HELP as activity_help
+        query = parts[1] if len(parts) > 1 else ""
+        if not calendar_lookup and any(word in {'日程', '日程开始', '下期'} for word in query.split()):
+            answer = InfoAnswer(activity_help, 'invalid_arguments')
+        else:
+            answer = execute_activity(query, repository)
         return CommandResult(("activity", text, None), activity=answer)
-    if head in {"查榜线", "榜线", "查榜線", "榜線"}:
-        answer = execute_cutoff(parse_cutoff(text), repository)
-        return CommandResult(("event_cutoff", "", answer.request.rank), cutoff=answer)
     kind = ALIASES.get(head)
     if kind in {"cards", "support_cards"} or head in {"查角色卡", "查snap", "snap", "查支援卡面", "查snap卡面"}:
         support = kind == "support_cards" or head in {"查snap", "snap", "查支援卡面", "查snap卡面"}
@@ -711,13 +723,15 @@ def resolve_command(content: str, repository: SongRepository, *,
         try:
             exact = exact_songs(repository, query)
             if exact:
-                return CommandResult(parsed, songs=tuple({song.id: song for song in exact}.values()))
+                return CommandResult(parsed, songs=tuple({song.id: song for song in exact}.values()),
+                                     game_levels=direct_song_keywords)
             has_conditions = re.search(r"颜色|属性|激奏|击奏|乐队=|\blv|[<>=]|(?:^|\s)(?:EX|HD|NM|EZ|EXPERT|HARD|NORMAL|EASY)(?:\s|$)", query, re.I)
             request = parse_filter(query, repository, force=bool(has_conditions), direct_syntax=direct_song_keywords)
             if request is not None:
                 answer = execute_song_filter(request, repository, int(parsed[2]),
                                              direct_song_keywords=direct_song_keywords)
-                return CommandResult(parsed, songs=answer.songs, song_selection=answer, candidates=answer.suggestions)
+                return CommandResult(parsed, songs=answer.songs, song_selection=answer, candidates=answer.suggestions,
+                                     game_levels=direct_song_keywords)
         except ValueError as exc:
             return CommandResult(parsed, hint=str(exc), status="invalid_arguments")
         if direct_song_keywords:
@@ -740,7 +754,7 @@ def resolve_command(content: str, repository: SongRepository, *,
                                      hint=song_suggestion_text(candidates, locale, warning, limit=suggestion_limit))
             hint = tr(locale, "not_found_song", query=query)
             return CommandResult(parsed, hint="\n".join(filter(None, (hint, warning))))
-        return CommandResult(parsed, songs=tuple(song_matches(repository, query)))
+        return CommandResult(parsed, songs=tuple(song_matches(repository, query)), game_levels=False)
     if kind in {"cards", "support_cards"}:
         try:
             if kind == "cards":
@@ -758,7 +772,7 @@ def resolve_command(content: str, repository: SongRepository, *,
     song = matches[0] if matches else None
     hint = None if song else tr(locale_for(content), "not_found_generic", query=query)
     return CommandResult(parsed, songs=(song,) if song else (), hint=hint, chart_mirror=mirror, chart_coverage=coverage,
-                         status="success" if song else "unknown_entity")
+                         status="success" if song else "unknown_entity", game_levels=direct_song_keywords)
 
 
 def _safe_sync_time(value: object, locale: str) -> str:
@@ -890,7 +904,7 @@ def handle_command(content: str, repository: SongRepository,
     selection = resolved if resolved is not None else resolve_command(content, repository)
     parsed = selection.parsed if selection else None
     if selection and selection.info is not None:
-        return selection.info.text
+        return selection.info.public_text
     if selection and selection.activity is not None:
         return selection.activity.text
     if selection and selection.status in {"ambiguous", "invalid_arguments"} and selection.hint:
@@ -914,7 +928,7 @@ def handle_command(content: str, repository: SongRepository,
         if not visible:
             return page_notice("songs", parsed[1], page, len(matches), locale)
         return tr(locale, "songs") + "\n" + "\n".join(
-            f"{index:02d}. ID {song.id}  {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}  " + " / ".join(f"{chart.display_level:g}" for chart in song.charts)
+            f"{index:02d}. ID {song.id}  {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}  " + " / ".join(f"{chart.level if selection.game_levels else chart.display_level:g}" for chart in song.charts)
             + "\n" + describe_song(song) for index, song in enumerate(visible, 1)
         ) + "\n" + page_notice("songs", parsed[1], page, len(matches), locale) + "\n" + tr(locale, "song_list_actions")
 
@@ -932,7 +946,7 @@ def handle_command(content: str, repository: SongRepository,
             return tr(locale, "not_found_chart", query=query) + suggestion + "\n" + COMMAND_HELPS[locale]["chart"]
         charts = song.charts if parsed[2] is None else tuple(c for c in song.charts if c.difficulty == parsed[2])
         from .data import note_text
-        result = f"[{tr(locale, 'chart')}] {localized_text(song, 'title', locale)}（ID {song.id}）\n" + ("\n".join(f"{c.difficulty} Lv.{c.display_level:g} · {note_text(c.notes)}" for c in charts) or tr(locale, "no_charts"))
+        result = f"[{tr(locale, 'chart')}] {localized_text(song, 'title', locale)}（ID {song.id}）\n" + ("\n".join(f"{c.difficulty} Lv.{c.level if selection.game_levels else c.display_level:g} · {note_text(c.notes)}" for c in charts) or tr(locale, "no_charts"))
         result += "\n" + describe_song(song)
         return f"{result}\n{hint}" if hint else result
 

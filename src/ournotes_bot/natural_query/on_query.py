@@ -14,9 +14,11 @@ from ..query.entity_lexicon import known_alias_names, resolve_entity, find_ancho
 from ..query.song_identity import QueryProblem
 from ..query.song_query import parse_filter
 from ..query.song_conditions import extract_song_conditions, remove_song_conditions
-from ..query.card_catalog import parse_card_request
+from ..query.card_catalog import LIVE, parse_card_request
 from ..query.ranking_positions import RANK_PART
 from ..structured_query import QuerySpec
+
+LIVE_LABELS = "|".join(map(re.escape, LIVE.values()))
 
 
 def protected_text(question, repository):
@@ -52,7 +54,7 @@ def protected_text(question, repository):
     replacements = {"請": "请", "國服": "国服", "臺服": "台服", "韓服": "韩服", "國際服": "国际服", "分類": "分类", "成員": "成员", "樂隊": "乐队", "樂曲": "乐曲", "藍色": "蓝色", "綠色": "绿色", "紅色": "红色",
                     "譜面": "谱面", "等級": "等级", "擊奏": "击奏", "純": "纯", "歷史": "历史", "活動": "活动",
                     "資料": "资料", "詳情": "详情", "查詢": "查询", "幫我": "帮我", "顏色": "颜色", "屬性": "属性",
-                    "回復": "回复", "強化": "强化", "延長": "延长", "頁": "页", "級": "级",
+                    "回復": "回复", "減少無效": "减少无效", "強化": "强化", "延長": "延长", "頁": "页", "級": "级",
                     "什麼": "什么", "簡介": "简介", "幾": "几", "為": "为"}
     for old, new in replacements.items():
         text = text.replace(old, new)
@@ -193,7 +195,7 @@ def parse_on_query(question, repository, *, include_legacy=False):
         text = re.sub(r"(?:角色|成员)(?=\s*(?:有哪些|都有谁|有什么|的|[?？]|$))", "成员卡", text)
     card = re.search(r"SNAP|留影卡|支援卡|成员卡|角色卡|卡牌|卡", text, re.I)
     if card:
-        if "技能" in text and not re.search(r"LIVE(?:技能)?(?:分类|类型)?(?:是|为)?(?:=)?(?:分数提升|LIFE回复|判定强化|技能延长)|(?:击奏|激奏)(?:技能)?(?:分类|类型)?(?:是|为)?(?:=)?(?:JUST|COMBO|LUCK)", text, re.I):
+        if "技能" in text and not re.search(rf"LIVE(?:技能)?(?:分类|类型)?(?:是|为)?(?:=)?(?:{LIVE_LABELS})|(?:击奏|激奏)(?:技能)?(?:分类|类型)?(?:是|为)?(?:=)?(?:JUST|COMBO|LUCK)", text, re.I):
             return None  # Preserve textual skill search and field-short answers.
         # Textual skill search stays in the existing skill grammar. These are
         # source-classified LIVE / gekisou categories, not skill-description guesses.

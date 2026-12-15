@@ -104,6 +104,7 @@ class Response:
 
     async def __aenter__(self): return self
     async def __aexit__(self, *args): return False
+    def release(self): pass
     @property
     def content(self): return self
     async def iter_chunked(self, size):
@@ -118,6 +119,25 @@ class Session(Response):
 
 
 class HaneokaFacilityTests(unittest.TestCase):
+    def test_public_image_condition_is_request_local_and_304_has_no_body(self):
+        session = Session()
+        session.status = 304
+        tag = '"' + 'a' * 32 + '"'
+        session.headers = {'ETag': tag}
+        url = transport.ORIGIN + '/assets/jp/fixture'
+        with patch('aiohttp.ClientSession', return_value=session), transport.public_http_scope():
+            self.assertEqual(transport.public_response(url, 100, 2, if_none_match=tag),
+                             (304, b'', {'etag': tag}))
+            self.assertEqual(session.options['headers']['If-None-Match'], tag)
+            self.assertNotIn('Authorization', session.options['headers'])
+            session.status = 200
+            transport.public_get(url, 100, 2)
+            self.assertNotIn('If-None-Match', session.options['headers'])
+            transport.authorized_get(url, 100, 2, 'hnk_' + 'x' * 43)
+            self.assertNotIn('If-None-Match', session.options['headers'])
+            with self.assertRaises(ChartDataError):
+                transport.public_response(url, 100, 2, if_none_match='*')
+
     def test_haneoka_credential_bypasses_proxy_and_never_reaches_other_origins(self):
         import os
 
@@ -135,6 +155,52 @@ class HaneokaFacilityTests(unittest.TestCase):
             transport.public_get(transport.ORIGIN + "/api/v1/servers/jp/cards", 100, 2)
             self.assertNotIn("Authorization", session.options["headers"])
             self.assertEqual(session.options["proxy"], "http://proxy.example:3128")
+
+    def test_authorized_catalog_retries_a_connection_reset_but_not_a_401(self):
+        from ournotes_bot.sources.haneoka.catalog_access import CatalogAccess
+
+        token = "hnk_" + "x" * 43
+        fetch = CatalogAccess((1, "admin", b""), token).fetcher()
+        url = transport.ORIGIN + "/api/v1/servers/jp/cards"
+        session = Session()
+        with patch("aiohttp.ClientSession", return_value=session), \
+             patch.object(session, "get", side_effect=[ConnectionResetError(), session]) as get:
+            fetch(url, 100, 2)
+            self.assertEqual(get.call_count, 2)
+            for call in get.call_args_list:
+                self.assertEqual(call.args, (url,))
+                self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer " + token)
+                self.assertFalse(call.kwargs["allow_redirects"])
+                self.assertNotIn("proxy", call.kwargs)
+
+        session.status = 401
+        with patch("aiohttp.ClientSession", return_value=session), \
+             patch.object(session, "get", return_value=session) as get:
+            with self.assertRaisesRegex(ChartDataError, "Haneoka resource HTTP 401"):
+                fetch(url, 100, 2)
+            get.assert_called_once()
+
+    def test_catalog_retries_http_500_once_for_each_view(self):
+        from ournotes_bot.sources.haneoka.catalog import CatalogRepository
+        from ournotes_bot.sources.haneoka.catalog_access import CatalogAccess
+
+        fetchers = (CatalogRepository(Path("unused.json")).fetch,
+                    CatalogAccess((1, "admin", b""), "hnk_" + "x" * 43).fetcher())
+        url = transport.ORIGIN + "/api/v1/servers/jp/cards"
+        failed = Response()
+        failed.status = 500
+        for fetch in fetchers:
+            with self.subTest(fetch=fetch.func.__name__):
+                session = Session()
+                with patch("aiohttp.ClientSession", return_value=session), \
+                     patch.object(session, "get", side_effect=[failed, Response()]) as get:
+                    fetch(url, 100, 2)
+                    self.assertEqual(get.call_count, 2)
+                with patch("aiohttp.ClientSession", return_value=session), \
+                     patch.object(session, "get", return_value=failed) as get:
+                    with self.assertRaisesRegex(ChartDataError, "HTTP 500"):
+                        fetch(url, 100, 2)
+                    self.assertEqual(get.call_count, 2)
 
     def test_records_error_body_is_bounded_and_legacy_get_still_rejects(self):
         response = Session()

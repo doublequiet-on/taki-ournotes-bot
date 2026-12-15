@@ -1,0 +1,12 @@
+.ikka-setlist .lower-corner-tape {
+  position: absolute;
+  z-index: 1;
+  left: -7px;
+  bottom: -14px;
+  width: 43px;
+  height: 13px;
+  transform: rotate(12deg);
+  background: url("./setlist-tape.svg") center / 100% 100% no-repeat;
+  filter: saturate(.84) brightness(1.02) drop-shadow(.25px .8px .55px #2e392b3d);
+  pointer-events: none;
+}

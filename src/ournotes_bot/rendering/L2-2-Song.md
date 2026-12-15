@@ -5,7 +5,7 @@
 ## Core Flow
 
 用歌曲身份区域保留标题/颜色/激奏信息 → 按列表、谱面时间线或榜线视图布局 → Core 统一编码。
-榜线由 [cutoff_trends.py](cutoff_trends.py) 消费捕获的当前值和历史，默认三曲横排一张总览，指定一曲保留单曲卡；非常规数量按活动原序号完整分页，绘图并发限制为一个。真实时间、线性整数坐标、缺口及相同分数均保留；零点／单点、完全同值的重叠排名、活动与单曲有效期明确标注。折线保留全部观测，仅稀疏显示方点标记以免遮挡。复用原图片编码预算，不能清楚展示时退完整文字。合成手机宽度样图脚本为 `scripts/preview_cutoff_trends.py`。
+QQ 活动榜由 [ranking_layout.py](ranking_layout.py) 生成总榜在前、单曲依次排列的完整长图。同一位置的玩家与五组卡牌按来源原槽位对齐。激奏舞台和激奏榜由 [arena_layout.py](arena_layout.py) 接收查询已选定的轮换与历史。两类榜共用 [night_board.py](night_board.py) 和 [night_plot.py](night_plot.py)，只连接查询层确认连续的真实观测。旧 [cutoff_trends.py](cutoff_trends.py) 仍供离线预览脚本使用。
 完整谱面由 `qq._chart_image` 按独立来源配置准备；默认 `load_chart_score`，Haneoka 经 `load_chart_data` 返回相同 score 及来源状态。Haneoka 来源／旧缓存状态追加在原页脚，布局和图片预算保持；取不到时可绘制不含完整音符的资料图。
 
 ## Dependencies
@@ -28,5 +28,9 @@ Current 直接引用 song_traits 的显示常量；这属于领域表现依赖�
 `visuals.py` 保留 `render_song_list/render_chart` 与歌曲身份／激奏辅助；完整谱面来源由 `sources/chart_data.py` 路由，条件由 `query/song_query.py` 解析。回归 `test_visuals.py`、`test_chart_data.py`。
 
 QQ 新入口为 [song_layout.py](song_layout.py)、[song_detail_layout.py](song_detail_layout.py)、[chart_layout.py](chart_layout.py)、[ranking_layout.py](ranking_layout.py)。[note_skin.py](note_skin.py) 只消费注入的原版 atlas；数据获取在来源层。
-歌曲列表按当前输出页通过 `haneoka_theme.prepare_assets` 最多六路并发预取封面和属性图，绘制阶段不再逐张请求来源；唯一素材随页释放，重复素材在本次渲染内复用并最终释放。来源校验、磁盘缓存和缺图回退仍由注入的加载器负责。回归见 `test_song_asset_reuse.py`。
-歌曲详情的技能事件按时间排序，判定统计按来源拍号与 binary32 小节时钟生成长条八分拍点，通过 [chart_judgments.py](chart_judgments.py) 支持变拍、隐藏/可见 guide、自动控制点、重合单点吸收和合并端点；恢复密度、五秒覆盖数、占比和排序。固定公开谱面参考向量见 `test_image_repairs.py`，不把判定统计等同于算分模型。查谱面支持五段自定义覆盖时间，按时间排序映射 S1～S5；结束时间跨 BPM 换算，点位数不符明确提示，不修改来源缓存及 Haneoka 固定参考指标。查谱面镜像模式只反转各栏内音符、长条与左右划键，标题标明镜像，时间和栏顺序不变。谱面使用 trace 原生贴图；固定节拍列只显示栏号，所有栏横向连续排列为单张整首图；歌曲资料在最左侧独立竖列展示，封面、标题、难度与统计纵向排列，右侧谱面保持原轨道宽度和音符间距；9600 万像素／30000 像素边长为谱面专用预算，字节上限沿用编码器默认预算，超限退文字。`0:00`、15 秒间隔和末节点时间按来源 BPM 时钟定位；技能实心／空心编号牌、激奏三角／方块区分起止，跨栏断口不冒充端点，两类侧线同宽，端点图标与竖线分离并按局部 4 倍覆盖采样抗锯齿；纯文字时间标记与技能端点在同一留白区域避让。歌曲时长优先主资料音频长度，谱面时长按末节点计。回归见 `test_chart_annotations.py`、`test_visual_sample_fidelity.py`。
+HTML 歌曲列表由 [song_html.py](song_html.py) 按 URL 去重，最多四路并发读取曲封。每路继承本次查询权限，复用本次任务内的连接，生成缩略图后按原曲序装入模板。缺图只影响对应曲封。Pillow 歌曲列表通过 `haneoka_theme.prepare_assets` 最多六路并发预取封面和属性图。来源校验和磁盘缓存由注入的加载器负责。回归见 `test_song_asset_reuse.py`。
+歌曲详情按触发时刻展示技能覆盖，长条判定计数见 [chart_judgments.py](chart_judgments.py)。歌曲和谱面使用游戏显示等级，精确等级仍可用于筛选。缺曲封、BPM 或可用谱面时只答「暂无资料」。
+
+[chart_layout.py](chart_layout.py) 将歌曲资料放在第一条轨道的左侧，用每四分音符拍 144 像素的间距排布音符。各栏由下往上读。镜像只改变音符和左右方向。技能窗口根据实际 BPM 分段计算，默认 5 秒。边长不超过 30,000 像素，整图不超过 9,600 万像素。相关回归见 `test_chart_annotations.py` 和 `test_visual_sample_fidelity.py`。
+
+[ranking_layout.py](ranking_layout.py) 按位置配对活动榜的成员卡和留影卡。[arena_stage.py](arena_stage.py) 和 [arena_layout.py](arena_layout.py) 负责激奏轮换和榜线，历史按真实采样时间绘制。缺失的观测不参与涨跌计算。

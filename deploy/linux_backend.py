@@ -29,15 +29,14 @@ import urllib.request
 from datetime import datetime, timezone
 
 try:
-    from .offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle
+    from .offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle, GITHUB_READ_API, GITHUB_REPO_ID, GITHUB_REPO_NAMES
     from .linux_updater import Deferred, Engine, LockBusy, Rejected, Release, RunResult, SHA_RE, atomic_json
 except ImportError:  # Direct execution from the installed, root-owned directory.
-    from offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle
+    from offline_bundle import get_bundle, require_target, unpack_bundle, unpack_dependency_bundle, dependency_lock, KNOWLEDGE_ASSET, inspect_dependency_bundle, GITHUB_READ_API, GITHUB_REPO_ID, GITHUB_REPO_NAMES
     from linux_updater import Deferred, Engine, LockBusy, Rejected, Release, RunResult, SHA_RE, atomic_json
 
 
-REPO = "doublequiet-on/taki-ournotes-bot"
-API = "https://api.github.com/repos/" + REPO
+API = GITHUB_READ_API
 GIB = 1024 ** 3
 MAX_DOWNLOAD = 32 * 1024 ** 2
 MAX_EXTRACTED = 256 * 1024 ** 2
@@ -45,6 +44,11 @@ MAX_OUTPUT = 2 * 1024 ** 2
 JOBS = {"test-and-package (3.10)", "test-and-package (3.12)", "offline-linux-bundle"}
 READY = re.compile(r"ournotes_bot\.qq\b.*机器人 .+ 已上线")
 ERROR = re.compile(r"\b(?:ERROR|CRITICAL|Traceback|ModuleNotFoundError|ImportError)\b")
+
+
+def _taki_repository(repo: object) -> bool:
+    return (isinstance(repo, dict) and repo.get("id") == GITHUB_REPO_ID
+            and isinstance(repo.get("full_name"), str) and repo["full_name"] in GITHUB_REPO_NAMES)
 
 
 def offline_ci_artifact_name(bundle_hash: str, knowledge_hash: str) -> str:
@@ -87,9 +91,34 @@ def minimum_data_archive_bytes(data: Path, *, deadline=None) -> int:
 def backup_file_budget(config: dict) -> int:
     """Only backup tar files may opt into a larger, explicitly bounded budget."""
     value = config.get('backup_file_budget_bytes', 2 * GIB)
-    if type(value) is not int or not 2 * GIB <= value <= 5 * GIB:
+    if type(value) is not int or not 2 * GIB <= value <= 8 * GIB:
         raise Rejected('backup_file_budget_configuration_invalid')
     return value
+
+
+def backup_keep_sets(config: dict) -> int:
+    value = config.get("backup_keep_sets", 2)
+    if type(value) is not int or value not in (1, 2):
+        raise Rejected("backup_keep_sets_invalid")
+    return value
+
+
+def _check_backup_member(path: Path) -> None:
+    trusted(path)
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_size:
+        raise Rejected("backup_path_not_owned")
+
+
+def _check_archive_roots(path: Path, roots: set[str]) -> None:
+    """Walk headers without extracting data. Require payloads and the tar end marker."""
+    with path.open("rb") as stream, tarfile.open(fileobj=stream, mode="r:") as archive:
+        for member in archive:
+            if member.isfile() and member.size:
+                roots = {root for root in roots if not member.name.startswith(root + "/")}
+        stream.seek(archive.offset)
+        if roots or stream.read(1024) != bytes(1024):
+            raise Rejected("backup_archive_incomplete")
 
 
 def knowledge_bundle_spec(config: dict):
@@ -358,6 +387,7 @@ class LinuxBackend:
     def __init__(self, config: dict):
         self.config = config
         self.backup_file_budget_bytes = backup_file_budget(config)
+        self.backup_keep_sets = backup_keep_sets(config)
         self.koishi = None
         if config.get('runtime_mode') == 'koishi':
             try:
@@ -421,13 +451,13 @@ class LinuxBackend:
         suite = rows[0]
         if (not isinstance(suite, dict) or suite.get("id") != candidate["check_suite_id"]
                 or suite.get("head_sha") != commit or suite.get("head_branch") != "main"
-                or (suite.get("repository") or {}).get("full_name") != REPO
+                or not _taki_repository(suite.get("repository"))
                 or (suite.get("app") or {}).get("slug") != "github-actions"):
             raise Deferred("ci_missing")
         current = self._json(API + f"/actions/runs/{candidate['id']}")
         if (not self._main_checks_run(current, commit)
-                or (current.get("repository") or {}).get("full_name") != REPO
-                or (current.get("head_repository") or {}).get("full_name") != REPO
+                or not _taki_repository(current.get("repository"))
+                or not _taki_repository(current.get("head_repository"))
                 or any(current.get(k) != candidate[k] for k in ("id", "check_suite_id", "workflow_id", "run_number"))
                 or type(current.get("run_attempt")) is not int or current["run_attempt"] <= 0
                 or (current.get("status"), current.get("conclusion")) != (suite.get("status"), suite.get("conclusion"))):
@@ -449,12 +479,14 @@ class LinuxBackend:
             if len(matches) != 1:
                 raise Deferred("ci_missing")
             candidate = matches[0]
-            if ((candidate.get("repository") or {}).get("full_name") != REPO
+            if (not _taki_repository(candidate.get("repository"))
                     or any(type(candidate.get(k)) is not int or candidate[k] <= 0
                            for k in ("id", "check_suite_id", "workflow_id", "run_number"))):
                 raise Deferred("ci_missing")
             run = self._sole_ci_run(commit, candidate)
         else:
+            raise Deferred("ci_missing")
+        if not _taki_repository(run.get("repository")) or not _taki_repository(run.get("head_repository")):
             raise Deferred("ci_missing")
         if run.get("status") != "completed":
             raise Deferred("ci_pending")
@@ -1166,19 +1198,50 @@ class LinuxBackend:
         # Engine calls cleanup while holding update.lock. The planner is also
         # exposed separately without service calls or filesystem writes.
         execute(self.config, protected)
-        snapshots = sorted(self.backups.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
-        for manifest in snapshots[2:]:
-            row = json.loads(manifest.read_text())
-            archive = self.backups / row.get("archive", "")
-            if row.get("owner") != "taki-linux-updater-v1" or archive.parent != self.backups or archive.suffix != ".tar" or archive.is_symlink():
+        for generation in self._expired_backups(protected):
+            for path in generation:
+                path.unlink(missing_ok=True)
+
+    def _expired_backups(self, protected: tuple[Release, ...]) -> list[tuple[Path, ...]]:
+        """Plan under update.lock. Failed switches also call cleanup."""
+        manifests = sorted(self.backups.glob("*.json"), reverse=True)
+        if not protected or len(manifests) <= self.backup_keep_sets:
+            return []
+        trusted(self.backups, directory=True)
+        expired = []
+        kept = 0
+        for index, manifest in enumerate(manifests):
+            # Only the updater's time_ns + source SHA names are eligible. Derive
+            # both tar paths rather than trusting references to other sets.
+            match = re.fullmatch(r"[0-9]{19}-([0-9a-f]{40})\.json", manifest.name)
+            if not match:
                 raise Rejected("backup_path_not_owned")
-            archive.unlink(missing_ok=True)
-            if row.get("data_archive"):
-                data = self.backups / row["data_archive"]
-                if data.parent != self.backups or data.suffix != ".tar" or data.is_symlink():
-                    raise Rejected("backup_path_not_owned")
-                data.unlink(missing_ok=True)
-            manifest.unlink()
+            _check_backup_member(manifest)
+            row = json.loads(manifest.read_text())
+            code = manifest.with_suffix(".tar")
+            data = manifest.with_name(manifest.stem + "-data.tar")
+            previous = row["previous"]["release"]
+            if (row.get("owner") != "taki-linux-updater-v1" or previous.get("commit") != match[1]
+                    or row.get("archive") != code.name or row.get("shared_data_restore") is not False
+                    or ("data_archive" in row and row["data_archive"] != data.name)):
+                raise Rejected("backup_path_not_owned")
+            if index == 0 and ("data_archive" not in row or row["candidate"]["release"] != asdict(protected[0])
+                               or (len(protected) > 1 and previous != asdict(protected[1]))):
+                # A failed or superseded candidate must not displace a usable pair.
+                return []
+            members = (code, data) if "data_archive" in row else (code,)
+            keep = "data_archive" in row and kept < self.backup_keep_sets
+            for path in members:
+                if keep or path.exists() or path.is_symlink():
+                    _check_backup_member(path)
+            if keep:
+                _check_archive_roots(code, {previous[k].lstrip("/") for k in ("code_dir", "venv_dir")})
+                _check_archive_roots(data, {"data"})
+                kept += 1
+            else:
+                # The manifest is removed last, so an interrupted prune can resume.
+                expired.append((*members, manifest))
+        return expired
 
 
 def recover_engine(engine: Engine) -> RunResult:
@@ -1215,6 +1278,7 @@ def validate_config(config: dict) -> None:
     base, control = "/home/ubuntu/taki", "/usr/local/lib/taki-updater"
     knowledge_bundle_spec(config)
     backup_file_budget(config)
+    backup_keep_sets(config)
     pins = config.get('retention_pins', [])
     if not isinstance(pins, list) or any(not isinstance(p, str) or not SHA_RE.fullmatch(p) for p in pins):
         raise Rejected('retention_pins_invalid')

@@ -5,7 +5,10 @@
 # Effects: Pillow and injected asset loading only.
 from .labels import label as ui_label
 from ..data import localized_text
-from .haneoka_theme import Canvas,MUTED,DIFFICULTIES,SURFACE,ACCENT,lines,mission_label,left_logo,prepared_render_assets,font
+import math
+from .haneoka_theme import lines, prepared_render_assets
+from .song_art import (COLORS, ICE, LINE, SOFT, TEXT, attribute, band_mark, bpm_label,
+                       difficulty, fit, mark, mission, score_present, sheet, sleeve, wash)
 from .image_output import encode_image,check_geometry
 
 
@@ -112,106 +115,264 @@ def timeline(score):
         windows.append(dict(start=start,end=min(duration,start+5),count=count,percent=count/len(times)*100 if times else None))
     for w in windows:w['rank']=1+sum(v['count']>w['count'] for v in windows) if times else None
     fever=[(seconds_at(a,bpms),seconds_at(b,bpms)) for a,b in fever_spans(events)]
-    return dict(duration=duration,density=density,windows=windows,fever=fever)
+    return dict(duration=duration,density=density,windows=windows,fever=fever,last=max(times) if times else end)
+
+
+def _header(c, song, cover, locale):
+    wash(c,(0,0,1440,665),['#445980','#1d2949','#181933'])
+    c.draw.polygon([(0,0),(301,0),(0,590)], fill='#506487')
+    sleeve(c,cover,63,87,513)
+    title = localized_text(song,'title',locale)
+    band = localized_text(song,'band',locale)
+    color = song.traits.color if song.traits else None
+    if color:
+        attribute(c,color,718,221,111 if len(title)<7 else 90)
+    left = 721+(130 if len(title)<7 else 110) if color else 721
+    rows = lines(title,1384-left,68,True) if len(title)>12 else (title,)
+    for i,line in enumerate(rows):
+        fit(c,left,221+(i-(len(rows)-1)/2)*min(86,250/len(rows)),line,1384-left,
+            132 if len(rows)==1 else min(72,228//len(rows)),TEXT,True)
+    c.line(720,320 if len(rows)<3 else 350,1368,'#4e5778')
+    band_mark(c,band,720,443,590 if band=='CRYCHIC' else 334,151)
+    fit(c,1384,579,f'#{song.id}',360,48,SOFT,False,'right')
+    wash(c,(0,666,1440,364),['#182947','#202441','#271e3b'])
+    for i,ch in enumerate(song.charts):
+        w = 1360/len(song.charts)
+        x = 40+(i+.5)*w
+        if i:
+            c.draw.line((x-w/2,680,x-w/2,984),fill=LINE,width=3)
+        difficulty(c,ch.difficulty,x-132,741,264,79)
+        fit(c,x,852,ch.level,w-20,110,TEXT,True,'center')
+        count = ch.notes if ch.notes is not None else '?'
+        fit(c,x,956,f'{count} Note',w-25,46,TEXT,False,'center')
+    c.line(0,1030,1440,'#4d5173')
+
+
+def _section(c,y,text,qualifier=''):
+    fit(c,56,y,text,794,54,'#e1e7f8',True)
+    if qualifier:
+        fit(c,1384,y,qualifier,515,45,SOFT,False,'right')
+
+
+def _metrics(c,y,song,locale,bpms):
+    wash(c,(0,y,1440,205),['#252940','#22243d'])
+    duration = song.catalog.get('duration_ms')
+    length = f'{duration//60000}:{duration//1000%60:02}.{duration%1000:03}' if type(duration) is int else '—'
+    values = [('曲长',length,240,390),('BPM',bpm_label(bpms),626,355),
+              ('实装时间',song.catalog.get('available_at',song.start_at) or '—',1105,516)]
+    for x in (435,823):
+        c.draw.line((x,y+33,x,y+170),fill=LINE,width=3)
+    for label,value,x,w in values:
+        fit(c,x,y+58,ui_label(label,locale),w,46,SOFT,False,'center')
+        fit(c,x,y+134,value,w,54,TEXT,True,'center')
+
+
+def _missions(c,y,song,locale,fever):
+    _section(c,y,ui_label('激奏段',locale),'EXPERT')
+    tasks = song.traits.missions if song.traits and song.traits.missions else ()
+    n = max(len(tasks),len(fever),1)
+    pitch = 1328/n
+    for i in range(n):
+        x = 56+pitch*(i+.5)
+        name = tasks[i] if i<len(tasks) else '—'
+        if i:
+            a = x-pitch/2
+            c.draw.line((a-32,y+130,a+32,y+130),fill=SOFT,width=4)
+            c.draw.line((a+10,y+111,a+32,y+130,a+10,y+149),fill=SOFT,width=4)
+        mission(c,name,x-98,y+130,88)
+        fit(c,x-40,y+130,name,pitch*.56,50,TEXT,True)
+        if i<len(fever):
+            start,end = fever[i]
+            fit(c,x,y+221,f'{start:.3f}–{end:.3f} '+ui_label('秒',locale),pitch-18,42,TEXT,False,'center')
+
+
+def _graph(c,y,data,locale):
+    windows = data['windows']
+    qualifier = {'ja':'毎回 5 秒','en':'5s each'}.get(locale,'每次 5 秒')
+    _section(c,y,ui_label('技能时间轴',locale),'EXPERT    '+qualifier)
+    total = max(10, math.ceil(max([data['last']]+[w['end'] for w in windows])/10)*10)
+    left,right = 106,1334
+    tx = lambda seconds: round(left+(right-left)*seconds/total)
+    base = y+333
+    c.draw.rectangle((56,y+77,1384,y+432),fill='#15182e',outline=LINE,width=2)
+    c.draw.rectangle((left,y+176,right,base),fill='#111931')
+    step = 30 if total>130 else 20
+    for t in [*range(0,max(1,total-14),step),total]:
+        x = tx(t)
+        c.draw.line((x,y+176,x,base+14),fill='#56658a',width=2)
+        fit(c,x,base+56,t,90,40,TEXT,False,'center')
+    axis = {'ja':'時間（秒）','en':'Time (s)'}.get(locale,'时间（秒）')
+    if windows and windows[-1]['start']/total>.82:
+        fit(c,left,y+130,axis,202,36,SOFT)
+    else:
+        fit(c,right,y+130,axis,202,36,SOFT,False,'right')
+    for i,w in enumerate(windows,1):
+        a,b = tx(w['start']),tx(w['end'])
+        c.draw.rectangle((a,y+174,b,base),fill='#163247',outline='#86d7e8',width=3)
+        fit(c,(a+b)/2,y+133,i,65,49,ICE,True,'center')
+    density = data['density']
+    peak = max(density,default=0)
+    for i,n in enumerate(density):
+        if n:
+            x = tx(i/2)
+            hi = base-round(n*141/peak)
+            inside = any(w['start']<=i/2<w['end'] for w in windows)
+            c.draw.rectangle((x,hi,max(x,tx((i+1)/2)-2),base),fill='#aff1ff' if inside else '#637fb9')
+    c.draw.line((left,base,right,base),fill='#93a3ce',width=3)
+    for i,w in enumerate(windows):
+        width = 1328/len(windows)
+        x = 56+(i+.5)*width
+        if i:
+            c.draw.line((x-width/2,y+466,x-width/2,y+676),fill=LINE,width=2)
+        for dy,value,size,color in [(501,i+1,48,ICE),(580,f"{w['start']:.3f} "+ui_label('秒',locale),45,TEXT),
+                                    (647,f"{w['count'] if w['count'] is not None else '?'} Note",48,TEXT)]:
+            fit(c,x,y+dy,value,width-10,size,color,dy!=580,'center')
+
+
+def _reward(c,art,row,x,y):
+    image = art.get((row['image'],(75,75)))
+    if image:
+        c.paste(image,x,y-31,61,61,contain=True,trim=True)
+    else:
+        label = row.get('label',{})
+        fit(c,x,y,label.get('zh') or label.get('ja') or '?',60,30,SOFT)
+    fit(c,x+69,y,f"×{row['count']:,}",147,43,TEXT)
+
+
+def _prizes(c,y,song,art,locale):
+    cat = song.catalog
+    ranks = {v['scoreRank']:v['requiredScore'] for v in cat.get('score_ranks',())}
+    if cat.get('score_rewards'):
+        _section(c,y,ui_label('得分奖励',locale))
+        y += 74
+        for row in cat['score_rewards']:
+            wash(c,(56,y,1328,114),['#20223d','#232644','#1b1c34'])
+            c.line(56,y,1384,LINE)
+            tier = row['tier']
+            rank = {3:'C',4:'B',5:'A',6:'S',7:'SS'}.get(tier,str(tier))
+            mark(c,f'song/ratings/score-{rank}.png',281,y+57,139,108,fallback=rank)
+            points = f'{ranks[tier]:,}' if tier in ranks else '—'
+            fit(c,885,y+57,points+' '+ui_label('分',locale),440,54,TEXT,True,'right')
+            _reward(c,art,row,949,y+57)
+            y += 114
+        y += 113
+    if cat.get('combo_rewards'):
+        _section(c,y,ui_label('连击奖励',locale))
+        y += 122
+        fit(c,188,y,ui_label('连击数',locale),244,47,SOFT,True,'center')
+        for i,label in enumerate(('25%','50%','75%','FC')):
+            fit(c,469+i*266,y,label,230,49,SOFT,False,'center')
+        y += 65
+        for ch in song.charts:
+            c.line(42,y,1398,LINE)
+            difficulty(c,ch.difficulty,56,y+94,265,80)
+            for row in cat['combo_rewards'].get(ch.difficulty.lower(),()):
+                i = row['tier']
+                if i not in range(4):
+                    continue
+                x = 469+266*i
+                value = math.ceil(ch.notes*(i+1)/4) if ch.notes is not None else '?'
+                fit(c,x,y+53,value,225,54,TEXT,True,'center')
+                _reward(c,art,row,x-92,y+136)
+            y += 190
+        y += 75
+    return y
+
+
+def _event(c,y,song,event,art,locale):
+    title = event.get('titles', {}).get(locale) or event['title']
+    fit(c,56,y,title,852,55,TEXT,True)
+    badge = (ui_label('先行曲',locale)+'    ' if event['normal'] else '')+ui_label(event['mode'],locale)+f"  #{event['id']}"
+    fit(c,1384,y,badge,456,47,ICE,True,'right')
+    image = art.get((event['image'],(605,262)))
+    if image:
+        c.paste(image,56,y+71,605,262,contain=True)
+    rows = [('活动开始',event['start']),('活动结束',event['end'])]
+    if event['normal']:
+        rows.append(('常规开放',event['normal']))
+    regular = song.traits.color if song.traits else None
+    different = regular in COLORS and event['attribute'] in COLORS and regular!=event['attribute']
+    if different:
+        rows.append(('本曲属性',''))
+    pitch = min(87,264/len(rows))
+    for i,(label,value) in enumerate(rows):
+        cy = y+202+(i-(len(rows)-1)/2)*pitch
+        fit(c,705,cy,ui_label(label,locale),209,45,SOFT)
+        if value:
+            fit(c,1384,cy,value,452,49,TEXT,True,'right')
+        else:
+            attribute(c,regular,949,cy,78)
+            fit(c,1048,cy,'→',73,52,SOFT)
+            attribute(c,event['attribute'],1143,cy,78)
+    c.line(56,y+367,1384,LINE)
+    bands,colors = event['bands'],event['colors']
+    multi = len(bands)>1 or len(colors)>1
+    if bands:
+        fit(c,78 if multi else 120,y+451,ui_label('加成乐队',locale),202,44,SOFT)
+        for j,band in enumerate(bands):
+            w = (1020 if multi else 320)//len(bands)
+            band_mark(c,band,334+j*w,y+451,w-18,117)
+    if colors:
+        by = y+(590 if multi and bands else 451)
+        if not multi:
+            c.draw.line((689,y+403,689,y+513),fill=LINE,width=3)
+        fit(c,78 if multi else 819,by,ui_label('加成属性',locale),202,44,SOFT)
+        for j,color in enumerate(colors):
+            pitch = (1030 if multi else 288)//len(colors)
+            x = (334 if multi else 1057)+pitch*j
+            attribute(c,color,x,by,83)
+            fit(c,x+96,by,ui_label(COLORS.get(color,'—'),locale),pitch-102,45,TEXT,True)
+    return y+595+(139 if multi and bands and colors else 0)
 
 
 def render(song,score,locale='zh',*,load,band_logos=(),notice=''):
-    """Render captured chart facts and their source/cache notice together."""
-    import math
-    title=localized_text(song,'title',locale);tl=lines(title,862,58,True)
-    band=localized_text(song,'band',locale);bl=lines(band,570,38)
-    extra=max(0,len(tl)-1)*74+max(0,len(bl)-1)*50
-    credits=[(label,localized_text(song,key,locale) or ui_label('未获取',locale)) for label,key in ((ui_label('作曲',locale),'composer'),(ui_label('作词',locale),'lyricist'),(ui_label('编曲',locale),'arranger'))]
-    credit_heights=[max(58,len(lines(value,404,30))*38+18) for _,value in credits]
-    credit_extra=sum(credit_heights)-174
-    data=timeline(score);events=(score or {}).get('events',{});bpms=events.get('bpm',[])
-    windows=data['windows'] if data else []
-    timing_extra=max(0,math.ceil(len(windows)/3)-2)*86
-    reward_rows=max(len(song.catalog.get('score_rewards',[])),len(song.catalog.get('combo_rewards',{}).get('expert',[])))
-    height=2080+extra+credit_extra+timing_extra+max(0,reward_rows-5)*60
-    notice_lines=lines(notice,1292,28,True) if notice else ()
-    height+=len(notice_lines)*40
-    logos=band_logos or song.catalog.get('band_logos',[])
-    requests={(song.jacket_url,(386,386))}
-    if logos:requests.add((logos[0],(190,68)))
-    if song.traits and song.traits.attribute_icon:requests.add((song.traits.attribute_icon,(54,54)))
-    for row in song.catalog.get('score_rewards',[])+song.catalog.get('combo_rewards',{}).get('expert',[]):
-        if row['image']:requests.add((row['image'],(42,42)))
-    icons=tuple(f'gekisou-{v.lower()}.png' for v in (song.traits.missions or ()) if v in ('COMBO','JUST','LUCK')) if song.traits else ()
-    with prepared_render_assets(requests,load,icons) as assets:
-        def art(url,size):
-            return assets[(url,size)]
-        def section(y,title):
-            c.line(54,y-38,1346);c.text(54,y,title,38,bold=True)
-        check_geometry((1400,height))
-        c=Canvas(1400,height);c.header(ui_label('歌曲详情',locale),f'/查曲 {song.id}')
-        c.paste(art(song.jacket_url,(386,386)),54,176,386,386,radius=16)
-        c.text(247,596,f'ID {song.id}',32,MUTED,align='center')
-        for i,t in enumerate(tl):c.text(484,204+i*74,t,58,bold=True)
-        by=277+(len(tl)-1)*74
-        logos=band_logos or song.catalog.get('band_logos',[])
-        bx=left_logo(c,art(logos[0],(190,68)),484,by,190,68) if logos else 484
-        for i,b in enumerate(bl):c.text(bx,by+i*50,b,38)
-        if song.traits and song.traits.attribute_icon:
-            ax=min(1292,bx+font(38,False,band.isascii()).getlength(bl[-1])+24)
-            c.paste(art(song.traits.attribute_icon,(54,54)),round(ax),by+(len(bl)-1)*50-27,54,54,True,trim=True)
-        cy=329+extra
-        for (label,value),row_height in zip(credits,credit_heights):
-            c.text(484,cy+19,label,30,MUTED)
-            c.paragraph(584,cy,value,404,30,38)
-            cy+=row_height
-        c.text(484,cy+19,ui_label('发布',locale),30,MUTED);c.text(584,cy+19,str(song.start_at or ui_label('未获取',locale))[:10].replace('-','/'),32)
-        duration_ms=song.catalog.get('duration_ms')
-        duration=duration_ms/1000 if duration_ms is not None else (data['duration']-2 if data else None)
-        c.text(1004,348+extra,ui_label('时长',locale),30,MUTED);c.text(1346,348+extra,f'{int(duration)//60}:{int(duration)%60:02}' if duration is not None else ui_label('未获取',locale),34,align='right')
-        vals=[v['bpm'] for v in bpms];bpm=f'{min(vals):.2f}–{max(vals):.2f}' if vals and min(vals)!=max(vals) else f'{vals[0]:g}' if vals else ui_label('未获取',locale)
-        c.text(1004,406+extra,'BPM',30,MUTED);c.text(1346,406+extra,bpm,32,align='right')
-        extra+=credit_extra
-        section(663+extra,ui_label('难度与 Note',locale))
-        for i,(name,(bg,fg)) in enumerate(DIFFICULTIES.items()):
-            ch=next((v for v in song.charts if v.difficulty==name),None);cx=216+i*322
-            c.box((cx-80,708+extra,cx+80,808+extra),bg,18)
-            c.text(cx,758+extra,f'{ch.level}' if ch else '—',58,fg,True,'center')
-            c.text(cx,850+extra,f'{ch.notes} Note' if ch and ch.notes is not None else ui_label('Note 未获取',locale),32,MUTED,align='center')
-        section(938+extra,ui_label('技能点位',locale));c.text(max(282,78+font(38,True).getlength(ui_label('技能点位',locale))),938+extra,ui_label('EXPERT · 5秒',locale),28,'#bb4f81')
-        left,right=54,1346;py=984+extra;pb=1204+extra
-        c.box((left,py,right,pb),'#f6f3f8',16)
-        if data:
-            tx=lambda t:left+(right-left)*t/data['duration']
-            for i,(a,b) in enumerate(data['fever']):
-                if a is None or b is None:continue
-                x0,x1=round(tx(a)),round(tx(b));c.draw.rectangle((x0,py,x1,pb),fill='#eee1ec');c.text(x0+12,py+22,ui_label('激奏段 {n}',locale).format(n=i+1),25,'#77536e')
-            density=data['density']
-            if density:
-                peak=max(density) or 1
-                pts=[(left,1118+extra)]+[(min(right,tx(i/2)),1118+extra-v/peak*86) for i,v in enumerate(density)]+[(right,1118+extra)]
-                c.draw.polygon(pts,fill='#c0bdc6')
-            else:c.text(78,1090+extra,ui_label('已获取技能时间 · 此谱面的音符统计暂未支持',locale),28,MUTED)
-            for i,w in enumerate(windows):
-                x0,x1=round(tx(w['start'])),round(tx(w['end']));c.box((x0,1132+extra,x1,1188+extra),ACCENT,7);c.text(x0+12,1160+extra,str(i+1),28,'white',True)
-            for sec in range(0,math.ceil(data['duration']),30):c.text(tx(sec),1240+extra,f'{sec//60}:{sec%60:02}',26,MUTED,align='left' if sec==0 else 'center')
-            for i,w in enumerate(windows):
-                x=54+(i%3)*440;y=1298+extra+(i//3)*86;c.box((x,y-18,x+36,y+18),ACCENT,6);c.text(x+18,y,str(i+1),24,'white',True,'center')
-                c.text(x+56,y,f"{w['start']:.3f}s",29)
-                if w['count'] is not None:
-                    c.text(x+394,y,f"{w['count']} Note",28,MUTED,align='right')
-                    c.text(x+56,y+37,ui_label('占比 {percent:.1f}% · #{rank}',locale).format(**w),28,MUTED)
-        else:c.text(54,1100+extra,ui_label('技能点位资料未获取',locale),32,MUTED)
-        offset=extra+timing_extra;section(1500+offset,ui_label('激奏段',locale))
-        missions=song.traits.missions if song.traits else None
-        for i,value in enumerate(missions or (ui_label('未获取',locale),)):
-            x=54+i*440;c.box((x,1540+offset,x+412,1604+offset),SURFACE,12);c.text(x+28,1572+offset,f'{i+1:02}',30,MUTED);mission_label(c,x+110,1572+offset,value,40,48,True)
-        section(1660+offset,ui_label('奖励',locale));c.text(54,1722+offset,ui_label('得分系数奖励',locale),34,bold=True);c.text(752,1722+offset,ui_label('连击奖励',locale),34,bold=True);c.text(max(916,776+font(34,True).getlength(ui_label('连击奖励',locale))),1722+offset,'EXPERT',28,'#bb4f81')
-        ranks={v['scoreRank']:v['requiredScore'] for v in song.catalog.get('score_ranks',[])}
-        expert=next((v for v in song.charts if v.difficulty=='EXPERT'),None)
-        for col,values in enumerate((song.catalog.get('score_rewards',[]),song.catalog.get('combo_rewards',{}).get('expert',[]))):
-            for i,row in enumerate(values):
-                x=54 if col==0 else 752;y=1784+offset+i*60;tier=row['tier']
-                label=({3:'C',4:'B',5:'A',6:'S',7:'SS'} if col==0 else {0:'25%',1:'50%',2:'75%',3:'FULL COMBO'}).get(tier,str(tier));c.text(x,y,label,28,ACCENT,col==0)
-                value=ranks.get(tier) if col==0 else math.ceil(expert.notes*(tier+1)/4) if expert and expert.notes is not None and 0<=tier<=3 else None
-                c.text(410 if col==0 else 1030,y,f'{value:,}' if value is not None else ui_label('未知',locale),32,align='right')
-                if row['image']:c.paste(art(row['image'],(42,42)),532 if col==0 else 1186,y-21,42,42,True,trim=True)
-                c.text(636 if col==0 else 1346,y,f'×{row["count"]:,}',30,align='right')
-        for i,line in enumerate(notice_lines):
-            c.text(54,height-len(notice_lines)*40+20+i*40,line,28,ACCENT,True)
-        return encode_image(c.image,close_input=True,preserve_size=True)
+    if not song.jacket_url or not score_present(score):
+        return None
+    cat = song.catalog
+    data = timeline(score)
+    credits = [(ui_label(label,locale), lines(localized_text(song,key,locale) or '—',1105,45))
+               for key,label in (('lyricist','作词'),('composer','作曲'),('arranger','编曲'))]
+    credits_h = 71+sum(84*len(v) for _,v in credits)
+    related = cat.get('song_events',())
+    hints = lines(notice,1328,40) if notice else ()
+    h = 1030+credits_h+205+129+366+794
+    if cat.get('score_rewards'):
+        h += 187+114*len(cat['score_rewards'])
+    if cat.get('combo_rewards'):
+        h += 262+190*len(song.charts)
+    if related:
+        h += 122+sum(595+(139 if e['bands'] and e['colors'] and
+                           (len(e['bands'])>1 or len(e['colors'])>1) else 0) for e in related)
+    h += 60*len(hints)+24
+    check_geometry((1440,h))
+    requests = {(song.jacket_url,(513,513))}
+    requests.update((v['image'],(605,262)) for v in related if v['image'])
+    for rows in (cat.get('score_rewards',()), *cat.get('combo_rewards',{}).values()):
+        requests.update((row['image'],(75,75)) for row in rows if row['image'])
+    with prepared_render_assets(requests,load) as art:
+        cover = art[(song.jacket_url,(513,513))]
+        if cover is None:
+            return None
+        c = sheet(1440,h)
+        _header(c,song,cover,locale)
+        y = 1107
+        for label,values in credits:
+            fit(c,72,y,label,163,46,SOFT)
+            for text in values:
+                c.text(247,y,text,45,TEXT)
+                y += 84
+        y = 1030+credits_h
+        _metrics(c,y,song,locale,score['events']['bpm'])
+        y += 334
+        _missions(c,y,song,locale,data['fever'])
+        y += 366
+        _graph(c,y,data,locale)
+        y = _prizes(c,y+794,song,art,locale)
+        if related:
+            _section(c,y,ui_label('关联活动',locale))
+            y += 122
+            for event in related:
+                y = _event(c,y,song,event,art,locale)
+        for i,line in enumerate(hints):
+            c.text(56,y+30+60*i,line,40,SOFT)
+        return encode_image(c.image,close_input=True)

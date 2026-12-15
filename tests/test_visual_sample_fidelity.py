@@ -97,15 +97,18 @@ class SampleFidelityTests(unittest.TestCase):
         self.assertTrue(all(w['count'] is None and w['percent'] is None and w['rank'] is None for w in data['windows']))
         self.assertEqual(data['density'],[])
 
-    def test_song_retains_approved_sections_and_compact_difficulty_tiles(self):
-        song=Song(1,'测试',('测试',),'乐队','','','','','',tuple(Chart(name,7,7,100,'') for name in ('EASY','NORMAL','HARD','EXPERT')))
-        drawn=[];original=Canvas.box
-        def capture(canvas,box,*args,**kwargs):
-            drawn.append(tuple(box));return original(canvas,box,*args,**kwargs)
-        with patch.object(Canvas,'box',capture):
-            raw=song_detail_layout.render(song,None,load=lambda *args:None)
-        self.assertIn((136,708,296,808),drawn)
-        with Image.open(io.BytesIO(raw)) as im:self.assertEqual(im.size,(1400,2080))
+    def test_song_needs_cover_tempo_and_score(self):
+        song=Song(1,'测试',('测试',),'乐队','','','','','cover',tuple(Chart(name,7,7,100,'') for name in ('EASY','NORMAL','HARD','EXPERT')))
+        score={'events':{'bpm':[{'t':0,'bpm':120}]},'notes':[{'type':'tap','pos':3,'size':4,'t':9600}]}
+        self.assertIsNone(song_detail_layout.render(song,None,load=artwork))
+        self.assertIsNone(song_detail_layout.render(song,score,load=lambda *args:None))
+        self.assertIsNone(song_detail_layout.render(song,{**score,'events':{}},load=artwork))
+        raw=song_detail_layout.render(song,score,load=artwork)
+        with Image.open(io.BytesIO(raw)) as im:self.assertEqual(im.width,1440)
+
+
+def artwork(url,size):
+    return Image.new('RGBA',size,'white')
 
 
 class AlignmentTests(unittest.TestCase):
@@ -149,103 +152,99 @@ class FullChartTests(unittest.TestCase):
     def test_trace_uses_original_trace_sprite_and_bpm_stays_in_metric_cell(self):
         from ournotes_bot.rendering import chart_layout
         from ournotes_bot.rendering.haneoka_theme import font
-        song=Song(1,'Odd Dice',('Odd Dice',),'millsage','','','','','',(Chart('EXPERT',28,28,965,''),))
+        song=Song(1,'Odd Dice',('Odd Dice',),'millsage','','','','', 'cover',(Chart('EXPERT',28,28,965,''),))
         score={'events':{'bpm':[{'t':0,'bpm':165},{'t':1920,'bpm':230}]},
                'notes':[{'type':'trace','t':960,'pos':0,'size':6}]}
         drawn=[];original=Canvas.text
         def capture(canvas,x,y,value,size,*args,**kwargs):
             drawn.append((x,y,str(value),size));return original(canvas,x,y,value,size,*args,**kwargs)
         with patch.object(chart_layout,'draw_note') as draw,patch.object(Canvas,'text',capture):
-            chart_layout.render(song,song.charts,score,'EXPERT',load=lambda *a:None)
+            chart_layout.render(song,song.charts,score,'EXPERT',load=artwork)
         self.assertEqual(draw.call_args.args[4],'trace')
-        x,_,value,size=next(r for r in drawn if r[2]=='165.00–230.00')
-        next_x=88+2*(1800-176)/4
-        self.assertLess(x+font(size,True,True).getlength(value),next_x)
+        x,_,value,size=next(r for r in drawn if r[2]=='165–230')
+        self.assertEqual(x,780)
+        self.assertGreater(x-font(size,True,False).getlength(value),263)
 
     def test_mirror_reverses_note_positions_and_flick_directions(self):
         from ournotes_bot.rendering import chart_layout
-        song=Song(1,'Test',('Test',),'Band','','','','','',(Chart('EXPERT',24,24,3,''),))
+        song=Song(1,'Test',('Test',),'Band','','','','', 'cover',(Chart('EXPERT',24,24,3,''),))
         score={'events':{'bpm':[{'t':0,'bpm':120}]}, 'notes':[
             {'type':'flick','t':0,'pos':2,'size':4,'dir':'left'},
             {'type':'long','node':[{'t':480,'pos':4,'size':6},{'t':960,'pos':12,'size':4,'type':'flick','dir':'right'}]}]}
         calls=[]
         for mirror in (False,True):
             with patch.object(chart_layout,'draw_note') as draw:
-                chart_layout.render(song,song.charts,score,'EXPERT',load=lambda *a:None,mirror=mirror)
+                chart_layout.render(song,song.charts,score,'EXPERT',load=artwork,mirror=mirror)
             calls.append([call.args for call in draw.call_args_list])
         for original, reflected in zip(*calls):
-            self.assertEqual(original[1]+reflected[1],2*chart_layout.TRACK_LEFT+chart_layout.TRACK_WIDTH)
+            self.assertEqual(original[1]+reflected[1],2*(chart_layout.SIDEBAR+168)+chart_layout.TRACK_WIDTH)
             self.assertEqual(original[2:4],reflected[2:4])
         self.assertEqual([c[4] for c in calls[0]],['flick-left','slide-start','flick-right'])
         self.assertEqual([c[4] for c in calls[1]],['flick-right','slide-start','flick-left'])
 
     def test_mirror_reflects_curved_cross_column_ribbons(self):
-        from PIL import ImageDraw
-        from ournotes_bot.rendering import chart_layout
-        song=Song(1,'Test',('Test',),'Band','','','','','',(Chart('EXPERT',24,24,2,''),))
-        score={'events':{'bpm':[{'t':0,'bpm':120}]}, 'notes':[
-            {'type':'long','node':[{'t':14000,'pos':2,'size':4,'ease':'out'},
-                                   {'t':17000,'pos':15,'size':6}]}]}
-        original=ImageDraw.ImageDraw.polygon
-        ribbons=[]
-        def capture(draw, points, *args, **kwargs):
-            if kwargs.get('fill') == (93,111,233,75):
-                ribbons[-1].append(list(points))
-            return original(draw, points, *args, **kwargs)
+        from ournotes_bot.rendering import chart_layout as layout
+        a={'t':14000,'pos':2,'size':4,'ease':['out','in']}
+        b={'t':17000,'pos':15,'size':6}
+        score=[{'type':'long','node':[a,b]}]
+        cuts=[]
         for mirror in (False,True):
-            ribbons.append([])
-            with patch.object(ImageDraw.ImageDraw,'polygon',capture), patch.object(chart_layout,'draw_note'):
-                chart_layout.render(song,song.charts,score,'EXPERT',load=lambda *a:None,mirror=mirror)
-        self.assertEqual([len(r) for r in ribbons],[2,2])
-        for normal, reflected in zip(*ribbons):
-            for (x,y),(mx,my) in zip(normal,reflected[::-1]):
-                self.assertAlmostEqual(x+mx,chart_layout.TRACK_WIDTH)
-                self.assertEqual(y,my)
+            c=layout.sheet(1584,4776)
+            with patch.object(layout,'_slashes') as joins:
+                for lo in (0,15360):
+                    col=layout.Column(1032,4692,lo,lo+15360)
+                    layout._ribbons(c,col,score,mirror,False)
+            self.assertEqual(joins.call_count,2)
+            cuts.append([v.args[1] for v in joins.call_args_list])
+        self.assertEqual(cuts[0][0],cuts[0][1])
+        self.assertAlmostEqual(cuts[0][0]+cuts[1][0],2*1032+layout.TRACK_WIDTH)
+        for tick in range(14000,17001,10):
+            left,right = layout._edges(a,b,tick,False)
+            mirrored = layout._edges(a,b,tick,True)
+            self.assertAlmostEqual(left+mirrored[1],24)
+            self.assertAlmostEqual(right+mirrored[0],24)
 
     def test_source_auto_control_points_do_not_break_chart_or_skill_times(self):
         from ournotes_bot.rendering import chart_layout
         from test_haneoka_charts import SCORE
-        song=Song(1,'测试',('测试',),'乐队','','','','','',(Chart('EXPERT',24,24,62,''),))
+        song=Song(1,'测试',('测试',),'乐队','','','','', 'cover',(Chart('EXPERT',24,24,62,''),))
         with patch.object(chart_layout,'draw_note'):
-            self.assertTrue(chart_layout.render(song,song.charts,SCORE['score'],'EXPERT',load=lambda *a:None))
+            self.assertTrue(chart_layout.render(song,song.charts,SCORE['score'],'EXPERT',load=artwork))
         self.assertEqual(len(song_detail_layout.timeline(SCORE['score'])['windows']),2)
 
     def test_eight_columns_keep_lane_width_in_one_horizontal_image(self):
         from ournotes_bot.rendering import chart_layout
-        song=Song(1,'测试',('测试',),'乐队','','','','','',(Chart('EXPERT',24,24,62,''),))
-        score={'events':{'bpm':[{'t':0,'bpm':120}]},
-               'notes':[{'type':'tap','t':i*1920,'pos':0,'size':6} for i in range(62)]}
+        song=Song(1,'测试',('测试',),'乐队','','','','','cover',(Chart('EXPERT',24,24,65,''),))
+        score={'events':{'bpm':[{'t':0,'bpm':120}],'sig':[{'t':0,'sig':[3,4]}]},
+               'notes':[{'type':'tap','t':i*1440,'pos':0,'size':6} for i in range(65)]}
         with patch.object(chart_layout,'draw_note') as draw:
-            parts=chart_layout.render(song,song.charts,score,'EXPERT',load=lambda *args:None)
+            parts=chart_layout.render(song,song.charts,score,'EXPERT',load=artwork)
         self.assertEqual(len(parts),1)
-        self.assertEqual(draw.call_count,62)
+        self.assertEqual(draw.call_count,65)
         with Image.open(io.BytesIO(parts[0])) as im:
-            self.assertEqual(im.size,(4272,4152))
-        self.assertTrue(all(call.args[3]==78 for call in draw.call_args_list))
-        # Original vertical time scale: each bar still occupies 480 pixels.
+            self.assertEqual(im.size,(6624,3624))
+        self.assertTrue(all(call.args[3]==96 for call in draw.call_args_list))
         ys=[call.args[2] for call in draw.call_args_list[:8]]
-        self.assertEqual([ys[i]-ys[i+1] for i in range(7)],[480]*7)
-        starts=draw.call_args_list[::8]
+        self.assertEqual([ys[i]-ys[i+1] for i in range(7)],[432]*7)
+        starts=draw.call_args_list[:64:8]
         self.assertEqual(len({call.args[2] for call in starts}),1)
-        self.assertEqual([call.args[1] for call in starts],[699+i*460 for i in range(8)])
+        self.assertEqual([call.args[1] for call in starts],[1080+i*720 for i in range(8)])
+        self.assertEqual(draw.call_args_list[-1].args[2],84)
 
 
 class RemainingFidelityTests(unittest.TestCase):
-    def test_song_columns_keep_query_numbers_across_parts(self):
+    def test_song_columns_keep_all_ids_on_one_sheet(self):
         from ournotes_bot.rendering import song_layout
         songs=[Song(i,str(i),(str(i),),'乐队','','','','','',()) for i in range(1,6)]
-        labels={};original=Canvas.text
+        labels=[];original=Canvas.text
         def capture(canvas,x,y,value,*args,**kwargs):
-            if ' · ' in str(value) and str(value).split(' · ')[0].isdigit():labels[str(value)]=(x,y)
+            if '#' in str(value):labels.append(str(value).rsplit('#',1)[-1])
             return original(canvas,x,y,value,*args,**kwargs)
-        with patch.object(Canvas,'text',capture),patch.object(song_layout,'MAX_IMAGE_PIXELS',1760*650):
-            parts,ranges=song_layout.render_list(songs,'测试',load=lambda *args:None)
-        self.assertEqual(ranges,((0,4),(4,5)))
-        self.assertEqual(len(parts),2)
-        self.assertEqual(set(labels),{f'{i} · {i}' for i in range(1,6)})
-        self.assertEqual(labels['1 · 1'][0],labels['2 · 2'][0])
-        self.assertLess(labels['2 · 2'][0],labels['3 · 3'][0])
-        self.assertEqual(labels['1 · 1'][1],labels['3 · 3'][1])
+        with patch.object(Canvas,'text',capture),patch.object(song_layout,'MAX_IMAGE_PIXELS',2048*800):
+            parts,ranges=song_layout.render_list(songs,'测试',load=artwork)
+        self.assertEqual(ranges,((0,5),))
+        self.assertEqual(len(parts),1)
+        self.assertEqual(labels,[str(i) for i in range(1,6)])
 
     def test_reference_metrics_preserve_warning_and_reject_nonfinite(self):
         from ournotes_bot.sources.haneoka.catalog_records import song_reference_metrics
@@ -262,30 +261,30 @@ class RemainingFidelityTests(unittest.TestCase):
 
 class ChartMarkerTests(unittest.TestCase):
     def test_column_boundary_skill_once_and_fever_continues(self):
-        from ournotes_bot.rendering.chart_layout import draw_markers
-        from unittest.mock import Mock
-        c=Mock();events={'skill':[0,15360], 'fever':[[15000,16000]]}
-        draw_markers(c,events,100,200,100,3940,0,15360)
-        labels=[call.args[2] for call in c.text.call_args_list]
-        self.assertIn('S1',labels);self.assertNotIn('S2',labels);self.assertIn('G1',labels)
-        c.reset_mock()
-        draw_markers(c,events,100,200,100,3940,15360,30720)
-        labels=[call.args[2] for call in c.text.call_args_list]
-        self.assertIn('S2',labels);self.assertNotIn('S1',labels);self.assertIn('G1',labels)
-        skill=next(call for call in c.text.call_args_list if call.args[2]=='S2')
-        self.assertEqual(skill.args[1],3940)
+        from ournotes_bot.rendering import chart_layout as layout
+        for i in range(2):
+            c = layout.sheet(720,4776)
+            col = layout.Column(168,4692,i*15360,(i+1)*15360)
+            with patch.object(c,'text',wraps=c.text) as text,patch.object(layout,'mission') as icon:
+                for n,start in enumerate((0,15360)):
+                    layout._interval(c,col,True,n+1,'5',start,start+4800,[])
+                layout._interval(c,col,False,1,'JUST',15000,16000,[])
+            labels=[v.args[2] for v in text.call_args_list]
+            self.assertEqual(labels,[f'S{i+1} 5s','JUST'])
+            self.assertEqual(icon.call_args.args[1],'JUST')
 
     def test_all_song_images_use_game_integer_level(self):
         from ournotes_bot.rendering import song_layout,chart_layout
-        song=Song(1,'测试',('测试',),'乐队','','','','','',(Chart('EXPERT',25,25.5,100,''),))
+        song=Song(1,'测试',('测试',),'乐队','','','','','cover',(Chart('EXPERT',25,25.5,100,''),))
+        score={'events':{'bpm':[{'t':0,'bpm':120}]},'notes':[{'type':'tap','pos':3,'size':4,'t':9600}]}
         labels=[];original=Canvas.text
         def capture(canvas,x,y,value,*args,**kwargs):
             labels.append(str(value));return original(canvas,x,y,value,*args,**kwargs)
         for render in [lambda:song_layout.render_list([song],'测试',load=lambda *a:None),
-                       lambda:song_detail_layout.render(song,None,load=lambda *a:None),
-                       lambda:chart_layout.render(song,song.charts,None,'EXPERT',load=lambda *a:None)]:
+                       lambda:song_detail_layout.render(song,score,load=artwork),
+                       lambda:chart_layout.render(song,song.charts,score,'EXPERT',load=artwork)]:
             labels.clear()
-            with patch.object(Canvas,'text',capture):render()
+            with patch.object(Canvas,'text',capture),patch.object(chart_layout,'draw_note'):render()
             self.assertIn('25',labels);self.assertNotIn('25.5',labels)
 
 
@@ -298,18 +297,12 @@ class SkillWindowMarkerTests(unittest.TestCase):
 
     def test_window_end_in_next_column_is_drawn_at_correct_height(self):
         from ournotes_bot.rendering import chart_layout
-        from unittest.mock import Mock
-        c=Mock();events={'skill':[15000],'bpm':[{'t':0,'bpm':120}]}
-        with patch.object(chart_layout,'endpoint',wraps=chart_layout.endpoint) as endpoints:
-            chart_layout.draw_markers(c,events,100,200,100,3940,0,15360)
-            self.assertEqual(endpoints.call_count,1)
-            self.assertFalse(endpoints.call_args.args[-1])
-            endpoints.reset_mock();c.reset_mock()
-            chart_layout.draw_markers(c,events,100,200,100,3940,15360,30720)
-            self.assertEqual(endpoints.call_count,1)
-            self.assertTrue(endpoints.call_args.args[-1])
-            self.assertEqual(endpoints.call_args.args[2],2830)
-            self.assertEqual(endpoints.call_args.args[3],'S1')
+        c=chart_layout.sheet(720,4776)
+        col=chart_layout.Column(168,4692,15360,30720)
+        with patch.object(c.draw,'line',wraps=c.draw.line) as lines:
+            chart_layout._interval(c,col,True,1,'5',15000,19800,[])
+        caps=[v.args[0] for v in lines.call_args_list if v.kwargs.get('width')==4 and v.args[0][1]==v.args[0][3]]
+        self.assertEqual(caps,[(161,3360,198,3360)])
 
 
 class DetailTableLabelsTests(unittest.TestCase):

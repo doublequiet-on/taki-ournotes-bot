@@ -18,7 +18,10 @@ PRIVATE_NAMES = {
     ".env", "ournotes-cache.json", "ai-quota.json", "ai-metrics.json",
     "update-notices.sqlite3",
 }
-BUNDLED_MEDIA = ("ournotes_bot", "platforms", "qq", "assets", "card-947.jpg")
+BUNDLED_MEDIA = {
+    ("ournotes_bot", "platforms", "qq", "assets", "card-947.png"),
+    ("ournotes_bot", "platforms", "qq", "assets", "no-car.png"),
+}
 BUNDLED_JSON = {
     ("ournotes_bot", "sources", "haneoka", "visual_skill_contracts.json"),
     ("ournotes_bot", "sources", "haneoka", "game_assets.json"),
@@ -66,6 +69,8 @@ def check(path: Path) -> None:
     code = False
     documents: set[str] = set()
     source_paths: set[tuple[str, ...]] = set()
+    expected_media = {("src", *asset) for asset in BUNDLED_MEDIA} if path.name.endswith(".tar.gz") else BUNDLED_MEDIA
+    media: set[tuple[str, ...]] = set()
     project_license = False
     for name in names:
         parts = PurePosixPath(name).parts
@@ -82,15 +87,19 @@ def check(path: Path) -> None:
                        or ("data" in parts and not path.name.endswith(".whl")))
         private_env = leaf.startswith(".env.") and leaf != ".env.example"
         source_build_json = path.name.endswith(".tar.gz") and parts[1:] in SDIST_BUILD_JSON
+        if PurePosixPath(leaf).suffix.lower() in MEDIA_SUFFIXES:
+            asset = parts[1:] if path.name.endswith(".tar.gz") else parts
+            if asset not in expected_media:
+                raise ValueError(f"unexpected media in {path.name}: {name}")
+            media.add(asset)
         if (leaf in PRIVATE_NAMES or private_env or (leaf.endswith(".json") and leaf != "query_aliases.json" and parts[-4:] not in BUNDLED_JSON and not source_build_json)
                 or leaf.endswith((".log", ".pyc", ".sqlite", ".db", ".sqlite3", ".sqlite3-journal", ".sqlite3-wal", ".sqlite3-shm"))
-                or (PurePosixPath(leaf).suffix.lower() in MEDIA_SUFFIXES
-                    and parts[-len(BUNDLED_MEDIA):] != BUNDLED_MEDIA) or runtime_dir):
+                or runtime_dir):
             raise ValueError(f"runtime or private file in {path.name}: {name}")
     if not project_license:
         raise ValueError(f"missing project LICENSE in {path.name}")
-    if not any(PurePosixPath(name).parts[-len(BUNDLED_MEDIA):] == BUNDLED_MEDIA for name in names):
-        raise ValueError(f"missing bundled card-947 image in {path.name}")
+    if missing_media := expected_media - media:
+        raise ValueError(f"missing bundled images in {path.name}: {sorted(missing_media)}")
     engine_driver = ("ournotes_bot", "sources", "haneoka", "activity_infographic_engine.cjs")
     if not any(PurePosixPath(name).parts[-len(engine_driver):] == engine_driver for name in names):
         raise ValueError(f"missing activity infographic engine driver in {path.name}")
@@ -107,7 +116,7 @@ def check(path: Path) -> None:
                 "CUTOFF_HISTORY.md", "QUERY_UPGRADE_V1.md", "query-upgrade-v1.env.example",
                 "moenotes_open.py", "META_OPEN.md", "THIRD_PARTY.md",
                 "transport.py", "identity.py", "chart_paths.py", "errors.py", "json_validation.py",
-                "NotoSansSC.ttf", "Roboto.ttf", "NotoSansSC-OFL.txt", "Roboto-OFL.txt",
+                "NotoSansSC.ttf", "Roboto.ttf", "NotoSansSC-OFL.txt", "Roboto-OFL.txt", "night-art.txt",
                 "game_assets.json", "visual_skill_contracts.json"}
     for area in ('domain','sources'):
         if not any(PurePosixPath(name).parts[-3:]==('ournotes_bot',area,'chat_images.py') for name in names):

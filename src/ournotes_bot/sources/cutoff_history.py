@@ -77,6 +77,11 @@ class HistoryView:
     total: int = 0
 
 
+def _valid_stored_scores(values):
+    return (isinstance(values, list) and len(values) <= 100
+            and all(n is None or type(n) is int and n >= 0 for n in values))
+
+
 class CutoffHistory:
     source = "tracker"
 
@@ -381,6 +386,8 @@ class CutoffHistory:
                     if points and points[-1].time_ms == stamp:
                         continue  # Conflicting rows were all marked unusable during insertion.
                     raw = json.loads(encoded)
+                    if not _valid_stored_scores(raw):
+                        quality, raw = 'invalid', []
                     scores = tuple(raw[r - 1] if quality == "valid" and r <= len(raw) else None for r in ranks)
                     previous = points[-1] if points else None
                     cut = bool(previous and (stamp - previous.time_ms > gap_ms or
@@ -476,8 +483,7 @@ class CutoffHistory:
                             scores = json.loads(encoded)
                         except (ValueError, TypeError):
                             reason = '分数记录损坏'
-                        if (not isinstance(scores, list) or len(scores) > 100
-                                or any(n is not None and (type(n) is not int or n < 0) for n in scores)):
+                        if not _valid_stored_scores(scores):
                             reason = '分数记录损坏'
                         elif not reason and not any(n is not None for n in scores):
                             reason = '没有可用分数'

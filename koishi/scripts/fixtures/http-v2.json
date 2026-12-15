@@ -1,5 +1,5 @@
 {
-  "delivery_limits": {"maxSends": 5, "replyWindowMs": 298000, "maxImageBytes": 3000000},
+  "delivery_limits": {"maxSends": 5, "replyWindowMs": 298000, "maxImageBytes": 10000000},
   "python_to_ts": {
     "ready": {
       "ready": true,
@@ -297,7 +297,8 @@
           "kind": "image",
           "text": " ",
           "image": "/v1/deliveries/dddddddddddddddddddddddddddddddd/parts/1/image",
-          "mime": "image/png"
+          "mime": "image/png",
+          "image_box": [240, 320]
         }
       ],
       "reply_mention": true,

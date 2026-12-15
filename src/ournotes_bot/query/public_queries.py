@@ -3,33 +3,29 @@
 # Output: Complete immutable InfoAnswer views, shared by text and image replies.
 # Pos: Query / deterministic public queries.
 # Effects: Calls the injected source; no model, platform or rendering dependencies.
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 import json
 import re
 import time
 import unicodedata
 from dataclasses import replace
-from itertools import groupby
 
+from ..domain.regions import REGIONS, REGION_ALIASES
 from ..domain.public_queries import ArenaRequest, PublicQueryError
-from .contracts.info import InfoAnswer, InfoRow, InfoView
+from .contracts.info import ArenaView, InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot, StageBand, StageRound
 from .info_query import answer
 from .entity_lexicon import band_aliases, band_name_variants
-from .ranking_positions import KEY_POSITIONS, RANK_PART, nearby_window
+from .ranking_positions import ARENA_POSITIONS, select_positions, signed
 
-REGIONS = {'jp': 'jp', '日服': 'jp', 'hk': 'tw', 'tw': 'tw', '国服': 'tw',
-           'kr': 'kr', '韩服': 'kr', 'en': 'en', '英服': 'en'}
-LABELS = {'jp': '日服', 'tw': '国服', 'en': '英服', 'kr': '韩服'}
 BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
 STAGE_COMMAND = '查激奏舞台'
 RANK_COMMAND = '查激奏榜线'
-STAGE_MODES = {'总览', '规则', '日程', '曲池', '段位', '奖励', '段位与奖励'}
-RANK_MODES = {'榜单', '人数'}
-MODE_ALIASES = {'概览': '总览', '排期': '日程', '乐曲': '曲池', '排行榜': '榜单',
-                '段位人数': '人数', '人数明细': '人数', '段位人数明细': '人数'}
-ARENA_HELP = '/查竞技场 [jp/hk/kr/en] [乐队] [总览/日程/曲池/段位/奖励/榜单/人数] [赛季=N] [排名=1-20]'
-STAGE_HELP = '/查激奏舞台 [服] [乐队] [概览/规则/排期/乐曲/段位与奖励] [赛季=N]'
-RANK_HELP = '/查激奏榜线 [服] 乐队 [榜单/人数/人数明细] [赛季=N] [50 或 20-40 或 T1 T10 T100] [仅数值]'
+STAGE_HELP = '/查激奏舞台 [服] [乐队] [概览] [赛季=N]'
+RANK_HELP = ('/查激奏榜线 [服] 乐队 [赛季=N] [50或T50查附近、单档 50、榜单、20-40、T1 T10 T1000] [仅数值]'
+             '\n往季对比用 单档 100 历史，前十竞速可加 30分、3小时 或 12月12日 19:00-22:00，可加 对比 T3。')
+ARENA_HELP = '/查竞技场 [服] [乐队] [总览或榜单] [赛季=N] [排名=1-20]'
+_REMOVED = {'规则', '排期', '日程', '乐曲', '曲池', '段位', '奖励', '段位与奖励',
+            '人数', '人数明细', '段位人数', '段位人数明细'}
 MAX_POSITION = 999_999_999
 
 
@@ -41,47 +37,17 @@ def localized(value):
     return ''
 
 
-def stamp(value):
+def stamp(value, region='jp'):
     if type(value) not in (int, float) or value <= 0:
         return '未获取'
-    return datetime.fromtimestamp(value / 1000, timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M:%S')
+    return datetime.fromtimestamp(value / 1000, REGIONS[region].tz).strftime('%Y-%m-%d %H:%M:%S')
 
 
 def region_tokens(tokens):
-    regions = [REGIONS[t.lower()] for t in tokens if t.lower() in REGIONS]
-    if len(regions) > 1:
+    regions = [REGION_ALIASES[t.lower()] for t in tokens if t.lower() in REGION_ALIASES]
+    if len(set(regions)) > 1:
         raise PublicQueryError('invalid_arguments', '请一次指定一个区服。')
-    return regions[0] if regions else 'jp', [t for t in tokens if t.lower() not in REGIONS]
-
-
-def _arena_position_selection(matches):
-    points = []
-    window = None
-    for match in matches:
-        first, last = match.groups()
-        bounds = [value.lstrip('tT') for value in (first, last) if value is not None]
-        if any(not re.fullmatch(r'[1-9][0-9]{0,8}', value) for value in bounds):
-            raise PublicQueryError('invalid_arguments', '排名须为 1～999999999 的整数。')
-        if last is not None:
-            if len(matches) != 1:
-                raise PublicQueryError('invalid_arguments', '排名区间不能和其他排名条件同时使用。')
-            window = tuple(map(int, bounds))
-        else:
-            points.append(int(bounds[0]))
-    if window is not None:
-        first, last = window
-        return first, last, ()
-    if len(points) == 1:
-        if matches[0][1].lower().startswith('t'):
-            return points[0], points[0], tuple(points)
-        first, last = nearby_window(points[0], MAX_POSITION)
-        return first, last, ()
-    if any(not match[1].lower().startswith('t') for match in matches):
-        raise PublicQueryError('invalid_arguments', '多个排名请写成 T1 T10 T100。')
-    positions = tuple(sorted(set(points)))
-    if len(positions) > 5:
-        raise PublicQueryError('invalid_arguments', '一次最多指定五个不同的 T 位。')
-    return positions[0], positions[-1], positions
+    return regions[0] if regions else 'jp', [t for t in tokens if t.lower() not in REGION_ALIASES]
 
 
 def _arena_band(term):
@@ -94,72 +60,88 @@ def _arena_band(term):
     return matches[0] if len(matches) == 1 else None
 
 
+def _race(tokens):
+    text = ' '.join(tokens)
+    target = None
+    compare = re.search(r'(?<!\S)对比\s+[Tt](10|[1-9])(?!\S)', text)
+    if compare:
+        target = int(compare[1])
+        text = text[:compare.start()] + text[compare.end():]
+    duration, period = 3_600_000, ()
+    explicit = re.search(r'(?<!\S)(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日\s+(\d{1,2}):(\d{2})\s*[-~–到]\s*(\d{1,2}):(\d{2})(?!\S)', text)
+    relative = re.search(r'(?<!\S)([1-9][0-9]{0,5})\s*(分钟|分|小时)(?!\S)', text)
+    if explicit:
+        period = tuple(int(v or 0) for v in explicit.groups())
+        text = text[:explicit.start()] + text[explicit.end():]
+    elif relative:
+        duration = int(relative[1]) * (3_600_000 if relative[2] == '小时' else 60_000)
+        text = text[:relative.start()] + text[relative.end():]
+    return ' '.join(text.split()), target, duration, period
+
+
 def parse_arena(query, *, command=None):
     query = unicodedata.normalize('NFKC', query).strip()
-    if command == RANK_COMMAND and query == '用法':
-        raise PublicQueryError('invalid_arguments', RANK_HELP)
     region, tokens = region_tokens(query.split())
-    legacy = command is None
     stage = command == STAGE_COMMAND
+    legacy = command is None
     help_text = ARENA_HELP if legacy else STAGE_HELP if stage else RANK_HELP
-    permitted = STAGE_MODES | RANK_MODES if legacy else STAGE_MODES if stage else RANK_MODES
-    normalized_modes = [MODE_ALIASES.get(token, token) for token in tokens]
-    modes = [mode for mode in normalized_modes if mode in STAGE_MODES or mode in RANK_MODES]
+    if _REMOVED.intersection(tokens):
+        raise PublicQueryError('invalid_arguments', '此查询已取消。\n' + STAGE_HELP + '\n' + RANK_HELP)
+    modes = [t for t in tokens if t in {'概览', '总览', '榜单', '排行榜', '前十竞速'}]
     if len(modes) > 1:
-        raise PublicQueryError('invalid_arguments', '每次只查一种内容。\n' + help_text)
-    default_mode = '总览' if legacy or stage else '榜单'
-    mode = modes[0] if modes else default_mode
-    if mode not in permitted:
-        target = RANK_COMMAND if stage else STAGE_COMMAND
-        raise PublicQueryError('invalid_arguments', f'「{mode}」请使用 /{target}。')
-    season, first, last, ranking = None, 1, 20, ''
-    positions, numeric_only = (), False
-    population_details = mode == '人数' and (legacy or any(token in {'人数明细', '段位人数明细'} for token in tokens))
-    remainder = []
-    for token, normalized_mode in zip(tokens, normalized_modes):
-        if normalized_mode in permitted:
+        raise PublicQueryError('invalid_arguments', help_text)
+    mode = next(iter(modes), '')
+    live = command == RANK_COMMAND or (legacy and mode in {'榜单', '排行榜', '前十竞速'})
+    if (live and mode in {'总览', '概览'}) or (stage and mode in {'榜单', '排行榜', '前十竞速'}):
+        raise PublicQueryError('invalid_arguments', STAGE_HELP if live else RANK_HELP)
+    season = None
+    words = []
+    numeric = '仅数值' in tokens
+    if numeric and not live:
+        raise PublicQueryError('invalid_arguments', help_text)
+    for token in tokens:
+        if token in modes or token == '仅数值':
             continue
         if token.startswith('赛季='):
             if season is not None or not re.fullmatch(r'赛季=[1-9][0-9]{0,8}', token):
                 raise PublicQueryError('invalid_arguments', help_text)
             season = int(token[3:])
         elif token.startswith('排名='):
-            match = re.fullmatch(r'排名=([1-9][0-9]{0,8})-([1-9][0-9]{0,8})', token)
-            if not match or mode != '榜单' or ranking:
+            if not live or not re.fullmatch(r'排名=[1-9][0-9]{0,8}-[1-9][0-9]{0,8}', token):
                 raise PublicQueryError('invalid_arguments', help_text)
-            ranking = token
-            first, last = map(int, match.groups())
-        elif token == '仅数值' and command == RANK_COMMAND:
-            numeric_only = True
+            words.append(token[3:])
         else:
-            remainder.append(token)
-    term = ' '.join(remainder)
-    if command == RANK_COMMAND:
-        rank_text = term.replace(',', ' ')
-        matches = tuple(RANK_PART.finditer(rank_text))
-        if matches:
-            if mode != '榜单' or ranking:
-                raise PublicQueryError('invalid_arguments', '排名与其他排名条件或人数模式冲突。')
-            first, last, positions = _arena_position_selection(matches)
-            ranking = ' '.join(match[0] for match in matches)
-            term = RANK_PART.sub(' ', rank_text).strip()
-        elif mode == '榜单' and not modes and not ranking:
-            positions = KEY_POSITIONS
-            first, last = positions[0], positions[-1]
-    if not first <= last < first + 100:
-        raise PublicQueryError('invalid_arguments', '排名须位于连续最多 100 个响应位置内。')
+            words.append(token)
+    request = ArenaRequest(region=region, season=season, mode='榜单' if live else '总览', numeric_only=numeric)
+    term = ' '.join(words)
+    if mode == '前十竞速':
+        term, target, duration, period = _race(words)
+        request = replace(request, view='race', target=target, duration_ms=duration, period=period)
+    elif live:
+        if '历史' in words:
+            if '单档' not in words or mode:
+                raise PublicQueryError('invalid_arguments', RANK_HELP)
+            words.remove('历史')
+        try:
+            choice, term = select_positions(' '.join((['榜单'] if mode else []) + words), MAX_POSITION)
+        except ValueError as exc:
+            raise PublicQueryError('invalid_arguments', str(exc)) from exc
+        view = {'trend': 'overview', 'near': 'near', 'range': 'board', 'discrete': 'lines'}[choice.mode]
+        if '历史' in tokens:
+            view = 'seasons'
+        positions = choice.positions or ARENA_POSITIONS
+        request = replace(request, view=view, first=positions[0], last=positions[-1], target=choice.target,
+                          positions=positions if view in {'overview', 'lines', 'seasons'} else ())
 
     band = _arena_band(term) if term else None
     if term and band is None:
-        raise PublicQueryError('invalid_arguments', '无法确认乐队。\n' + help_text)
-    if mode in RANK_MODES and band is None:
+        raise PublicQueryError('invalid_arguments', '无法确认乐队或参数。\n' + help_text)
+    if live and band is None:
         game_region = 'hk' if region == 'tw' else region
-        selected_mode = '人数明细' if population_details else mode
-        suffix = (' ' + selected_mode if modes else '') + (f' 赛季={season}' if season else '')
-        suffix += (' ' + ranking if ranking else '') + (' 仅数值' if numeric_only else '')
-        examples = '\n'.join(f'/{RANK_COMMAND} {game_region} {name}{suffix}' for name in BANDS.values())
+        suffix = ' '.join(tokens)
+        examples = '\n'.join(f'/{RANK_COMMAND} {game_region} {name} {suffix}'.rstrip() for name in BANDS.values())
         raise PublicQueryError('invalid_arguments', '请指定乐队：\n' + examples)
-    return ArenaRequest(region, band, mode, season, first, last, positions, numeric_only, population_details)
+    return replace(request, band=band)
 
 
 def rule_text(rule, song=None):
@@ -178,14 +160,15 @@ def inside(row, now):
 
 
 def quality_lines(snapshot):
+    region = snapshot.game_region or 'tw'
     return ('来源：' + snapshot.source + ' / ' + (snapshot.provider or '未声明'),
             '游戏区：' + (snapshot.game_region or '未声明') + '；资源区：' + (snapshot.resource_server or '未声明'),
             '来源ID：' + (snapshot.source_id or '未获取') + '；快照ID：' + (snapshot.snapshot_id or '未获取'),
             '资源版本：' + (snapshot.release or '未获取') + '；归一化：' + snapshot.normalization_version,
-            '时间口径：' + snapshot.time_kind + '；北京时间 UTC+8',
-            '来源观测：' + stamp(snapshot.observed_ms),
-            '来源参考时钟：' + stamp(snapshot.server_ms),
-            '本机接收：' + stamp(snapshot.fetched_at * 1000),
+            '时间口径：' + snapshot.time_kind + '；' + (REGIONS[region].zone_label if snapshot.game_region else '北京时间 UTC+8'),
+            '来源观测：' + stamp(snapshot.observed_ms, region),
+            '来源参考时钟：' + stamp(snapshot.server_ms, region),
+            '本机接收：' + stamp(snapshot.fetched_at * 1000, region),
             '新鲜度：' + {'fresh': '新鲜', 'stale': '旧快照', 'unknown': '未知'}.get(snapshot.freshness, '未知'))
 
 
@@ -198,144 +181,193 @@ def _arena_season(catalog, season_id, now):
             or (seasons[0] if seasons else None))
 
 
-def _arena_period(row):
-    return f"{stamp(row['startAt'])} — {stamp(row['endAt'])}"
-
-
-def _arena_rewards(league, season, name):
-    ranks = {rank['id']: localized(rank['name']) for rank in league['ranks']}
-    categories = (('dailyRewards', '每日'), ('promotionRewards', '晋级'),
-                  ('seasonRewards', '赛季'), ('rankingRewards', '名次'))
-    for key, title in categories:
-        for reward in league.get(key, season.get(key, [])):
-            if reward.get('leagueId') not in (0, league['id']):
-                continue
-            requirement = ranks.get(reward.get('rankId'), '') or f"区间：{reward.get('from')}—{reward.get('to')}"
-            yield InfoRow(name + ' · ' + title, (localized(reward['name']) + f" ×{reward['count']}", requirement),
-                          image_url=reward.get('image', ''))
-
-
-def _arena_stage_rows(request, season, league, now, images, mission_icons):
+def _arena_stage_rows(request, league, now, mission_icons):
     name = localized(league['name'])
-    mode = request.mode
-    if mode in {'段位', '奖励', '段位与奖励'}:
-        rows = []
-        if mode != '奖励':
-            rows.extend(InfoRow(name + ' · ' + localized(rank['name']), (
-                f"积分门槛：{rank['points']}", f"下赛季起始积分：{rank['resetPoints']}",
-                '开放：' + (stamp(rank['startAt']) if rank['startAt'] else '赛季开始')),
-                image_url=images.get('ranks', {}).get(str(rank.get('rank')), '')) for rank in league['ranks'])
-        if mode != '段位':
-            rows.extend(_arena_rewards(league, season, name))
-        return rows
-
     rules = sorted(league['rules'], key=lambda rule: rule['startAt'])
-    if mode == '日程':
-        return [InfoRow(name, (_arena_period(rule), rule_text(rule)), icons=mission_icons(rule)) for rule in rules]
-
     current = next((rule for rule in reversed(rules) if inside(rule, now)), None)
-    if mode == '曲池':
-        return [InfoRow(localized(song['musicTitle']), (f"歌曲 ID {song['musicId']}", rule_text(current or {}, song)),
-                        group=name, image_url=song.get('jacketThumbUrl', ''), command=f"/查曲 {song['musicId']}")
-                for song in league['songs'] if song.get('arenaPublishedAt', 0) <= now]
+    upcoming = [rule for rule in rules if rule['startAt'] > now][:3 if request.band else 1]
+    rows = []
+    body = [] if current else ['当前无生效轮换']
+    icons = []
+    image = league.get('image', '')
+    for rule in ([current] if current else []) + upcoming:
+        when = f"{stamp(rule['startAt'], request.region)} 至 {stamp(rule['endAt'], request.region)}"
+        label = '当前规则' if rule is current else '接下来的轮换'
+        title = f'{label}：{rule_text(rule)}'
+        marks = mission_icons(rule)
+        if request.band:
+            rows.append(InfoRow(name + ' · ' + title, (when,), image_url=image, icons=marks))
+        else:
+            body.extend((title, when))
+            icons.extend(marks)
+    if not upcoming:
+        body.append('本赛季无后续轮换' if rules else '暂无轮换资料')
+    if not request.band or body:
+        rows.insert(0 if not current else len(rows), InfoRow(name, tuple(body), image_url=image, icons=tuple(icons)))
+    def project(rule):
+        return StageRound(rule['startAt'], rule['endAt'], rule['musicType'], tuple(rule['missions']))
 
-    if not rules and mode == '规则':
-        return []
-    upcoming_limit = 3 if request.band is not None or mode == '规则' else 1
-    upcoming = [rule for rule in rules if rule['startAt'] > now][:upcoming_limit]
-    body = ['当前无生效轮换'] if current is None else ['当前规则：' + rule_text(current), _arena_period(current)]
-    if upcoming:
-        body.append('接下来的轮换')
-        body.extend(f'{_arena_period(rule)} · {rule_text(rule)}' for rule in upcoming)
-    elif rules:
-        body.append('本赛季无后续轮换')
-    else:
-        body.append('暂无轮换资料')
-    return [InfoRow(name, tuple(body), image_url=league.get('image', ''),
-                    icons=mission_icons(current) if current else ())]
+    return rows, StageBand(league['bandId'], name, project(current) if current else None,
+                           tuple(map(project, upcoming)), bool(rules))
 
 
-def _arena_standings(request, rows):
-    by_position = {row.get('position', position): row for position, row in enumerate(rows, request.first)}
-    positions = request.positions or range(request.first, request.last + 1)
-    selected = [(position, by_position.get(position)) for position in positions]
-    if not request.positions:
-        selected = [(position, row) for position, row in selected if row is not None]
-    if not any(row is not None and row.get('point') is not None for _, row in selected):
-        return [InfoRow('榜线', ('所查位置没有榜单条目，或积分尚未提供。',))], 'data_unavailable'
-
-    result = []
-    for position, row in selected:
-        if row is None:
-            result.append(InfoRow(f'T{position}', ('该响应位置未获取',)))
+def _race_times(request, season):
+    year, month, day, h1, m1, h2, m2 = request.period
+    zone = REGIONS[request.region].tz
+    first, last = (datetime.fromtimestamp(season[key] / 1000, zone).year for key in ('startAt', 'endAt'))
+    candidates = []
+    for y in range(first, last + 1):
+        if year and y != year:
             continue
-        display_rank, point = row.get('rank'), row.get('point')
-        rank_label = display_rank if display_rank is not None else '未知'
-        points = f"舞台积分（AP）：{point if point is not None else '未获取'}"
-        state = '积分状态：' + (row.get('pointState') or '未声明')
-        if request.numeric_only:
-            result.append(InfoRow(f'T{position}', (points, state)))
+        try:
+            start = datetime(y, month, day, h1, m1, tzinfo=zone)
+            end = datetime(y, month, day, h2, m2, tzinfo=zone)
+        except ValueError:
             continue
-        name = row['name'] or '未获取昵称'
-        result.append(InfoRow(f'T{position} · 显示名次 {rank_label} · {name}', (
-            points, '公开ID：' + (row.get('profileId') or '未获取'), f'响应位置：{position}', state),
-            kind='standing', position=position, point_state=row.get('pointState'),
-            table=((f"显示 {display_rank if display_rank is not None else '?'}", name),),
-            game_icon={1: 'ImageRanking1st.png', 2: 'ImageRanking2ng.png', 3: 'ImageRanking3rd.png'}.get(display_rank, '')))
-    selection = (' / '.join(f'T{position}' for position in request.positions) if request.positions
-                 else f'T{request.first}–T{request.last}')
-    result.append(InfoRow('榜线口径', (f'所查位置：{selection}。显示名次可并列或跳号，边界并列可能未收齐。',
-        '积分为来源快照。零值可能是协议默认值。')))
-    return result, 'success'
+        t0, t1 = int(start.timestamp()) * 1000, int(end.timestamp()) * 1000
+        if season['startAt'] <= t0 < t1 <= season['endAt']:
+            candidates.append((t0, t1))
+    if len(candidates) != 1:
+        raise PublicQueryError('invalid_arguments', '请在所选赛季内指定同一天的起止时间，必要时写明年份。')
+    return candidates[0]
 
 
-def _arena_population(ranks, images, board, details):
-    max_rank = board.get('maxRank')
-    rows = [InfoRow('联赛上榜人数', (str(max_rank) if max_rank is not None else '未获取',))]
-    ends = {tier['threshold']: later['threshold'] - 1 for tier, later in zip(board['tiers'], board['tiers'][1:])}
+def _arena_records(request, repository, season, catalog, capture):
+    from .arena_history import read_arena
 
-    def group_key(tier):
-        threshold = tier['threshold']
-        major = ranks[threshold].get('rank')
-        return ('major', major) if not details and type(major) is int else ('division', threshold)
-
-    for (scope, _), members in groupby(board['tiers'], key=group_key):
-        group = tuple(members)
-        lower, upper = group[0]['threshold'], group[-1]['threshold']
-        rank = ranks[lower]
-        name = localized(rank['name'])
-        if scope == 'major':
-            name = re.sub(r'\s*[0-9０-９]+$', '', name) or name
-        span = f'{lower}–{ends[upper]}' if upper in ends else f'{lower}+'
-        count = sum(tier['count'] for tier in group)
-        rows.append(InfoRow(name, (f'舞台积分 {span} · 人数：{count}',),
-                            image_url=images.get('ranks', {}).get(str(rank.get('rank')), '')))
-    return rows
+    options = {}
+    if request.view == 'race':
+        if request.period:
+            options['start_ms'], options['end_ms'] = _race_times(request, season)
+        else:
+            options['duration_ms'] = request.duration_ms
+    elif request.view == 'seasons':
+        options['seasons'] = catalog['entries'].values()
+    positions = () if request.view == 'overview' else request.positions
+    if request.view in {'near', 'board'}:
+        positions = tuple(range(request.first, request.last + 1))
+    return read_arena(repository.public_queries, region=request.region, band=request.band,
+                      season=season, view=request.view, positions=positions, target=request.target,
+                      store=getattr(repository, 'arena_history', None), capture=capture,
+                      max_gap_ms=3_600_000, **options)
 
 
-def _arena_records(request, source, season, league, images, now):
-    ranks = {}
-    if request.mode == '人数':
-        for rank in league['ranks']:
-            if rank['startAt'] <= now:
-                ranks.setdefault(rank['points'], rank)
-        if not ranks and league['ranks']:
-            raise PublicQueryError('data_unavailable', '该联赛暂无已开放的段位。')
-    thresholds = tuple(sorted(ranks))
-    snapshot = source.board(request, season['seasonId'], thresholds)
-    board = json.loads(snapshot.body)
-    if request.mode == '人数':
-        rows, status = _arena_population(ranks, images, board, request.population_details), 'success'
+def _plots(result):
+    titles = {'season': '本季全程', 'day': '近 24 小时', 'race': '前十竞速', 'comparison': '开季后同期'}
+    names = {row.position: row.name for row in result.rows}
+    if result.view == 'race' and not result.trends:
+        title = '前十竞速 · 暂无历史'
+        yield InfoRow(title, plot=RankingPlot(title, result.region, (), None, None))
+        return
+    previous = None
+    for kind, title in titles.items():
+        trends = [t for t in result.trends if t.kind == kind]
+        if not trends:
+            continue
+        elapsed = kind == 'comparison'
+        curves = []
+        for trend in trends:
+            label = f'T{trend.position}'
+            if elapsed:
+                label = f'第{trend.season_id}季'
+            elif kind == 'race' and names.get(trend.position):
+                label += ' ' + names[trend.position]
+            points = tuple((p.elapsed_ms if elapsed else p.observed_ms, p.ap, p.break_before) for p in trend.points)
+            curves.append(RankingLine(label, points, kind == 'race' and trend.position == result.target))
+        start = 0 if elapsed else min((t.start_ms for t in trends if t.start_ms is not None), default=None)
+        end = (max((p[0] for line in curves for p in line.points), default=None) if elapsed else
+               max((t.end_ms for t in trends if t.end_ms is not None), default=None))
+        if kind == 'day' and previous == (start, end) and start is not None:
+            continue
+        previous = (start, end)
+        if not any(t.has_history for t in trends):
+            title += ' · 暂无历史'
+        # Text replies cannot show the surviving points on a historical-only plot.
+        details = ()
+        if kind == 'race' and any(row.state == 'stale' for row in result.rows):
+            details = tuple(f'T{t.position} · 末次观测 {stamp(t.points[-1].observed_ms, result.region)}'
+                            f' · AP {t.points[-1].ap}' for t in trends if t.points)
+        yield InfoRow(title, details, plot=RankingPlot(title, result.region, tuple(curves), start, end, elapsed))
+
+
+def _arena_standings(request, result):
+    def local(value):
+        return stamp(value, request.region)
+
+    gap = f'与 T{request.target} 差' if request.target else '与上一位差'
+    standings = result.rows
+    if result.view == 'seasons':
+        for item in result.comparisons:
+            yield InfoRow(f'第{item.season_id}季 · T{request.first}', (
+                f'{local(item.start_ms)} 至 {local(item.end_ms)}',
+                f'同期 {local(item.same_ms)} · AP {item.same_ap if item.same_ap is not None else "未获取"} · 与本季差 {signed(item.gap)}',
+                f'末次观测 {local(item.last_ms)} · AP {item.last_ap if item.last_ap is not None else "未获取"}'))
     else:
-        rows, status = _arena_standings(request, board['rows'])
-    return [*rows, InfoRow('观测时间', quality_lines(snapshot))], status
-
-
-_STAGE_EMPTY = {
-    '规则': '暂无轮换规则。', '日程': '暂无轮换排期。', '曲池': '暂无已公开乐曲。',
-    '段位': '暂无段位资料。', '奖励': '暂无奖励资料。', '段位与奖励': '暂无段位与奖励资料。',
-}
-_STAGE_LABELS = {'总览': '概览', '日程': '排期', '曲池': '乐曲'}
+        if result.view == 'race':
+            # A stale page can carry an earlier trustworthy trend. Its last
+            # point cannot stand in for the end of the requested race.
+            standings = tuple(row for row in result.rows
+                              if result.end_ms is not None and row.observed_ms == result.end_ms
+                              and row.state in {'value', 'source_zero', 'null', 'missing'})
+            if not standings:
+                stamps = [p.observed_ms for t in result.trends for p in t.points]
+                coverage = ()
+                if stamps:
+                    first, last = local(min(stamps)), local(max(stamps))
+                    coverage = ('已有观测：' + (first if first == last else f'{first} 至 {last}'),)
+                yield InfoRow('未取得可信的结束榜', coverage)
+        for row in standings:
+            position = f'T{row.position}'
+            rank = str(row.rank) if row.rank is not None else '未知'
+            name = row.name or '未获取'
+            score = str(row.ap) if row.ap is not None else '未获取'
+            if result.view == 'race':
+                header = ('结束名次', '昵称', '起始AP', '结束AP', '净增AP', '净增排名', gap)
+                entry = {'new': ' 新进前十', 'missing_start': ' 缺起点'}.get(row.entry, '')
+                values = (rank, name + entry, str(row.start_ap) if row.start_ap is not None else '',
+                          score if row.state == 'value' else '未获取',
+                          signed(row.net), str(row.net_rank or ''), signed(row.gap))
+            elif result.view in {'overview', 'lines'}:
+                header = ('档位', '当前AP', '近1小时', '近24小时', '实际名次', '昵称')
+                values = (position, score, signed(row.delta_1h), signed(row.delta_24h), rank, name)
+            else:
+                header = ('位置', '实际名次', '昵称', '当前AP', gap)
+                values = (position, rank, name, score, signed(row.gap))
+            detail = ' · '.join(f'{key} {value}' for key, value in zip(header, values)
+                                if key not in {'位置', '档位'} and not (request.numeric_only and key == '昵称'))
+            clock = local(row.observed_ms)
+            yield InfoRow(position, (detail, f'来源观测：{clock} · {row.state}'), kind='standing',
+                          position=row.position, point_state=row.state, table=(header, values),
+                          highlight=row.position == request.target)
+    if result.errors:
+        reasons = {'rate_limited': '来源限流', 'not_found': '没有取得对应榜页',
+                   'invalid_source': '数据未通过校验', 'data_unavailable': '暂时无法取数'}
+        yield InfoRow('部分取数失败', tuple(
+            (f'T{first}～T{first+99}' if first else '历史库') + ' · ' + reasons.get(code, '暂不可用')
+            for first, code in result.errors))
+    if result.rows and result.view != 'seasons':
+        groups = {}
+        for row in result.rows:
+            groups.setdefault(row.observed_ms, []).append(row.position)
+        times = []
+        for clock, positions in groups.items():
+            label = '' if len(groups) == 1 else '/'.join(f'T{n}' for n in positions) + ' · '
+            if result.view == 'race' and standings and clock == result.end_ms and result.start_ms is not None:
+                times.append(f'{local(result.start_ms)} 至 {local(clock)}')
+            else:
+                times.append(label + local(clock))
+        for state, note in (('source_zero', '来源零值，含义未确认'), ('stale', '旧快照'),
+                            ('unknown_time', '观测时间未知'), ('conflict', '来源冲突'),
+                            ('unknown_source', '来源未确认'), ('unknown_freshness', '新鲜度未知')):
+            affected = [f'T{row.position}' for row in result.rows if row.state == state]
+            if affected:
+                whole_race = result.view == 'race' and len(affected) == len(result.rows)
+                times.append(note if whole_race else '/'.join(affected) + ' · ' + note)
+        if times:
+            yield InfoRow('观测时间', tuple(times))
+    if result.status == 'no_history' and not result.trends and result.view != 'race':
+        yield InfoRow('暂无历史')
+    yield from _plots(result)
 
 
 def execute_arena(query, repository, *, now=None, command=None):
@@ -353,41 +385,73 @@ def execute_arena(query, repository, *, now=None, command=None):
         if not leagues:
             raise PublicQueryError('not_found', '该赛季未收录此乐队联赛。' if request.band else '该赛季暂无联赛资料。')
 
+        region = REGIONS[request.region]
         season_status = '进行中' if inside(season, now) else '尚未开始' if now < season['startAt'] else '已结束'
-        rows = [InfoRow('赛季时间', (f"开始：{stamp(season['startAt'])}", f"结束：{stamp(season['endAt'])}"), season_status)]
-        live = request.mode in RANK_MODES
+        rows = [InfoRow('赛季时间', (f"开始：{stamp(season['startAt'], request.region)}",
+                                    f"结束：{stamp(season['endAt'], request.region)}", season_status))]
+        live = request.mode == '榜单'
+        status = 'success'
+        bands = []
+        players = {}
+        records = None
         if live:
-            league = leagues[0]
-            details, status = _arena_records(request, source, season, league, images, now)
-            rows.extend(details)
-            section = localized(league['name']) + ' · ' + ('段位人数' if request.mode == '人数' else '榜线')
+            # Only enrich foreground rows. The history store deliberately has no public profiles.
+            project = getattr(source, 'arena_players', None)
+            enrich = project and not request.numeric_only and request.view != 'seasons' and not request.period
+            saved = None
+            if enrich and hasattr(repository, 'capture_catalog'):
+                saved = repository.capture_catalog().source_snapshot
+                identity = (saved or {}).get('identities', {}).get(region.catalog, {})
+                # The season and the main catalog refresh independently. A
+                # different release cannot supply the level curve or avatar.
+                if (not snapshot.release or identity.get('releaseId') != snapshot.release
+                        or snapshot.source_id and identity.get('sourceId') != snapshot.source_id):
+                    saved = None
+
+            def capture(page, positions):
+                players.update(project(page, positions, saved, request.view in {'overview', 'lines'}))
+
+            records = _arena_records(request, repository, season, catalog, capture if enrich else None)
+            players = {row.position: players[row.position] for row in records.rows
+                       if row.position in players and row.state != 'conflict'
+                       and (records.view != 'race' or row.observed_ms == records.end_ms)}
+            status = records.status
+            if status == 'no_history' and not (records.rows or records.trends):
+                raise PublicQueryError(status, f'{region.label} · 第{season["seasonId"]}季 · {localized(leagues[0]["name"])} · 所选时段暂无历史。')
+            if (status in {'not_found', 'data_unavailable'} and not records.trends
+                    and not (records.view == 'race' and records.rows)):
+                raise PublicQueryError(status, '所选激奏榜暂未取得有效观测，请稍后重试。')
+            if leagues[0].get('image'):
+                rows[0] = replace(rows[0], image_url=leagues[0]['image'])
+            rows.extend(_arena_standings(request, records))
+            section = localized(leagues[0]['name']) + ' · ' + {
+                'race': '前十竞速', 'seasons': '往季对比', 'near': f'T{request.target} 附近',
+                'lines': '指定档位', 'overview': '榜线速览', 'board': '榜单'}[records.view]
         else:
-            source_snapshot = (repository.capture_catalog().source_snapshot
-                               if request.mode in {'总览', '规则', '日程'} else None)
+            if season_status == '已结束':
+                return InfoAnswer(f'{region.label}激奏舞台第 {season["seasonId"]} 赛季已结束')
+            source_snapshot = repository.capture_catalog().source_snapshot
 
             def mission_icons(rule):
                 attribute = source.arena_attribute(request.region, rule['musicType'], source_snapshot, snapshot.release)
-                return ((attribute,) if attribute else ()) + tuple(images.get('missions', {}).get(str(value), '')
-                                                                 for value in rule['missions'])
+                return (attribute,) + tuple(images.get('missions', {}).get(str(value), '') for value in rule['missions'])
 
-            status = 'no_results'
             for league in leagues:
-                details = _arena_stage_rows(request, season, league, now, images, mission_icons)
-                if details:
-                    status = 'success'
-                    rows.extend(details)
-                else:
-                    rows.append(InfoRow(localized(league['name']), (_STAGE_EMPTY[request.mode],)))
-            section = _STAGE_LABELS.get(request.mode, request.mode)
+                details, band = _arena_stage_rows(request, league, now, mission_icons)
+                rows.extend(details)
+                bands.append(band)
+            if not any(b.current or b.upcoming for b in bands):
+                return InfoAnswer('暂无生效轮换' if any(b.has_rules for b in bands) else '暂无轮换资料')
+            section = '概览'
 
-        title = f"{LABELS[request.region]} · 激奏{'榜线' if live else '舞台'} · {localized(season['title'])}"
-        if request.mode == '规则':
-            server = 'jp' if request.region == 'jp' else 'intl'
-            url = f'https://haneoka.org/{server}/zh-CN/arena/?region={request.region}'
-            rows.append(InfoRow('玩法说明', ('Haneoka 激奏舞台页面的「规则」栏', url)))
-        subtitle = f"{section} · 赛季 ID {season['seasonId']} · 北京时间 UTC+8"
+        title = f"{region.label} · 激奏{'榜线' if live else '舞台'} · {localized(season['title'])}"
+        subtitle = f"{section} · 赛季 ID {season['seasonId']} · {region.zone_label}"
         view = InfoView(title, subtitle, rows=tuple(rows), layout='facts',
+                        arena=ArenaView(request.region, season['seasonId'], season['startAt'], season['endAt'],
+                                        season_status, bool(request.band), tuple(bands), records, tuple(players.items())),
                         presentation='arena', footer=(f'Haneoka {snapshot.resource} · {snapshot.release}',))
+        if live:
+            view = replace(view, footer=(*view.footer, '实际名次采用来源显示名次，可能并列或跳号。'))
         result = answer((view,), status)
         return replace(result, views=()) if request.numeric_only else result
     except PublicQueryError as exc:

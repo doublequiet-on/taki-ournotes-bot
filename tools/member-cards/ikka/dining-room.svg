@@ -1,0 +1,355 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 246 192">
+  <title>家里的大桌子</title>
+  <view id="grounded" viewBox="-4 0 252 204"/>
+  <view class="wall-ink" id="overprint" viewBox="-4 0 252 204"/>
+  <view class="wall-ink" id="table-only" viewBox="-4 0 252 204"/>
+  <view class="wall-ink" id="chair-perspective" viewBox="-4 0 252 204"/>
+  <style>
+    .floor-print { display:none }
+    #grounded:target ~ .floor-print { display:inline }
+    .projected-chairs { display:none }
+    .chair-contacts { display:none }
+    #chair-perspective:target ~ .floor-impression .chair-contacts { display:inline }
+    #chair-perspective:target ~ .floor-impression .old-contacts { display:none }
+    #chair-perspective:target ~ .furniture .projected-chairs { display:inline }
+    #chair-perspective:target ~ .pendant, #chair-perspective:target ~ .furniture .old-chairs,
+    #chair-perspective:target ~ .furniture .far-chairs { display:none }
+    #grounded:target ~ .old-shadows { display:none }
+    #grounded:target ~ .furniture { filter:url(#paper-ink) }
+    #grounded:target ~ .furniture .far-chairs { transform:translate(-2px,-5px) }
+    .floor-impression { display:none }
+    .wall-ink:target ~ .floor-impression { display:inline }
+    .wall-ink:target ~ .old-shadows, #table-only:target ~ .pendant { display:none }
+    .wall-ink:target ~ .furniture { filter:url(#paper-ink) }
+    .wall-ink:target ~ .furniture .cloth { mask:url(#squeegee) }
+    .wall-ink:target ~ .furniture .far-chairs { fill:#716e90; opacity:.72 }
+    .wall-ink:target ~ .furniture .far-chairs,
+    .wall-ink:target ~ .furniture .table-legs { mask:url(#under-table) }
+    #overprint:target ~ .pendant { filter:url(#paper-ink) }
+    #overprint:target ~ .pendant .shade { fill:#db7846; opacity:.89 }
+    .wall-ink:target ~ .furniture .cloth-side { fill:#ab819e }
+    .wall-ink:target ~ .furniture .cloth-fold { fill:#daacbf; opacity:.66 }
+    svg:has(.wall-ink:target) {
+      --linen-lit:#fff0dc; --linen-mid:#f6cbd4; --linen-dim:#dea7be;
+      --wood:#58586f; --slat:#454958; --seat:#619ca8;
+    }
+  </style>
+  <defs>
+    <pattern id="ink-dots" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)">
+      <circle cx="1.5" cy="1.5" r=".82" fill="#636397"/>
+    </pattern>
+    <linearGradient id="pink-coverage" x1="0" y1=".85" x2=".92" y2=".12">
+      <stop stop-color="#dedede"/><stop offset=".32" stop-color="#fafafa"/>
+      <stop offset=".61" stop-color="#999"/><stop offset=".84" stop-color="#bfbfbf"/><stop offset="1" stop-color="#969696"/>
+    </linearGradient>
+    <filter id="pulled-edge" x="-3%" y="-12%" width="106%" height="124%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".21 .64" numOctaves="2" seed="21" result="tooth"/>
+      <feDisplacementMap in="SourceGraphic" in2="tooth" scale="2.2"/>
+    </filter>
+    <mask id="squeegee" maskUnits="userSpaceOnUse" x="12" y="78" width="223" height="83">
+      <path fill="url(#pink-coverage)" d="M12 78h223v83H12z"/>
+      <!-- Gaps of different widths on the same upward pull as the wall paint. -->
+      <g fill="#303030" filter="url(#pulled-edge)">
+        <path d="m21 132 26-11 15-8-8 8-13 5-21 12z
+          m73 15 20-8 18-10-8 7-25 13z
+          m28-26 12-6 24-12-12 10-15 5z
+          m51-5 31-14 18-11-12 10-24 12z
+          m38-11 13-9 10-3-5 5z"/>
+      </g>
+    </mask>
+    <!-- Only the wall paint should come through a thin patch of pink ink.
+         Knock out hidden joinery on the underlying wood plate first. -->
+    <mask id="under-table" maskUnits="userSpaceOnUse" x="0" y="0" width="246" height="192">
+      <path d="M0 0h246v192H0z" fill="white"/>
+      <path d="m22 103.6 129.3-21.9 74.9 13 1.4 24.2-11.3 2.1-113.7 28.3-3 8.3-82.3-22.5z" fill="black"/>
+    </mask>
+    <filter id="paper-ink" x="-2%" y="-2%" width="104%" height="104%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".82" numOctaves="2" seed="11" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale=".53" result="edge"/>
+      <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 1 0 0 0"/>
+      <feComponentTransfer><feFuncA type="table" tableValues=".84 .93 .99 1 1"/></feComponentTransfer>
+      <feComposite in="edge" operator="in"/>
+    </filter>
+    <pattern id="rug-yarn" patternUnits="userSpaceOnUse" width="4" height="3" patternTransform="matrix(1 -.23 .6 .46 0 0)">
+      <path d="M0 1h2.3m.6 1.3h1" stroke="#fff1cc" opacity=".58" stroke-width=".76"/>
+    </pattern>
+    <path id="runner" d="m-3 160 160-35 90 26-164 51-86-27z"/>
+    <linearGradient id="linen" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="var(--linen-lit,#fff7e6)"/><stop offset=".49" stop-color="var(--linen-mid,#fce8e2)"/><stop offset="1" stop-color="var(--linen-dim,#e5bbca)"/>
+    </linearGradient>
+    <linearGradient id="hem">
+      <stop stop-color="#bc8996"/><stop offset=".17" stop-color="#efbdc3"/><stop offset=".33" stop-color="#d6a2ad"/>
+      <stop offset=".68" stop-color="#e1b0b8"/><stop offset="1" stop-color="#bb8599"/>
+    </linearGradient>
+    <linearGradient id="lamp">
+      <stop stop-color="#b35736"/><stop offset=".29" stop-color="#ed975b"/><stop offset=".54" stop-color="#d47a49"/><stop offset="1" stop-color="#ae5237"/>
+    </linearGradient>
+    <pattern id="weft" width="3.8" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-10)">
+      <path d="M0 .6h1.9m.7 1.3h.9" fill="none" stroke="#fffaee" stroke-width=".48"/>
+    </pattern>
+    <g id="slat-chair" stroke-linejoin="round">
+      <!-- The blue cushion projects towards the table; the pierced back is closest to us. -->
+      <path fill="#705340" d="m-19-4 3.8.7.4 27.3-2.7 1zm29-5 3.5-.5.6 25.6-2.8 1.2z"/>
+      <path fill="#604536" d="m-18.6-3.7 30.1-6.6L23-3.1-7 6.7l-11.4-5.2z"/>
+      <path fill="#335872" d="m-17.6-5.1 28.2-6.6q1.9-.3 3.1.3L22-5q1.8 1.5.4 3.1L-7.3 6l-10.6-6q-1.5-2.1.3-5.1z"/>
+      <path fill="var(--seat,#597e9c)" d="m-17.8-4.7 28.2-6.5q1.9-.5 3.4.4l7.5 5.6-29 7.4z"/>
+      <path fill="var(--wood,#795943)" mask="url(#open-back)" d="m-9.8-35.8 32.1-7-.6 74-3.5 1.3.4-33.1L-5.5 6l.6 31.9-3.6.8z"/>
+      <path fill="#c09670" d="m-9.8-35.8 32.1-7 .2 1.1-29.5 6.8.6 72.9-1.8.9z"/>
+      <!-- Open slats show the cloth, the seat or the original MV ink behind them. -->
+      <path fill="var(--slat,#554137)" d="m-5.9-30.5 3.1-.6.6 30-3.1.8zm9.2-2 2.9-.7.1 29.6-2.7.8zm8.3-1.8 2.9-.7-.4 29.1-2.6.8z"/>
+    </g>
+    <mask id="open-back" maskUnits="userSpaceOnUse" x="-27" y="-46" width="58" height="88">
+      <rect x="-27" y="-46" width="58" height="88" fill="white"/>
+      <path fill="black" d="m-6.6-30.9 25.2-5.6-.2 29.6L-5.7-.3z"/>
+    </mask>
+  </defs>
+  <!-- Homie's Tie!!, the home interior under the title at 0:24. -->
+  <g class="pendant">
+  <path d="M143 0v12.5" fill="none" stroke="#816f60" stroke-width="1.35"/>
+  <path fill="#725b47" d="M140.9 11.6h4.4l.5 5.8-5.3.2z"/>
+  <path class="shade" fill="url(#lamp)" d="M137 17q5-5.2 11-.8l2 3.3c9.2 2.7 15.7 12.4 18.4 21.5-15.6 5-35.2 5.4-51.2.3 2.9-9.2 9.9-18.5 17.9-21.5z"/>
+  <ellipse cx="142.7" cy="41" rx="25.6" ry="5.8" fill="#b06546"/>
+  <ellipse cx="142.7" cy="40.7" rx="23.6" ry="4.6" fill="#ffdda3"/>
+  <ellipse cx="142.7" cy="41.4" rx="18.8" ry="2.7" fill="#fff4cf"/>
+  <path d="M142.6 36.8v3.1" stroke="#ab9367" stroke-width="1.1"/>
+  </g>
+  <g class="floor-impression" filter="url(#pulled-edge)">
+    <!-- Keep the gaps open to the real floor canvas. No solid mat underneath. -->
+    <path fill="#7674aa" opacity=".34" d="m-5 193 59-26 52-15-23 10 47-12 64-26-23 14-57 22-63 19-28 13 21-6-35 15z
+      m80 9 48-23 29-8 40-19-19 13-33 16-49 17z"/>
+    <path fill="url(#ink-dots)" opacity=".66" d="m4 184 51-20 64-21-24 12 29-7-45 20-51 15-24 9z
+      m101 9 39-17 50-23 35-10-53 28-53 17z"/>
+    <path class="chair-contacts" d="M199.94 149.08 196.78 148.98 187.45 151.35 193.07 150.96Z M229.75 156.8 226.45 156.7 217.16 159.29 222.94 158.86Z M177.59 156.09 174.31 155.99 164.23 158.57 170.16 158.14Z M207.73 164.48 204.29 164.37 194.22 167.2 200.33 166.73Z M141.16 167.71 137.67 167.6 126.3 170.54 132.74 170.05Z M171.68 177.26 168.01 177.14 156.59 180.39 163.26 179.84Z M113.34 176.46 109.7 176.34 97.3 179.57 104.14 179.03Z M143.98 186.93 140.14 186.8 127.64 190.38 134.74 189.78Z M40.26 161.13 36.91 161.03 24.28 163.78 30.83 163.32Z M14.33 169.16 10.83 169.05 -2.81 172.06 4.13 171.56Z M70.86 170.44 67.33 170.32 54.58 173.36 61.37 172.85Z M45.07 179.32 41.38 179.2 27.57 182.54 34.76 181.98Z" fill="#505572" opacity=".45"/>
+    <path class="old-contacts" fill="#505572" opacity=".62" d="m9 189 28-13 16-4-17 10-12 2z
+      m79-5 21-10 10-1-9 6-14 3z m29 8 22-12 21-6-17 10-13 4z m70-32 16-9 14-3-9 5z"/>
+  </g>
+  <g class="floor-print" filter="url(#paper-ink)">
+    <use href="#runner" fill="#d9b296"/>
+    <path fill="#907f73" d="m-3 163 169-35.6 4 1.2L-3 165.9zm71 34.4 166-49.7 4.5 1.3-165.7 50.2z"/>
+    <path fill="none" stroke="#f5dbac" stroke-width="1.5" d="m-3 168.6 180-39.1m-117 65.6 167-49.2"/>
+    <use href="#runner" fill="url(#rug-yarn)"/>
+    <g stroke="#ac967b" stroke-width="2.2" stroke-dasharray=".7 2.4">
+      <path d="m-3 175 86 27m74-77 90 26"/>
+    </g>
+    <!-- Broken, low cast shadows sit across the weave, meeting the actual feet. -->
+    <g fill="#615c5b">
+      <path opacity=".16" d="m20 168 35-9 55 1 53-15 49-11-8 12-72 23-82 13-26 5 14-8 32-11z"/>
+      <path opacity=".30" d="m21 185 27-6-12 5-15 3zm75-4 24-7 4 1-24 9zm34 7 27-9 6-.5-11 5-21 6zm62-28 23-7 3 .7-23 8z"/>
+    </g>
+  </g>
+  <g class="old-shadows" fill="#756d82" opacity=".18">
+    <path d="m25 178 36-10 9 2-36 11zm72.5 6 52-12 16 .6-56 14zm84-26 32-10 13 .5-34 11z"/>
+  </g>
+  <!-- Far chairs: only the daylight-coloured crests and slats clear the tabletop. -->
+  <g class="furniture">
+  <!-- Chair planes share the tabletop's vanishing points (722.76,-15.09) and
+       (-489.28,-29.48). Seat / table / slatted back heights are 45.2 / 72 / 85
+       in the drawing model; the green end chair faces 85 degrees off the others. -->
+  <g class="projected-chairs" mask="url(#under-table)" opacity=".75">
+      <path fill="#4b4c5b" d="M125.2 121 127.12 121.47 127.37 98.66 124.95 98.16Z"/>
+      <path fill="#635962" d="M127.12 121.47 128.75 121.09 129.43 98.27 127.37 98.66Z"/>
+      <path fill="#98816e" d="M127.01 97.77 124.95 98.16 127.37 98.66 129.43 98.27Z"/>
+      <path fill="#4b4c5b" d="M147.39 126.43 149.45 126.93 148.06 102.96 145.48 102.43Z"/>
+      <path fill="#635962" d="M149.45 126.93 151.08 126.53 150.12 102.54 148.06 102.96Z"/>
+      <path fill="#98816e" d="M147.53 102.01 145.48 102.43 148.06 102.96 150.12 102.54Z"/>
+      <path fill="#4b4c5b" d="M103.88 125.85 105.8 126.35 107.24 102.51 104.82 101.97Z"/>
+      <path fill="#635962" d="M105.8 126.35 107.55 125.95 109.45 102.09 107.24 102.51Z"/>
+      <path fill="#98816e" d="M107.03 101.56 104.82 101.97 107.24 102.51 109.45 102.09Z"/>
+      <path fill="#4b4c5b" d="M126.09 131.67 128.15 132.21 127.96 107.09 125.37 106.52Z"/>
+      <path fill="#635962" d="M128.15 132.21 129.91 131.77 130.16 106.64 127.96 107.09Z"/>
+      <path fill="#98816e" d="M127.57 106.07 125.37 106.52 127.96 107.09 130.16 106.64Z"/>
+      <path fill="#4b4c5b" d="M104.56 103.34 127.84 108.55 127.84 106.54 104.56 101.41Z"/>
+      <path fill="#635962" d="M127.84 108.55 150.38 103.86 150.38 101.94 127.84 106.54Z"/>
+      <path fill="#98816e" d="M127.12 97.16 104.56 101.41 127.84 106.54 150.38 101.94Z"/>
+      <path fill="#43677e" d="M105.84 101.69 126.47 106.24 126.47 104.3 105.84 99.82Z"/>
+      <path fill="#39586d" d="M126.47 106.24 129.42 106.29 129.42 104.35 126.47 104.3Z"/>
+      <path fill="#43677e" d="M129.42 106.29 149.2 102.24 149.2 100.37 129.42 104.35Z"/>
+      <path fill="#60869a" d="M125.98 95.6 105.93 99.32 105.84 99.82 126.47 104.3 129.42 104.35 149.2 100.37 149.01 99.79 128.4 95.62Z"/>
+      <path fill="#4b4c5b" d="M124.88 98.16 127.38 98.68 124.71 73.29 122.24 72.87Z"/>
+      <path fill="#635962" d="M127.38 98.68 129.5 98.27 126.84 72.97 124.71 73.29Z"/>
+      <path fill="#98816e" d="M124.37 72.56 122.24 72.87 124.71 73.29 126.84 72.97Z"/>
+      <path fill="#4b4c5b" d="M104.75 101.97 107.25 102.52 104.58 76.26 102.11 75.82Z"/>
+      <path fill="#635962" d="M107.25 102.52 109.52 102.09 106.85 75.93 104.58 76.26Z"/>
+      <path fill="#98816e" d="M104.38 75.49 102.11 75.82 104.58 76.26 106.85 75.93Z"/>
+      <path fill="#4b4c5b" d="M119.06 96.92 120.77 97.28 118.66 77 116.97 76.71Z"/>
+      <path fill="#635962" d="M120.77 97.28 122.19 97.01 120.09 76.79 118.66 77Z"/>
+      <path fill="#98816e" d="M118.39 76.49 116.97 76.71 118.66 77 120.09 76.79Z"/>
+      <path fill="#4b4c5b" d="M111.9 98.25 113.61 98.61 111.5 78.09 109.81 77.79Z"/>
+      <path fill="#635962" d="M113.61 98.61 115.07 98.34 112.96 77.87 111.5 78.09Z"/>
+      <path fill="#98816e" d="M111.26 77.57 109.81 77.79 111.5 78.09 112.96 77.87Z"/>
+      <path fill="#4b4c5b" d="M102.39 79.6 105.01 80.09 104.62 76.28 102.01 75.81Z"/>
+      <path fill="#635962" d="M105.01 80.09 127.32 76.65 126.94 72.98 104.62 76.28Z"/>
+      <path fill="#98816e" d="M124.32 72.55 102.01 75.81 104.62 76.28 126.94 72.98Z"/>
+      <path fill="#4b4c5b" d="M72.36 133.03 74.26 133.58 74.37 108.79 71.96 108.2Z"/>
+      <path fill="#635962" d="M74.26 133.58 76.2 133.14 76.81 108.32 74.37 108.79Z"/>
+      <path fill="#98816e" d="M74.4 107.74 71.96 108.2 74.37 108.79 76.81 108.32Z"/>
+      <path fill="#4b4c5b" d="M94.5 139.44 96.56 140.03 95.02 113.86 92.44 113.22Z"/>
+      <path fill="#635962" d="M96.56 140.03 98.51 139.55 97.48 113.36 95.02 113.86Z"/>
+      <path fill="#98816e" d="M94.89 112.73 92.44 113.22 95.02 113.86 97.48 113.36Z"/>
+      <path fill="#4b4c5b" d="M47.02 138.8 48.91 139.39 50.42 113.37 48.03 112.73Z"/>
+      <path fill="#635962" d="M48.91 139.39 51 138.92 53.05 112.86 50.42 113.37Z"/>
+      <path fill="#98816e" d="M50.66 112.24 48.03 112.73 50.42 113.37 53.05 112.86Z"/>
+      <path fill="#4b4c5b" d="M69.02 145.7 71.07 146.35 70.96 118.8 68.39 118.12Z"/>
+      <path fill="#635962" d="M71.07 146.35 73.18 145.83 73.61 118.26 70.96 118.8Z"/>
+      <path fill="#98816e" d="M71.03 117.58 68.39 118.12 70.96 118.8 73.61 118.26Z"/>
+      <path fill="#4b4c5b" d="M47.73 114.22 70.8 120.4 70.8 118.21 47.73 112.12Z"/>
+      <path fill="#635962" d="M70.8 120.4 97.77 114.8 97.77 112.69 70.8 118.21Z"/>
+      <path fill="#98816e" d="M74.54 107.07 47.73 112.12 70.8 118.21 97.77 112.69Z"/>
+      <path fill="#43677e" d="M48.99 112.45 69.44 117.85 69.44 115.72 48.99 110.41Z"/>
+      <path fill="#39586d" d="M69.44 117.85 72.67 117.9 72.67 115.77 69.44 115.72Z"/>
+      <path fill="#43677e" d="M72.67 117.9 96.34 113.05 96.34 111.01 72.67 115.77Z"/>
+      <path fill="#39586d" d="M96.34 113.05 96.4 112.36 96.4 110.33 96.34 111.01Z"/>
+      <path fill="#60869a" d="M73.18 105.39 49.35 109.81 48.99 110.41 69.44 115.72 72.67 115.77 96.34 111.01 96.4 110.33 75.82 105.41Z"/>
+      <path fill="#4b4c5b" d="M71.88 108.2 74.37 108.81 71.72 81.12 69.26 80.63Z"/>
+      <path fill="#635962" d="M74.37 108.81 76.88 108.33 74.23 80.75 71.72 81.12Z"/>
+      <path fill="#98816e" d="M71.77 80.27 69.26 80.63 71.72 81.12 74.23 80.75Z"/>
+      <path fill="#4b4c5b" d="M47.96 112.73 50.42 113.38 47.79 84.65 45.35 84.14Z"/>
+      <path fill="#635962" d="M50.42 113.38 53.12 112.87 50.49 84.26 47.79 84.65Z"/>
+      <path fill="#98816e" d="M48.05 83.74 45.35 84.14 47.79 84.65 50.49 84.26Z"/>
+      <path fill="#4b4c5b" d="M64.95 106.96 66.64 107.38 64.56 85.25 62.87 84.9Z"/>
+      <path fill="#635962" d="M66.64 107.38 68.34 107.06 66.25 84.99 64.56 85.25Z"/>
+      <path fill="#98816e" d="M64.56 84.65 62.87 84.9 64.56 85.25 66.25 84.99Z"/>
+      <path fill="#4b4c5b" d="M56.44 108.54 58.13 108.97 56.05 86.55 54.37 86.19Z"/>
+      <path fill="#635962" d="M58.13 108.97 59.87 108.64 57.78 86.28 56.05 86.55Z"/>
+      <path fill="#98816e" d="M56.1 85.93 54.37 86.19 56.05 86.55 57.78 86.28Z"/>
+      <path fill="#4b4c5b" d="M45.62 88.27 48.2 88.84 47.82 84.68 45.24 84.13Z"/>
+      <path fill="#635962" d="M48.2 88.84 74.72 84.75 74.34 80.76 47.82 84.68Z"/>
+      <path fill="#98816e" d="M71.74 80.25 45.24 84.13 47.82 84.68 74.34 80.76Z"/>
+  </g>
+  <g class="far-chairs" fill="#a18970">
+    <path d="m67 86 23-4 .5 5-23.4 4zm1 2 2.6-.5.9 19-2.7.6zm9-2 2.6-.5.6 19-2.6.4zm10-2 2.7-.5.6 18.6-2.6.5z"/>
+    <path d="m127 75 21-3 .4 4.6-21.2 3.7zm1 2 2.8-.4.5 16-2.5.5zm8.4-1.3 2.5-.4.5 16.4-2.3.4zm9.1-1.5 2.6-.4.6 16.5-2.7.4z"/>
+  </g>
+  <path class="table-legs" fill="#725440" d="m33 118 5 1-2.2 46-3.7.6zm61 15 6-1-.3 48.2-4.4 1.8zm117-28 4-1-1 39.5-3.7 1.4z"/>
+  <!-- Each drop starts at the same tabletop corner. The near pleat hangs lowest. -->
+  <g class="cloth">
+  <path fill="url(#hem)" d="m22 103.6 75.3 18.6 2.3 35.4q-6.7-2.4-10.6-3.4l-5.8 1.2-27.4-7.7-3.9-3.1-5.8.4-28.7-9.9z"/>
+  <path class="cloth-side" fill="#be8f9f" d="m97.3 122.2 128.9-27.5 1.4 24.2-6.1 1.5-4.4-.5-28.8 8-3.1-.9-36.4 9.7-3.5-1-32.5 9.6-10.2 2.4-3 10z"/>
+  <path class="cloth-fold" fill="#d5a5b2" d="m99.5 123 125-27.3-.3 22.3-6.8.7-3.8-14.9.7 15.8-24.8 7.2-3.3-1.2-1.9-16.6-1 17.7-32.7 8.8-4.1-1.5-2.8-17.2.6 18.8-31.4 9.3-9.7 2.5z"/>
+  <path fill="#edc4ca" d="m96.8 122.5-4.4 24-3.4 7.7 8.2-.7 2.4 4.1 2.6-14.1z"/>
+  <path fill="#ae8295" opacity=".63" d="m96.8 125.5.7 28 2.1 4.1.1-11.2zm-72.5-18-7 27.6 4.4 1.7z"/>
+  <path fill="url(#linen)" d="m22 103.6 129.3-21.9 74.9 13-128.9 28.5z"/>
+  <path fill="url(#weft)" opacity=".28" d="m22 103.6 129.3-21.9 74.9 13-128.9 28.5z"/>
+  <path d="m27 104.5 70.2 17.6 121.6-26.2" fill="none" stroke="#fff6eb" stroke-width=".92" opacity=".86"/>
+  <path d="m24.4 133.5 22.3 7.7m10.3 3.1 27 7.2m23.2-6.5 32-8.3m14.4-3.7 28.7-7.7" stroke="#ac8193" stroke-width=".64" fill="none"/>
+  </g>
+  <g class="projected-chairs">
+      <path fill="#635962" d="M199.09 150.08 200.81 149.54 201.82 122.39 199.66 122.96Z"/>
+      <path fill="#4b4c5b" d="M196.54 149.41 199.09 150.08 199.66 122.96 196.43 122.24Z"/>
+      <path fill="#98816e" d="M199.66 122.96 201.82 122.39 198.59 121.68 196.43 122.24Z"/>
+      <path fill="#635962" d="M229.06 157.89 230.74 157.3 229.57 128.49 227.44 129.1Z"/>
+      <path fill="#4b4c5b" d="M226.28 157.17 229.06 157.89 227.44 129.1 223.95 128.33Z"/>
+      <path fill="#98816e" d="M227.44 129.1 229.57 128.49 226.08 127.72 223.95 128.33Z"/>
+      <path fill="#635962" d="M176.57 157.18 178.43 156.59 180.74 127.95 178.4 128.57Z"/>
+      <path fill="#4b4c5b" d="M173.99 156.46 176.57 157.18 178.4 128.57 175.15 127.8Z"/>
+      <path fill="#98816e" d="M178.4 128.57 180.74 127.95 177.49 127.18 175.15 127.8Z"/>
+      <path fill="#635962" d="M206.86 165.67 208.7 165.03 208.78 134.54 206.47 135.21Z"/>
+      <path fill="#4b4c5b" d="M204.04 164.88 206.86 165.67 206.47 135.21 202.94 134.37Z"/>
+      <path fill="#98816e" d="M206.47 135.21 208.78 134.54 205.25 133.71 202.94 134.37Z"/>
+      <path fill="#635962" d="M206.37 136.98 229.86 130.07 229.86 127.75 206.37 134.56Z"/>
+      <path fill="#4b4c5b" d="M174.85 129.44 206.37 136.98 206.37 134.56 174.85 127.13Z"/>
+      <path fill="#98816e" d="M206.37 134.56 229.86 127.75 198.69 120.94 174.85 127.13Z"/>
+      <path fill="#43677e" d="M207.63 134.14 228.51 128.09 228.51 125.84 207.63 131.8Z"/>
+      <path fill="#39586d" d="M176.17 126.69 176.56 127.53 176.56 125.28 176.17 124.45Z"/>
+      <path fill="#43677e" d="M176.56 127.53 204.49 134.12 204.49 131.77 176.56 125.28Z"/>
+      <path fill="#39586d" d="M204.49 134.12 207.63 134.14 207.63 131.8 204.49 131.77Z"/>
+      <path fill="#60869a" d="M207.63 131.8 228.51 125.84 228.01 125.11 200.39 119.16 197.1 119.11 176.17 124.45 176.56 125.28 204.49 131.77Z"/>
+      <path fill="#635962" d="M206.49 135.23 208.87 134.54 212.79 103.13 210.42 103.68Z"/>
+      <path fill="#4b4c5b" d="M202.85 134.37 206.49 135.23 210.42 103.68 206.74 102.98Z"/>
+      <path fill="#98816e" d="M210.42 103.68 212.79 103.13 209.12 102.44 206.74 102.98Z"/>
+      <path fill="#635962" d="M227.46 129.13 229.65 128.49 233.53 98.33 231.34 98.83Z"/>
+      <path fill="#4b4c5b" d="M223.86 128.33 227.46 129.13 231.34 98.83 227.71 98.18Z"/>
+      <path fill="#98816e" d="M231.34 98.83 233.53 98.33 229.9 97.68 227.71 98.18Z"/>
+      <path fill="#635962" d="M213.63 130.01 215.15 129.58 218.24 105.07 216.72 105.43Z"/>
+      <path fill="#4b4c5b" d="M211.14 129.45 213.63 130.01 216.72 105.43 214.21 104.95Z"/>
+      <path fill="#98816e" d="M216.72 105.43 218.24 105.07 215.73 104.59 214.21 104.95Z"/>
+      <path fill="#635962" d="M221.08 127.88 222.56 127.46 225.64 103.3 224.16 103.65Z"/>
+      <path fill="#4b4c5b" d="M218.61 127.34 221.08 127.88 224.16 103.65 221.66 103.19Z"/>
+      <path fill="#98816e" d="M224.16 103.65 225.64 103.3 223.14 102.84 221.66 103.19Z"/>
+      <path fill="#635962" d="M209.91 108.32 233.1 102.74 233.66 98.34 210.49 103.71Z"/>
+      <path fill="#4b4c5b" d="M206.03 107.56 209.91 108.32 210.49 103.71 206.6 102.97Z"/>
+      <path fill="#98816e" d="M210.49 103.71 233.66 98.34 229.83 97.66 206.6 102.97Z"/>
+      <path fill="#635962" d="M139.83 168.95 141.95 168.28 142.9 138.09 140.21 138.8Z"/>
+      <path fill="#4b4c5b" d="M137.23 168.13 139.83 168.95 140.21 138.8 136.93 137.92Z"/>
+      <path fill="#98816e" d="M140.21 138.8 142.9 138.09 139.61 137.22 136.93 137.92Z"/>
+      <path fill="#635962" d="M170.49 178.63 172.6 177.89 171.31 145.62 168.64 146.4Z"/>
+      <path fill="#4b4c5b" d="M167.63 177.72 170.49 178.63 168.64 146.4 165.06 145.44Z"/>
+      <path fill="#98816e" d="M168.64 146.4 171.31 145.62 167.72 144.67 165.06 145.44Z"/>
+      <path fill="#635962" d="M111.75 177.82 114.09 177.08 116.64 145.03 113.71 145.8Z"/>
+      <path fill="#4b4c5b" d="M109.15 176.92 111.75 177.82 113.71 145.8 110.42 144.84Z"/>
+      <path fill="#98816e" d="M113.71 145.8 116.64 145.03 113.35 144.08 110.42 144.84Z"/>
+      <path fill="#635962" d="M142.53 188.43 144.86 187.62 145.16 153.24 142.24 154.09Z"/>
+      <path fill="#4b4c5b" d="M139.66 187.44 142.53 188.43 142.24 154.09 138.63 153.05Z"/>
+      <path fill="#98816e" d="M142.24 154.09 145.16 153.24 141.56 152.2 138.63 153.05Z"/>
+      <path fill="#635962" d="M142.09 156.1 171.65 147.39 171.65 144.8 142.09 153.37Z"/>
+      <path fill="#4b4c5b" d="M110.06 146.69 142.09 156.1 142.09 153.37 110.06 144.1Z"/>
+      <path fill="#98816e" d="M142.09 153.37 171.65 144.8 139.75 136.39 110.06 144.1Z"/>
+      <path fill="#43677e" d="M143.7 152.84 169.98 145.22 169.98 142.71 143.7 150.21Z"/>
+      <path fill="#39586d" d="M111.77 143.55 111.8 144.6 111.8 142.08 111.77 141.05Z"/>
+      <path fill="#43677e" d="M111.8 144.6 140.17 152.82 140.17 150.18 111.8 142.08Z"/>
+      <path fill="#39586d" d="M140.17 152.82 143.7 152.84 143.7 150.21 140.17 150.18Z"/>
+      <path fill="#60869a" d="M143.7 150.21 169.98 142.71 169.75 141.79 141.48 134.45 137.83 134.39 111.77 141.05 111.8 142.08 140.17 150.18Z"/>
+      <path fill="#635962" d="M142.25 154.12 145.26 153.24 149.27 118.01 146.27 118.71Z"/>
+      <path fill="#4b4c5b" d="M138.53 153.04 142.25 154.12 146.27 118.71 142.5 117.83Z"/>
+      <path fill="#98816e" d="M146.27 118.71 149.27 118.01 145.51 117.14 142.5 117.83Z"/>
+      <path fill="#635962" d="M168.66 146.42 171.4 145.62 175.39 111.95 172.65 112.58Z"/>
+      <path fill="#4b4c5b" d="M164.96 145.44 168.66 146.42 172.65 112.58 168.91 111.78Z"/>
+      <path fill="#98816e" d="M172.65 112.58 175.39 111.95 171.66 111.15 168.91 111.78Z"/>
+      <path fill="#635962" d="M151.32 147.95 153.24 147.4 156.4 119.94 154.48 120.4Z"/>
+      <path fill="#4b4c5b" d="M148.77 147.24 151.32 147.95 154.48 120.4 151.91 119.8Z"/>
+      <path fill="#98816e" d="M154.48 120.4 156.4 119.94 153.83 119.35 151.91 119.8Z"/>
+      <path fill="#635962" d="M160.7 145.27 162.56 144.74 165.72 117.72 163.86 118.16Z"/>
+      <path fill="#4b4c5b" d="M158.16 144.59 160.7 145.27 163.86 118.16 161.3 117.58Z"/>
+      <path fill="#98816e" d="M163.86 118.16 165.72 117.72 163.15 117.14 161.3 117.58Z"/>
+      <path fill="#635962" d="M145.74 123.92 174.95 116.88 175.54 111.96 146.33 118.74Z"/>
+      <path fill="#4b4c5b" d="M141.77 122.96 145.74 123.92 146.33 118.74 142.35 117.81Z"/>
+      <path fill="#98816e" d="M146.33 118.74 175.54 111.96 171.59 111.12 142.35 117.81Z"/>
+      <path fill="#726c61" d="M36.2 161.58 38.52 162.29 38.43 132.98 35.5 132.21Z"/>
+      <path fill="#565b53" d="M38.52 162.29 40.75 161.6 41.25 132.25 38.43 132.98Z"/>
+      <path fill="#928977" d="M35.5 132.21 38.43 132.98 41.25 132.25 38.32 131.49Z"/>
+      <path fill="#726c61" d="M10.01 169.66 12.33 170.44 14.17 139.28 11.23 138.46Z"/>
+      <path fill="#565b53" d="M12.33 170.44 14.77 169.68 17.22 138.49 14.17 139.28Z"/>
+      <path fill="#928977" d="M11.23 138.46 14.17 139.28 17.22 138.49 14.28 137.67Z"/>
+      <path fill="#726c61" d="M66.69 170.94 69.24 171.72 67.45 140.53 64.24 139.69Z"/>
+      <path fill="#565b53" d="M69.24 171.72 71.45 170.95 70.25 139.73 67.45 140.53Z"/>
+      <path fill="#928977" d="M64.24 139.69 67.45 140.53 70.25 139.73 67.04 138.9Z"/>
+      <path fill="#726c61" d="M40.62 179.87 43.19 180.73 43.3 147.47 40.07 146.57Z"/>
+      <path fill="#565b53" d="M43.19 180.73 45.61 179.89 46.34 146.6 43.3 147.47Z"/>
+      <path fill="#928977" d="M40.07 146.57 43.3 147.47 46.34 146.6 43.12 145.7Z"/>
+      <path fill="#726c61" d="M10.88 140.16 43.49 149.42 43.49 146.78 10.88 137.65Z"/>
+      <path fill="#565b53" d="M43.49 149.42 70.61 141.53 70.61 139.01 43.49 146.78Z"/>
+      <path fill="#928977" d="M10.88 137.65 43.49 146.78 70.61 139.01 38.14 130.68Z"/>
+      <path fill="#59836b" d="M12.69 138.11 41.68 146.22 41.68 143.66 12.69 135.67Z"/>
+      <path fill="#49735e" d="M41.68 146.22 45.11 146.31 45.11 143.76 41.68 143.66Z"/>
+      <path fill="#59836b" d="M45.11 146.31 69.14 139.43 69.14 136.99 45.11 143.76Z"/>
+      <path fill="#49735e" d="M12.5 137.23 12.69 138.11 12.69 135.67 12.5 134.81Z"/>
+      <path fill="#92b292" d="M12.69 135.67 41.68 143.66 45.11 143.76 69.14 136.99 68.7 136 40.2 128.79 36.65 128.73 12.5 134.81Z"/>
+      <path fill="#726c61" d="M11.14 138.46 14.16 139.31 6.72 112.63 3.69 111.9Z"/>
+      <path fill="#565b53" d="M14.16 139.31 17.31 138.49 9.94 111.94 6.72 112.63Z"/>
+      <path fill="#928977" d="M3.69 111.9 6.72 112.63 9.94 111.94 6.92 111.22Z"/>
+      <path fill="#726c61" d="M39.98 146.56 43.3 147.5 35.87 119.62 32.54 118.83Z"/>
+      <path fill="#565b53" d="M43.3 147.5 46.44 146.6 39.09 118.87 35.87 119.62Z"/>
+      <path fill="#928977" d="M32.54 118.83 35.87 119.62 39.09 118.87 35.76 118.08Z"/>
+      <path fill="#928977" d="M3.58 111.45 10.75 113.76 13.97 113.07 6.79 110.77Z"/>
+      <path fill="#928977" d="M10.75 113.76 19.5 116.34 22.72 115.62 13.97 113.07Z"/>
+      <path fill="#928977" d="M19.5 116.34 28.89 118.19 32.1 117.45 22.72 115.62Z"/>
+      <path fill="#928977" d="M28.89 118.19 37.92 119.3 41.13 118.55 32.1 117.45Z"/>
+      <path fill="#565b53" d="M37.92 119.3 39.01 126.44 42.2 125.65 41.13 118.55Z"/>
+      <path fill="#726c61" d="M5.71 117.85 11.08 120.39 21.52 123.76 31.88 125.86 39.01 126.44 37.92 119.3 28.89 118.19 19.5 116.34 10.75 113.76 3.58 111.45Z"/>
+  </g>
+  <g class="old-chairs">
+  <use href="#slat-chair" transform="translate(197 133) scale(.85)"/>
+  <use href="#slat-chair" transform="translate(138 149) scale(1.03)"/>
+  <!-- The mismatched end chair has a broad swept back and a green cushion. -->
+  <g transform="translate(35 152)">
+    <path fill="#6a5645" d="m-17-5 3.8.9-3.7 23.3-2.7 1.4zM12-6l3.3-1.3 6.1 22.9-3.2 1.4z"/>
+    <path fill="#765f46" d="m-22-5 31.8-6.8 15.8 8.5L-7.2 7z"/>
+    <path fill="#619772" d="m-21.3-7 29.7-6.1q2-.4 3.4.4l13.2 7.1.1 2.9L-7.1 5.6-21.5-2z"/>
+    <path fill="#a3c69a" d="m-20.7-7.4 29.1-6q2.1-.6 3.8.4l12.4 6.8-31.8 8.5z"/>
+    <path fill="#605546" d="m-27.8-29.3 3-.7 12 27.9-3.1.9zm27.3 5.8 3.5-.8L17 2.3l3.3 25-3.8.8-4.1-23.8zM-8 4l4.2 1.4-4.9 26.9-3.5.8z"/>
+    <path fill="#847965" d="M-32-35.8q12 2.3 23.4 2.9 8.7.6 11.7 5.9l5.2 8.9q-6.5-2.9-14.8-3.4l-15.6-2.6q-5-2.9-9.9-11.7z"/>
+    <path d="M-29.5-34.1q13.2 3.2 23.3 3.2 4.2.2 6.5 2.9" stroke="#b3a080" stroke-width="1" fill="none"/>
+  </g>
+  </g>
+  </g>
+</svg>

@@ -1,0 +1,61 @@
+/* Keep the masthead and the order of skill information consistent across the five sleeves. */
+:is(main[data-band-id="5"], .wall-study[data-edition][data-floor] main[data-band-id="5"]) {
+  & .lyric-page header {
+    display: flex;
+    flex-direction: column;
+  }
+  & .lyric-page .traits {
+    order: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    margin-top: 3px;
+    font-size: 12.5px;
+    line-height: 1.32;
+  }
+  & .traits .debut { flex-basis: 100%; }
+  & .lyric-page h1 {
+    order: 1;
+    margin: 9px 0 3px;
+    font-size: clamp(30px, var(--title-fit, 14cqi), 41px);
+    line-height: 1.1;
+  }
+  & .lyric-page .jp {
+    order: 2;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  & .ikka-setlist .section, & .relation-page .relations dt { font-size: 19px; }
+  & .ikka-setlist .levels-label { font-size: 12.5px; }
+  & .ikka-setlist { --skill-icon-size: 23px; }
+  & .ikka-setlist .skills article {
+    grid-template-columns: var(--skill-icon-size) minmax(0, 1fr);
+    gap: 3px 5px;
+  }
+  & .ikka-setlist .skill-icon { align-self: start; }
+  & .ikka-setlist .skillhead {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    line-height: 1.38;
+  }
+  & .ikka-setlist .skillhead .kind {
+    display: inline;
+    margin-inline-end: .4em;
+    font-size: 12.5px;
+  }
+  & .ikka-setlist .skillhead h3 {
+    display: inline;
+    font-size: 16px;
+    font-weight: 620;
+    line-height: 1.38;
+    letter-spacing: -.01em;
+    text-wrap: pretty;
+  }
+  & .ikka-setlist .condition {
+    font-size: 15.5px;
+    line-height: 1.46;
+    text-wrap: pretty;
+  }
+  & .ikka-setlist .sequence { font-size: 15.5px; }
+}

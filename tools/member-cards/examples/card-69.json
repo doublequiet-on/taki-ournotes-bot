@@ -1,0 +1,173 @@
+{
+  "id": 69,
+  "title": "火花初绽",
+  "jpTitle": "ファースト・スパークル",
+  "character": "须贺蕾叶",
+  "band": "一家Dumb Rock!",
+  "bandId": 5,
+  "bandColor": "#FFAA33",
+  "category": "常驻",
+  "maxLevel": 90,
+  "stats": [
+    {
+      "label": "表演",
+      "initial": 17064,
+      "max": 41959,
+      "color": "#FF8899"
+    },
+    {
+      "label": "技巧",
+      "initial": 12105,
+      "max": 29766,
+      "color": "#77BBDD"
+    },
+    {
+      "label": "形象",
+      "initial": 11959,
+      "max": 29407,
+      "color": "#FFDD88"
+    }
+  ],
+  "skills": [
+    {
+      "role": "队长",
+      "name": "一家Dumb Rock!&激奏技能【LUCK】表演值UP",
+      "icon": "icon_skill_parameter.png",
+      "clauses": [
+        {
+          "condition": "一家Dumb Rock! 成员的表演值提升",
+          "values": [
+            "72%",
+            "82%",
+            "92%",
+            "102%",
+            "132%"
+          ]
+        },
+        {
+          "condition": "激奏技能为 LUCK 的成员，表演值额外提升 18%。",
+          "values": []
+        }
+      ],
+      "kind": "leader",
+      "skillId": 58
+    },
+    {
+      "role": "演出",
+      "name": "得分UP",
+      "icon": "icon_skill_scoreup.png",
+      "clauses": [
+        {
+          "condition": "【简单】5 秒内得分提升",
+          "values": [
+            "70%",
+            "80%",
+            "90%",
+            "100%",
+            "130%"
+          ]
+        }
+      ],
+      "kind": "live",
+      "skillId": 3
+    },
+    {
+      "role": "激奏",
+      "name": "LUCK抽选条累积量UP",
+      "icon": "icon_skill_luck_gauge.png",
+      "clauses": [
+        {
+          "condition": "LUCK 激奏中，抽选条累积量提升 300%。",
+          "values": [
+            "2 秒",
+            "3 秒",
+            "4 秒",
+            "5 秒",
+            "全程"
+          ],
+          "label": "从激奏开始持续"
+        }
+      ],
+      "kind": "gekisou",
+      "skillId": 9
+    }
+  ],
+  "release": "r-8ad25d408b6ffea08ac9",
+  "portrait": "portrait-69.png",
+  "frame": "frame-SSR.png",
+  "rarityIcon": "RarityIconCenter_SSR.png",
+  "attributeIcon": "attr-Yellow.png",
+  "attributeName": "琉金",
+  "rarityLabel": "SSR",
+  "relations": {
+    "events": [
+      {
+        "id": 3,
+        "name": "Shake Your 魂, Baby!!",
+        "startAt": "2026-10-18T15:00:00+09:00",
+        "endAt": "2026-10-26T14:59:00+09:00",
+        "scheduleSource": "https://haneoka.org/jp/pl/announcements/56/",
+        "role": "加成",
+        "cardBonuses": {
+          "scope": "活动 PT、本卡活动综合力",
+          "ranks": "卡牌 Rank 1 → 5",
+          "rows": [
+            {
+              "name": "合计",
+              "values": [
+                60,
+                70,
+                80,
+                90,
+                100
+              ]
+            },
+            {
+              "name": "其中专属",
+              "values": [
+                30,
+                35,
+                40,
+                45,
+                50
+              ]
+            }
+          ]
+        },
+        "banner": "event-3.png",
+        "targets": {
+          "attributes": [
+            {
+              "image": "attr-Yellow.png",
+              "name": "琉金"
+            }
+          ],
+          "bands": [
+            {
+              "image": "band-5-emblem.png",
+              "name": "一家Dumb Rock!"
+            }
+          ]
+        }
+      }
+    ],
+    "gachas": [
+      {
+        "id": 14,
+        "name": "奏响序章的光彩赞歌招募",
+        "banner": "gacha-14.png"
+      }
+    ]
+  },
+  "characterId": 21,
+  "logo": "wordmark-5.png",
+  "emblem": "band-5-emblem.png",
+  "jpDebutDate": "2026-10-18",
+  "cultivation": {
+    "trainingStage": 5,
+    "awakeningStage": 5,
+    "trainingRateBp": 1000,
+    "awakeningRateBp": 1000,
+    "total": 121354
+  }
+}

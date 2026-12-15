@@ -2515,7 +2515,8 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
                  patch('ournotes_bot.natural_query.native_tools.resolve_command',return_value=object()) as resolve, \
                  patch('ournotes_bot.natural_query.native_tools.handle_command',return_value='captured'):
                 execute(TOOLS['catalog_info'],dict(kind=kind,query=query),question,self.repo)
-                resolve.assert_called_once_with(command,self.repo)
+                resolve.assert_called_once_with(command,self.repo,calendar_lookup=(
+                    kind == 'event' and command.split()[-1] in {'日程','日程开始','下期','当前'}))
         from ournotes_bot.domain.model_calls import ModelError
         bad=(
             ('event','当前','上期活动什么时候结束'),
@@ -2545,7 +2546,7 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.domain.info_catalog import ActivityInfo
         from ournotes_bot.query.activity_query import execute_activity
         end=datetime(2026,10,30,12,tzinfo=timezone.utc).timestamp()
-        self.repo.activities=(ActivityInfo(1,'夹具活动',{},start_at=end-86400,end_at=end),)
+        self.repo.activities=(ActivityInfo(1,'夹具活动',{},start_at=end-86400,end_at=end,event_type_id=1),)
         self.repo.metadata['info_catalog_available']={'activities':True}
         self.repo.cache_state='fresh'
         self.repo.activity_announcements=Mock()
@@ -3094,6 +3095,102 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
     def result(self,text=None,calls=(),items=()):
         from ournotes_bot.domain.model_calls import AttemptResult,Usage
         return AttemptResult('ok',Usage(10,0,2,None,12,'known'),calls,text,output_items=items)
+
+    async def test_named_band_duration_ranking_reads_the_scoped_song_metrics(self):
+        from ournotes_bot.domain.meta_query import MetaError, MetaSnapshot, MetaSong, MetaSource
+
+        rows = (
+            MetaSong('100001', '其他乐队更短的曲', (1,), 'MyGO!!!!!', '', 25, ((), (), (), ())),
+            MetaSong('100069', '合成较长曲', (4,), 'millsage', '', 117, ((), (), (), ())),
+            MetaSong('100075', '合成较短曲', (4,), 'millsage', '', 87, ((), (), (), ())),
+            MetaSong('100080', '合成鸡团较长曲', (2,), 'Ave Mujica', '', 115, ((), (), (), ())),
+            MetaSong('100092', '合成鸡团较短曲', (2,), 'Ave Mujica', '', 90, ((), (), (), ())),
+            MetaSong('100091', '乐队未知的曲', None, '未知', '', 20, ((), (), (), ())),
+        )
+
+        def read(server):
+            return MetaSnapshot(MetaSource(server, 'fixture-release', 'fixture-source', self.now), rows)
+
+        self.repo.song_metrics.current = Mock(side_effect=read)
+        cases = (
+            ('taki你说m团哪首歌最短', 'jp', '合成较短曲', '87 秒'),
+            ('taki你说millsage哪首歌最长', 'jp', '合成较长曲', '117 秒'),
+            ('taki，你说国际服millsage哪首歌最短？', 'intl', '合成较短曲', '87 秒'),
+            ('taki 你说M团哪一首最短', 'jp', '合成较短曲', '87 秒'),
+            ('takim团最短的歌', 'jp', '合成较短曲', '87 秒'),
+            ('taki鸡团最短的歌', 'jp', '合成鸡团较短曲', '90 秒'),
+        )
+        for seq, (question, server, song, duration) in enumerate(cases, 1):
+            with self.subTest(question=question):
+                self.repo.song_metrics.current.reset_mock()
+                plan, attempts = await self.prepare_native(question, seq=seq)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(attempts, [])
+                self.repo.song_metrics.current.assert_called_once_with(server)
+                part = plan['parts'][0]
+                self.assertEqual(part['business_status'], 'partial')
+                self.assertIn(song, part['text'])
+                self.assertIn(duration, part['text'])
+                self.assertIn('已知数据中', part['text'])
+                self.assertIn(f'Haneoka · {server} · fixture-release', part['text'])
+                self.assertNotIn('其他乐队更短的曲', part['text'])
+
+        self.repo.song_metrics.current.side_effect = MetaError('source_unavailable', '合成来源暂不可用')
+        plan, attempts = await self.prepare_native('taki你说茉团哪首歌最短', seq=len(cases) + 1)
+        self.assertEqual(attempts, [])
+        self.assertEqual(plan['parts'][0]['business_status'], 'source_unavailable')
+        self.assertEqual(plan['parts'][0]['text'], '合成来源暂不可用')
+        self.client.request.assert_not_awaited()
+
+    async def test_named_band_level_ranking_uses_published_levels_without_duration(self):
+        from ournotes_bot.domain.meta_query import MetaSnapshot, MetaSource
+        from ournotes_bot.sources.haneoka.song_metrics import normalize_song
+
+        bands = {'1': {'bandName': ['MyGO!!!!!']}, '2': {'bandName': ['Ave Mujica']}}
+
+        def song(key, title, band, hard, expert):
+            row = {'musicId': int(key), 'musicTitle': [title], 'bandIds': [band],
+                   'difficulty': [{'difficulty': 2}, {'difficulty': 3}]}
+            charts = {str(number): {'chart': {'metaStatus': 'available', 'r': level, 'displayLevel': level}}
+                      for number, level in ((2, hard), (3, expert)) if level is not None}
+            return normalize_song(key, row, charts, bands, 'jp', 'fixture-release')
+
+        songs = (
+            song('100001', '其他乐队更难的曲', 1, 27, 30),
+            song('100040', '最高专家谱面', 2, 22, 28.5),
+            song('100092', '最高困难谱面', 2, 24, 26),
+        )
+        missing_expert = song('100090', '专家等级缺失', 2, 20, None)
+        self.assertIsNone(missing_expert.max_level)
+        cases = (
+            ('takimujica难度最高的歌', songs, '最高专家谱面', '最高谱面等级 EXPERT 28.5', 'success'),
+            ('taki鸡团 HARD 难度最高的歌', songs, '最高困难谱面', '等级 24', 'success'),
+            ('taki鸡团难度最高的歌', songs + (missing_expert,), '最高专家谱面', '缺失：最高谱面等级 1', 'partial'),
+        )
+        for seq, (question, rows, title, detail, status) in enumerate(cases, 1):
+            with self.subTest(question=question):
+                self.repo.song_metrics.current = Mock(return_value=MetaSnapshot(
+                    MetaSource('jp', 'fixture-release', 'fixture-source', self.now), rows))
+                plan, attempts = await self.prepare_native(question, seq=seq)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(attempts, [])
+                self.repo.song_metrics.current.assert_called_once_with('jp')
+                part = plan['parts'][0]
+                self.assertEqual(part['business_status'], status)
+                self.assertIn(title, part['text'])
+                self.assertIn(detail, part['text'])
+                self.assertNotIn('其他乐队更难的曲', part['text'])
+        self.client.request.assert_not_awaited()
+
+    async def test_named_band_chat_with_a_non_song_superlative_still_uses_chat(self):
+        self.repo.song_metrics.current = Mock(side_effect=AssertionError('not a song ranking'))
+        self.client.request.return_value = self.result('你说的是哪个时期的造型？')
+        plan, attempts = await self.prepare_native('taki你说m团谁的头发最短')
+        self.assertTrue(attempts)
+        self.assertIn('造型', plan['parts'][0]['text'])
+        self.repo.song_metrics.current.assert_not_called()
 
     async def test_named_quoted_notice_deadline_reads_body_before_reply(self):
         from datetime import datetime, timezone
@@ -4577,9 +4674,9 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
     def test_entry_rules_and_chat_ending(self):
         from ournotes_bot.application import replies
         from ournotes_bot.natural_query.query_agent import is_ai_request
-        for text in ('立希，今天好累','TAKI 你好','taki你在吗'):
+        for text in ('立希，今天好累','TAKI 你好','taki你在吗','takim团最短的歌','takimujica难度最高的歌'):
             self.assertTrue(replies.named_chat(text),text)
-        for text in ('takip','/other 立希','/查卡 立希','查卡 立希','/查 立希的卡'):
+        for text in ('takip','Takina哪首歌最短','takimujica今天聊点什么','/other 立希','/查卡 立希','查卡 立希','/查 立希的卡'):
             self.assertFalse(replies.named_chat(text),text)
         self.assertTrue(is_ai_request('／查 蓝色歌曲'))
         self.assertFalse(is_ai_request('/查卡 947'))
@@ -4733,6 +4830,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         legacy=Request.parse(raw,'fixture','app',self.now)
         old_shape={k:v for k,v in asdict(legacy).items()
                    if k not in ('gateway_epoch','ingress_seq','quote_hint','quoted_attachments')}
+        old_shape['policy'] = raw['policy']
         self.assertEqual(legacy.content_digest,digest(old_shape))
         image=Request.parse({**raw,'quote_hint':'image'},'fixture','app',self.now)
         self.assertNotEqual(image.content_digest,legacy.content_digest)
@@ -4979,6 +5077,19 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         plan,attempts=await self.prepare_native('/查曲 MyGO',seq=4)
         self.assertTrue(plan['reply_mention']);self.assertEqual(attempts,[])
         self.event(plan,'intent');self.event(plan,'ack')
+
+    async def test_no_car_sticker_bypasses_chat(self):
+        self.backend.gate = QueryGate(1, 1)
+        for seq, body in enumerate(('有车吗？', 'YCM'), 1):
+            plan, attempts = await self.prepare_native(body, seq=seq)
+            self.assertEqual(attempts, [])
+            part, = plan['parts']
+            self.assertEqual((part['kind'], part['mime']), ('image', 'image/png'))
+            self.assertNotIn('image_box', part)
+            self.assertTrue(self.backend.image(plan['delivery_id'], part['id'], 'e1').startswith(b'\x89PNG\r\n\x1a\n'))
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
+        self.client.request.assert_not_awaited()
 
     async def test_query_prefix_keeps_local_path(self):
         plan,attempts=await self.prepare_native('/查 蓝色歌曲')

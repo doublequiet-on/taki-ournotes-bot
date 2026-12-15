@@ -15,7 +15,10 @@ import hashlib
 import math
 import os
 import tempfile
+import threading
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from functools import lru_cache
 from pathlib import Path
 from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
@@ -25,6 +28,7 @@ import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .config import haneoka_token_file, runtime_data_dir
+from .domain.query_policy import CURRENT_POLICY
 from .data import Card, Chart, Skill, Song, SupportCard, localized_text
 from .i18n import tr
 from .sources.yatta import ASSETS, BASE
@@ -373,7 +377,17 @@ def _fixed_icon_bytes(url: str, referer: str) -> bytes:
         return raw
 
 
-def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bool = False, fetch=None) -> Image.Image | None:
+_VERIFIED_ART = OrderedDict()
+_VERIFIED_ART_LOCK = threading.Lock()
+
+
+def encoded_visual_asset(url: str, *, fetch=None) -> bytes | None:
+    """Original, decoded-and-checked file for a browser, using the normal artwork cache."""
+    return _asset(url, (0, 0), encoded=True, fetch=fetch) if url else None
+
+
+def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bool = False,
+           encoded: bool = False, fetch=None) -> Image.Image | bytes | None:
     from .sources.haneoka.catalog_assets import is_catalog_asset, download_asset, publish
     catalog_asset = is_catalog_asset(url)
     icons = {f"{BASE}/images/CardType{i}.webp" for i in range(1, 6)}
@@ -383,10 +397,28 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
     def decode(raw):
         if len(raw) > 6_000_000:
             raise ValueError("asset size limit")
+        # Always resolve and read the asset first. Only a successful full decode
+        # of these very bytes may be reused, never a URL or an access decision.
+        digest = None
+        if encoded and isinstance(raw, bytes) and not CURRENT_POLICY.get().haneoka_unpublished:
+            digest = hashlib.sha256(raw).digest()
+            with _VERIFIED_ART_LOCK:
+                if digest in _VERIFIED_ART:
+                    _VERIFIED_ART.move_to_end(digest)
+                    return raw
         with Image.open(io.BytesIO(raw)) as image:
             if image.width * image.height > 20_000_000:
                 raise ValueError("asset pixel limit")
             image.load()  # Decode the full source before it becomes reusable cache.
+            if encoded:
+                if image.format not in {"PNG", "JPEG", "WEBP"} or getattr(image, "is_animated", False):
+                    raise ValueError("unsupported browser image")
+                if digest is not None:
+                    with _VERIFIED_ART_LOCK:
+                        _VERIFIED_ART[digest] = None
+                        if len(_VERIFIED_ART) > 1024:
+                            _VERIFIED_ART.popitem(last=False)
+                return raw
             if native:
                 return image.convert("RGBA")
             if contain:
@@ -410,8 +442,10 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             elif catalog_asset:
                 from .sources.errors import ChartDataError
                 try:
-                    raw = download_asset(url)
+                    raw = download_asset(url, cache_dir=cache)
                 except ChartDataError:
+                    if getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is not True:
+                        raise
                     token_file = haneoka_token_file()
                     if token_file is None:
                         raise
@@ -442,7 +476,8 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
             else:
                 os.replace(temporary, path)
         except Exception:
-            decoded.close()
+            if not encoded:
+                decoded.close()
             raise
         finally:
             if temporary is not None:
@@ -452,11 +487,16 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
         return None
 
 
+def map_assets(pool, load, items):
+    jobs = [pool.submit(copy_context().run, load, item) for item in items]
+    return (job.result() for job in jobs)
+
+
 def _prefetch_assets(urls: list[str], size: tuple[int, int]) -> dict[str, Image.Image | None]:
     unique = list(dict.fromkeys(urls))
     size = (size[0] * RENDER_SCALE, size[1] * RENDER_SCALE)
     with ThreadPoolExecutor(max_workers=6) as pool:
-        return dict(zip(unique, pool.map(lambda url: _asset(url, size), unique)))
+        return dict(zip(unique, map_assets(pool, lambda url: _asset(url, size), unique)))
 
 
 def _paste_loaded_asset(canvas: Image.Image, draw: ImageDraw.ImageDraw, image: Image.Image | None,
@@ -499,14 +539,14 @@ def _song_marks(songs):
     colors = sorted({s.traits.color for s in songs if s.traits and s.traits.color in range(1, 6)})
     urls = {s.traits.color: record_attribute_url(s) for s in songs if s.traits}
     with ThreadPoolExecutor(max_workers=5) as pool:
-        return dict(zip(colors, pool.map(lambda c: _asset(urls[c], (76, 76), contain=True), colors)))
+        return dict(zip(colors, map_assets(pool, lambda c: _asset(urls[c], (76, 76), contain=True), colors)))
 
 
 def _mission_marks(songs):
     kinds = sorted({kind for song in songs if song.traits and song.traits.missions
                     for kind in song.traits.missions if kind in MISSION_ICON_URLS})
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return dict(zip(kinds, pool.map(lambda kind: _asset(MISSION_ICON_URLS[kind], (64, 64), contain=True), kinds)))
+        return dict(zip(kinds, map_assets(pool, lambda kind: _asset(MISSION_ICON_URLS[kind], (64, 64), contain=True), kinds)))
 
 
 def _song_heading(image, draw, song, x, y, width, size=32, locale="zh", marks=None, measure_only=False):
@@ -833,7 +873,8 @@ def render_chart(song: Song, charts: tuple[Chart, ...], locale: str = "zh", scor
         from .sources.haneoka.catalog_assets import is_catalog_asset
         preview_label = _label(locale, "preview")
         if is_catalog_asset(song.jacket_url):
-            preview_label = preview_label.replace("Project Yume", "Haneoka JP")
+            edition = "INTL" if "/assets/intl/" in song.jacket_url else "JP"
+            preview_label = preview_label.replace("Project Yume", f"Haneoka {edition}")
         _write(draw, preview_label, 65, 621 + shift, 760, 18, MUTED)
     return _bytes(image)
 
@@ -885,8 +926,6 @@ def render_catalog(answer, locale: str = "zh") -> bytes | None:
 
 # Native-scale renderers reuse small decoded release-pinned artwork. Return owned
 # copies so concurrent callers can close/paste without mutating cached images.
-from collections import OrderedDict
-import threading
 import time
 import weakref
 _NATIVE_ASSETS = OrderedDict()
@@ -936,6 +975,8 @@ def _load_visual_asset(url, size, *, fetch=None):
     global _NATIVE_ASSET_BYTES
     pinned = is_catalog_asset(url)
     key = (url, size)
+    if pinned and fetch is None and getattr(CURRENT_POLICY.get(), 'haneoka_unpublished', False) is True:
+        return _asset(url, size, contain=True)
     if pinned:
         with _NATIVE_ASSET_LOCK:
             if key in _NATIVE_ASSETS:

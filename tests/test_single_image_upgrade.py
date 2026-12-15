@@ -34,7 +34,7 @@ class FullResultTests(unittest.TestCase):
             self.assertEqual([i for start,stop in ranges for i in range(start,stop)],list(range(count)))
             self.assertEqual(len(parts),1)
             with Image.open(io.BytesIO(parts[0].image)) as im:
-                self.assertEqual(im.width,892 if count==1 else 1760)
+                self.assertEqual(im.width,2048)
                 if count==35:self.assertGreater(im.height,3600)
 
     def test_sort_keeps_colours_vertical_and_skips_empty_rarity_columns(self):

@@ -390,7 +390,7 @@ def export_cases(g):
             g.sample("text", name, command, lambda command=command: prepare(command), expected="text", route="_prepare_reply → 纯文字分支")
         with patch.object(q,"song_detail_reply",side_effect=ValueError("controlled renderer failure")):
             g.sample("text","render-fallback",f"/查曲 {song.id}",lambda: prepare(f"/查曲 {song.id}"),expected="text",synthetic=("受控绘图失败",),route="_render_prepared异常 → 文字回退")
-        g.sample("easter-947","normal","/查卡 947",lambda: prepare("/查卡 947"),source="仓库内固定彩蛋JPEG；不经过重编码",route="_prepare_reply → _easter_egg_reply")
+        g.sample("easter-947","normal","/查卡 947",lambda: prepare("/查卡 947"),source="仓库内固定彩蛋 PNG 原图",route="_prepare_reply → _easter_egg_reply")
         with patch.object(q,"files",side_effect=FileNotFoundError("controlled missing egg")):
             g.sample("easter-947","missing","/查卡 947",lambda: prepare("/查卡 947"),expected="text",synthetic=("彩蛋文件缺失",),route="_easter_egg_reply读取失败 → 文字")
     export_info(g, repo)

@@ -19,7 +19,8 @@ RARITIES = {"R": 2, "SR": 3, "SSR": 4, "EX": 10, "BD": 20}
 # Public /images/CardType{attribute}.webp, inspected against the five actual icons.
 # These are Chinese colour aliases, not invented official attribute names.
 TYPES = {1: "红色（日轮）", 2: "蓝色（星球）", 3: "绿色（流星）", 4: "黄色（闪光）", 5: "紫色（月亮）"}
-LIVE = {"score": "分数提升", "life": "LIFE回复", "judgement": "判定强化", "duration": "技能延长"}
+MEMBER_LIVE = {"score": "分数提升", "life": "LIFE回复", "judgement": "判定强化"}
+LIVE = {**MEMBER_LIVE, "duration": "技能延长", "life_guard": "LIFE减少无效"}
 PAGE_SIZE = 16
 _FIELDS = {"稀有度": "rarity", "星级": "rarity", "rarity": "rarity",
            "颜色": "type", "属性": "type", "类型": "type", "type": "type",
@@ -33,8 +34,8 @@ _DIRECT_FIELDS = {**_FIELDS, "卡名": "title", "id": "id",
 _MEMBER_FIELDS = {**_DIRECT_FIELDS, "演出": "live", "队长": "leader"}
 _LEADER_TYPES = {"同色", "同技", "同激", "异色"}
 _LIVE_SHORT = {"分卡": "score", "奶卡": "life", "判卡": "judgement"}
-_SNAP_LIVE_ALIASES = {**_LIVE_SHORT, "延长": "duration",
-                      **{label.casefold(): category for category, label in LIVE.items()}}
+_LIVE_NAMES = {label.casefold(): category for category, label in LIVE.items()}
+_SNAP_LIVE_ALIASES = {**_LIVE_SHORT, "延长": "duration", **_LIVE_NAMES}
 _SNAP_SKILL_FIELDS = {"live", "激奏", "击奏", "gekisou"}
 _JUST_WINDOW = "just_window_expand"
 _LIVE_CONDITIONS = {"血量加分": "life", "life加分": "life", "perfect加分": "perfect"}
@@ -340,13 +341,14 @@ def _card_filter(value, key, repository, *, support=False):
             raise ValueError("未知颜色；可用红色、蓝色、绿色、黄色、紫色。")
         return "type", color
     if key == "live":
-        category = {"分数提升": "score", "分数up": "score", "スコアアップ": "score", "スコアup": "score",
-                    "life回复": "life", "life回復": "life", "life恢复": "life", "回复": "life",
-                    "判定强化": "judgement", "判定強化": "judgement", "技能延长": "duration"}.get(value.lower())
+        category = {**_LIVE_NAMES, "分数up": "score", "スコアアップ": "score", "スコアup": "score",
+                    "life回復": "life", "life恢复": "life", "回复": "life",
+                    "判定強化": "judgement", "life減少無效": "life_guard"}.get(value.casefold())
         if not category:
-            raise ValueError("未知LIVE分类；可用分数提升、LIFE回复、判定强化、技能延长（SNAP）。")
-        if category == "duration" and not support:
-            raise ValueError("技能延长目前仅在 SNAP 的 LIVE 支援中核实。")
+            choices = LIVE if support else MEMBER_LIVE
+            raise ValueError(f"未知LIVE分类，可用{'、'.join(choices.values())}。")
+        if not support and category not in MEMBER_LIVE:
+            raise ValueError(f"{LIVE[category]}目前仅在 SNAP 的 LIVE 支援中核实。")
         return key, category
     if key == "gekisou":
         if upper not in {"JUST", "COMBO", "LUCK"}:
@@ -819,6 +821,12 @@ def query_cards(query, repository, *, support=False, art=False, direct_command=F
                           status="ambiguous" if isinstance(exc, CharacterAmbiguity) else "invalid_arguments")
 
 
+def card_source(card):
+    if card.catalog.get("source") != "haneoka":
+        return "Project Yume"
+    return "Haneoka INTL" if card.catalog.get("server") == "intl" else "Haneoka JP"
+
+
 def detail_text(card, locale="zh"):
     support = isinstance(card, SupportCard)
     live, gek = labels(card)
@@ -855,8 +863,7 @@ def detail_text(card, locale="zh"):
                      (relation["name"].get(locale) or relation["name"].get("ja") or "未知"))
     if not card.skills:
         lines.append("技能详情暂不可用；不代表无技能。")
-    source = "Haneoka JP" if card.catalog.get("source") == "haneoka" else "Project Yume"
-    lines.append(source + " 公开资料 · 卡面为公开 full 版本")
+    lines.append(card_source(card) + " 公开资料 · 卡面为公开 full 版本")
     if card.catalog.get("detail_stale"):
         lines.append("详情使用上次有效缓存。")
     return "\n".join(lines)

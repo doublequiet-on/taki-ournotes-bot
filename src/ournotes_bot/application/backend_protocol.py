@@ -5,6 +5,7 @@ import json
 from dataclasses import dataclass, asdict, field
 from ..domain.chat_images import ImageError,parse_attachments
 from ..domain.query_policy import ExecutionPolicy
+from ..domain.regions import REGIONS
 from .backend_sources import TRANSPORT_PROTOCOL
 
 PROTOCOL = TRANSPORT_PROTOCOL
@@ -108,7 +109,15 @@ class Request:
         # No live button profile has been verified; do not accept arbitrary interaction data.
         require(value['trigger'] != 'button' and interaction is None, 'interaction_profile')
         policy = value['policy']
-        require(isinstance(policy, dict) and set(policy) == set(ExecutionPolicy.__dataclass_fields__), 'policy_shape')
+        required = {'natural_query', 'epoch', 'global_revision', 'group_revision'}
+        require(isinstance(policy, dict) and required <= set(policy) <= required | {'haneoka_unpublished', 'group_region'}, 'policy_shape')
+        if 'group_region' in policy:
+            multiline_ask = value['trigger'] == 'ask' and ('\n' in value['body'] or '\r' in value['body'])
+            require(value['kind'] == 'group' and (value['trigger'] == 'command' or multiline_ask)
+                    and isinstance(policy['group_region'], str) and policy['group_region'] in REGIONS, 'policy_region')
+        require(type(policy.get('haneoka_unpublished', False)) is bool, 'policy_value')
+        if value['kind'] != 'group' or value['trigger'] in ('observation', 'proactive'):
+            policy = {**policy, 'haneoka_unpublished': False}
         require(policy['natural_query'] in ('off','local','model') and identity(policy['epoch']), 'policy_value')
         if value['quoted_attachments']:
             require(value['quote_hint']=='image' and ref is None and value['trigger']=='command'
@@ -121,8 +130,19 @@ class Request:
         return cls(**{key: value[key] for key in fields - {'policy'}}, policy=ExecutionPolicy(**policy))
 
     @property
+    def catalog_grant(self):
+        if not self.policy.haneoka_unpublished:
+            return None
+        return (self.gateway_epoch, self.policy.epoch, self.policy.global_revision, self.policy.group_revision)
+
+    @property
     def content_digest(self):
-        return digest({key: value for key, value in asdict(self).items()
+        payload = asdict(self)
+        if self.policy.group_region is None:
+            payload['policy'].pop('group_region')
+        if not self.policy.haneoka_unpublished:
+            payload['policy'].pop('haneoka_unpublished')
+        return digest({key: value for key, value in payload.items()
                        if key not in ('gateway_epoch', 'ingress_seq')
                        and (key != 'quote_hint' or value is not None)
                        and (key != 'quoted_attachments' or value)})

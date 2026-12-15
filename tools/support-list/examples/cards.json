@@ -1,0 +1,3984 @@
+[
+  {
+    "record": {
+      "id": 61,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/61/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 1,
+          "name": {
+            "ja": "高松 燈",
+            "en": "Tomori Takamatsu",
+            "zh": "高松灯"
+          },
+          "band": 1,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 16,
+          "name": {
+            "ja": "汐見 蛍",
+            "en": "Hotaru Shiomi",
+            "zh": "汐见萤"
+          },
+          "band": 4,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/16/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 21,
+          "name": {
+            "ja": "須賀 蕾叶",
+            "en": "Raika Suga",
+            "zh": "须贺蕾叶"
+          },
+          "band": 5,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/21/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复550"
+        }
+      ],
+      "title": "预注册KV",
+      "rarity": "EX",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 68,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/68/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，5秒内将GREAT转化为PERFECT（最多8次）"
+        }
+      ],
+      "title": "DIMENSIONAL OVERLAP",
+      "rarity": "EX",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 69,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/69/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复550"
+        }
+      ],
+      "title": "prima aurora",
+      "rarity": "EX",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 70,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/70/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，5秒内将GREAT转化为PERFECT（最多8次）"
+        }
+      ],
+      "title": "Abracadabra",
+      "rarity": "EX",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 74,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/74/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，5秒内将GREAT转化为PERFECT（最多8次）"
+        }
+      ],
+      "title": "Virtus",
+      "rarity": "EX",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 81,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/81/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 1,
+          "name": {
+            "ja": "高松 燈",
+            "en": "Tomori Takamatsu",
+            "zh": "高松灯"
+          },
+          "band": 1,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 2,
+          "name": {
+            "ja": "千早 愛音",
+            "en": "Anon Chihaya",
+            "zh": "千早爱音"
+          },
+          "band": 1,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 3,
+          "name": {
+            "ja": "要 楽奈",
+            "en": "Rāna Kaname",
+            "zh": "要乐奈"
+          },
+          "band": 1,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/3/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 4,
+          "name": {
+            "ja": "長崎 そよ",
+            "en": "Soyo Nagasaki",
+            "zh": "长崎爽世"
+          },
+          "band": 1,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/4/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 5,
+          "name": {
+            "ja": "椎名 立希",
+            "en": "Taki Shiina",
+            "zh": "椎名立希"
+          },
+          "band": 1,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/5/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复550"
+        }
+      ],
+      "title": "つなぎ目の向こうに - 神戸再景編 -",
+      "rarity": "EX",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 85,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/85/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复550"
+        }
+      ],
+      "title": "我最喜欢的东西",
+      "rarity": "EX",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 51,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/51/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 1,
+          "name": {
+            "ja": "高松 燈",
+            "en": "Tomori Takamatsu",
+            "zh": "高松灯"
+          },
+          "band": 1,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 2,
+          "name": {
+            "ja": "千早 愛音",
+            "en": "Anon Chihaya",
+            "zh": "千早爱音"
+          },
+          "band": 1,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 3,
+          "name": {
+            "ja": "要 楽奈",
+            "en": "Rāna Kaname",
+            "zh": "要乐奈"
+          },
+          "band": 1,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/3/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 4,
+          "name": {
+            "ja": "長崎 そよ",
+            "en": "Soyo Nagasaki",
+            "zh": "长崎爽世"
+          },
+          "band": 1,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/4/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 5,
+          "name": {
+            "ja": "椎名 立希",
+            "en": "Taki Shiina",
+            "zh": "椎名立希"
+          },
+          "band": 1,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/5/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升70%\n若为「MyGO!!!!!」成员\n则得分提升140%"
+        }
+      ],
+      "title": "在迷失中，相伴一生",
+      "rarity": "SSR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 52,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/52/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 1,
+          "name": {
+            "ja": "高松 燈",
+            "en": "Tomori Takamatsu",
+            "zh": "高松灯"
+          },
+          "band": 1,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 2,
+          "name": {
+            "ja": "千早 愛音",
+            "en": "Anon Chihaya",
+            "zh": "千早爱音"
+          },
+          "band": 1,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「MyGO!!!!!」成员\n则LIFE回复900"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成40次PERFECT，将下一次PERFECT转化为JUST（最多5次）\n若为「MyGO!!!!!」成员\n则每20次发动"
+        }
+      ],
+      "title": "牵手，向前迈进",
+      "rarity": "SSR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 53,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/53/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升5.00%（最高50.00%）\n若为「Ave Mujica」成员\n则得分提升10.00%"
+        }
+      ],
+      "title": "及时行乐的盛宴",
+      "rarity": "SSR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 54,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/54/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多10次）\n若为「Ave Mujica」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大200%\n若为「Ave Mujica」成员\n则JUST判定范围扩大300%"
+        }
+      ],
+      "title": "半梦半醒之际的，我们",
+      "rarity": "SSR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 55,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/55/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升70%\n若为「梦限大MewType」成员\n则得分提升140%"
+        }
+      ],
+      "title": "梦想交叠，梦限大！",
+      "rarity": "SSR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 56,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/56/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高40.0%）\n若为「梦限大MewType」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "夜晚的海、篝火与青春",
+      "rarity": "SSR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 57,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/57/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 16,
+          "name": {
+            "ja": "汐見 蛍",
+            "en": "Hotaru Shiomi",
+            "zh": "汐见萤"
+          },
+          "band": 4,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/16/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「millsage」成员\n则LIFE回复900"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多5次）\n若为「millsage」成员\n对BAD也生效"
+        }
+      ],
+      "title": "只为迎接圆满结局",
+      "rarity": "SSR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 58,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/58/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 17,
+          "name": {
+            "ja": "伊沢 なつめ",
+            "en": "Natsume Izawa",
+            "zh": "伊泽枣"
+          },
+          "band": 4,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/17/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 18,
+          "name": {
+            "ja": "琴平 凪",
+            "en": "Nagi Kotohira",
+            "zh": "琴平凪"
+          },
+          "band": 4,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 19,
+          "name": {
+            "ja": "浜崎 まほろ",
+            "en": "Mahoro Hamasaki",
+            "zh": "滨崎茉幌"
+          },
+          "band": 4,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/19/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 20,
+          "name": {
+            "ja": "和泉 朋花",
+            "en": "Houka Izumi",
+            "zh": "和泉朋花"
+          },
+          "band": 4,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/20/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「millsage」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升5.00%（最高50.00%）\n若为「millsage」成员\n则得分提升10.00%"
+        }
+      ],
+      "title": "我们才是主角",
+      "rarity": "SSR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 59,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/59/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 21,
+          "name": {
+            "ja": "須賀 蕾叶",
+            "en": "Raika Suga",
+            "zh": "须贺蕾叶"
+          },
+          "band": 5,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/21/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升70%\n若为「一家Dumb Rock!」成员\n则得分提升140%"
+        }
+      ],
+      "title": "为了珍视之人，守护珍视之所",
+      "rarity": "SSR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 60,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/60/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 21,
+          "name": {
+            "ja": "須賀 蕾叶",
+            "en": "Raika Suga",
+            "zh": "须贺蕾叶"
+          },
+          "band": 5,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/21/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 22,
+          "name": {
+            "ja": "馬橋 心玖",
+            "en": "Miku Mahashi",
+            "zh": "马桥心玖"
+          },
+          "band": 5,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/22/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 23,
+          "name": {
+            "ja": "矢倉 蓬咲",
+            "en": "Yomogi Yakura",
+            "zh": "矢仓蓬咲"
+          },
+          "band": 5,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/23/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 24,
+          "name": {
+            "ja": "梅里 ちえり",
+            "en": "Chieri Umezato",
+            "zh": "梅里千樱梨"
+          },
+          "band": 5,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/24/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 25,
+          "name": {
+            "ja": "四宮 寧月",
+            "en": "Shizuku Shinomiya",
+            "zh": "四宫宁月"
+          },
+          "band": 5,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/25/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「一家Dumb Rock!」成员\n则LIFE回复900"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多5次）\n若为「一家Dumb Rock!」成员\n对BAD也生效"
+        }
+      ],
+      "title": "终于能说出口的『我回来了』",
+      "rarity": "SSR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 62,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/62/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高40.0%）\n若为「梦限大MewType」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "苍蓝焰心",
+      "rarity": "SSR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 63,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/63/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多10次）\n若为「梦限大MewType」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大200%\n若为「梦限大MewType」成员\n则JUST判定范围扩大300%"
+        }
+      ],
+      "title": "魔法露露・应援！",
+      "rarity": "SSR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 65,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/65/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 18,
+          "name": {
+            "ja": "琴平 凪",
+            "en": "Nagi Kotohira",
+            "zh": "琴平凪"
+          },
+          "band": 4,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「millsage」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升5.00%（最高50.00%）\n若为「millsage」成员\n则得分提升10.00%"
+        }
+      ],
+      "title": "赤橙之中",
+      "rarity": "SSR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 66,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/66/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 19,
+          "name": {
+            "ja": "浜崎 まほろ",
+            "en": "Mahoro Hamasaki",
+            "zh": "滨崎茉幌"
+          },
+          "band": 4,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/19/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 18,
+          "name": {
+            "ja": "琴平 凪",
+            "en": "Nagi Kotohira",
+            "zh": "琴平凪"
+          },
+          "band": 4,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多10次）\n若为「millsage」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间，将GREAT转化为PERFECT（最多10次）\n若为「millsage」成员\n对GOOD也生效"
+        }
+      ],
+      "title": "为了你",
+      "rarity": "SSR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 71,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/71/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 25,
+          "name": {
+            "ja": "四宮 寧月",
+            "en": "Shizuku Shinomiya",
+            "zh": "四宫宁月"
+          },
+          "band": 5,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/25/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升70%\n若为「一家Dumb Rock!」成员\n则得分提升140%"
+        }
+      ],
+      "title": "直到选择了「正确答案」",
+      "rarity": "SSR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 72,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/72/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 23,
+          "name": {
+            "ja": "矢倉 蓬咲",
+            "en": "Yomogi Yakura",
+            "zh": "矢仓蓬咲"
+          },
+          "band": 5,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/23/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 24,
+          "name": {
+            "ja": "梅里 ちえり",
+            "en": "Chieri Umezato",
+            "zh": "梅里千樱梨"
+          },
+          "band": 5,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/24/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 25,
+          "name": {
+            "ja": "四宮 寧月",
+            "en": "Shizuku Shinomiya",
+            "zh": "四宫宁月"
+          },
+          "band": 5,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/25/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「一家Dumb Rock!」成员\n则LIFE回复900"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_gauge.png?release=r-e776f6e0b933cde5bff0",
+          "description": "触发NO LUCK时，抽选条累积50.0%（最多1次）\n若为「一家Dumb Rock!」成员\n抽选条累积100.0%"
+        }
+      ],
+      "title": "氧气必备！弱不禁风的奇旅",
+      "rarity": "SSR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 75,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/75/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 4,
+          "name": {
+            "ja": "長崎 そよ",
+            "en": "Soyo Nagasaki",
+            "zh": "长崎爽世"
+          },
+          "band": 1,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/4/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 2,
+          "name": {
+            "ja": "千早 愛音",
+            "en": "Anon Chihaya",
+            "zh": "千早爱音"
+          },
+          "band": 1,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "将BAD及以下判定转换为GOOD（最多6次）\n若为「MyGO!!!!!」成员，最多可触发12次"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_lottery.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCK激奏开始时有80%的概率发动，使抽选结果保底为LUCKY（最多1次）\n若为「MyGO!!!!!」成员\n结果保底为SUPER LUCKY"
+        }
+      ],
+      "title": "突然袭击的入镜",
+      "rarity": "SSR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 76,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/76/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "所设置成员的演出技能发动期间，每4次PERFECT\n得分提升20%（最高120%）\n若为「Ave Mujica」成员\n每2次PERFECT（最高240%）"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多5次）\n若为「Ave Mujica」成员\n对BAD也生效"
+        }
+      ],
+      "title": "幽灵之眼",
+      "rarity": "SSR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 78,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/78/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「Ave Mujica」成员\n则LIFE回复900"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_gauge.png?release=r-e776f6e0b933cde5bff0",
+          "description": "触发NO LUCK时，抽选条累积50.0%（最多1次）\n若为「Ave Mujica」成员\n抽选条累积100.0%"
+        }
+      ],
+      "title": "空洞的眼眸",
+      "rarity": "SSR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 79,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/79/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升70%\n若为「Ave Mujica」成员\n则得分提升140%"
+        }
+      ],
+      "title": "月啊，请赐予怜悯之光",
+      "rarity": "SSR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 82,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/82/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复450\n若为「梦限大MewType」成员\n则LIFE回复900"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多5次）\n若为「梦限大MewType」成员\n对BAD也生效"
+        }
+      ],
+      "title": "你出现了",
+      "rarity": "SSR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 83,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/83/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升5.00%（最高50.00%）\n若为「梦限大MewType」成员\n则得分提升10.00%"
+        }
+      ],
+      "title": "黄昏应援团",
+      "rarity": "SSR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 86,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/86/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 20,
+          "name": {
+            "ja": "和泉 朋花",
+            "en": "Houka Izumi",
+            "zh": "和泉朋花"
+          },
+          "band": 4,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/20/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多10次）\n若为「millsage」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大200%\n若为「millsage」成员\n则JUST判定范围扩大300%"
+        }
+      ],
+      "title": "在喜悦与恍惚之间",
+      "rarity": "SSR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 87,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/87/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 17,
+          "name": {
+            "ja": "伊沢 なつめ",
+            "en": "Natsume Izawa",
+            "zh": "伊泽枣"
+          },
+          "band": 4,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/17/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.50秒\n若为「millsage」成员，\n则演出技能发动时间延长5.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高40.0%）\n若为「millsage」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "冰冷刺骨的旋律",
+      "rarity": "SSR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 26,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/26/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 1,
+          "name": {
+            "ja": "高松 燈",
+            "en": "Tomori Takamatsu",
+            "zh": "高松灯"
+          },
+          "band": 1,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「MyGO!!!!!」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间，将GREAT转化为PERFECT（最多7次）\n若为「MyGO!!!!!」成员\n对GOOD也生效"
+        }
+      ],
+      "title": "心爱的企鹅们",
+      "rarity": "SR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 27,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/27/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 2,
+          "name": {
+            "ja": "千早 愛音",
+            "en": "Anon Chihaya",
+            "zh": "千早爱音"
+          },
+          "band": 1,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「MyGO!!!!!」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成50次PERFECT，将下一次PERFECT转化为JUST（最多4次）\n若为「MyGO!!!!!」成员\n则每30次发动"
+        }
+      ],
+      "title": "GREAT IDEA!!!!!",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 28,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/28/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 3,
+          "name": {
+            "ja": "要 楽奈",
+            "en": "Rāna Kaname",
+            "zh": "要乐奈"
+          },
+          "band": 1,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/3/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「MyGO!!!!!」成员\n则得分提升110%"
+        }
+      ],
+      "title": "三年级生",
+      "rarity": "SR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 29,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/29/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 4,
+          "name": {
+            "ja": "長崎 そよ",
+            "en": "Soyo Nagasaki",
+            "zh": "长崎爽世"
+          },
+          "band": 1,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/4/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「MyGO!!!!!」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成50次PERFECT，将下一次PERFECT转化为JUST（最多4次）\n若为「MyGO!!!!!」成员\n则每30次发动"
+        }
+      ],
+      "title": "不愿放手的归宿",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 30,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/30/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 5,
+          "name": {
+            "ja": "椎名 立希",
+            "en": "Taki Shiina",
+            "zh": "椎名立希"
+          },
+          "band": 1,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/5/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「MyGO!!!!!」成员\n则得分提升110%"
+        }
+      ],
+      "title": "为了奏响这句话",
+      "rarity": "SR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 31,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/31/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「Ave Mujica」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大100%\n若为「Ave Mujica」成员\n则JUST判定范围扩大200%"
+        }
+      ],
+      "title": "深爱星星的少女的谎言",
+      "rarity": "SR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 32,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/32/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「Ave Mujica」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大100%\n若为「Ave Mujica」成员\n则JUST判定范围扩大200%"
+        }
+      ],
+      "title": "垂下眼睑",
+      "rarity": "SR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 33,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/33/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「Ave Mujica」成员\n则得分提升110%"
+        }
+      ],
+      "title": "化悲愤为血拼",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 34,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/34/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升3.50%（最高35.00%）\n若为「Ave Mujica」成员\n则得分提升7.00%"
+        }
+      ],
+      "title": "不为人知的软弱",
+      "rarity": "SR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 35,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/35/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「Ave Mujica」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多3次）\n若为「Ave Mujica」成员\n对BAD也生效"
+        }
+      ],
+      "title": "朝荒谬的世界怒吼",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 36,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/36/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「梦限大MewType」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多3次）\n若为「梦限大MewType」成员\n对BAD也生效"
+        }
+      ],
+      "title": "成为真正的自己",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 37,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/37/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「梦限大MewType」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_lottery.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCK激奏开始时有60%的概率发动，使抽选结果保底为LUCKY（最多1次）\n若为「梦限大MewType」成员\n结果保底为SUPER LUCKY"
+        }
+      ],
+      "title": "真是的～～～～～～～～～～～～！！",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 38,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/38/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「梦限大MewType」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成50次PERFECT，将下一次PERFECT转化为JUST（最多4次）\n若为「梦限大MewType」成员\n则每30次发动"
+        }
+      ],
+      "title": "不想被听到的声音",
+      "rarity": "SR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 39,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/39/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高30.0%）\n若为「梦限大MewType」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "藤都子在此！！！",
+      "rarity": "SR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 40,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/40/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「梦限大MewType」成员\n则得分提升110%"
+        }
+      ],
+      "title": "起始之音，已然可闻",
+      "rarity": "SR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 41,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/41/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 16,
+          "name": {
+            "ja": "汐見 蛍",
+            "en": "Hotaru Shiomi",
+            "zh": "汐见萤"
+          },
+          "band": 4,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/16/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「millsage」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高30.0%）\n若为「millsage」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "从未见过的景色",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 42,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/42/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 17,
+          "name": {
+            "ja": "伊沢 なつめ",
+            "en": "Natsume Izawa",
+            "zh": "伊泽枣"
+          },
+          "band": 4,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/17/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「millsage」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_lottery.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCK激奏开始时有60%的概率发动，使抽选结果保底为LUCKY（最多1次）\n若为「millsage」成员\n结果保底为SUPER LUCKY"
+        }
+      ],
+      "title": "胜负还未见分晓",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 43,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/43/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 18,
+          "name": {
+            "ja": "琴平 凪",
+            "en": "Nagi Kotohira",
+            "zh": "琴平凪"
+          },
+          "band": 4,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「millsage」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多3次）\n若为「millsage」成员\n对BAD也生效"
+        }
+      ],
+      "title": "怀揣交错的心绪",
+      "rarity": "SR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 44,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/44/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 19,
+          "name": {
+            "ja": "浜崎 まほろ",
+            "en": "Mahoro Hamasaki",
+            "zh": "滨崎茉幌"
+          },
+          "band": 4,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/19/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「millsage」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_luck_gauge.png?release=r-e776f6e0b933cde5bff0",
+          "description": "触发NO LUCK时，抽选条累积35.0%（最多1次）\n若为「millsage」成员\n抽选条累积70.0%"
+        }
+      ],
+      "title": "为什么……为什么啊",
+      "rarity": "SR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 45,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/45/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 20,
+          "name": {
+            "ja": "和泉 朋花",
+            "en": "Houka Izumi",
+            "zh": "和泉朋花"
+          },
+          "band": 4,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/20/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「millsage」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升3.50%（最高35.00%）\n若为「millsage」成员\n则得分提升7.00%"
+        }
+      ],
+      "title": "渴望那足以燃尽一切的才能",
+      "rarity": "SR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 46,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/46/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 21,
+          "name": {
+            "ja": "須賀 蕾叶",
+            "en": "Raika Suga",
+            "zh": "须贺蕾叶"
+          },
+          "band": 5,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/21/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「一家Dumb Rock!」成员\n则得分提升110%"
+        }
+      ],
+      "title": "非这个莫属！！",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 47,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/47/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 22,
+          "name": {
+            "ja": "馬橋 心玖",
+            "en": "Miku Mahashi",
+            "zh": "马桥心玖"
+          },
+          "band": 5,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/22/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「一家Dumb Rock!」成员\n则得分提升110%"
+        }
+      ],
+      "title": "符合她们风格的曲子",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 48,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/48/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 23,
+          "name": {
+            "ja": "矢倉 蓬咲",
+            "en": "Yomogi Yakura",
+            "zh": "矢仓蓬咲"
+          },
+          "band": 5,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/23/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「一家Dumb Rock!」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成50次PERFECT，将下一次PERFECT转化为JUST（最多4次）\n若为「一家Dumb Rock!」成员\n则每30次发动"
+        }
+      ],
+      "title": "成为那个强大的我",
+      "rarity": "SR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 49,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/49/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 24,
+          "name": {
+            "ja": "梅里 ちえり",
+            "en": "Chieri Umezato",
+            "zh": "梅里千樱梨"
+          },
+          "band": 5,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/24/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「一家Dumb Rock!」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大100%\n若为「一家Dumb Rock!」成员\n则JUST判定范围扩大200%"
+        }
+      ],
+      "title": "千樱梨来夸你！！",
+      "rarity": "SR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 50,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/50/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 25,
+          "name": {
+            "ja": "四宮 寧月",
+            "en": "Shizuku Shinomiya",
+            "zh": "四宫宁月"
+          },
+          "band": 5,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/25/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「一家Dumb Rock!」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多3次）\n若为「一家Dumb Rock!」成员\n对BAD也生效"
+        }
+      ],
+      "title": "为了更加了解Family",
+      "rarity": "SR",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 64,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/64/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能期间\n将GREAT转化为PERFECT（最多8次）\n若为「梦限大MewType」成员，对GOOD也生效"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_just_judgement.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间\nJUST判定范围扩大100%\n若为「梦限大MewType」成员\n则JUST判定范围扩大200%"
+        }
+      ],
+      "title": "圆圆小憩",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 67,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/67/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 16,
+          "name": {
+            "ja": "汐見 蛍",
+            "en": "Hotaru Shiomi",
+            "zh": "汐见萤"
+          },
+          "band": 4,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/16/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「millsage」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升3.50%（最高35.00%）\n若为「millsage」成员\n则得分提升7.00%"
+        }
+      ],
+      "title": "向那道光、伸出手",
+      "rarity": "SR",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 73,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/73/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 24,
+          "name": {
+            "ja": "梅里 ちえり",
+            "en": "Chieri Umezato",
+            "zh": "梅里千樱梨"
+          },
+          "band": 5,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/24/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「一家Dumb Rock!」成员\n则得分提升110%"
+        }
+      ],
+      "title": "一共1775圆",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 77,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/77/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「Ave Mujica」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多3次）\n若为「Ave Mujica」成员\n对BAD也生效"
+        }
+      ],
+      "title": "搬运、装饰",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 80,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/80/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升55%\n若为「Ave Mujica」成员\n则得分提升110%"
+        }
+      ],
+      "title": "过近的距离",
+      "rarity": "SR",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 84,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/84/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_life.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员发动演出技能时，LIFE回复350\n若为「梦限大MewType」成员\n则LIFE回复700"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_combo.png?release=r-e776f6e0b933cde5bff0",
+          "description": "COMBO激奏期间\n即使出现MISS也不会重置激奏COMBO（最多3次）\n若为「梦限大MewType」成员\n对BAD也生效"
+        }
+      ],
+      "title": "不行不行不行不行",
+      "rarity": "SR",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 88,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/88/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 18,
+          "name": {
+            "ja": "琴平 凪",
+            "en": "Nagi Kotohira",
+            "zh": "琴平凪"
+          },
+          "band": 4,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        },
+        {
+          "id": 19,
+          "name": {
+            "ja": "浜崎 まほろ",
+            "en": "Mahoro Hamasaki",
+            "zh": "滨崎茉幌"
+          },
+          "band": 4,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/19/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长2.00秒\n若为「millsage」成员，\n则演出技能发动时间延长4.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高30.0%）\n若为「millsage」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "分享喜悦",
+      "rarity": "SR",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 1,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/1/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 1,
+          "name": {
+            "ja": "高松 燈",
+            "en": "Tomori Takamatsu",
+            "zh": "高松灯"
+          },
+          "band": 1,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/1/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「MyGO!!!!!」成员\n则得分提升80%"
+        }
+      ],
+      "title": "好想成为人类",
+      "rarity": "R",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 2,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/2/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 2,
+          "name": {
+            "ja": "千早 愛音",
+            "en": "Anon Chihaya",
+            "zh": "千早爱音"
+          },
+          "band": 1,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/2/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「MyGO!!!!!」成员\n则得分提升80%"
+        }
+      ],
+      "title": "可爱全开♡",
+      "rarity": "R",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 3,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/3/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 3,
+          "name": {
+            "ja": "要 楽奈",
+            "en": "Rāna Kaname",
+            "zh": "要乐奈"
+          },
+          "band": 1,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/3/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「MyGO!!!!!」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "猫咪，闲逛",
+      "rarity": "R",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 4,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/4/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 4,
+          "name": {
+            "ja": "長崎 そよ",
+            "en": "Soyo Nagasaki",
+            "zh": "长崎爽世"
+          },
+          "band": 1,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/4/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「MyGO!!!!!」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "巧妙地伪装",
+      "rarity": "R",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 5,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/5/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 5,
+          "name": {
+            "ja": "椎名 立希",
+            "en": "Taki Shiina",
+            "zh": "椎名立希"
+          },
+          "band": 1,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/5/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「MyGO!!!!!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「MyGO!!!!!」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "强势到底",
+      "rarity": "R",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 6,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/6/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 6,
+          "name": {
+            "ja": "ドロリス / 三角 初華",
+            "en": "Doloris / Uika Misumi",
+            "zh": "Doloris / 三角初华"
+          },
+          "band": 2,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/6/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「Ave Mujica」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "视线的前方",
+      "rarity": "R",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 7,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/7/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 7,
+          "name": {
+            "ja": "モーティス / 若葉 睦",
+            "en": "Mortis / Mutsumi Wakaba",
+            "zh": "Mortis / 若叶睦"
+          },
+          "band": 2,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/7/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「Ave Mujica」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "静静伫立",
+      "rarity": "R",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 8,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/8/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 8,
+          "name": {
+            "ja": "ティモリス / 八幡 海鈴",
+            "en": "Timoris / Umiri Yahata",
+            "zh": "Timoris / 八幡海铃"
+          },
+          "band": 2,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/8/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「Ave Mujica」成员\n则得分提升80%"
+        }
+      ],
+      "title": "商务性的距离感",
+      "rarity": "R",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 9,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/9/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 9,
+          "name": {
+            "ja": "アモーリス / 祐天寺 にゃむ",
+            "en": "Amoris / Nyamu Yūtenji",
+            "zh": "Amoris / 祐天寺若麦"
+          },
+          "band": 2,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/9/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「Ave Mujica」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "精心计算的上镜角度",
+      "rarity": "R",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 10,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/10/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 10,
+          "name": {
+            "ja": "オブリビオニス / 豊川 祥子",
+            "en": "Oblivionis / Sakiko Togawa",
+            "zh": "Oblivionis / 丰川祥子"
+          },
+          "band": 2,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/10/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「Ave Mujica」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「Ave Mujica」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "高尚的品格",
+      "rarity": "R",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 11,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/11/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 11,
+          "name": {
+            "ja": "仲町 あられ",
+            "en": "Arale Nakamachi",
+            "zh": "仲町阿拉蕾"
+          },
+          "band": 3,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/11/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「梦限大MewType」成员\n则得分提升80%"
+        }
+      ],
+      "title": "好想聊聊天！",
+      "rarity": "R",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 12,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/12/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 12,
+          "name": {
+            "ja": "宮永 ののか",
+            "en": "Nonoka Miyanaga",
+            "zh": "宫永野乃花"
+          },
+          "band": 3,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/12/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「梦限大MewType」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "一路兴奋向前冲！",
+      "rarity": "R",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 13,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/13/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 13,
+          "name": {
+            "ja": "峰月 律",
+            "en": "Ritsu Minetsuki",
+            "zh": "峰月律"
+          },
+          "band": 3,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/13/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「梦限大MewType」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "一本正经的灵光一现",
+      "rarity": "R",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 14,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/14/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 14,
+          "name": {
+            "ja": "藤 都子",
+            "en": "Miyako Fuji",
+            "zh": "藤都子"
+          },
+          "band": 3,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/14/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「梦限大MewType」成员\n则得分提升80%"
+        }
+      ],
+      "title": "看似文静沉稳",
+      "rarity": "R",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 15,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/15/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 15,
+          "name": {
+            "ja": "千石 ユノ",
+            "en": "Yuno Sengoku",
+            "zh": "千石由乃"
+          },
+          "band": 3,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/15/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「梦限大MewType」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「梦限大MewType」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "慵懒低耗能",
+      "rarity": "R",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 16,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/16/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 16,
+          "name": {
+            "ja": "汐見 蛍",
+            "en": "Hotaru Shiomi",
+            "zh": "汐见萤"
+          },
+          "band": 4,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/16/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「millsage」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「millsage」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "纯真无瑕的光芒",
+      "rarity": "R",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 17,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/17/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 17,
+          "name": {
+            "ja": "伊沢 なつめ",
+            "en": "Natsume Izawa",
+            "zh": "伊泽枣"
+          },
+          "band": 4,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/17/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「millsage」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「millsage」成员\n则得分提升80%"
+        }
+      ],
+      "title": "炽烈的斗志",
+      "rarity": "R",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 18,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/18/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 18,
+          "name": {
+            "ja": "琴平 凪",
+            "en": "Nagi Kotohira",
+            "zh": "琴平凪"
+          },
+          "band": 4,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/18/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「millsage」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「millsage」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "成熟的眼神",
+      "rarity": "R",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 19,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/19/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 19,
+          "name": {
+            "ja": "浜崎 まほろ",
+            "en": "Mahoro Hamasaki",
+            "zh": "滨崎茉幌"
+          },
+          "band": 4,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/19/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「millsage」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「millsage」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "面带笑容的统筹者",
+      "rarity": "R",
+      "attribute": "红色（日轮）"
+    }
+  },
+  {
+    "record": {
+      "id": 20,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/20/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 20,
+          "name": {
+            "ja": "和泉 朋花",
+            "en": "Houka Izumi",
+            "zh": "和泉朋花"
+          },
+          "band": 4,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/20/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「millsage」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「millsage」成员\n则得分提升80%"
+        }
+      ],
+      "title": "掩藏于美丽外表下",
+      "rarity": "R",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 21,
+      "card_type": 5,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/21/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 21,
+          "name": {
+            "ja": "須賀 蕾叶",
+            "en": "Raika Suga",
+            "zh": "须贺蕾叶"
+          },
+          "band": 5,
+          "order": 3,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/21/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「一家Dumb Rock!」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "Peace开演！",
+      "rarity": "R",
+      "attribute": "紫色（月亮）"
+    }
+  },
+  {
+    "record": {
+      "id": 22,
+      "card_type": 2,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/22/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 22,
+          "name": {
+            "ja": "馬橋 心玖",
+            "en": "Miku Mahashi",
+            "zh": "马桥心玖"
+          },
+          "band": 5,
+          "order": 5,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/22/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「一家Dumb Rock!」成员\n则得分提升80%"
+        }
+      ],
+      "title": "戴着假面的温柔",
+      "rarity": "R",
+      "attribute": "蓝色（星球）"
+    }
+  },
+  {
+    "record": {
+      "id": 23,
+      "card_type": 3,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/23/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 23,
+          "name": {
+            "ja": "矢倉 蓬咲",
+            "en": "Yomogi Yakura",
+            "zh": "矢仓蓬咲"
+          },
+          "band": 5,
+          "order": 1,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/23/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "在COMBO激奏中，每达成10次激奏COMBO\n得分提升2.00%（最高20.00%）\n若为「一家Dumb Rock!」成员\n则得分提升4.00%"
+        }
+      ],
+      "title": "胆小鬼的武装",
+      "rarity": "R",
+      "attribute": "绿色（流星）"
+    }
+  },
+  {
+    "record": {
+      "id": 24,
+      "card_type": 4,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/24/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 24,
+          "name": {
+            "ja": "梅里 ちえり",
+            "en": "Chieri Umezato",
+            "zh": "梅里千樱梨"
+          },
+          "band": 5,
+          "order": 2,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/24/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "LUCKY RUSH中，得分提升40%\n若为「一家Dumb Rock!」成员\n则得分提升80%"
+        }
+      ],
+      "title": "千樱梨联盟头号人物！",
+      "rarity": "R",
+      "attribute": "黄色（闪光）"
+    }
+  },
+  {
+    "record": {
+      "id": 25,
+      "card_type": 1,
+      "thumbnail_url": "https://haneoka.org/assets/jp/Assets/AddressableResources/SupportCard/25/snap_thumbnail.png?release=r-e776f6e0b933cde5bff0"
+    },
+    "display": {
+      "people": [
+        {
+          "id": 25,
+          "name": {
+            "ja": "四宮 寧月",
+            "en": "Shizuku Shinomiya",
+            "zh": "四宫宁月"
+          },
+          "band": 5,
+          "order": 4,
+          "face": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Image/25/character_face_icon.png?release=r-e776f6e0b933cde5bff0"
+        }
+      ],
+      "skills": [
+        {
+          "kind": "supportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_activationtime.png?release=r-e776f6e0b933cde5bff0",
+          "description": "装配此技能的成员的演出技能发动时间延长1.50秒\n若为「一家Dumb Rock!」成员，\n则演出技能发动时间延长3.00秒"
+        },
+        {
+          "kind": "gekisouSupportSkill",
+          "icon": "https://haneoka.org/assets/jp/Assets/AddressableResources/Character/Skill/icon_skill_scoreup.png?release=r-e776f6e0b933cde5bff0",
+          "description": "JUST激奏期间，每达成1次JUST判定\n得分提升1%（最高20.0%）\n若为「一家Dumb Rock!」成员\n则每次得分提升3%"
+        }
+      ],
+      "title": "不谙世事的小公主",
+      "rarity": "R",
+      "attribute": "红色（日轮）"
+    }
+  }
+]

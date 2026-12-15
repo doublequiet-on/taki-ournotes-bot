@@ -22,7 +22,10 @@ class ArenaRequest:
     last: int = 20
     positions: tuple[int, ...] = ()
     numeric_only: bool = False
-    population_details: bool = False
+    view: str = 'overview'
+    target: int | None = None
+    duration_ms: int = 3_600_000
+    period: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
