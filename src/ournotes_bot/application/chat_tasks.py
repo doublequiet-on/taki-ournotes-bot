@@ -10,7 +10,8 @@ from ..query.entity_lexicon import EntityRef, find_anchor, named_song_versions
 from ..structured_query import QuerySpec, resolve_query
 
 
-FIELDS = ('summary', 'skills', 'attributes', 'color', 'missions', 'notes', 'level', 'difficulties')
+CHART_FIELDS = ('notes', 'level', 'play_level')
+FIELDS = ('summary', 'skills', 'attributes', 'color', 'missions', *CHART_FIELDS, 'difficulties')
 RESOURCES = {'song': 'songs', 'card': 'cards', 'support_card': 'support_cards'}
 
 
@@ -215,7 +216,9 @@ def read_entity_fields(repository, identity, fields, difficulty=''):
                     if index < len(card.catalog.get('skill_levels', [])) else []) for index, s in enumerate(card.skills)]
                 if not card.catalog.get('skill_index_complete', card.catalog.get('detail_loaded', False)): incomplete.add('skills')
     else:
-        for name in fields:
+        # Both level fields come from the same chart selection. Only the
+        # Haneoka catalog carries the original integer playLevel in Chart.level.
+        for name in dict.fromkeys('level' if f == 'play_level' else f for f in fields):
             if name in ('skills', 'attributes'): continue
             spec = QuerySpec('song', EntityRef('song', ident)) if name == 'summary' else QuerySpec(
                 'chart', difficulty=difficulty, display_name=str(ident), field=name)
@@ -229,6 +232,12 @@ def read_entity_fields(repository, identity, fields, difficulty=''):
                 values[name] = {chart.difficulty: (chart.display_level if name == 'level' else chart.notes)
                                 for chart in result.chart[1] if name != 'notes' or chart.notes is not None}
                 if name == 'notes' and any(chart.notes is None for chart in result.chart[1]): incomplete.add(name)
+                if name == 'level' and 'play_level' in fields and repository.metadata.get('data_source') == 'haneoka':
+                    levels = {c.difficulty: c.level for c in result.chart[1] if type(c.level) is int and 0 < c.level < 100}
+                    if levels:
+                        values['play_level'] = levels
+                    if len(levels) != len(result.chart[1]):
+                        incomplete.add('play_level')
             elif name == 'difficulties': values[name] = [chart.difficulty for chart in song.charts]
             elif song.traits: values[name] = getattr(song.traits, name)
     selected = {name: values[name] for name in fields if name in values}

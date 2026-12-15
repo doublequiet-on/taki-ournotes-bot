@@ -5673,6 +5673,23 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(attempts),2)
         self.assertEqual(work.prepared[0].business_status,'query_source_changed')
 
+    def test_agent_game_level_requires_game_data_without_rounding_the_site_value(self):
+        from ournotes_bot.application.chat_tasks import read_entity_fields
+        self.catalog()
+        song = self.repo.songs[0]
+        target = dict(kind='song', id=song.id)
+        expert = replace(song.charts[1], level=21, display_level=22.5)
+        self.repo.songs[0] = replace(song, charts=(expert,))
+        def read():
+            return read_entity_fields(self.repo, target, ['level','play_level'], 'EXPERT')
+        self.assertEqual(read()['fields'], {'level':{'EXPERT':22.5}, 'play_level':{'EXPERT':21}})
+        self.repo.metadata['data_source'] = 'yume'
+        self.assertEqual(read()['fields'], {'level':{'EXPERT':22.5}})
+        self.assertEqual(read()['missing_fields'], ['play_level'])
+        self.repo.metadata['data_source'] = 'haneoka'
+        self.repo.songs[0] = replace(song, charts=(replace(expert, level=0),))
+        self.assertEqual(read()['missing_fields'], ['play_level'])
+
     async def test_agent_named_song_versions_use_distinct_bands_and_refresh_difficulty(self):
         from ournotes_bot.query.entity_lexicon import named_song_versions
         self.catalog()
@@ -5682,14 +5699,15 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 ('合成晴空 (甲 ver.)','甲',123,876), ('合成晴空','乙',106,894))):
             song = self.repo.songs[i]
             self.repo.songs[i] = replace(song, title=title, titles=(title,), band=band, charts=(
-                replace(song.charts[0], notes=hard), replace(song.charts[1], notes=expert)))
+                replace(song.charts[0], notes=hard, level=14+i), replace(song.charts[1], notes=expert, level=20+2*i)))
         self.assertFalse(named_song_versions('听听甲版这首歌', self.repo))
         self.assertEqual([s.band for s in named_song_versions('合成晴空两个版本按乙、甲来比', self.repo)], ['乙','甲'])
         for seq, (question, difficulty, gap) in enumerate((
                 ('日服两首合成晴空 EX 差多少物量？', 'EXPERT', 18), ('那 HARD 呢？', 'HARD', -17)), 1):
+            fields = ['notes','play_level']
             self.client.request.side_effect = [
-                self.result(calls=(self.task_call(refs,['notes'],difficulty),
-                                   self.call('read_entity_fields',entity_refs=refs,fields=['notes'],difficulty=difficulty))),
+                self.result(calls=(self.task_call(refs,fields,difficulty),
+                                   self.call('read_entity_fields',entity_refs=refs,fields=fields,difficulty=difficulty))),
                 self.result('已经核对两首歌。')]
             plan, attempts = await self.prepare_native('/聊 '+question,seq=seq)
             self.assertEqual(len(attempts), 2, plan['parts'])
@@ -5701,6 +5719,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.assertEqual([(item['ref'],item['band']) for item in targets], list(zip(refs,('甲','乙'))))
             output = [json.loads(msg['content']) for msg in bodies[-1]['messages'] if msg['role']=='tool'][-1]
             self.assertEqual(output['data']['second_minus_first']['notes'], {difficulty:gap})
+            self.assertEqual(output['data']['second_minus_first']['play_level'], {difficulty:2 if seq==1 else 1})
             self.assertEqual(output['data']['coverage']['status'], 'completed')
             self.event(plan,'intent'); self.event(plan,'ack')
         self.repo.songs.append(replace(self.repo.songs[1],id=999999,band='丙'))

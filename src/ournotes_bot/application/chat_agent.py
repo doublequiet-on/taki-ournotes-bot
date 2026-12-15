@@ -39,7 +39,8 @@ from .notice_deadline import continued_notice_deadline, deadline_followup, quote
 from .chat_context import ChatContext
 from .chat_topics import (avoid_spoilers, independent_topics, multiple_questions, previous_team_question,
                           private_context, public_event_question, site_directions, source_guidance, web_excluded)
-from .chat_tasks import ResearchTask, TaskContexts, FIELDS, RESOURCES, entity_ref, explicit_entities, read_entity_fields, task_transition
+from .chat_tasks import (CHART_FIELDS, FIELDS, RESOURCES, ResearchTask, TaskContexts, entity_ref, explicit_entities,
+                         read_entity_fields, task_transition)
 from .chat_store import ChatStore
 from .chat_recovery import ChatRecovery
 from .story_service import StoryService
@@ -141,7 +142,7 @@ SOURCE_SEMANTICS = '''
 '''
 
 RESEARCH_SEMANTICS = '''
-比较、多项查询和连续修改用 research_task 记录目标、对象顺序和字段。current_entities 或上轮任务已确认身份时直接 read_entity_fields，否则先站内查证。research_task 与 read_entity_fields 可同轮调用，一次读两个对象。“第二张”“换一张”按 targets 顺序和当前消息更新。谱面难度存 requirements.difficulty，只换对象时继承难度。歌曲等级和Note用 level/notes；song_metrics 用于全曲筛选排序。闲聊不建任务。
+比较、多项查询和连续修改用 research_task 记录目标、对象顺序和字段。current_entities 或上轮任务已确认身份时直接 read_entity_fields，否则先站内查证。research_task 与 read_entity_fields 可同轮调用，一次读两个对象。“第二张”“换一张”按 targets 顺序和当前消息更新。谱面难度存 requirements.difficulty，只换对象时继承难度。音符数用 notes，网站显示等级用 level，游戏内等级用 play_level，缺失时不能取整代替。song_metrics 用于全曲筛选排序。闲聊不建任务。
 可能属于ON的规则先按对象查 knowledge_search。现实活动看主办方通知；来源不明就问活动名或原文。只有问题或上下文指向本群旧发言、经历或约定才查群记忆，外部资料缺失不算线索。
 多项规则在 research_task 按条件分项；阅读后用 set 提交全部要求，evidence 只绑定支持该项的已读 chunk_id，缺项留空。知识项 knowledge=true，沿用已确认实体；无实体时 entity_refs=[]、绑定的 entity_ref 为空串。无字段填 fields=[]，无难度填空串。按 coverage 补查或说明缺项；单项可直接答。用户取消用 research_task cancel，换题以当前对象为准。
 '''
@@ -388,7 +389,7 @@ def research_tools():
         'research_task':Tool('research_task','建立或更新当前资料任务及对象顺序。entity_refs只用已读取详情或有效任务提供的引用；需求用字段和审核知识表达。cancel结束旧任务。',
             obj({'action':{'type':'string','enum':['set','cancel']},'goal':string(240),'entity_refs':refs,
                  'requirements':{'type':'array','items':requirement,'maxItems':6}},('action','goal','entity_refs','requirements')),'research'),
-        'read_entity_fields':Tool('read_entity_fields','优先直接用current_entities或上轮任务中的entity_ref，一次读最多两个对象进行比较，无需再站内搜索详情。每次重新读取当前资料；notes/level可指定难度，空为全部已收录难度。返回缺项和任务覆盖情况。',
+        'read_entity_fields':Tool('read_entity_fields','用current_entities或上轮任务中的entity_ref重读最多两个对象。notes为音符数，level为网站显示等级，play_level为游戏内等级。可指定难度，空为全部已收录难度。返回缺项和任务覆盖情况。',
             obj({'entity_refs':{**refs,'minItems':1},'fields':{**fields,'minItems':1},
                  'difficulty':difficulty},('entity_refs','fields','difficulty')),'research'),
     }
@@ -2603,7 +2604,7 @@ class ChatAgent:
                         for item in output['data']['items']:
                             fields=set(item['fields'])-set(item['missing_fields'])
                             work.chat_task.readings.setdefault(item['entity_ref'],set()).update(
-                                name+':'+item['difficulty'] if item.get('difficulty') and name in ('notes','level') else name for name in fields)
+                                name+':'+item['difficulty'] if item.get('difficulty') and name in CHART_FIELDS else name for name in fields)
                         coverage=work.chat_task.coverage()
                         output['data']['coverage']=dict(status=coverage['status'],missing=[item['label'] for item in coverage['items'] if not item['complete']])
                         tool_message['content']=json.dumps(output,ensure_ascii=False)
