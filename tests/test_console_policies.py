@@ -5706,6 +5706,14 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.repo.songs[i] = replace(song, title=title, titles=(title,), band=band, charts=(
                 replace(song.charts[0], notes=hard, level=14+i), replace(song.charts[1], notes=expert, level=20+2*i)))
         self.assertFalse(named_song_versions('听听甲版这首歌', self.repo))
+        self.assertEqual([s.id for s in named_song_versions('合成晴空 EX 是876还是894？', self.repo)], [100001,100002])
+        self.assertEqual([s.id for s in named_song_versions('甲版合成晴空 EX 物量是多少？', self.repo)], [100001])
+        self.assertFalse(named_song_versions('合成晴空是 2025 还是 2026 年发售的？', self.repo))
+        self.assertFalse(named_song_versions('合成晴空 EX 多少 note？', self.repo))
+        self.assertFalse(named_song_versions('只是听听合成晴空', self.repo))
+        self.assertEqual([s.id for s in named_song_versions('不是甲版，我问乙版合成晴空 HARD', self.repo)], [100002])
+        self.assertEqual([s.id for s in named_song_versions('是不是甲版合成晴空 EX？', self.repo)], [100001])
+        self.assertFalse(named_song_versions('不要乙版合成晴空 HARD', self.repo))
         self.assertEqual([s.band for s in named_song_versions('合成晴空两个版本按乙、甲来比', self.repo)], ['乙','甲'])
         for seq, (question, difficulty, gap) in enumerate((
                 ('日服两首合成晴空 EX 差多少物量？', 'EXPERT', 18), ('那 HARD 呢？', 'HARD', -17)), 1):
@@ -10161,9 +10169,10 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.result(calls=(ToolCall('search','web_search','{"query":"Python 3.13 release date"}'),)),
             AttemptResult('ok',Usage(100,0,10,None,110,'known'),text='公开搜索资料。',
                 provider_actions=(ProviderAction('web_search',1),),native_calls=1,
-                citations=({'url':'https://www.python.org/downloads/release/python-3130/','title':'Python release'},)),
+                citations=({'url':'https://www.python.org/downloads/release/python-3130/','title':'Python release'},
+                           {'url':'https://www.python.org/about/','title':'Python about'})),
             self.result('{"participation":"reply","text":"","delay_seconds":null}'),
-            self.result('查到了发布日期。')]
+            self.result('查到了发布日期[W1]。')]
         responses=iter(self.client.request.side_effect);bodies=[]
         async def capture(profile,body,**kwargs):
             bodies.append(json.loads(json.dumps(body)))
@@ -10173,6 +10182,10 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(attempts),4)
         self.assertEqual([bool(body.get('text',{}).get('format')) for body in bodies],[True,False,True,False])
         self.assertEqual(plan['parts'][0]['business_status'],'success')
+        self.assertIn('source_id',str(bodies[-1]['input']))
+        self.assertIn('/release/python-3130/',plan['parts'][0]['text'])
+        self.assertNotIn('/about/',plan['parts'][0]['text'])
+        self.assertNotIn('[W1]',plan['parts'][0]['text'])
         self.event(plan,'intent');self.event(plan,'ack')
         self.assertTrue(candidate[0].reserved_cost_micro<=50000)
         self.assertEqual(len(self.agent.store.proactive_replies(Request_scope())),1)
@@ -11583,6 +11596,64 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_proactive_team_builder_help_stays_quiet_after_skip(self):
         await self.check_team_builder_help_skip('skip')
 
+    async def test_staged_group_uses_opted_in_public_plan_after_deciding_to_reply(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ProviderAction
+        self.enable_lightweight_fact_fixture()
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,model='fixture-staged'))
+        self.agent.proactive.one_pass_groups=frozenset({'g1'})
+        self.agent.proactive.owners()[1].web=Mock(return_value=WebCapability(2,10000,'fixture'))
+        bodies=ChatWebTests.capture_native_bodies(self)
+        self.client.request.side_effect=[
+            self.result(json.dumps(dict(participation='reply',text='',delay_seconds=None,
+                                        public_query='MyGO 新作 放送',clarification=''))),
+            replace(self.result('该台节目有时间变更。'),
+                    citations=({'url':'https://example.org/live','title':'节目更正'},),
+                    provider_actions=(ProviderAction('web_search',1),),native_calls=1),
+            self.result('首集时间改了[1]。')]
+        value=self.observation('有人知道 MyGO 新作动画哪天首播吗？')
+        self.tick+=1.6
+        plan,attempts,candidate=await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route,'public_lookup')
+        self.assertFalse(candidate[0].lightweight)
+        self.assertEqual(len(attempts),3)
+        self.assertIn('public_query',str(bodies[0]['text']))
+        self.assertEqual(bodies[1]['max_tool_calls'],1)
+        self.assertEqual(bodies[1]['input'][-1]['content'],'MyGO 新作 放送')
+        self.assertIn('初回放送時間',bodies[1]['input'][0]['content'])
+        self.assertNotIn('有人知道',str(bodies[1]))
+        self.assertIn('https://example.org/live',plan['parts'][0]['text'])
+        self.event(plan,'intent');self.event(plan,'ack')
+
+    async def test_staged_public_search_respects_pilot_membership_privacy_and_skip(self):
+        self.enable_lightweight_fact_fixture()
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,model='fixture-staged'))
+        self.agent.proactive.one_pass_groups=frozenset()
+        self.client.request.return_value=self.result(json.dumps(
+            dict(participation='skip',text='',delay_seconds=None)))
+        for seq, question in enumerate(('MyGO 10th live 在哪天？', '别联网，MyGO 的新作哪天播出？',
+                                       '上次群里说的 MyGO 巡演是哪天？'),1):
+            value=self.observation(question,seq=seq)
+            self.tick+=1.6
+            plan,attempts,candidate=await self.candidate(value,seq)
+            self.assertEqual(candidate[0].evidence_route,'')
+            self.assertEqual(len(attempts),1)
+            self.assertFalse(plan['parts'])
+            self.agent.proactive.one_pass_groups=frozenset({'g1'})
+
+    async def test_staged_public_search_does_not_run_after_a_skip(self):
+        self.enable_lightweight_fact_fixture()
+        self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,model='fixture-staged'))
+        self.agent.proactive.one_pass_groups=frozenset({'g1'})
+        self.client.request.return_value=self.result(json.dumps(
+            dict(participation='skip',text='',delay_seconds=None,public_query='',clarification='')))
+        value=self.observation('有人知道 MyGO 首播在哪天？')
+        self.tick+=1.6
+        plan,attempts,candidate=await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route,'public_lookup')
+        self.assertEqual(len(attempts),1)
+        self.assertFalse(plan['parts'])
+
     async def test_agent_proactive_ip_event_uses_only_authorized_public_keywords(self):
         from ournotes_bot.application.chat_capabilities import WebCapability
         from ournotes_bot.domain.model_calls import ProviderAction
@@ -12617,6 +12688,66 @@ class ChatReviewRegressionTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(knowledge.retrieve.call_count, calls)
         self.assertTrue(any('已核对日服资料' in str(row) for row in bodies[-1]['messages']))
 
+    async def test_arena_season_in_version_slot_is_kept_in_the_chat_query(self):
+        from types import SimpleNamespace
+        from ournotes_bot.domain.knowledge import EvidenceLease
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        knowledge = self.backend.knowledge = Mock()
+        knowledge.validate_current.return_value = True
+        knowledge.retrieve.side_effect = lambda query, scope, revision, **kwargs: SimpleNamespace(
+            code='ok', lease=EvidenceLease('fixture',scope,()))
+        knowledge.prepare_evidence.return_value = '{"passages":[]}'
+        for seq, (question, version, expected) in enumerate((
+                ('日服 S1 竞技场延长到几点？','S1',None),
+                ('国际服 激奏 s12 赛季还有多久？','S12',None),
+                ('日服 S1 版本竞技场改了什么？','S1','S1')),1):
+            knowledge.retrieve.reset_mock()
+            args = dict(server='intl' if seq==2 else 'jp',date=None,version=version,query='期限')
+            self.client.request.side_effect = [
+                self.result(calls=(ToolCall('rules','knowledge_search',json.dumps(args)),)),
+                self.result('还没核实。')]
+            plan, _ = await self.prepare_native('/聊 '+question,seq=seq)
+            knowledge.retrieve.assert_called_once()
+            query, scope, _ = knowledge.retrieve.call_args.args
+            self.assertEqual(scope.server,args['server'])
+            self.assertEqual(scope.version,expected)
+            if expected is None:
+                self.assertIn(version,query)
+            self.event(plan,'intent'); self.event(plan,'ack')
+
+    async def test_versioned_knowledge_survives_incompatible_site_supplement(self):
+        from types import SimpleNamespace
+        from ournotes_bot.domain.knowledge import EvidenceLease
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        knowledge = self.backend.knowledge = Mock()
+        knowledge.validate_current.return_value = True
+        knowledge.retrieve.side_effect = lambda query, scope, revision, **kwargs: SimpleNamespace(
+            code='ok', lease=EvidenceLease('fixture',scope,()))
+        knowledge.prepare_evidence.return_value = '{"passages":[{"text":"已核实的合成条件"}]}'
+        bodies = self.capture_native_bodies()
+        for seq, (condition, version, date, reason) in enumerate((
+                ('1.2.0','1.2.0',None,'query_version_mismatch'),
+                ('2026-10-23',None,'2026-10-23','query_date_mismatch')),1):
+            lookup = dict(server='jp',date=date,version=version,query='留影对乐队评价的影响')
+            extra = dict(server='jp',resource='notices',query='乐队评价')
+            self.client.request.side_effect = [
+                self.result(calls=(ToolCall('rules','knowledge_search',json.dumps(lookup)),)),
+                self.result(calls=(ToolCall('list','site_search',json.dumps(extra)),)),
+                self.result('已核实的合成条件，其他细则未知。')]
+            with patch.object(self.backend.model_runtime.agent,'read_site_evidence') as read:
+                plan, _ = await self.prepare_native('/聊 日服 '+condition+' 留影怎么影响乐队评价？',seq=seq)
+            read.assert_not_called()
+            self.assertEqual(plan['parts'][0]['business_status'],'success')
+            self.assertIn('已核实的合成条件',plan['parts'][0]['text'])
+            outputs = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role']=='tool']
+            self.assertIn('已核实的合成条件',str(outputs[0]))
+            self.assertEqual(outputs[-1]['status'],reason)
+            self.assertFalse(outputs[-1]['retryable'])
+            self.event(plan,'intent')
+            self.event(plan,'ack')
+
     async def test_ambiguous_historical_dates_do_not_establish_scope_after_ack(self):
         from ournotes_bot.domain.model_calls import ToolCall
 
@@ -13393,6 +13524,26 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         malformed=dict(status='completed',output=[dict(type='web_search_call',id='broken',status='completed',action=None)])
         self.assertEqual(decode_attempt(json.dumps(malformed),self.snapshot.profile).error_code,'model_protocol_error')
 
+    def test_long_public_citation_title_does_not_discard_other_sources_or_usage(self):
+        from ournotes_bot.sources.model_provider import decode_attempt
+        self.web_result()
+        refs = [dict(type='url_citation',url='https://example.org/news',title='标题',start_index=0,end_index=2),
+                dict(type='url_citation',url='https://example.org/venue',title='展'*665,start_index=3,end_index=5)]
+        output = [dict(type='web_search_call',id='web',status='completed',action=dict(type='search')),
+                  dict(type='message',role='assistant',status='completed',
+                       content=[dict(type='output_text',text='公告、场馆',annotations=refs)])]
+        payload = dict(status='completed',output=output,usage=dict(input_tokens=10,output_tokens=2,
+                       total_tokens=12,input_tokens_details={'cached_tokens':0}))
+        attempt = decode_attempt(json.dumps(payload),self.snapshot.profile)
+        self.assertEqual(attempt.status,'ok')
+        self.assertEqual(attempt.provider_actions[0].count,1)
+        self.assertEqual(attempt.usage.total,12)
+        self.assertEqual([ref['title'] for ref in attempt.citations],['标题','展'*299+'…'])
+        for change in (dict(title=[]),dict(end_index=6),dict(url='https://localhost/example')):
+            refs[1] = dict(refs[1],title='展'*665,end_index=5,url='https://example.org/venue')
+            refs[1].update(change)
+            self.assertEqual(decode_attempt(json.dumps(payload),self.snapshot.profile).error_code,'model_protocol_error')
+
     def test_ignored_search_after_requested_limit_preserves_completed_answer(self):
         from ournotes_bot.sources.model_provider import decode_attempt
         self.web_result()
@@ -13513,6 +13664,55 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(usage.get(attempts[4])["charged"], "10014")
         self.assertIn("[Public source]", plan["parts"][0]["text"])
 
+    async def test_addressed_web_reply_links_only_issued_citations_across_searches(self):
+        from ournotes_bot.application.chat_agent import cited_web_answer
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        bodies = self.capture_native_bodies()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2,10000,'fixture'))
+        first = self.web_result(url='https://example.org/press')
+        second = self.web_result(url='https://example.org/venue(2)')
+        other = self.web_result(url='https://example.org/unrelated')
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('show','web_search','{"query":"MyGO LIVE"}'),)),
+            replace(first,citations=first.citations+other.citations),
+            self.result(calls=(ToolCall('venue','web_search','{"query":"MyGO 公式 会場"}'),)),
+            replace(second,citations=first.citations+second.citations),
+            self.result('主办方写一号厅[W1]，场馆另列二号厅[W3]。以入场通知为准[W1]。')]
+        plan, attempts = await self.prepare_native('/聊 MyGO 公演主办方和场馆的公告有出入吗？')
+        usage = self.backend.model_runtime.usage
+        for attempt in (attempts[1], attempts[3]):
+            bound = usage.db.execute('SELECT input_bound FROM attempt_bounds WHERE attempt=?', (attempt,)).fetchone()
+            self.assertEqual(bound[0], self.snapshot.profile.max_input_tokens)
+            self.assertEqual(usage.get(attempt)['state'], 'settled')
+        text = plan['parts'][0]['text']
+        self.assertEqual(text.count('https://example.org/press'),1)
+        self.assertIn('https://example.org/venue%282%29',text)
+        self.assertNotIn('unrelated',text)
+        self.assertNotIn('[W',text)
+        tools = [json.loads(m['output']) for m in bodies[-1]['input'] if m.get('type')=='function_call_output']
+        self.assertEqual([[r['source_id'] for r in m['evidence_refs']] for m in tools],[['W1','W2'],['W1','W3']])
+        self.assertIn('source_id',str(bodies[-1]['input']))
+        original = first.citations + second.citations
+        for sample in ('普通回复','有错误编号[W0][W2]','未签发[W12]'):
+            reply, refs = cited_web_answer(sample,original)
+            self.assertEqual(refs,original)
+            self.assertNotIn('[W',reply)
+        self.assertEqual(cited_web_answer('乐队代号[W1]',()),('乐队代号[W1]',()))
+
+    def test_only_named_story_dialogue_can_use_public_sources(self):
+        from ournotes_bot.application.persona import public_story_subject
+        from ournotes_bot.application.chat_topics import premiere_question, web_excluded
+        quote = '「为什么要演奏春日影」这句是谁冲谁说的？'
+        self.assertTrue(public_story_subject(quote))
+        self.assertFalse(web_excluded(quote))
+        for question in ('群里'+quote,'别联网，'+quote,'我朋友唱春日影时这句是谁对谁说的？',
+                         'MyGO 巡演是谁说的？','谁说的？','上次说的'+quote):
+            self.assertTrue(web_excluded(question),question)
+        self.assertTrue(premiere_question('新作 MyGO 首播几点？'))
+        self.assertFalse(premiere_question('明天巡演 MyGO 几点开始？'))
+
     def test_agent_public_events_are_distinct_from_jokes_mechanics_and_private_context(self):
         from ournotes_bot.application.chat_topics import public_event_followup, public_event_question, web_excluded, avoid_spoilers
         prior = 'MyGO 巡演东京场延期了吗？'
@@ -13533,7 +13733,38 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         for text in ('请勿剧透','别给我剧透','我才看到第六集','只追到第3话'):
             self.assertTrue(avoid_spoilers(text), text)
 
+    async def test_hosted_context_cannot_spend_the_final_reservation(self):
+        from ournotes_bot.application.chat_capabilities import WebCapability
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        native = self.web_result()
+        self.backend.model_runtime.capabilities.web = Mock(return_value=WebCapability(2,10000,'fixture-public-probe'))
+        # Default quota includes the closing request and two possible native
+        # searches. After two paid turns, the third web read cannot be held.
+        self.assertEqual(self.snapshot.profile.user_daily_limit, 100000)
+        bodies = self.capture_native_bodies()
+        for seq in range(1,4):
+            self.client.request.side_effect = [
+                self.result(calls=(ToolCall('check','web_search','{"query":"MyGO LIVE"}'),)),
+                native, self.result('查到了公告。')]
+            plan, attempts = await self.prepare_native('/聊 MyGO 演唱会在几号？',seq=seq)
+            if seq < 3:
+                self.assertEqual(len(attempts),3,plan['parts'])
+                self.assertIn('https://example.org/news',plan['parts'][0]['text'])
+            else:
+                self.assertEqual(len(attempts),1,plan['parts'])
+                self.assertEqual(plan['parts'][0]['business_status'],'source_unavailable')
+                self.assertNotIn('https://',plan['parts'][0]['text'])
+            self.event(plan,'intent'); self.event(plan,'ack')
+        self.assertEqual(sum(any(t['type']=='web_search' for t in b.get('tools',())) for b in bodies),2)
+
+    def allow_multiple_searches(self):
+        # These scenarios share one user's ledger across turns, including
+        # timeouts. Test the daily quota independently above.
+        self.snapshot = replace(self.snapshot, profile=replace(self.snapshot.profile, user_daily_limit=200000))
+
     async def test_agent_requires_isolated_public_search_for_event_and_missing_cast(self):
+        self.allow_multiple_searches()
         from ournotes_bot.application.chat_capabilities import WebCapability
         from ournotes_bot.domain.model_calls import ToolCall
         bodies = self.capture_native_bodies()
@@ -13542,6 +13773,7 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         for seq, (text, query) in enumerate((
                 ('燈去石川那次 XR，羊也来了吗？', 'バンドリ 石川 XR 出演'),
                 ('高松灯的声优是谁？', '高松燈 キャスト 公式'),
+                ('羊宫妃那、高松燈和 MyGO 的主唱是什么关系？','MyGO 高松燈 キャスト 公式'),
                 ('群里说 MyGO 巡演延期了，主办方有公告吗？','MyGO 公演 延期 公式')), 1):
             self.client.request.side_effect = [
                 self.result(calls=(ToolCall('check','web_search',json.dumps({'query':query})),)),
@@ -13556,6 +13788,7 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             self.event(plan,'intent'); self.event(plan,'ack')
 
     async def test_agent_public_event_followup_rechecks_only_the_same_speakers_show(self):
+        self.allow_multiple_searches()
         from ournotes_bot.application.chat_capabilities import WebCapability
         from ournotes_bot.domain.model_calls import ToolCall
         bodies = self.capture_native_bodies()
@@ -13596,6 +13829,9 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.domain.model_calls import ToolCall
         self.assertEqual(explicit_evidence_route('为什么要演奏春日影啊……'), '')
         self.assertFalse(public_story_subject('一辈子乐队，笑死'))
+        self.assertFalse(public_story_subject('立希和灯在剧里是什么关系？'))
+        self.assertFalse(public_story_subject('羊宫妃那和高松燈的同人是什么关系？'))
+        self.assertFalse(public_story_subject('羊排和烤土豆有什么关系？'))
         self.assertFalse(public_story_subject('群里昨晚说的烤羊是什么梗？'))
         self.assertEqual(explicit_evidence_route('为什么要演奏春日影是什么梗？'), 'story_fact')
         self.assertEqual(explicit_evidence_route('高松燈是谁配的？'), 'story_fact')
@@ -13775,6 +14011,7 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         await self.check_named_timing_replay(self.preference_timing)
 
     async def test_named_cutoff_leaves_final_attempt_after_routing_or_search_timeout(self):
+        self.allow_multiple_searches()
         question = 'taki，聊聊邦邦乐队'
         for index, completions in enumerate(((70, 76), (10, 70, 76))):
             with self.subTest(completions=completions):

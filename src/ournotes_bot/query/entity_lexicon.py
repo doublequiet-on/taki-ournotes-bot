@@ -498,8 +498,11 @@ def _mentioned(text: str, name: str) -> bool:
 
 
 def named_song_versions(text: str, repository: SongRepository):
-    """Resolve a plural, literal title without expanding a normal single-song lookup."""
-    if not re.search(r'(?:两|兩|二|2)首|同名|(?:两|兩|2)(?:个|個|种|種)?版本|两个版|不同版本', text):
+    """Resolve explicitly compared versions or conflicting chart values for a literal title."""
+    plural = re.search(r'(?:两|兩|二|2)首|同名|(?:两|兩|2)(?:个|個|种|種)?版|不同版本', text)
+    chart = re.search(r'物量|音符|谱面|譜面|等级|等級|难度|難度|(?<![a-z])(?:notes?|ex(?:pert)?|hard|normal|easy)(?![a-z])', text, re.I)
+    conflict = chart and re.search(r'\d+(?:\.\d+)?\s*(?:个|個|级|級|notes?)?\s*(?:还是|還是|或是?|vs\.?|/)\s*\d+', text, re.I)
+    if not (plural or chart):
         return ()
     question = normalize(text)
     groups = {}
@@ -517,7 +520,20 @@ def named_song_versions(text: str, repository: SongRepository):
         return ()
     pair = tuple(rows[ident] for ident in ids)
     bands = [normalize(song.band) for song in pair]
-    if all(band and band in question for band in bands) and question.index(bands[1]) < question.index(bands[0]):
+    mentioned = [i for i, band in enumerate(bands) if band and band in question]
+    if not plural:
+        # A band qualifier identifies the chart even when the literal title
+        # happens to be the unqualified name of the other band's version.
+        if mentioned and bands[0] != bands[1]:
+            selected = [i for i in mentioned if not re.search(
+                r'(?<!是)不是$|(?:不看|不要|不问|除了|排除)$', question.split(bands[i], 1)[0])]
+            if not selected:
+                return ()
+            if len(selected) == 1:
+                return (pair[selected[0]],)
+        if not conflict and len(mentioned) < 2:
+            return ()
+    if len(mentioned) == 2 and question.index(bands[1]) < question.index(bands[0]):
         return pair[::-1]
     return pair
 

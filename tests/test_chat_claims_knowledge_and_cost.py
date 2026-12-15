@@ -70,6 +70,44 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         self.assertEqual(chat_evidence_gaps(question, [exact]), [])
         self.assertFalse(chat_evidence_gaps('好几次都找不到配队入口', [vague]))
 
+    def test_chat_compaction_keeps_new_terms_corrections_and_semantic_match(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, rank
+
+        def article(key, title, text, similarity):
+            chunk = SimpleNamespace(key=key, chunk_id=key, text=text)
+            return IndexRow(chunk, title+' '+text, (title,), (similarity,))
+
+        rows = [article('a', '演出跳过', '演出跳过 跳过 奖励', .95),
+                article('b', '巡演', '跳过', .55),
+                article('c', '更正', '跳过 奖励', .60),
+                article('d', '商店', '拨片', .65),
+                article('e', '版本', '回复', 1.0)]
+        question = '演出跳过 奖励 拨片'
+        self.assertEqual(len(rank(question, rows, (1.,))),5)
+        for vector in (None, (1.,)):
+            hits = rank(question, rows, vector, distinct_documents=True)
+            self.assertEqual({c.key for c in hits}, set('acde') if vector else set('acd'))
+            # No label hit on the leader. Keep the full list for paraphrases.
+            self.assertEqual(rank('奖励', rows, vector, distinct_documents=True), rank('奖励', rows, vector))
+
+    def test_chat_marks_missing_controls_and_season_spelled_in_chinese(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
+        base = SimpleNamespace(text='S2 任务奖励，手动录入卡牌。')
+        self.assertEqual(chat_evidence_gaps('第二赛季奖励', [base]), [])
+        for question, gap, evidence in (
+                ('第三赛季的期限', 'S3', 'S3 结束时间'),
+                ('S3 奖励', 'S3', '第三赛季的奖励'),
+                ('配队可以分享只读链接吗', '分享链接', '暂不支持分享。'),
+                ('能自动从账号读卡吗', '自动读卡', '自动同步卡牌'),
+                ('哪天重置次数？', '刷新时间', '每日刷新'),
+                ('会自动领取吗？', '自动领取', '到期自动发放'),
+                ('贡献系数是多少', '系数', '倍率为一'),
+                ('给多少经验值', '经验值', '获得 1 EXP')):
+            self.assertIn(gap, chat_evidence_gaps(question,[base]))
+            self.assertEqual(chat_evidence_gaps(question,[SimpleNamespace(text=evidence)]), [])
+
     def test_agent_requested_controls_and_actions_need_matching_body_text(self):
         from types import SimpleNamespace
         from ournotes_bot.query.knowledge_retrieval import IndexRow, chat_evidence_gaps, rank

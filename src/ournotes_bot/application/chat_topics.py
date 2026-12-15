@@ -80,7 +80,7 @@ def previous_team_question(text):
                 and not _OTHER.search(text))
 
 
-_PUBLIC_EVENT = re.compile(r'演唱会|巡演|公演|演出名单|出席|出演|到场|登场|阵容|开票|延期|直播|生放送|'
+_PUBLIC_EVENT = re.compile(r'演唱会|巡演|公演|音乐节|音樂節|anisama|演出名单|出席|出演|到场|登场|阵容|开票|延期|直播|生放送|'
                            r'开播|播出|首播|放送|配信|特番|上映|发售|官宣|定档|新作|(?<![a-z])(?:xr|live)(?![a-z])', re.I)
 _GROUP = re.compile(r'本群|群[里裡内]|群友|咱们群|咱群|我们群|群聊|QQ群', re.I)
 _HISTORY = re.compile(r'你还记得|上次说|聊天记录|暗号|谁说的|谁提的|约好的?|说过|群规|原聊天|以前.{0,6}说')
@@ -100,8 +100,16 @@ def private_context(text):
 
 
 def web_excluded(text):
-    if _NO_WEB.search(text) or _HISTORY.search(text):
+    if _NO_WEB.search(text):
         return True
+    if _HISTORY.search(text):
+        # "谁冲谁说的" can ask about a published scene. Do not make plain
+        # "谁说的" or an exchange in this group eligible for public search.
+        scene = (public_story_subject(text) == '这句台词的出处'
+                 and re.search(r'谁[对冲跟向]着?谁说的', text)
+                 and not re.search(r'朋友|同学|同學|我们|昨天|刚才|刚刚|私聊|群', text))
+        if not scene or _HISTORY.search(text.replace('谁说的', '')):
+            return True
     # Users may bring a rumour from a group and ask for a public announcement.
     return bool(_GROUP.search(text) and not (public_event_question(text)
                 and re.search(r'官方|主办方|官宣|[核求][实证]|公告', text)))
@@ -113,6 +121,11 @@ def public_event_question(text):
                 and not (_HISTORY.search(text) or avoid_spoilers(text) or re.search(
                     r'你觉得|你喜欢|最喜欢|你想|好听|好看|假设|如果|游戏里|自由演出|活动加成|谱面|配队|官配|同人|海希|希海|'
                     r'剧情|剧中|活动奖励|活动开始|活动结束|哪张卡|哪[集话話]|难度|怎么玩|怎么打|怎么配', text)))
+
+
+def premiere_question(text):
+    return bool(public_event_question(text) and re.search(
+        r'首播|[开開]播|播出|初回|首集|第[一1][集话話]|放送|改[档檔]', text))
 
 
 def public_event_followup(previous, text):
@@ -134,6 +147,14 @@ def multiple_questions(text):
 
 
 def source_guidance(text):
+    if (re.search(r'接(?:个|個|句)?梗|陪我(?:演|骂|吐槽)|别讲剧情', text)
+            and not re.search(r'出处|来源|出自|求证|什么梗|什么意思|谁说的', text)):
+        return ('\n对方要你一起演。接住他那句里具体的动作或情绪，像在现场一样回一句。'
+                '不复读，不解说，不随手塞日语口癖，也不用查典故。')
+    if (_SITE.search(text) and re.search(r'替我|帮我|给我', text)
+            and re.search(r'锁[住定]|锁卡|强制上场|直接操作', text)):
+        return ('\n没有账户操作权限，明确说还没改。若「锁」的意思不清楚，'
+                '只问是希望配队必带还是想保护卡牌。别猜页面有锁卡按钮。')
     if (re.search(r'那张(?:票|券)|那张.{1,4}券|上季.{0,10}票|(?:新|旧)券.{0,10}(?:抽|卡)', text)
             and not re.search(r'演唱会|巡演|门票|车票', text)):
         return ('\n先确认具体票券与赛季，分开查兑换截止和已兑换券的使用期限。'
@@ -146,6 +167,13 @@ def source_guidance(text):
     hint = ('\n分清动画、游戏各作和现实活动。角色、扮演者、乐队与同名曲的不同版本分开查。'
             '角色登场不代表声优到场。外号、组合简称只帮定位，二创和群内玩笑不证明原作关系或真人表现。'
             '随口玩梗顺着接，问出处才查。简介只支持梗概，要引原话先读对应场景。')
+    if re.search(r'鼓手|贝斯|貝斯|主唱|吉他|键盘|鍵盤|谁打鼓|鼓谁打|声优|配音', text):
+        hint += ('固定分工先用 catalog_info 查角色或乐队。多个人可直接查该团的担当表。'
+                 '用角色名说清谁负责什么，别自称是演员或角色本人。声优看角色详情，临时阵容另看当场公告。'
+                 '已核对担当和配音就直接答，不用再为这两个字段建任务。')
+    if premiere_question(text):
+        hint += ('查首播时优先搜作品名和「初回放送時間 変更」。除非对方限定来源，不加 site:，'
+                 '要能找到制片方或电视台的临时调档。区分首集、常规时段和香港平台上线时间。')
     if public_event_question(text):
         hint += ('问新消息时主动查公开的日文原名和官方公告，核对节目、场次、频道、时区、更正和生效时间。'
                  '预告不代表已经发生。没查到和官方否认要分开。')

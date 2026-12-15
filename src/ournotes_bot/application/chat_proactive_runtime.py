@@ -24,7 +24,7 @@ from .chat_jobs import (
 )
 from .proactive_chat import ProactiveController, ProactivePolicy, select_topic_context, topic_keys
 from .chat_followup import Followups
-from .chat_topics import avoid_spoilers, public_event_question, web_excluded
+from .chat_topics import avoid_spoilers, private_context, public_event_question, web_excluded
 from .persona import (contextual_just_evidence_route, explicit_evidence_route,
                       lightweight_image_reference, lightweight_needs_evidence, public_lookup_candidate,
                       team_builder_help_question)
@@ -579,6 +579,18 @@ class ProactiveChat:
                 and (public_lookup_candidate(request.body)
                      or public_event_question(request.body) and not web_excluded(request.body))):
             evidence_route = 'public_lookup'
+        # A staged Responses decision can also end without a tool call.
+        # For plain questions in the same opt-in pilot, keep the participation
+        # decision first, then run its bounded lookup before writing a reply.
+        if (not lightweight and not continuation and not evidence_route
+                and profile.wire_profile=='openai-responses-v1' and uses_proactive_day_accounting(policy)
+                and self.uses_public_lookup(request.conversation_id, 'public_lookup')
+                and not (request.attachments or request.reference or request.quote_hint or request.quoted_text)
+                and not (avoid_spoilers(request.body) or web_excluded(request.body) or private_context(request.body)
+                         or _WEB_URL.search(unicodedata.normalize('NFKC', request.body))
+                         or replies.is_ai_request(request.body) or explicit_evidence_route(request.body))
+                and (public_event_question(request.body) or public_lookup_candidate(request.body))):
+            evidence_route = 'public_lookup'
         if lightweight and not evidence_route and lightweight_needs_evidence(request.body):
             self.control_event(request,'chat_service_lightweight_evidence_required')
             return None
@@ -608,7 +620,7 @@ class ProactiveChat:
         if model_cost<=0:
             self.control_event(request,'budget_exhausted');return None
         cost=model_cost
-        web = (None if lightweight or evidence_route=='team_builder_help'
+        web = (None if lightweight or evidence_route in ('team_builder_help','public_lookup')
                else (self.agent.runtime.capabilities if continuation else self.owners()[1]).web(snapshot))
         if web:
             cost+=self.agent.budget.model_calls*web.max_calls*web.unit_cost_micro
@@ -653,7 +665,7 @@ class ProactiveChat:
         followup=self.followups.match(self.scope(request),request.message_id)
         if followup is not None:candidate=replace(candidate,followup=followup,continuation=True)
         if continuation:return candidate,None,snapshot,'continuation/'+candidate.candidate_id
-        if lightweight or evidence_route=='team_builder_help':
+        if lightweight or evidence_route in ('team_builder_help','public_lookup'):
             if addressed_evidence is not None and evidence_context_id:
                 candidate = replace(candidate, messages=tuple(
                     addressed_evidence if row.message_id == evidence_context_id else row

@@ -113,7 +113,7 @@ _BAND_STORY = re.compile(
     rf'{_STORY_PERSON}|海希|希海|邦邦|BanG\s*Dream|MyGO|Ave\s*Mujica|CRYCHIC|一[辈輩]子[乐樂][队隊]|ANON TOKYO', re.I)
 PUBLIC_IP_NAME = re.compile(
     r'ban[gＧ]\s*dream|邦邦|バンドリ|(?<![a-z])mygo(?![a-z])|ave\s*mujica|母鸡卡|crychic|roselia|poppin.?party|'
-    r'afterglow|pastel.palettes|ハロー、ハッピーワールド|raise a suilen|morfonica|'
+    r'afterglow|pastel.palettes|ハロー、ハッピーワールド|raise a suilen|morfonica|(?<![a-z])ras(?![a-z])|鸡团|雞團|蝶团|蝶團|狗团|狗團|'
     r'[梦夢]限大|mewtype|millsage|一家\s*dumb\s*rock|春日影|高松[灯燈]|羊[宫宮]妃那|椎名立希|[灯燈].{0,12}石川', re.I)
 _STORY_FACT_ASK = re.compile(
     r'什[么麼]关[系係]|什麼關係|[关關][系係](?:怎么[样樣]|怎麼樣)|'
@@ -387,6 +387,18 @@ def public_story_subject(text):
         return '配音名单' if named or cast_subject_groups(text) else ''
     if not named:
         return ''
+    if (re.search(r'台[词詞]|[这這]句|原句|(?:(?:[动動]画|[剧劇])[里中])', text)
+            and re.search(r'[谁誰](?:[冲沖对對跟向]着?[谁誰])?[说說喊讲講]|[谁誰]的台[词詞]', text)):
+        return '这句台词的出处'
+    # A role, a performer and a stage credit can be named together without
+    # the literal word "voice actor". Never infer identities from the names.
+    if (re.search(r'同一[个個]人|什么关系|什麼關係|分不清|哪位配|对应关系|分别是谁', text)
+            and re.search(r'声优|聲優|声優|现实乐队|真人乐队|配音|饰演|扮演|(?<![a-z])cv(?![a-z])|'
+                          r'羊[宫宮]妃那|青木[阳陽]菜|林鼓子|小日向美香|立石[凛凜]|'
+                          r'佐[佐々]木李子|渡[濑瀬][结結]月|[冈岡]田[梦夢]以|米[泽澤]茜|高尾奏音', text, re.I)
+            and cast_subject_groups(text)
+            and not re.search(r'私下|绯闻|交往|恋人|亲戚|亲属|同人|官配|官宣|结婚|情侣|恋爱|血缘|CP', text, re.I)):
+        return '公开演职员表'
     if re.search(r'什么梗|梗.{0,6}(?:怎么来|出处|哪来|来源|出自)|(?:出处|出自).{0,8}梗',text):
         return '这个梗的出处'
     return ''

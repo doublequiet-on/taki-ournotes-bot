@@ -73,6 +73,15 @@ def chat_search_terms(query):
 # These checks only report missing literal conditions. A hit still needs its
 # surrounding rule, date and server. Do not infer that a feature is impossible.
 _SEASON = re.compile(r'(?:(?<![a-z0-9])s(?:eason)?|[赛賽]季)\s*(\d{1,3})(?!\d)|第?\s*(\d{1,3})\s*[赛賽]季')
+_SEASON_CN = re.compile(r'第\s*([一二三四五六七八九十])\s*[赛賽]季')
+
+
+def _seasons(text):
+    values = {'S'+(a or b) for a, b in _SEASON.findall(text)}
+    values.update('S'+str('一二三四五六七八九十'.index(n)+1) for n in _SEASON_CN.findall(text))
+    return values
+
+
 _NUMBER = r'(?<![第\d零一二三四五六七八九十两兩百千万])(?:\d+(?:\.\d+)?|[零一二三四五六七八九十两兩百千万]+)'
 _COUNT = r'(?<![好哪这這那])(?:几|幾|多少)\s*'
 # Match controls in passages themselves. Page-level tags often name every
@@ -88,6 +97,13 @@ _CONDITIONS = (
     ('概率', r'概率|[机機几幾]率|掉率|排出率', r'概率|[机機几幾]率|掉率|排出率|出[现現]率|確率'),
     ('转赠', r'[转轉][赠贈]|送[给給]好友', r'[转轉][赠贈]|送[给給](?:好友|其他玩家)|譲渡'),
     ('同步', r'同步', r'同步|データ同期'),
+    ('分享链接', r'分享.{0,6}(?:[链連]接|[连鏈]結|只[读讀])|只[读讀].{0,6}分享', r'分享|共有[链鏈]|シェア'),
+    ('自动读卡', r'自[动動].{0,5}(?:[读讀]|[导導]入).{0,4}卡', r'自[动動].{0,6}(?:[读讀]|[导導]入|同步).{0,6}卡'),
+    ('自动领取', r'自[动動].{0,4}[领領]', r'自[动動].{0,6}(?:[领領]|[发發]放)|自動受取'),
+    ('刷新时间', r'(?:几[点點]|[哪何]天|何[时時]).{0,6}(?:刷新|重置)|(?:刷新|重置).{0,6}(?:几[点點]|何[时時])',
+     r'刷新|重置|リセット'),
+    ('系数', r'系[数數]', r'系[数數]|倍率'),
+    ('经验值', r'[经經][验驗]值', r'[经經][验驗]|経験値|(?<![a-z])exp(?![a-z])'),
     ('自动写入游戏', r'自[动動].{0,6}(?:上[传傳]|[写寫]).{0,5}[游遊][戏戲]',
      r'自[动動].{0,6}(?:上[传傳]|[写寫]|同步).{0,5}[游遊][戏戲]'),
     ('比例', r'百分比|比例(?:是|为|精确|多少)', r'\d\s*%|百分之|[零一二三四五六七八九十]+成'),
@@ -120,14 +136,14 @@ _AMOUNTS = (
 def chat_evidence_gaps(question, chunks):
     """Compare the original terms to read passages, never the document labels."""
     asked = normalized(question)
-    wanted = {'S'+(a or b) for a, b in _SEASON.findall(asked)}
+    wanted = _seasons(asked)
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
     amounts = [(label, pattern) for label, trigger, pattern in _AMOUNTS if re.search(trigger, asked)]
     controls = [name for name in _CONTROLS if name in asked]
     if not wanted and not fields and not amounts and not controls:
         return []
     body = normalized('\n'.join(chunk.text for chunk in chunks))
-    found = {'S'+(a or b) for a, b in _SEASON.findall(body)}
+    found = _seasons(body)
     gaps = sorted(wanted-found) + [label for label, pattern in fields if not re.search(pattern, body)]
     gaps.extend(name for name in controls if name not in body)
     # Ignore Markdown emphasis and spaces. Keep line boundaries between passages.
@@ -294,7 +310,39 @@ def add_vectors(rows, encoder: SemanticEncoder, cached):
     return index, {key: available[key] for key in keys}, len(missing)
 
 
-def rank(query, rows, query_vector):
+def _distinct_documents(query_terms, rows, ranked, semantic):
+    """Omit redundant documents only after a positive title or keyword match.
+
+    All scores come from the current scope. Keep the strongest semantic match,
+    any document with its own keyword hit, and new evidence for another term.
+    Preserve the full ranking for paraphrases with no label match on the leader.
+    """
+    scope_words = {'日服','国际','际服','版本','国服','on','jp','intl','游戏'}
+    terms = {t for t in query_terms if len(t)>1 and not t.isdecimal() and t not in scope_words}
+    if not ranked or not terms:
+        return ranked
+    first = ranked[0].key
+    labelled = set()
+    overlaps = {}
+    for row in rows:
+        key = row.chunk.key
+        if key not in overlaps:
+            overlaps[key] = set()
+            if not terms.isdisjoint(tokens(' '.join(row.terms))):
+                labelled.add(key)
+        overlaps[key].update(terms & row.lexical[0].keys())
+    if first not in labelled:
+        return ranked
+    if semantic:
+        best = max(semantic.values())
+        labelled.update(rows[i].chunk.key for i,value in semantic.items() if value == best)
+    # A second article may correct the first. Keep evidence matching multiple
+    # content terms even if its title does not mention them.
+    return tuple(c for c in ranked if c.key in labelled or len(overlaps[c.key]) >= 2
+                 or not overlaps[c.key] <= overlaps[first])
+
+
+def rank(query, rows, query_vector, *, distinct_documents=False):
     if not rows:
         return ()
     query_terms = tokens(query)
@@ -327,11 +375,12 @@ def rank(query, rows, query_vector):
         ordered = sorted(scores, key=lambda i: (-scores[i], rows[i].chunk.chunk_id))
         for position, i in enumerate(ordered, 1):
             fused[i] = fused.get(i, 0)+1/(60+position)
-    return tuple(rows[i].chunk for i in sorted(fused, key=lambda i: (
+    ranked = tuple(rows[i].chunk for i in sorted(fused, key=lambda i: (
         bool(re.search(r'^## 依据与边界', rows[i].chunk.text, re.M)),
         -len(entities & rows[i].passage_terms) if entities else 0,
         -sum(name in rows[i].chunk.text for name in controls) if controls else 0,
         -fused[i], rows[i].chunk.chunk_id)))
+    return _distinct_documents(query_terms, rows, ranked, semantic) if distinct_documents else ranked
 
 
 def complete_sections(ranked, rows):

@@ -223,7 +223,10 @@ def response_citations(items):
                     if re.fullmatch(r'(?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+))*',host,re.I):raise ValueError('citation_url')
                     address=None
                 if address is not None and not address.is_global:raise ValueError('citation_url')
-                if not isinstance(title,str) or len(title)>300:raise ValueError('citation_title')
+                if not isinstance(title,str):raise ValueError('citation_title')
+                # Some page titles are whole paragraphs. Only their display
+                # label is shortened. Keep validating the original URL and span.
+                if len(title)>300:title=title[:299]+'…'
                 start,end=annotation.get('start_index'),annotation.get('end_index')
                 if type(start) is not int or type(end) is not int or not 0<=start<=end<=len(part.get('text','')):raise ValueError('citation_span')
                 if url not in seen:

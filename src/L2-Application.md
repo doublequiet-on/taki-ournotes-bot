@@ -44,7 +44,7 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 
 - [application/notice_deadline.py](ournotes_bot/application/notice_deadline.py)：定位被引用的任务或紧接同一位群友的任务提醒，仅从对应公告小节的期间与时区提取截止时间。`chat_agent.py` 负责查证、缺项反馈和来源时效。
 
-- [application/chat_topics.py](ournotes_bot/application/chat_topics.py) 识别独立子问题、公开演出、群内指代和防剧透等约束，并提供已核对的 Haneoka 操作指引。无读写副作用。取证、额度、来源有效期与送达由 [chat_agent.py](ournotes_bot/application/chat_agent.py) 处理。
+- [application/chat_topics.py](ournotes_bot/application/chat_topics.py) 识别独立子问题、公开演出、首播调档、群内指代和防剧透等约束，并提供已核对的 Haneoka 操作指引。无读写副作用。取证、额度、来源有效期与送达由 [chat_agent.py](ournotes_bot/application/chat_agent.py) 处理。
 
 ## Dependencies
 

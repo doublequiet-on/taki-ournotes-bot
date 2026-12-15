@@ -296,7 +296,10 @@ class KnowledgeService:
             except Exception:
                 logger.warning('Knowledge retrieval using lexical fallback code=semantic_query_failed')
                 mode = 'lexical'
-        ranked = rank(query, rows, vectors[0])
+        # Only the chat evidence path opts into compact, section-first results.
+        # Focused readings and ordinary queries retain their full ranking.
+        compact = prioritize_adjacent and focus_query is None and document_ids is None
+        ranked = rank(query, rows, vectors[0], distinct_documents=compact)
         if focus_query is not None:
             focused = rank(focus_query, rows, vectors[1])
             # One participation passage precedes the main rules ranking;
