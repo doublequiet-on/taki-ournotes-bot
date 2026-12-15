@@ -3863,6 +3863,21 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(site_page_hint('羽丘女子学园的生日会几点？'))
         self.assertNotIn('配队工具', site_page_hint('网站的招募记录在哪里？'))
 
+    def test_score_tables_link_to_the_requested_region_and_do_not_promise_a_floor(self):
+        from ournotes_bot.application.chat_topics import site_page_hint
+
+        question = '国际服羽丘站上，我想横着比几首歌的平均分，看哪张表呀？'
+        for hint in (site_page_hint(question), site_page_hint('那我进游戏打一把，至少能拿到表上那个分吗？', question)):
+            self.assertIn('数据 → 乐曲分析', hint)
+            self.assertIn('https://haneoka.org/intl/zh-CN/song-meta/', hint)
+            self.assertNotIn('/jp/', hint)
+            self.assertIn('不能保证个人单局得分', hint)
+        self.assertIn('/jp/zh-CN/song-meta/', site_page_hint('那日服呢？', question))
+        self.assertIn('/intl/zh-CN/song-meta/', site_page_hint('國際服羽丘站的效率表在哪裡？'))
+        self.assertNotIn('乐曲分析', site_page_hint('网站上配队的平均分目标怎么用？'))
+        self.assertFalse(site_page_hint('我昨晚几首歌的平均分多少？'))
+        self.assertFalse(site_page_hint('那我表上的分数呢？', '我昨天打了一张表格。'))
+
     def test_menu_distinguishes_personal_records_and_listening(self):
         from ournotes_bot.application.chat_topics import site_page_hint
 
