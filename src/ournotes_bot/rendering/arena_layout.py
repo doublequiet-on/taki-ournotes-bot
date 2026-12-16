@@ -326,7 +326,7 @@ def render_arena(view, load, load_profile):
                 times.setdefault(item.observed_ms, []).append(f'T{item.position}')
         for t, labels in times.items():
             group = ' / '.join(labels) + '　' if len(times) > 1 else ''
-            notes.append(group + '榜页观测　' + _clock(t, r.region))
+            notes.append(group + '末次观测　' + _clock(t, r.region))
     states = {'source_zero':'来源零值，含义未确认', 'stale':'旧快照', 'unknown_time':'观测时间未知',
               'conflict':'来源冲突', 'unknown_source':'来源未确认', 'unknown_freshness':'新鲜度未知'}
     for state, label in states.items():

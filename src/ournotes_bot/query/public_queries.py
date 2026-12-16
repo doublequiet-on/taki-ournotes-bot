@@ -249,7 +249,7 @@ def _arena_records(request, repository, season, catalog, capture, now):
     return read_arena(repository.public_queries, region=request.region, band=request.band,
                       season=season, view=request.view, positions=positions, target=request.target,
                       store=getattr(repository, 'arena_history', None), capture=capture,
-                      max_gap_ms=3_600_000, now_ms=min(int(now), season['endAt']), **options)
+                      max_gap_ms=3_600_000, now_ms=int(now), **options)
 
 
 def _plots(result):
@@ -345,10 +345,24 @@ def _arena_standings(request, result):
         yield InfoRow('部分取数失败', tuple(
             (f'T{first}～T{first+99}' if first else '历史库') + ' · ' + reasons.get(code, '暂不可用')
             for first, code in result.errors))
+    if result.archive_errors:
+        reasons = {'rate_limited': '来源限流', 'invalid_source': '数据未通过校验'}
+        yield InfoRow('部分取数失败', tuple(
+            f'第{sid}季 Haneoka 历史{reasons.get(code, "暂不可用")}，仅展示已有榜页观测。'
+            for sid, code in result.archive_errors))
+    if result.archive_ranks:
+        ranks = ' / '.join(f'T{p}' for p in result.archive_ranks)
+        yield InfoRow('走势说明', (f'{ranks} 优先用 Haneoka 按小时或按日归档的名次记录。',))
+    if result.unmatched_ranks:
+        ranks = ' / '.join(f'T{p}' for p in result.unmatched_ranks)
+        yield InfoRow('走势说明', (f'{ranks} 有并列或名次未知，榜单位置与名次无法对应的点已断开。',))
+    if result.disputed_ranks:
+        ranks = ' / '.join(f'T{p}' for p in result.disputed_ranks)
+        yield InfoRow('走势说明', (f'{ranks} 同一时刻的观测有冲突，已排除冲突点。',))
     if any(p.break_before for t in result.trends for p in t.points[1:]):
         yield InfoRow('走势说明', ('缺测或相隔超过 1 小时的观测已断开。',))
-    if result.view in ('overview', 'lines') and any(row.state == 'historical' for row in result.rows):
-        yield InfoRow('走势说明', ('未取得当前榜页的档位只显示已保存的走势。',))
+    if any(row.state == 'historical' for row in result.rows) and result.view != 'race':
+        yield InfoRow('走势说明', ('未取得当前榜页的档位只显示历史走势。',))
     if result.view == 'race' and result.start_ms is None and any(t.has_history for t in result.trends):
         yield InfoRow('走势说明', ('缺少时段起点的观测，只显示已有走势。',))
     if result.rows and result.view != 'seasons':

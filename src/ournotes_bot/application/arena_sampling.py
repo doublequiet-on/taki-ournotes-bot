@@ -10,12 +10,18 @@ from ..domain.public_queries import PublicQueryError
 from ..domain.query_cancellation import thread_cancel_event
 from ..domain.query_policy import public_query_access
 from ..query.arena_history import read_arena_page
+from ..query.ranking_positions import ARENA_POSITIONS
 from ..sources.arena_store import PAUSE_BYTES, WARN_BYTES, arena_free_bytes, record_arena_sample
 from ..sources.haneoka.public_queries import PublicQueries
 from ..sources.haneoka.transport import public_http_scope
 
 
-_WINDOWS = range(1, 1001, 100)
+# The first page also supplies T2, T3 and player matches for races. Keep whole
+# pages, even when the upstream already archives some ranks on that page.
+_OVERVIEW = tuple(sorted({(p - 1) // 100 * 100 + 1 for p in ARENA_POSITIONS}))
+_OTHER = tuple(first for first in range(1, 1001, 100) if first not in _OVERVIEW)
+_ROUNDS = 3
+_CYCLE = tuple(first for phase in range(_ROUNDS) for first in (*_OVERVIEW, *_OTHER[phase::_ROUNDS]))
 logger = logging.getLogger(__name__)
 
 
@@ -87,17 +93,22 @@ class ArenaSampler:
             counts["invalid_source" if active else "inactive"] += 1
             return
         season = active[0]
-        bands = sorted({league["bandId"] for league in season["leagues"]})
-        windows = [(band, first) for first in _WINDOWS for band in bands]
-        if not windows:
+        bands = tuple(sorted({league["bandId"] for league in season["leagues"]}))
+        if not bands:
             counts["empty"] += 1
             return
 
-        # Spread requests across the interval. Resume an overrun at the first untried window.
-        spacing = (self.interval - 25) * .75 / len(windows)
+        # A single cursor across all three rounds resumes at the first untried
+        # window, even when a slow region repeatedly exhausts its time budget.
+        windows = [(band, first) for first in _CYCLE for band in bands]
+        budget = len(windows) // _ROUNDS
+        spacing = (self.interval - 25) * .75 / budget
         next_page = time.monotonic() + spacing * self.servers.index(region) / len(self.servers)
-        index = self.cursor.get(region, 0) % len(windows)
-        for band, first in windows[index:] + windows[:index]:
+        scope = season["seasonId"], bands
+        previous, index = self.cursor.get(region, (None, 0))
+        if previous != scope:
+            index = 0
+        for _ in range(budget):
             if stop.wait(max(0, min(next_page, deadline) - time.monotonic())):
                 counts["stopped"] += 1
                 return
@@ -108,7 +119,9 @@ class ArenaSampler:
                 counts["inactive"] += 1
                 return
             next_page = time.monotonic() + spacing
-            index = self.cursor[region] = (index + 1) % len(windows)
+            band, first = windows[index]
+            index = (index + 1) % len(windows)
+            self.cursor[region] = scope, index
             try:
                 observation = read_arena_page(source, region, band, season, first)
             except PublicQueryError as exc:

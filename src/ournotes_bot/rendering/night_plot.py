@@ -121,10 +121,11 @@ class Chart:
                 if not segments or broken:
                     segments.append([])
                 segments[-1].append(coord(t, value))
+            dense = not self.event and not self.instant and len(series.points) * 18 > right - left
             for points in segments:
                 xy = [c.xy(*p) for p in points]
                 if len(points) > 1:
-                    if self.single and not self.event:
+                    if self.single and not self.event and points[-1][0] - points[0][0] >= 15:
                         _fill(c, points, top, bottom, color)
                     if series.highlight:
                         c.draw.line(xy, BASE, c.px(16), joint='curve')
@@ -134,8 +135,9 @@ class Chart:
                         if x - previous[0] >= 30 and following[0] - x >= 30:
                             c.draw.ellipse(c.xy(x-6, py-6, x+6, py+6), color, BASE, c.px(2))
                 for x, py in {points[0], points[-1]}:
-                    radius = 9 if not self.event else 7
-                    c.draw.ellipse(c.xy(x-radius, py-radius, x+radius, py+radius), color, BASE, c.px(2))
+                    radius = 4 if dense else 7 if self.event else 9
+                    c.draw.ellipse(c.xy(x-radius, py-radius, x+radius, py+radius), color,
+                                   None if dense else BASE, c.px(2))
             if segments and self.labels:
                 px, py = segments[-1][-1]
                 groups[-1 if self.instant and i%2 else 1].append((py, px, self.tags[i], color))

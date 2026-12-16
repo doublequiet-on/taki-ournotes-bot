@@ -31,7 +31,7 @@ function head(d,title){
     const times=d.rows.map(r=>r.observed).filter(Number.isFinite)
     if(times.length){
       const first=Math.min(...times),last=Math.max(...times)
-      timing+='<span><i>榜页观测</i>'+stamp(first)+(last===first?'':' – '+clock(last,d.zone,clock(first,d.zone,'date')===clock(last,d.zone,'date')?'time':'stamp'))+'</span>'
+      timing+='<span><i>末次观测</i>'+stamp(first)+(last===first?'':' – '+clock(last,d.zone,clock(first,d.zone,'date')===clock(last,d.zone,'date')?'time':'stamp'))+'</span>'
     }
   }
   return '<header>'+logo+'<h1>'+title+'</h1><div class="scope">'+safe(d.region)+'　第 '+d.season.id+' 赛季<b>'+zone+'</b></div></header>'+
@@ -200,27 +200,31 @@ function chart(title,series,{from,to,label,height=314,tagWidth=59,ticks=4,anchor
   const tags=[]
   let highlighted=''
   for(const [order,s] of lines.entries()){
-    let pen=false,path='',tail,markers=''
+    let pen=false,path='',tail,markers='',segmentStart,segmentX
     const color=s.color
     s.points.forEach(([t,v,broken],i)=>{
       if(broken)pen=false
       if(v==null){pen=false;return}
       const x=X(t),y=Y(v)
+      if(!pen){segmentStart=path.length;segmentX=x}
       path+=(pen?'L':'M')+x+' '+y
-      const next=s.points[i+1]
+      const prev=s.points[i-1],next=s.points[i+1]
       const endpoint=!pen||next?.[1]==null||next[2]
-      if(endpoint||x-X(s.points[i-1][0])>=12&&X(next[0])-x>=12){
-        const radius=endpoint?(s.strong?4:3.3):2.5
-        markers+='<circle cx="'+x+'" cy="'+y+'" r="'+radius+'" fill="'+color+'" stroke="#202746" stroke-width="1.2"/>'
+      const spacing=Math.min(prev?x-X(prev[0]):Infinity,next?X(next[0])-x:Infinity)
+      if(endpoint||spacing>=12){
+        // Hourly archives can have hundreds of short, disjoint segments.
+        // Keep every endpoint visible without covering its neighbours with outlines.
+        const dense=spacing<7
+        const radius=dense?1.5:endpoint?(s.strong?4:3.3):2.5
+        markers+='<circle cx="'+x+'" cy="'+y+'" r="'+radius+'" fill="'+color+'" stroke="#202746" stroke-width="'+(dense?0:1.2)+'"/>'
+      }
+      if(hideTag&&endpoint&&x-segmentX>=6){
+        svg+='<path d="'+path.slice(segmentStart)+'V'+bottom+'H'+segmentX+'Z" fill="url(#shade'+height+from+')"/>'
       }
       pen=true
       tail={...s,x,y}
     })
     if(tail&&!hideTag) tags.push(tail)
-    if(hideTag)for(const piece of path.split('M').filter(p=>p.includes('L'))){
-      const x0=piece.split(' ')[0]
-      svg+='<path d="M'+piece+'V'+bottom+'H'+x0+'Z" fill="url(#shade'+height+from+')"/>'
-    }
     const outline=s.strong?'<path d="'+path+'" stroke="#131b34" stroke-width="6.4" stroke-linejoin="round" stroke-linecap="round" fill="none"/>':''
     const trace='<g opacity="'+(spotlight&&!s.strong?'.55':'1')+'">'+outline+'<path class="trace" data-order="'+order+'" d="'+path+'" stroke="'+color+'" fill="none" stroke-width="'+(s.strong?3.9:hideTag?2.85:2.15)+'" stroke-linejoin="round" stroke-linecap="round"/>'+markers+'</g>'
     if(s.strong)highlighted=trace
@@ -262,20 +266,20 @@ function trends(d){
     const lines=plot.lines.map(s=>({...s,color:colors.get(s.name)||'#d0d7ee'}))
     const to=plot.end, from=plot.start
     const opts={hideTag:one,tagWidth:one?22:lines.some(l=>l.name.length>=6)?79:66,height:one?274:lines.length>5?407:342}
+    const count=one?lines[0].points.length+' 个观测点':''
     if(plot.day){
       const lone=one&&lines[0]?.points.length===1&&d.plots.length===1
       const span=to-from
       const duration=[span>=hour?Math.floor(span/hour)+' 小时':'',span%hour>=60000?Math.floor(span%hour/60000)+' 分':''].filter(Boolean).join(' ')
-      const count=one?lines[0].points.length+' 个观测点':''
       const caption=[count,span>0&&span<day?'跨度 '+(duration||'不足 1 分钟'):''].filter(Boolean).join(' · ')
       return chart('近 24 小时',lines,{...opts,from,to,axis:timeTicks(from,to,d.zone),label:time,dateEnds:t=>clock(t,d.zone,'date'),height:lone?228:opts.height,caption})
     }
-    if(to-from<=2*day)return chart('本赛季　AP',lines,{...opts,from,to,axis:timeTicks(from,to,d.zone),label:time,dateEnds:t=>clock(t,d.zone,'date')})
+    if(to-from<=2*day)return chart('本赛季　AP',lines,{...opts,from,to,caption:count,axis:timeTicks(from,to,d.zone),label:time,dateEnds:t=>clock(t,d.zone,'date')})
     const step=Math.ceil((to-from)/day/4)*day
     const axis=[from]
     if(from!=null&&to!=null&&step>0)for(let t=from+step;t<to-.6*step;t+=step)axis.push(t)
     axis.push(to)
-    return chart('本赛季　AP',lines,{...opts,from,to,label:t=>clock(t,d.zone,'date'),axis})
+    return chart('本赛季　AP',lines,{...opts,from,to,caption:count,label:t=>clock(t,d.zone,'date'),axis})
   }).join('')
 }
 function history(d){
