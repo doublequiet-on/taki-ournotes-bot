@@ -406,8 +406,8 @@ class ModelRuntime:
         history=getattr(context,'history',()) or (('assistant',page.text[:6000]),)
         return history,tuple(getattr(context,'evidence',()))
 
-    async def current_repository(self, work=None):
-        return await QueryRuntime(self.backend).current_repository(work)
+    async def current_repository(self, work=None, *, content=None):
+        return await QueryRuntime(self.backend).current_repository(work, content=content)
 
     async def followup(self,work,context,operation):
         return await QueryRuntime(self.backend).followup(work,context,operation,
@@ -434,7 +434,7 @@ class ModelRuntime:
                     or re.match(r'^[/／]?查(?:\s|$)',content.strip())
                     or getattr(self.backend.settings,'chat_engine','legacy')=='agent' and replies.is_ai_request(content)):
                 # Revalidate current business data before parsing entities/executing.
-                repository=await self.current_repository(work)
+                repository=await self.current_repository(work, content=content)
                 outcome=await self.backend.gate.run(self.backend.parser.prepare_native_local,content,repository)
                 if isinstance(outcome,replies.PreparedReply): return outcome
                 if not isinstance(outcome,DeferredModel):
@@ -664,6 +664,11 @@ class ModelRuntime:
             if bound > profile.max_input_tokens and getattr(work, 'proactive_generation', False):
                 self.agent.record_input_overflow(work, messages, tools, bound)
             require(bound<=profile.max_input_tokens,'model_input_too_large')
+            if web is not None:
+                # Hosted search adds billable context after transmission. Keep
+                # the wire check above and reserve the profile's full input
+                # allowance, then settle with the provider's reported usage.
+                bound=profile.max_input_tokens
         attempt=reservation or uuid.uuid4().hex
         billing_request_id=billing_request_id or work.service_request_id or work.request.request_id
         if reservation is None:

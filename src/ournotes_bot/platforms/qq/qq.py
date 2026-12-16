@@ -491,7 +491,7 @@ def run_bot(app_id: str, app_secret: str, repository: SongRepository, settings: 
     async def infographic_loop():
         while True:
             try:
-                await finish_thread(infographic.refresh)
+                await finish_thread(infographic.refresh_all)
             except Exception as exc:
                 logger.error("活动一图流生成失败 type=%s", type(exc).__name__)
             await asyncio.sleep(60)

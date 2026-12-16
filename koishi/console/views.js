@@ -191,10 +191,16 @@ export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane
   const value=s.groups.value?.policy,edit=s.groupDraft.value,id=s.groupId.value;
   const policyStale=s.groups.value?.policyStale;
   const selected=s.groups.value?.selected;
-  const current=policyStale?undefined:items.find(item=>item.group_id===id)??(selected?.group_id===id?selected:undefined);
+  const current=policyStale||value?.reason_code?undefined:items.find(item=>item.group_id===id)??(selected?.group_id===id?selected:undefined);
   const label=value?.groups?.[id]?.label||current?.policy?.label||'群 …'+id.slice(-6);
   const query=filter.value.trim().toLocaleLowerCase();
-  const visible=items.filter(item=>!query||[item.group_id,item.policy?.label].some(text=>text?.toLocaleLowerCase().includes(query)));
+  const scopeOf=item=>groupQueryScope(policyStale||value?.reason_code?undefined:item.effective);
+  const counts=new Map();
+  for(const item of items){
+    const scope=scopeOf(item);
+    counts.set(scope,(counts.get(scope)||0)+1);
+  }
+  const visible=items.filter(item=>counts.has(query)?scopeOf(item)===query:!query||[item.group_id,item.policy?.label].some(text=>text?.toLocaleLowerCase().includes(query)));
   const open=!!(groupOpen&&edit);
   const modal=narrow&&open;
   const hasDraft=key=>({
@@ -218,16 +224,21 @@ export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane
         !open&&id&&groupPanes.some(([key])=>hasDraft(key))&&h('div',{class:'inline-callout'},[
           h('p',label+'有未保存修改。'),button('继续编辑群草稿',()=>openGroup(id),s.busy.value),
         ]),
-        h('label',{class:'group-search'},['筛选当前页',h('input',{type:'search',placeholder:'群备注或 OpenID',value:filter.value,onInput:e=>filter.value=e.target.value})]),
+        h('label',{class:'group-search'},['筛选当前页',h('input',{type:'search',placeholder:'群备注、OpenID 或查询范围',value:filter.value,onInput:e=>filter.value=e.target.value})]),
+        items.length>0&&h('div',{class:'filter-tabs',role:'group','aria-label':'按本页查询范围筛选'},[
+          ...Array.from(counts,([scope,count])=>h('button',{type:'button','aria-pressed':query===scope,
+            onClick:()=>{filter.value=query===scope?'':scope;}},scope+' '+count)),
+          query&&button('清除筛选',()=>{filter.value='';}),
+        ]),
         h('small',observed?'当前 '+visible.length+' / '+items.length+' 条 · 共 '+(observed.total??'未知')+' 条':'尚未取得群记录'),
         !visible.length&&h('p',{class:'field-note'},query?'当前页没有匹配的群。':'还没有可显示的群记录。'),
         h('ul',{class:'record-list group-list'},visible.map(item=>h('li',{key:item.group_id},[
           h('button',{class:'group-entry','aria-pressed':open&&id===item.group_id,disabled:s.busy.value,onClick:()=>openGroup(item.group_id)},[
             h('span',{class:'group-avatar'},(item.policy?.label||'群').slice(0,1)),
             h('span',{class:'group-copy'},[h('strong',item.policy?.label||'群 …'+item.group_id.slice(-6)),h('small',stamp(item.last_seen))]),
-            h('span',{class:['state-pill',{'unpublished':!policyStale&&item.effective?.haneoka_unpublished===true}]},groupQueryScope(policyStale?undefined:item.effective)),
+            h('span',{class:['state-pill',{'unpublished':scopeOf(item)==='可查未公开'}]},scopeOf(item)),
           ]),
-          h('small',{class:'group-count'},'已受理 '+(item.accepted_requests??'未采集')+' 条'),
+          h('small',{class:'group-count'},item.accepted_requests==null?'受理数量未采集':'已受理 '+item.accepted_requests+' 条'),
           button('查看此群请求',()=>requests(item.group_id)),
         ]))),
         observed?.next_cursor&&button('下一页群记录',()=>s.load(s.groups,'groups/list',{cursor:observed.next_cursor})),
@@ -254,7 +265,7 @@ export function groupsView(s,requests,openGroup,closeGroup,groupOpen,narrow,pane
         ]),
         modal&&message(),
         h('div',{class:'group-pane',key:pane.value},[body[pane.value]()]),
-      ]):h('section',{class:'inspector-empty'},[h('div',[h('h2','选择一个群'),h('p','从群列表打开详情，查看审批与轻量模式，再按需修改限额。')])]),
+      ]):h('section',{class:'inspector-empty'},[h('div',[h('h2','选择一个群'),h('p','选择群后，可在「查询策略」中设置主服和未公开资料权限。')])]),
     ]),
     technical('通知记录与平台许可', [...Object.values(s.notices.value?.sections||{}).map(item=>section(item,'通知与平台许可')),
       s.notices.value?.sections?.notices?.data?.next_cursor&&button('下一页通知记录',()=>s.load(s.notices,'notices/list',{cursor:s.notices.value.sections.notices.data.next_cursor}))]),
@@ -295,7 +306,7 @@ function groupPolicy(s,current,value,edit){
             onChange:e=>{edit.haneoka_unpublished=e.target.checked;s.groupDirty.value=true;}}),
           '允许本群查询未公开资料',
         ]),
-        h('p',{id:'unpublished-risk'},'仅限 Haneoka 授权的资料。开启后，未公开的查询结果全群可见，可能被转发。聊天、模型和通知仍只用公开资料。'),
+        h('p',{id:'unpublished-risk'},'开关只决定本群权限。Haneoka 授权目录尚未就绪或刷新失败时，可能只能查到公开资料。开启后，未公开的查询结果全群可见，可能被转发。聊天、模型和通知仍只用公开资料。'),
         edit.haneoka_unpublished!==saved&&h('p',{role:'status'},edit.haneoka_unpublished?'尚未保存。保存后将为本群开启。':'尚未保存。保存后将为本群关闭。'),
         edit.haneoka_unpublished&&current?.effective?.queries===false&&h('p','本群暂停查询。恢复后会按已保存的开关执行。'),
       ]),

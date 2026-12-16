@@ -116,7 +116,7 @@ def answer_field(spec, repository):
         count = len({c.id for c in selected.cards})
         return result(f"符合条件的{'SNAP' if spec.intent == 'support_card' else '成员卡'}共 {count} 张。",
                       "success" if count else "empty")
-    catalog_source = "Haneoka 日服" if repository.data_source == "haneoka" else "Project Yume"
+    catalog_source = "Haneoka" if repository.data_source == "haneoka" else "Project Yume"
     if spec.field == "skills":
         support = spec.intent == "support_card"
         cards = repository.support_cards if support else repository.cards
@@ -159,7 +159,7 @@ def answer_field(spec, repository):
     traits = song.traits
     value = (COLORS.get(traits.color) if traits and spec.field == "color" else
              " → ".join(traits.missions) if traits and traits.missions else None)
-    source = "Haneoka 日服" + (" · 旧缓存" if traits and traits.stale else "")
+    source = "Haneoka" + (" · 旧缓存" if traits and traits.stale else "")
     if traits and traits.release:
         source += " · " + traits.release
     return result(prefix + f"\n{FIELD_LABELS[spec.field]}：{value or '暂无资料'}\n来源：{source}",

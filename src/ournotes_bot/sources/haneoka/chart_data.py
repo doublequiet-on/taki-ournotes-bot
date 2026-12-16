@@ -148,19 +148,21 @@ def load_chart(song: Song, chart: Chart, cache_dir: Path | None = None) -> Chart
         row = captured.get('song')
         entry = _select(row, song, chart)
         chart_asset_url(entry.get('file'), identity['releaseId'], server)
+    memory_only = captured is not None and captured.get("memory_only", False)
     directory = CACHE_NAME if server == 'jp' else 'haneoka-chart-intl-v1'
     path = (cache_dir or runtime_data_dir()) / directory / f"{song.id}_{chart.difficulty}.json"
     with _cache_lock(path):
         now = time.time()
         cached = None
-        try:
-            saved = _read(path)
-            cached = _snapshot(saved, song, chart, now, server)
-            if (now - saved["fetched_at"] < CHART_CACHE_TTL
-                    and (captured is None or cached.release_id == identity['releaseId'])):
-                return cached
-        except (OSError, ValueError, TypeError, RecursionError, ChartDataError):
-            pass
+        if not memory_only:
+            try:
+                saved = _read(path)
+                cached = _snapshot(saved, song, chart, now, server)
+                if (now - saved["fetched_at"] < CHART_CACHE_TTL
+                        and (captured is None or cached.release_id == identity['releaseId'])):
+                    return cached
+            except (OSError, ValueError, TypeError, RecursionError, ChartDataError):
+                pass
         deadline = time.monotonic() + TIMEOUT
 
         def get(url, limit):
@@ -192,6 +194,8 @@ def load_chart(song: Song, chart: Chart, cache_dir: Path | None = None) -> Chart
                                               ("difficulty", "difficultyName", "scoreId", "playLevel", "noteCount", "file")}]},
                      "raw_chart": base64.b64encode(raw).decode("ascii"), "sha256": hashlib.sha256(raw).hexdigest()}
             result = replace(_snapshot(saved, song, chart, now, server), cache_state="fresh")
+            if memory_only:
+                return result
             try:
                 _save(path, saved)
             except OSError:

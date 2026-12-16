@@ -120,9 +120,9 @@ function fixtureMaterials(api) {
     return {url:'qqbot-media://image/v1/fixture',width:1,height:1,release(){}}
   }}
 }
-async function setup(kind = 'group', options = {}, extra = {}) {
+async function setup(kind = 'group', options = {}, extra = {}, recognize = recognizes) {
   const env = createBot()
-  const decoded = await decodeIncoming(env.bot, event({ kind, ...extra }), identity, recognizes)
+  const decoded = await decodeIncoming(env.bot, event({ kind, ...extra }), identity, recognize)
   assert.equal(decoded.status, 'accepted')
   const records = [], trace = []
   let failAck = false, active = true
@@ -140,6 +140,79 @@ async function setup(kind = 'group', options = {}, extra = {}) {
   return { ...env, decoded, delivery, events, records, trace, failAck(value) { failAck = value }, deactivate() { active = false } }
 }
 async function main() {
+  const linkFixture = (extra = {}, kind = 'group') =>
+    setup(kind, {}, { content: '/关联', ...extra }, body => body === '/关联')
+  const invitation = e => ({ request_id: e.decoded.inbound.requestId, reference: 'R01AB23CD45EF', expires_at_ms: now + 300_000 })
+  await run('Haneoka: only the original group author can operate the jump button', async () => {
+    for (const legacy of [true, false]) {
+      const e = await linkFixture({ legacy })
+      const invite = invitation(e)
+      const task = e.delivery.deliverHaneokaInvite('0', 0, invite, identity.appId)
+      assert.equal(e.delivery.deliverHaneokaInvite('0', 0, invite, identity.appId), task)
+      e.decoded.inbound.userId = 'other-user'
+      invite.reference = 'R000000000000'
+      assert.equal((await task).status, 'success')
+      assert.deepEqual(e.trace, ['intent', 'send', 'ack'])
+      assert.equal(e.calls.length, 1)
+      const { url, data } = e.calls[0]
+      assert.ok(url.endsWith('/groups/fixture-group/messages'))
+      assert.equal(data.msg_type, 2)
+      assert.equal(data.msg_id, 'fixture-message')
+      assert.equal(data.msg_seq, 1)
+      assert.match(data.markdown.content, /R01AB23CD45EF/)
+      assert.doesNotMatch(data.markdown.content, /https?:|fixture-group|other-user|R000000000000/)
+      assert.deepEqual(data.keyboard, { content: { rows: [{ buttons: [{
+        id: 'haneoka-account', render_data: { label: '前往 Haneoka', visited_label: '再次打开', style: 1 },
+        action: { type: 0, data: 'https://haneoka.org/zh-CN/account/',
+          permission: { type: 0, specify_user_ids: ['fixture-user'] },
+          unsupport_tips: '请手动打开 Haneoka 账号页，输入请求号。' },
+      }] }] } })
+    }
+  })
+  await run('Haneoka: no invitation capability or different application sends only a public reference', async () => {
+    for (const app of [undefined, 'other-app']) {
+      const e = await linkFixture()
+      const invite = { ...invitation(e), userId: 'guest', url: 'https://example.invalid', button: true }
+      assert.equal((await e.delivery.deliverHaneokaInvite('0', 0, invite, app)).status, 'success')
+      assert.equal(e.calls.length, 1)
+      assert.equal('keyboard' in e.calls[0].data, false)
+      assert.match(e.calls[0].data.markdown.content, /R01AB23CD45EF/)
+      assert.doesNotMatch(e.calls[0].data.markdown.content, /https?:|guest/)
+      await assert.rejects(e.delivery.deliverHaneokaInvite('0', 0, invite, identity.appId), /conflicting/)
+    }
+    const e = await setup()
+    await e.delivery.deliver('0', 0, { kind: 'text', text: '/关联', keyboard: { id: 'ignored' }, button: true })
+    assert.equal('keyboard' in e.calls[0].data, false)
+  })
+  await run('Haneoka: unrelated, private, expired and malformed invitations never acquire a send slot', async () => {
+    const first = await linkFixture()
+    const other = await linkFixture({ author: { id: 'other-user' } })
+    const changedGroup = await linkFixture({ group_id: 'different-group' })
+    const privateMsg = await linkFixture({}, 'c2c')
+    const query = await setup()
+    const good = invitation(first)
+    for (const [e, invite] of [[other, good], [changedGroup, good], [privateMsg, invitation(privateMsg)],
+      [query, invitation(query)], [first, { ...good, reference: 'R01AB23CD45EF fake' }],
+      [first, { ...good, expires_at_ms: now }], [first, { ...good, expires_at_ms: now + 600_000 }]]) {
+      const result = await e.delivery.deliverHaneokaInvite('0', 0, invite, identity.appId)
+      assert.equal(result.reason, 'invalid_invitation')
+      assert.deepEqual(e.trace, [])
+      assert.equal(e.calls.length, 0)
+    }
+  })
+  await run('Haneoka: rejected or uncertain buttons never trigger an unrestricted resend', async () => {
+    for (const [response, status] of [[{ code: 12345 }, 'failure'], [{ audit_id: 'pending' }, 'uncertain'], [{}, 'uncertain']]) {
+      const e = await linkFixture()
+      e.setHandler(() => response)
+      const invite = invitation(e)
+      const result = await e.delivery.deliverHaneokaInvite('0', 0, invite, identity.appId)
+      assert.equal(result.status, status)
+      assert.equal((await e.delivery.deliverHaneokaInvite('0', 0, invite, identity.appId)).status, status)
+      assert.equal((await e.delivery.deliverHaneokaInvite('1', 1, invite)).status, 'aborted')
+      assert.equal(e.calls.length, 1)
+      assert.equal(e.records[1].outcome.status, status)
+    }
+  })
   await run('Sender and intent decoder honor shared passive reply limits', async () => {
     const limits = httpV2.delivery_limits
     for (const [key, value] of Object.entries(limits)) {
@@ -251,12 +324,13 @@ async function main() {
     const client=new BackendClient('http://127.0.0.1:8765','x'.repeat(32),'fixture','epoch',async(url,options)=>{
       seen.push({url,body:JSON.parse(options.body)});return Response.json(result)
     })
-    await client.chatObservation(input,base.ingress_seq,base.policy)
+    const regionPolicy={...base.policy,group_region:'kr'}
+    await client.chatObservation(input,base.ingress_seq,regionPolicy)
     assert.ok(seen.at(-1).url.endsWith('/v1/chat/observations'))
     assert.deepEqual(seen.at(-1).body,{...base,policy:publicPolicy,trigger:'observation'})
     const proactive={...input,trigger:'proactive',proactiveId:'a'.repeat(32)}
     result={protocol:wire.protocol,candidate:false}
-    await client.chatCandidate(proactive,base.ingress_seq,base.policy)
+    await client.chatCandidate(proactive,base.ingress_seq,regionPolicy)
     assert.ok(seen.at(-1).url.endsWith('/v1/chat/candidates'))
     assert.deepEqual(seen.at(-1).body,{...base,policy:publicPolicy,trigger:'proactive',proactive_id:'a'.repeat(32)})
     assert.equal(seen.at(-1).body.user_id,base.user_id)
@@ -264,6 +338,14 @@ async function main() {
     await assert.rejects(client.chatCandidate({...proactive,proactiveId:'forged'},1,base.policy),/proactive_identity/)
     await assert.rejects(client.chatObservation(proactive,1,base.policy),/observation_identity/)
     assert.equal(seen.length,2)
+    result=httpV2.python_to_ts.terminal
+    const ask={...input,body:'/问 这期活动什么时候结束',trigger:'ask'}
+    await client.submit(ask,base.ingress_seq,regionPolicy)
+    assert.equal(seen.at(-1).body.policy.group_region,'kr')
+    await client.submit({...ask,kind:'c2c'},base.ingress_seq,regionPolicy)
+    assert.equal(seen.at(-1).body.policy.group_region,undefined)
+    await client.submit({...input,body:'/一图流',trigger:'command'},base.ingress_seq,regionPolicy)
+    assert.equal(seen.at(-1).body.policy.group_region,'kr')
   })
   await run('Name classification rechecks pause, disposal and raw conflicts before admission',async()=>{
     for(const change of ['pause','dispose','conflict']) {
@@ -948,6 +1030,9 @@ async function main() {
   })
   await run('Material PUT validates host, ETag transport is unsigned and redirects fail closed',async()=>{
     const {putMaterial}=require('../lib/materials')
+    const timeout=AbortSignal.timeout
+    let budget
+    AbortSignal.timeout=ms=>{budget=ms;return timeout.call(AbortSignal,ms)}
     const prior=globalThis.fetch;let calls=0
     globalThis.fetch=async(url,options)=>{
       calls++;assert.deepEqual(options.headers,{'Content-Type':'image/png'});assert.equal(options.redirect,'error')
@@ -960,7 +1045,8 @@ async function main() {
       assert.equal(calls,0)
       assert.equal(await putMaterial('https://fixture.cos.ap-guangzhou.myqcloud.com/x',picture,'image/png'),'abc')
       assert.equal(calls,1)
-    }finally{globalThis.fetch=prior}
+      assert.equal(budget,45000)
+    }finally{globalThis.fetch=prior;AbortSignal.timeout=timeout}
   })
   await run('Material ETag mismatch never completes; image send uncertainty never resends',async()=>{
     const {MaterialStore}=require('../lib/materials')

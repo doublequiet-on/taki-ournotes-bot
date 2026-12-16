@@ -1,0 +1,35 @@
+name: Cutoff Rust checks
+
+on:
+  pull_request:
+    paths:
+      - 'native/cutoff_projection/**'
+      - 'src/ournotes_bot/sources/cutoff_history.py'
+      - 'src/ournotes_bot/sources/cutoff_score_projection.py'
+      - 'tests/test_cutoff_history.py'
+      - '.github/workflows/cutoff-native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  cutoff-native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify and build the dependency-free Rust projector
+        run: |
+          cargo test --manifest-path native/cutoff_projection/Cargo.toml --locked --offline
+          cargo build --manifest-path native/cutoff_projection/Cargo.toml --locked --offline --release
+      - name: Compare Python and Rust from the SQLite history reader
+        env:
+          PYTHONPATH: src:tests
+        run: |
+          python -m pip install -e .
+          export OURNOTES_CUTOFF_TEST_LIBRARY="$PWD/native/cutoff_projection/target/release/libtaki_cutoff_projection.so"
+          python -B -m unittest test_cutoff_history.HistoryTests -q

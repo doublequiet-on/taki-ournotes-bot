@@ -38,7 +38,7 @@ class CatalogFieldClaimsTests(unittest.TestCase):
         self.repo.cards = [replace(self.repo.cards[0], skills=(skill,), catalog={"detail_loaded": True})]
         self.repo.support_cards = [replace(self.repo.support_cards[0], skills=(replace(skill, kind="supportSkill"),),
                                            catalog={"detail_loaded": True})]
-        for source, number, label in (("yume", "100001", "Project Yume"), ("haneoka", "100014", "Haneoka 日服")):
+        for source, number, label in (("yume", "100001", "Project Yume"), ("haneoka", "100014", "Haneoka")):
             if source == "haneoka":
                 fixture = Path(__file__).parent / "fixtures/haneoka_catalog.json"
                 snapshot = json.loads(fixture.read_bytes())["snapshot"]
@@ -53,7 +53,8 @@ class CatalogFieldClaimsTests(unittest.TestCase):
                     self.assertIn("来源：" + label, answer.text)
             # Legacy catalogs enrich color/mission fields through the Haneoka traits adapter.
             traits = self.ask(number + "的颜色是什么")
-            self.assertIn("来源：Haneoka 日服", traits.text)
+            self.assertIn("来源：Haneoka", traits.text)
+            self.assertNotIn("Haneoka 日服", traits.text)
 
     def test_omitted_difficulty_missing_chart_and_unknown_song_stay_distinct(self):
         all_levels = self.ask("100001等级")

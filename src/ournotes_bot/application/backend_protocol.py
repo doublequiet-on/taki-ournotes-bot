@@ -112,8 +112,7 @@ class Request:
         required = {'natural_query', 'epoch', 'global_revision', 'group_revision'}
         require(isinstance(policy, dict) and required <= set(policy) <= required | {'haneoka_unpublished', 'group_region'}, 'policy_shape')
         if 'group_region' in policy:
-            multiline_ask = value['trigger'] == 'ask' and ('\n' in value['body'] or '\r' in value['body'])
-            require(value['kind'] == 'group' and (value['trigger'] == 'command' or multiline_ask)
+            require(value['kind'] == 'group' and value['trigger'] in ('command', 'ask')
                     and isinstance(policy['group_region'], str) and policy['group_region'] in REGIONS, 'policy_region')
         require(type(policy.get('haneoka_unpublished', False)) is bool, 'policy_value')
         if value['kind'] != 'group' or value['trigger'] in ('observation', 'proactive'):

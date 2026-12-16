@@ -50,9 +50,9 @@ def schedule(record, now, kind):
     return InfoSchedule(f'{kind} ID {record.id}', state(record, now), moment(window.start_at), moment(window.end_at))
 
 
-def footer(catalog, *, diagnostics=True):
-    notes = [f'资料来源：Haneoka {CURRENT_REGION.get().label}']
-    if diagnostics:
+def footer(catalog, *, diagnostics=True, shared=False):
+    notes = ['资料来源：Haneoka' if shared else f'资料来源：Haneoka {CURRENT_REGION.get().label}']
+    if diagnostics and not shared:
         notes.append(f"资料版本：{catalog.metadata.get('data_version', '未确认')}")
     fetched = catalog.metadata.get('cached_at') or catalog.last_successful_sync_at
     if fetched and diagnostics:

@@ -6,7 +6,7 @@ import re
 import time
 from datetime import datetime
 
-from ..data import normalize
+from ..data import normalize, regional_catalog
 from ..domain.info_catalog import character_options
 from ..domain.model_calls import ModelError, require
 from ..sources.errors import ChartDataError
@@ -21,6 +21,7 @@ class SiteLookup:
         self.repository,self.question=repository,question
         self.notices,self.verify=notices or Notices(),verify or verify_catalog
         self.catalog=None;self.notice_snapshots={};self.handles={};self.records={}
+        self.source_catalog=None
         self.operations=0;self.evidence=[];self.expires_at=None;self.source_notes=[]
         self.reader_links={}
         self.notice_read_status = None
@@ -49,7 +50,10 @@ class SiteLookup:
             view=self.repository.capture_catalog()
             require(view.metadata.get('data_source')=='haneoka','source_unavailable')
             self.verify(view.metadata,deadline)
-            self.catalog=view
+            # Verify follow-up reads against the whole publication, while this
+            # explicitly JP site source presents only rows present in JP.
+            self.source_catalog=view
+            self.catalog=regional_catalog(view)
         return self.catalog
 
     def provenance(self,resource):

@@ -44,6 +44,8 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 
 - [application/notice_deadline.py](ournotes_bot/application/notice_deadline.py)：定位被引用的任务或紧接同一位群友的任务提醒，仅从对应公告小节的期间与时区提取截止时间。`chat_agent.py` 负责查证、缺项反馈和来源时效。
 
+- [application/chat_topics.py](ournotes_bot/application/chat_topics.py) 识别独立子问题、角色资料、公开场次、首播调档、群内指代和防剧透等约束，调用 [site_guide.py](ournotes_bot/application/site_guide.py) 按区服和用途提供本地菜单概览、相关页面与操作指引。两者均无读写副作用。取证、额度、来源有效期与送达由 [chat_agent.py](ournotes_bot/application/chat_agent.py) 处理。
+
 ## Dependencies
 
 `main → Query/Data/QQ`；其他域可依赖 config/ai_client/i18n 叶子，但不导入 main。
@@ -69,6 +71,40 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 - M4 运行叶子：`application/runtime_tasks.py` 管理后台任务，`data_owner.py` 在写入前锁定业务目录，`notice_reports.py` 复用原报告/账本，`notice_gateway.py` 实现群版本与主动领取/意图/ACK。旧 QQ 通知模块保留运输适配，后台不导入 botpy。
 - Console 管理读取：`application/admin.py` 投影既有账本事实；`diagnostics.py` 独立、有界、可降级地观察元数据和单调耗时，不授予发送许可。运行与组合构建共用 `backend_sources.py` 摘要清单。接口、隐私及缺失口径见 [Console 契约](../docs/koishi/CONSOLE_V1.md)。
 - `application/persona.py` 保存共用语气、主观偏好、整句快路径和一般聊天提示；`model_runtime.py` 编排 U2 语义聊天、局部澄清与具体资料缺口，仍拥有权限、额度与证据检查。聊天追问只继承 ACK 后的同话题最近 6 条历史，绝对期限不续期；来源与边界见 [Taki 性格说明](../docs/TAKI_PERSONALITY.md)。
+
+## Haneoka 单档案接口（离线）
+
+[HaneokaLink](ournotes_bot/application/haneoka_link.py) 只供进程内联调。线上没有注册对应的 QQ 命令、HTTP 路由或数据源。普通查询保持免登录。服务重建后，配对、关联和待撤销记录都会消失。
+
+[Haneoka 开放平台](https://docs.haneoka.org/guides/team-data/)的 `games:read` 可以读取游戏账号列表。这里约定由用户设备选好一份档案，Taki 只接收该份摘要。下表是 Taki 自己的接口。现有开放平台是否能为机器人单独授权和撤销一份档案，仍需对接确认。
+
+在同一个事件循环中，用预先配置的本人私聊 `Request.context_id` 和可信的 `SummarySource` 创建实例。不要拿首条消息自动认领。网关负责验明身份、去重并识别明确的用户操作。服务只核对已解析的请求身份和上下文，不解释消息正文。配对编号通过可信适配器传递，不要求用户在聊天中粘贴口令、令牌或存档。
+
+| 调用 | 约定 |
+| --- | --- |
+| `begin(request, mode)` | 本人在私聊明确选择 `Mode.ONCE` 或 `Mode.REMEMBER`，生成 5 分钟有效的配对请求。已有请求或绑定时先解除。 |
+| `select(pairing_id, grant)` | 仅可信设备适配器可调用。用户在设备上确认档案、用途和期限。适配器为本次授权与选中档案分别生成随机 UUID，传入区服、原模式及到期毫秒时间戳。只接受一次选择。 |
+| `await confirm(request, pairing_id)` | 从原私聊用另一条请求确认。来源须核对配对、授权、档案、区服、模式和期限。单次授权最晚随配对到期，长期授权确认后按自己的期限失效。 |
+| `await status(request)` | 仅本人可查。返回空闲、待选择、待确认、单次可用、已绑定或撤销待确认。来源不可用时报告 `source_unavailable`。 |
+| `await query(request, deliver)` | 读取前和交给私聊回调前分别核对授权。单次模式消耗一次尝试，包括取消、失败和送达未知。回调只接收 `Summary`，不得排入普通回复、历史、日志、共享缓存或模型上下文。 |
+| `await unlink(request)` | 先停用本地关联，正在读取的结果也作废。来源未确认时返回 `State.REVOKING`。再次调用只重试撤销。 |
+
+来源的 `active` 须核对完整授权，配对期还须核对配对编号。撤销、档案消失或身份变化时返回 `False`。不能确定时抛出 `OSError` 或 `TimeoutError`。`revoke` 按授权编号幂等执行。编号本身没有读取权限，不得用 QQ 标识、站点 UID 或游戏 UID 代替随机代号。
+
+`read` 每次只交回一个字典。必填的 `grant_id`、`game_ref` 和 `region` 必须与授权相符。可选的 `level`、`rating`、`updated_at_ms` 缺失或为空时显示“未同步”。时间按该档案区服显示。额外字段和账号列表都会被拒绝。同服多档不能按顺序或主服猜选。
+
+[离线用例](../tests/test_platform_boundary.py)使用虚构身份和模拟来源。在仓库根目录设置 `PYTHONPATH=src`，运行 `python -B -m unittest discover -s tests -p test_platform_boundary.py -k PrivateHaneokaBoundaryTests`。真实设备授权、私聊收发隔离、跨重启撤销和持久化都未接入。
+
+### 群聊确认
+
+[HaneokaGroupLink](ournotes_bot/application/haneoka_group_link.py) 只记录一项关联。预先指定允许的 `Request.context_id`，它同时限定实例、应用、平台、群聊类型、群和发送者。每个允许的身份单独建实例，网关先验明身份、检查使用范围并去重。普通查询、私聊读取和群聊关联各自独立。
+
+1. 原群里的 `@Taki /关联` 由 `begin(request)` 生成有效期 5 分钟的公开请求号。只把 `GroupInvitation` 的请求标识、公开请求号和到期时间交给[发送器](../koishi/README.md#群聊关联按钮)。不得把 QQ 身份或内部配对编号放在链接里。
+2. 站内适配器用 `resolve(reference)` 查配对，打开页面不会占用名额。登录者在站内核对自己发起的请求、选定一份档案并明确同意用途和期限。站点用独立的随机 UUID 代表这次选择，通过 `offer(pairing_id, GroupApproval)` 传入该编号和期限。每份授权各有一个公开回执号，同一次授权重复提交返回原回执。每笔请求最多暂存 16 份候选。
+3. 本人用另一条原群消息发送站内显示的 `@Taki /确认关联 H…`。只使用自己页面的回执，不转发他人的确认指令。`await confirm(request)` 核对原身份和回执，再由 `ApprovalSource.active` 核对本次配对、站内身份、选择和期限。仅明确有效时保留该项关联，其余回执一起失效。群友复制回执、本人换群、过期、站点离线或站内撤回都不能完成关联。群里统一提示回站内查看结果。
+4. 仅由已核验站内身份的适配器按本人的授权编号调用 `status` 查询本地状态，或在站内取消、解绑后调用 `withdrawn` 通知 Taki。确认后按授权期限到期。请求号和回执号均可公开，单独持有它们没有读取、分享或管理权限。
+
+以上站内交互是接口约定。站点仍需实现登录确认、单档案选择、撤销通知和独立过期处理。群聊接口不接收档案内容、游戏账号、区服或站点凭证，也不能通过原来的私聊接口读档。服务重建后内存状态丢失。离线验证可运行 `python -B -m unittest discover -s tests -p test_platform_boundary.py -k GroupHaneokaBoundaryTests`。
 
 ## 管理任务
 

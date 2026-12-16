@@ -253,6 +253,25 @@ class CatalogView:
     source_snapshot: dict | None = None
 
 
+def regional_catalog(catalog: CatalogView) -> CatalogView:
+    """Restrict operational joins to the selected edition of the captured guide."""
+    if not isinstance(catalog, CatalogView) or catalog.source_snapshot is None:
+        return catalog
+    server = catalog.metadata.get("catalog_server")
+    if not server:
+        return catalog
+    doc = catalog.source_snapshot["documents"][server]
+    if (len(catalog.songs) == len(doc["songs"]) and len(catalog.cards) == len(doc["cards"])
+            and len(catalog.support_cards) == len(doc["support-cards"])
+            and len(catalog.characters) == len(doc["characters"])):
+        return catalog
+    return replace(catalog, records_version=None,
+                   songs=[s for s in catalog.songs if str(s.id) in doc["songs"]],
+                   cards=[c for c in catalog.cards if str(c.id) in doc["cards"]],
+                   support_cards=[c for c in catalog.support_cards if str(c.id) in doc["support-cards"]],
+                   characters=tuple(c for c in catalog.characters if str(c.id) in doc["characters"]))
+
+
 @dataclass(frozen=True)
 class SongNames:
     song: Song

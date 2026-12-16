@@ -157,6 +157,10 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
     if server not in {"jp", "intl"}:
         raise ValueError("unsupported catalog region")
     document, other = documents[server], documents["intl"]
+    # Early schema-1 caches kept international cards for translations only.
+    # Their missing growth tables leave level-one stats unknown.
+    if server == "intl" and "progression" not in document:
+        document = {**document, "progression": {}}
     refs, other_refs = references(document["skill-reference"]), references(other["skill-reference"])
     release, source_id = source_identity["releaseId"], source_identity["sourceId"]
 

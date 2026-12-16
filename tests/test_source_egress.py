@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import io
 import json
+import os
 import socket
 import tempfile
 import unittest
@@ -71,6 +72,7 @@ class SourceEgressTests(unittest.TestCase):
         self.saved['documents']['jp']['ui-marks'] = {f'CardType-{name}.png': f'runtime/unity/Assets/AddressableResources/UI/Atlas/FixUiSpriteAtlas.spriteatlasv2/CardType-{name}--Sprite-123.png' for name in ('Red','Blue','Green','Yellow','Purple')}
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.dict(os.environ, {'OURNOTES_PUBLIC_HTTP_PROXY': ''}))
         self.external_attempts = []
         original_connect, original_resolve = socket.socket.connect, socket.getaddrinfo
         def check_host(host):
@@ -125,7 +127,11 @@ class SourceEgressTests(unittest.TestCase):
 
     def request(self, url, transport, options):
         self.calls.append({'url': url, 'transport': transport})
-        if urlsplit(url).netloc == 'haneoka.org' and transport == 'aiohttp':
+        parts = urlsplit(url)
+        if parts.netloc in {'haneoka.org', 'haneoka.com'} and transport == 'aiohttp':
+            primary = (parts.path.endswith('/release') or '/Image/Jacket/' in parts.path
+                       or '/Live/MusicScore/' in parts.path or '/songs/' in parts.path)
+            self.assertEqual(parts.netloc, 'haneoka.com' if primary else 'haneoka.org')
             self.assertIs(options.get('allow_redirects'), False)
         if self.transport_failed:
             raise OSError('synthetic source outage')
@@ -134,7 +140,6 @@ class SourceEgressTests(unittest.TestCase):
 
     def catalog_response(self, url):
         parts = urlsplit(url)
-        self.assertEqual(parts.netloc, 'haneoka.org')
         server, resource = parts.path.split('/')[-2:]
         ident = self.saved['identities'][server]
         query = parse_qs(parts.query)
@@ -172,12 +177,12 @@ class SourceEgressTests(unittest.TestCase):
         self.transport_failed = True
         repo.refresh()
         self.assertEqual(repo.cache_state, 'stale')
-        self.assertEqual(self.hosts(), {'haneoka.org'})
+        self.assertEqual(self.hosts(), {'haneoka.org', 'haneoka.com'})
         self.assertEqual(old.read_bytes(), b'old cache must remain untouched')
         cold = SongRepository('https://bdon.yatta.moe', self.root / 'cold' / 'old.json', data_source='haneoka')
         with self.assertRaises(DataError):
             cold.load()
-        self.assertEqual(self.hosts(), {'haneoka.org'})
+        self.assertEqual(self.hosts(), {'haneoka.org', 'haneoka.com'})
 
     def test_pinned_image_corrupt_cache_refetch_and_failure_stay_haneoka(self):
         songs, cards, snaps = catalog.validate(self.saved, 1100)[0]
@@ -193,17 +198,18 @@ class SourceEgressTests(unittest.TestCase):
             result = visuals._asset(url, (32, 32))
             self.assertIsNotNone(result)
             result.close()
+            self.assertEqual(path.read_bytes(), self.png)
             path.write_bytes(b'broken image cache')
             self.transport_failed = True
             self.assertIsNone(visuals._asset(url, (32, 32)))
             self.transport_failed = False
-        self.assertEqual(self.hosts(), {'haneoka.org'})
+        self.assertEqual(self.hosts(), {'haneoka.org', 'haneoka.com'})
         self.assertEqual(len(self.calls), 6)
         self.assertTrue(all(c['transport'] == 'aiohttp' for c in self.calls))
 
     def test_chart_failure_uses_own_cache_and_manual_legacy_cache_survives(self):
         fixture = chart_fixture.Responses()
-        self.handler = lambda url: fixture(url, 2_000_000, 10)
+        self.handler = lambda url: fixture(url.replace('https://haneoka.com/', 'https://haneoka.org/'), 2_000_000, 10)
         chart = Chart('EXPERT', 9, 9.0, 23, 'ignored')
         song = Song(100014, '测试曲', ('テスト', '测试曲'), '', '', '', '', '', '', (chart,))
         old = self.root / '0014_0014_03.json'
@@ -219,7 +225,7 @@ class SourceEgressTests(unittest.TestCase):
         self.assertEqual(legacy.score, stale.score)
         self.assertEqual(len(self.calls), before)
         self.assertEqual(old.read_bytes(), original)
-        self.assertEqual(self.hosts(), {'haneoka.org'})
+        self.assertEqual(self.hosts(), {'haneoka.com'})
 
     def test_four_server_sampler_and_outage_never_call_tracker(self):
         fixture = cutoff_fixture.Fixture()
@@ -259,7 +265,7 @@ class SourceEgressTests(unittest.TestCase):
         fixture.now += 61
         self.transport_failed = True
         sampler.sample_once()
-        self.assertEqual(self.hosts(), {'haneoka.org'})
+        self.assertEqual(self.hosts(), {'haneoka.org', 'haneoka.com'})
         self.assertEqual(source.history.status()['points'], 4)
         self.assertFalse((self.root / 'moenotes-history-v1.sqlite3').exists())
 
@@ -268,7 +274,7 @@ class SourceEgressTests(unittest.TestCase):
         def asset(url):
             parts = urlsplit(url)
             headers = {'content-type': 'image/png'}
-            if parts.netloc == 'haneoka.org' and parts.query:
+            if parts.netloc in {'haneoka.org', 'haneoka.com'} and parts.query:
                 headers.update({'x-haneoka-release-id': parse_qs(parts.query)['release'][0],
                                 'x-haneoka-source-id': 'synthetic'})
             return self.png, headers
@@ -279,7 +285,7 @@ class SourceEgressTests(unittest.TestCase):
                            visuals.render_support_card_list(snaps[:1], ''), visuals.render_support_card(snaps[0])):
                 self.assertTrue(output)
             summary.assert_not_called()
-        self.assertEqual(self.hosts(), {'haneoka.org'})
+        self.assertEqual(self.hosts(), {'haneoka.org', 'haneoka.com'})
         old_urls = [c['url'] for c in self.calls if urlsplit(c['url']).netloc == 'bdon.yatta.moe']
         self.assertFalse(old_urls)
 

@@ -258,11 +258,13 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
         assets['/live/' + key] = data
     rarity = _RARITY[card.rarity]
     image = f'RarityIconCenter_{rarity}.png'
-    start = max(_LAUNCH, datetime.fromisoformat(card.start_at).astimezone(CURRENT_REGION.get().tz).date())
+    region = CURRENT_REGION.get()
+    start = max(_LAUNCH, datetime.fromisoformat(card.start_at).astimezone(region.tz).date())
     title = card.localized['title'].get(locale) or card.localized['title'].get('ja') or card.title
     model = dict(id=card.id, bandId=band, bandIds=bands, members=members, title=title, locale=locale,
                  originalTitle=card.localized['title']['ja'], category=_CATEGORIES[meta['acquisition']],
-                 startDate=start.strftime('%Y.%m.%d'), art='live-card.png', frame=f'frame-{rarity}.png',
+                 startDate=start.strftime('%Y.%m.%d') if server == region.catalog else '—',
+                 art='live-card.png', frame=f'frame-{rarity}.png',
                  rarityName=rarity, rarityImage=image, rarity=dict(name=rarity, image=image),
                  attribute=_attribute(card.card_type), ranks=[r['_rank'] for r in ranks], stats=stats,
                  growth=[['等级上限', *limits], ['同属性联动', *links]], skills=skills, events=events,

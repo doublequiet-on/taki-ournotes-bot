@@ -52,7 +52,7 @@ class ReviewRegressionTests(unittest.TestCase):
                         reply = _render_prepared(captured.text(), selection, self.repo, 'zh')
                     self.assertIsNone(reply.image)
                     self.assertEqual(reply.text, detail_text(card) + '\n' + notice)
-                    for expected in ('满级基础值', '关联测试', '上次有效缓存', 'Haneoka JP', 'LIVE'):
+                    for expected in ('满级基础值', '关联测试', '上次有效缓存', '资料与完整卡面：Haneoka', 'LIVE'):
                         self.assertIn(expected, reply.text)
                     self.assertNotIn('Lv.1 / Rank 1', reply.text)
 

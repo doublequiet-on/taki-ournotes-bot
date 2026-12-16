@@ -211,6 +211,17 @@ class KnowledgeScan:
     fingerprint: str
 
 
+def document_paths(root: Path):
+    for directory, dirs, names in os.walk(root, followlinks=False, onerror=lambda exc: (_ for _ in ()).throw(exc)):
+        for name in dirs:
+            safe_path(root, (Path(directory)/name).relative_to(root).as_posix())
+        for name in sorted(names):
+            if Path(name).suffix.lower() != '.md':
+                continue
+            relative = (Path(directory)/name).relative_to(root).as_posix()
+            yield relative
+
+
 def scan_directory(root: Path) -> KnowledgeScan:
     root = root.resolve()
     files, documents, issues, seen = [], [], [], set()
@@ -219,27 +230,21 @@ def scan_directory(root: Path) -> KnowledgeScan:
         'schema': 'taki-knowledge-approvals/1', 'revision': 0, 'approved': [], 'revoked': []})
     manifest = parse_approvals(decode_json(manifest_text))
     total = 0
-    for directory, dirs, names in os.walk(root, followlinks=False, onerror=lambda exc: (_ for _ in ()).throw(exc)):
-        for name in dirs:
-            safe_path(root, (Path(directory)/name).relative_to(root).as_posix())
-        for name in sorted(names):
-            if Path(name).suffix.lower() != '.md':
-                continue
-            relative = (Path(directory)/name).relative_to(root).as_posix()
-            path = safe_path(root, relative)
-            try:
-                text = read_text(path)
-                total += len(text.encode('utf-8'))
-                files.append((relative, text))
-                require(len(files) <= MAX_DOCUMENTS and total <= MAX_TOTAL_BYTES, 'knowledge_library_size')
-                doc = parse_document(text, relative)
-                require(doc.id not in seen, 'duplicate_document_id')
-                seen.add(doc.id)
-                documents.append(doc)
-            except (OSError, KnowledgeError) as exc:
-                if isinstance(exc, KnowledgeError) and str(exc) in ('duplicate_document_id', 'knowledge_library_size'):
-                    raise
-                issues.append((relative, str(exc) if isinstance(exc, KnowledgeError) else 'knowledge_file_read'))
+    for relative in document_paths(root):
+        path = safe_path(root, relative)
+        try:
+            text = read_text(path)
+            total += len(text.encode('utf-8'))
+            files.append((relative, text))
+            require(len(files) <= MAX_DOCUMENTS and total <= MAX_TOTAL_BYTES, 'knowledge_library_size')
+            doc = parse_document(text, relative)
+            require(doc.id not in seen, 'duplicate_document_id')
+            seen.add(doc.id)
+            documents.append(doc)
+        except (OSError, KnowledgeError) as exc:
+            if isinstance(exc, KnowledgeError) and str(exc) in ('duplicate_document_id', 'knowledge_library_size'):
+                raise
+            issues.append((relative, str(exc) if isinstance(exc, KnowledgeError) else 'knowledge_file_read'))
     # Re-read the manifest so a concurrent approval replacement never labels a
     # half-read file set with a newer revision. Files are revalidated on use.
     current = read_text(manifest_path) if manifest_path.exists() else manifest_text

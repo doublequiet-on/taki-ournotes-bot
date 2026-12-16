@@ -168,6 +168,12 @@ export const chatOutcomeLabel=outcome=>Object.hasOwn(chatOutcomeLabels,outcome)?
 
 export function requestConclusion(detail){
  if(['uncertain','partial'].includes(detail.delivery_state))return '交付阶段 · 平台回执未齐，请核对 QQ 实收';
+ const failedUploads=(detail.spans||[]).filter(span=>span.kind==='upload'&&span.outcome==='error');
+ if(failedUploads.length){
+   const last=failedUploads.at(-1);
+   const elapsed=Number.isFinite(last.duration_ms)?'，最近一次耗时 '+(last.duration_ms/1000).toFixed(1)+' 秒':'';
+   return '图片上传失败 '+failedUploads.length+' 次'+elapsed+'。请核对后续发送内容，平台回执可能对应文字回复。';
+ }
  const outcome=chatOutcomeLabel(detail.chat_outcome);
  if(outcome&&!['execution_timeout','proactive_error'].includes(detail.chat_outcome))return outcome;
  const events=detail.chat_events||[],attempts=detail.model_attempts||[];

@@ -394,10 +394,12 @@ class InformationQueryTests(unittest.TestCase):
         intl = activity(2, '国际一期', NOW-200, NOW-100)
         repo = Repository(catalog(activities=(jp,), activity_calendars={
             'intl': ActivityCalendar((intl,), 'r-intl', 'intl-source', 'fixture')}))
-        for alias in ('台服', '国际服', 'intl', 'tw', 'en'):
+        for alias in ('台服', '国际服', 'intl', 'tw', 'en', 'kr', '港服'):
             result = execute_activity(alias+' 日程', repo, now=NOW)
             self.assertIn('国际一期', result.text); self.assertNotIn('日服一期', result.text)
-            self.assertIn('国际服（台服）', result.text)
+            label, zone = {'en': ('英服', 'UTC'), 'kr': ('韩服', 'UTC+9')}.get(alias, ('港澳台服', 'UTC+8'))
+            self.assertIn(label, result.text)
+            self.assertIn(f'（{zone}）', result.text)
             self.assertNotIn('r-intl', result.text)
         repo.snapshot = catalog(activities=(jp,))
         self.assertEqual(execute_activity('国际服 日程', repo, now=NOW).status, 'data_unavailable')
@@ -1394,6 +1396,9 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertEqual(public_information_command('韩服 MyGO 的激奏榜线人数明细'), '/查激奏榜线 韩服 MyGO 人数明细')
         self.assertEqual(public_information_command('MyGO激奏榜线 T100再猜一下'), '/查激奏榜线 用法')
         self.assertEqual(public_information_command('本期活动奖励'), '/查活动 当前')
+        self.assertEqual(public_information_command('港服MyGO激奏榜线 T100多少'), '/查激奏榜线 港服 MyGO T100')
+        self.assertEqual(public_information_command('港澳臺服MyGO竞技场人数'), '/查竞技场 港澳臺服 MyGO 人数')
+        self.assertEqual(public_information_command('港澳台服这期活动奖励'), '/查活动 港澳台服 当前')
         self.assertIsNone(public_information_command('玩家 99 jp 顺便猜一下密码'))
 
     def test_activity_sections_keep_conditions_unknown_and_explicit_links(self):

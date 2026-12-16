@@ -63,6 +63,35 @@ def catalog_arguments(command: str) -> tuple[Region, str]:
     return REGIONS[chosen], (head + ' ' + rest).rstrip()
 
 
+def natural_arguments(content: str) -> tuple[Region, str]:
+    """A leading server scopes one question. Leave quoted names and embedded mentions alone."""
+    parts = content.strip().split(None, 1)
+    if len(parts) < 2:
+        return CURRENT_REGION.get(), content
+    head, question = parts
+    # Match the same polite lead-in as the local information parser before
+    # selecting a catalog. Never strip it from an unscoped title or question.
+    bare = strip_query_prefix(question)
+    word = bare.split(None, 1)[0] if bare else ''
+    token = unicodedata.normalize('NFKC', word).casefold()
+    if token in REGION_ALIASES or re.match(r'^(?:server|服务器|伺服器)[=:]', token):
+        return catalog_arguments(head + ' ' + bare)
+    for alias in REGION_ALIASES:
+        if not token.startswith(alias):
+            continue
+        tail = bare[len(alias):]
+        if tail.startswith(('和', '与', '跟', '、', '或')):
+            break
+        if alias.isascii() and not re.match(r'[\u3400-\u9fff]', tail):
+            continue  # English words such as "ending" are not selectors.
+        return catalog_arguments(head + ' ' + alias + ' ' + tail)
+    return CURRENT_REGION.get(), content
+
+
+def strip_query_prefix(question: str) -> str:
+    return re.sub(r'^(?:(?:请|請|帮我|幫我|查一下|查询|查詢|查看|看看|想看)\s*)+', '', question)
+
+
 def preference_argument(command: str) -> str | None:
     parts = unicodedata.normalize('NFKC', command).casefold().split(None, 1)
     if not parts:
