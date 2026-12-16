@@ -563,6 +563,21 @@ class QueryRefactorTests(unittest.TestCase):
         self.assertIsNone(tool_analysis('迷星叫好打吗', 'jp', [100001], 'EXPERT', 'fc'))
         self.assertIsNone(tool_analysis('昨天FC了迷星叫，聊聊这歌的难点', 'jp', [100001], 'EXPERT', 'fc'))
 
+    def test_song_analysis_single_character_titles_do_not_capture_ordinary_verbs(self):
+        from dataclasses import replace
+        from ournotes_bot.query.song_analysis_intent import parse_analysis
+        song = self.repo.songs[0]
+        self.repo.songs = [replace(song, id=song.id+i, title=name, titles=(name,))
+                           for i, name in enumerate(('唱', '顔', '合唱'))]
+        for text, titles in (
+            ('分析一下日服 唱 EX', ('唱',)), ('分析一下国际服 顔 EX', ('顔',)),
+            ('分析下唱EX', ('唱',)), ('分析下合唱EX', ('合唱',)),
+            ('分析下《唱》和《顔》EX', ('唱', '顔')),
+        ):
+            self.assertEqual(parse_analysis(text, self.repo).titles, titles)
+        for text in ('能唱首歌吗', '分析一下唱歌怎么样', '谁唱歌更好听', '分析一下我的唱功'):
+            self.assertIsNone(parse_analysis(text, self.repo), text)
+
     def test_meta_ties_unknowns_and_filter_conjunction(self):
         from ournotes_bot.domain.meta_query import MetaSource, MetaSnapshot, MetaSong, MetaQuerySpec, MetaFilter, MetaOrder
         from ournotes_bot.query.song_metrics import select_meta

@@ -95,9 +95,13 @@ def tool_analysis(question, server, ids, difficulty, focus):
 
 def _titles(text, repository):
     names = []
+    singles = set()
     if repository is not None:
         for song in repository.songs:
-            names.extend([song.title, *song.localized.get('title', {}).values()])
+            spellings = (song.title, *song.titles, *song.localized.get('title', {}).values())
+            names.extend(spellings)
+            singles.update(_clean(n) for n in spellings if isinstance(n, str) and len(_clean(n)) == 1
+                           and not n.isascii())
         names.extend(song_alias_spellings())
     # Reserve the entire title before parsing difficulty and mode words inside it.
     literals = {_clean(name) for name in names if isinstance(name, str) and len(name.strip()) >= 2}
@@ -105,6 +109,11 @@ def _titles(text, repository):
     pattern = r'《([^《》\n]{1,160})》|(?:歌曲?\s*)?id\s*[:=]?\s*([1-9]\d{0,15})|(?<!\d)(1\d{5})(?!\d|万)'
     if alternatives:
         pattern += '|' + '|'.join(alternatives)
+    # A one-character title like 唱 is also a common verb. Only take a standalone
+    # name or a name immediately qualified by a difficulty, never part of 唱歌.
+    if singles:
+        token = '[' + re.escape(''.join(sorted(singles))) + ']'
+        pattern += rf'|(?<!\S){token}(?!\S)|{token}(?=\s*(?:expert|hard|normal|easy|ex|hd|nm|ez)(?![a-z]))'
     titles = []
     def extract(m):
         if m[3] and re.search(r'(?:综合力|战力|总力|power)\s*[:=]?\s*$', text[:m.start()]):
