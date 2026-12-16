@@ -31,6 +31,7 @@ class SongAnalysis:
     deck: Deck = Deck()
     followup: bool = False
     picks: tuple[tuple[str, str], ...] = ()
+    efficiency_only: bool = False
 
 
 _FC = re.compile(r'全[连連]|定[数數]|(?<![a-z])fc(?![a-z])', re.I)
@@ -158,7 +159,12 @@ def _deck(text, previous):
 
 def _focus(text, previous, modes, team):
     if asks_fc(text):
-        return 'fc_high' if re.search(r'最高|最难|更高|更难', text) else 'fc'
+        if re.search(r'最低|简单|容易|好打|入门|更低', text):
+            return 'fc'
+        # A change of metric keeps the direction of the comparison. The
+        # explicit FC request above is still mandatory in this very turn.
+        return 'fc_high' if (re.search(r'最高|最难|更高|更难', text)
+                             or previous and previous.focus in ('hard', 'fc_high')) else 'fc'
     if '每分钟' in text or '每分得分' in text:
         return 'minute'
     if '效率' in text:
@@ -270,4 +276,10 @@ def parse_analysis(question, repository=None, previous=None):
         modes = ('normal', 'gekisou')
     elif modes:
         return None  # Do not silently drop a mode constraint on a difficulty question.
-    return SongAnalysis(server, difficulty, level, titles, focus, modes, deck, follow)
+    # After a score read, answer a narrow efficiency follow-up without
+    # repeating the entire score sheet. Preserve compound and team requests.
+    efficiency_only = (follow and len(titles) == 1 and focus == 'efficiency'
+                       and bool(previous.modes) and '效率' in text and not team
+                       and not _SIGNAL.search(text.replace('效率', '')))
+    return SongAnalysis(server, difficulty, level, titles, focus, modes, deck, follow,
+                        efficiency_only=efficiency_only)
