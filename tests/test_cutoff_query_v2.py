@@ -95,6 +95,71 @@ class CutoffQueryV2Tests(unittest.TestCase):
                                   for i,(s,mid) in enumerate(zip(event.songs,('100109','100056','100063')))))
         self.assertFalse(event_ranking_format(old).total_enabled)
 
+    def test_tracker_total_switch_does_not_stop_five_minute_song_sampling(self):
+        from ournotes_bot.sources.cutoff_sampler import HistorySampler
+        from ournotes_bot.sources.moenotes_events import SourceError
+
+        self.source.scheduled_history_only = True
+        self.source.total_rankings = Mock(connected=True)
+        self.source.total_rankings.sample.return_value = 'valid'
+        original = self.source._json
+        state = dict(rankingEnabled=False, collectStatus='disabled')
+        songs = False
+
+        def current(url, deadline):
+            data, headers = original(url, deadline)
+            if url.endswith('/events/current'):
+                data.update(eventId='8', stale=False, totalRanking=state.copy())
+                if not songs:
+                    data['challengeRankings'] = []
+            return data, headers
+
+        sampler = HistorySampler(self.source, clock=lambda: self.fx.now)
+        with patch.object(self.source, '_json', side_effect=current):
+            result = sampler.sample_once()
+            self.assertEqual(result['_state'], 'succeeded')
+            self.assertEqual([r['code'] for r in result['regions']], ['no_collecting_songs'] * 4)
+            self.assertEqual(self.ask('总榜').status, 'empty')
+            self.source.total_rankings.capture.assert_not_called()
+            self.source.total_rankings.sample.assert_not_called()
+            self.fx.now += 900
+            songs = True
+            self.assertEqual(sampler.interval, 300)
+            for _ in range(2):
+                result = sampler.sample_once()
+                self.assertEqual(result['new_valid_observations'], 12)
+                self.assertEqual(result['regions'][0]['board_count'], 3)
+                self.fx.now += sampler.interval
+            self.source.total_rankings.sample.assert_not_called()
+            event = self.source.event('jp', self.source.deadline())
+            points = self.source.history.read(event, event.songs[0], (1,)).points
+            self.assertEqual(points[1].time_ms - points[0].time_ms, 300_000)
+            self.fx.now += 300
+            self.fx.errors['/events/current'] = SourceError('network')
+            self.assertIsNone(self.source.event('jp', self.source.deadline()).total_ranking_enabled)
+            self.fx.errors.clear()
+            state.update(rankingEnabled=True, collectStatus='finalizing')
+            songs = False
+            self.fx.status = 'aggregation'
+            self.fx.now += 300
+            sampler.sample_once()
+            self.assertEqual(self.source.total_rankings.sample.call_count, 4)
+
+    def test_tracker_never_infers_total_closure_from_other_flags_or_stale_data(self):
+        rows = ((None, False), ({}, False), (dict(rankingEnabled=False), False),
+                (dict(rankingEnabled=0, collectStatus='disabled'), False),
+                (dict(rankingEnabled=False, collectStatus='collecting'), False),
+                (dict(rankingEnabled=True, collectStatus='disabled'), False),
+                (dict(rankingEnabled=False, collectStatus='disabled'), True))
+        for total, stale in rows:
+            self.fx.now += 300
+            data = dict(eventId='8', eventStatus='nowOn', challengeRankings=[], stale=stale,
+                        rankingDisabled=True, totalMusicRankingDisabled=True, totalRanking=total)
+            with self.subTest(total=total, stale=stale), patch.object(self.source, 'transport',
+                                                                     return_value=(encoded(data), {})):
+                event = self.source.event('jp', self.source.deadline())
+                self.assertIsNone(event.total_ranking_enabled)
+
     def test_total_query_never_reads_song_boards_or_writes_history(self):
         event = self.halloween_event()
         with patch.object(self.source, 'event', return_value=event), \

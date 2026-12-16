@@ -17,18 +17,6 @@ def _slots(detail):
     return result
 
 
-def _status(answer, board):
-    if not any(v is not None for v in board.scores):
-        return "暂时无法获取"
-    if getattr(board, "stale", False) or getattr(board, "freshness", "") == "stale":
-        return "旧快照"
-    if answer.historical:
-        return "本地历史"
-    if board.quality != "valid":
-        return board.status
-    return ""
-
-
 def _plots(answer, plots):
     output = []
     for plot in plots:
@@ -57,6 +45,11 @@ def _card(item, key, catalog, art):
     return entry
 
 
+def _exact(value):
+    """A decimal string survives the renderer's JSON parser above JS safe integers."""
+    return str(value) if value is not None and abs(value) >= 2**53 else value
+
+
 def _row(answer, board, position, detail, changes, catalogs, art):
     member, support = catalogs
     score = board.score(position)
@@ -76,10 +69,11 @@ def _row(answer, board, position, detail, changes, catalogs, art):
     hour, day = changes.get(position, (None, None))
     power = detail.get("totalPower")
     return {
-        "position": position, "rank": rank, "name": board.player_name(position),
-        "score": score, "abnormal": board is not answer.total and score is not None
+        "position": position, "rank": rank,
+        "name": board.player_name(position) or ("" if answer.historical or board.source == "haneoka_archive" else None),
+        "score": _exact(score), "abnormal": board is not answer.total and score is not None
         and score > answer.score_display_limit,
-        "hour": hour, "day": day, "gap": None if answer.trend else answer.gap(board, position),
+        "hour": _exact(hour), "day": _exact(day), "gap": None if answer.trend else _exact(answer.gap(board, position)),
         "profileId": board.player_id(position), "playerLevel": level,
         "totalPower": power if type(power) is int and power > 0 else None,
         "favorite": _card(detail, "favoriteMember", member, art), "cards": cards,
@@ -131,7 +125,7 @@ def build_cutoff(answer, *, assets, load, display_time, server_label, timezone_l
             song = {"id": board.song.music_id, "title": board.song.title or f"曲目 {board.song.music_id}",
                     "cover": attach(files, assets.get(jacket)) if jacket else None}
         model["boards"].append({
-            "song": song, "status": _status(answer, board),
+            "song": song, "status": answer.board_label(board),
             "rows": [_row(answer, board, p, detail, changes, catalogs, art) for p, detail in zip(ranks, group)],
             "plots": _plots(answer, plots),
         })
@@ -139,7 +133,7 @@ def build_cutoff(answer, *, assets, load, display_time, server_label, timezone_l
             history = answer.total_history if total else answer.history_for(board)
             if history.warning:
                 notes.append(history.warning)
-        if ((total and board.source == "haneoka" and any(board.score(p) == 0 for p in ranks))
+        if ((total and board.source in ("haneoka", "haneoka_archive") and any(board.score(p) == 0 for p in ranks))
                 or (not total and "source_zero" in board.value_states)):
             notes.append("来源零值含义未确认")
     model["notes"] = list(dict.fromkeys(note for note in notes if note))

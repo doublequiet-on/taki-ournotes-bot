@@ -752,8 +752,19 @@ class EventCutoffRepository:
             notes.append(_TRACKER_ACTIVITY_FALLBACK)
         if data.get("stale") is True:
             notes.append(_TRACKER_ACTIVITY_STALE)
+        # Only the total board's own fresh declaration can turn off tracker discovery.
+        # Old payloads, contradictory flags and stale fallbacks keep the unknown state.
+        total = data.get("totalRanking")
+        total_enabled = None
+        if (isinstance(total, dict) and not entry.fallback and data.get("stale", False) is False
+                and entry.headers.get("x-stale", "").lower() not in ("true", "1")):
+            if total.get("rankingEnabled") is False and total.get("collectStatus") == "disabled":
+                total_enabled = False
+            elif total.get("rankingEnabled") is True and total.get("collectStatus") != "disabled":
+                total_enabled = True
         event = EventSnapshot(server, event_id, f"活动 {event_id}", str(data.get("eventStatus", "unknown")),
                               _ms(data.get("startAt")), _ms(data.get("endAt")), tuple(songs), notes=tuple(notes),
+                              total_ranking_enabled=total_enabled,
                               api_start_ms=_ms(data.get("startAt")), api_end_ms=_ms(data.get("endAt")))
         try:
             metadata = self._metadata(server, deadline)

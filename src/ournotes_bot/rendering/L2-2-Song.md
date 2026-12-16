@@ -33,4 +33,4 @@ HTML 歌曲列表由 [song_html.py](song_html.py) 按 URL 去重，最多四路�
 
 [chart_layout.py](chart_layout.py) 将歌曲资料放在第一条轨道的左侧，用每四分音符拍 144 像素的间距排布音符。各栏由下往上读。镜像只改变音符和左右方向。技能窗口根据实际 BPM 分段计算，默认 5 秒。边长不超过 30,000 像素，整图不超过 9,600 万像素。相关回归见 `test_chart_annotations.py` 和 `test_visual_sample_fidelity.py`。
 
-[ranking_layout.py](ranking_layout.py) 按位置配对活动榜的成员卡和留影卡。[arena_stage.py](arena_stage.py) 和 [arena_layout.py](arena_layout.py) 负责激奏轮换和榜线，历史按真实采样时间绘制。缺失的观测不参与涨跌计算。
+[ranking_layout.py](ranking_layout.py) 与 [cutoff_html.py](cutoff_html.py) 按位置配对活动榜的成员卡和留影卡。综合榜归档标明来源、观测时间和时段，只有分数的补点不附加玩家身份。[arena_stage.py](arena_stage.py) 和 [arena_layout.py](arena_layout.py) 负责激奏轮换和榜线，历史按真实采样时间绘制。缺失的观测不参与涨跌计算。

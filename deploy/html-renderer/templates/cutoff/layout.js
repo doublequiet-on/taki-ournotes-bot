@@ -3,9 +3,9 @@ const page=window.__TAKI__,e=page.event
 const {zone,region}=page, pad=n=>String(n).padStart(2,'0')
 const hour=3600000, day=24*hour
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const fmt=v=>v==null?'—':v.toLocaleString('en-US')
+const fmt=v=>v==null?'—':(typeof v==='string'?BigInt(v):v).toLocaleString('en-US')
 const sign=v=>v>0?'plus':v<0?'minus':'flat'
-const delta=v=>v==null?'<span></span>':'<span class="'+sign(v)+'">'+(v>0?'+':v<0?'−':'')+fmt(Math.abs(v))+'</span>'
+const delta=v=>v==null?'<span></span>':'<span class="'+sign(v)+'">'+(v>0?'+':v<0?'−':'')+fmt(typeof v==='string'?v.replace(/^-/,''):Math.abs(v))+'</span>'
 const fixedTones=new Map([
   [1,'#ffd681'],[2,'#ff91b5'],[3,'#bdadff'],[10,'#80caff'],[50,'#76e3d2'],
   [100,'#ffab83'],[200,'#dda5e9'],[500,'#b4c5ff'],[1000,'#d2e9a1']
@@ -120,13 +120,13 @@ function plot(data){
   if(start==null||end==null||!traces.length)return '<div class="plot"><h3>'+(whole?'本期全程':'近 24 小时')+'<span>万分</span><span class="upto">暂无历史</span></h3></div>'
   const all=traces.flatMap(group=>group.points.filter(pt=>pt.v!=null).map(pt=>pt.v))
   const empty=traces.every(group=>group.points.filter(pt=>pt.v!=null).length<2)
-  const left=116,right=949,top=50,bottom=546
-  const X=t=>left+(t-start)/Math.max(1,end-start)*(right-left)
   const low=Math.min(...all),high=Math.max(...all)
   const size=Math.max(1,Math.ceil((high-low)/4/10000))
   let step=[1,2,3,4,5,6,8,10,12,15,20,25,30,40,50,100,200,500,1000].find(m=>m>=size&&Math.floor(low/(m*10000))*m*10000+m*40000>=high)||Math.max(size*2,1)
   if(!all.length)step=1
   const min=all.length?Math.floor(low/(step*10000))*step:0
+  const left=Math.max(116,24+23*String(min+step*4).length),right=949,top=50,bottom=546
+  const X=t=>left+(t-start)/Math.max(1,end-start)*(right-left)
   const Y=v=>bottom-(v/10000-min)/(step*4)*(bottom-top)
   let svg='<rect x="'+left+'" y="'+top+'" width="'+(right-left)+'" height="'+(bottom-top)+'" fill="#384474" opacity=".07"/>'
   const label=(x,y,str,anchor='middle',cls='')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" class="${cls}">${str}</text>`
@@ -196,7 +196,7 @@ function plot(data){
   }
   svg+=leaders
 
-  return `<div class="plot"><h3>${whole?'本期全程':'近 24 小时'}<span>万分</span>${empty?'<span class="upto">暂无历史</span>':''}</h3><svg viewBox="0 0 1140 694">${svg}</svg></div>`
+  return `<div class="plot"><h3>${whole?'本期全程':'近 24 小时'}<span>万分</span>${empty?'<span class="upto">每档至多 1 点</span>':''}</h3><svg viewBox="0 0 1140 694">${svg}</svg></div>`
 }
 function board(b){
   return '<section>'+boardTitle(b)+panorama(b)+b.plots.map(plot).join('')+'</section>'
