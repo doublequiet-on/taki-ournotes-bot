@@ -15021,6 +15021,34 @@ class NaturalPolicyTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
 
 class RuntimeRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_arena_sampling_is_independent_recoverable_and_cancellable(self):
+        import threading
+        from types import SimpleNamespace
+        from ournotes_bot.application.runtime_tasks import RuntimeTasks
+        from ournotes_bot.domain.query_cancellation import thread_cancel_event
+        started, stopped = threading.Event(), threading.Event()
+
+        def sample_arena():
+            started.set()
+            if thread_cancel_event.get().wait(5):
+                stopped.set()
+            return {'code': 'empty'}
+
+        owner = RuntimeTasks(SimpleNamespace(refresh_song_traits=lambda: None),
+                             SimpleNamespace(cutoff_sampling_enabled=False),
+                             arena_sampler=SimpleNamespace(sample_arena=sample_arena, interval=300))
+        try:
+            owner.start()
+            self.assertTrue(await asyncio.to_thread(started.wait, 2))
+            self.assertNotIn('sampling', owner.named_tasks)
+            task = owner.named_tasks['arena_sampling']
+            self.assertIn('arena_sampling', owner.recover()['unchanged'])
+            self.assertIs(owner.named_tasks['arena_sampling'], task)
+        finally:
+            await owner.close()
+        self.assertTrue(stopped.is_set())
+        self.assertFalse(owner.observation_snapshot()['refreshes']['sample_arena']['running'])
+
     async def test_knowledge_watch_runs_while_candidate_build_is_blocked(self):
         import threading
         from types import SimpleNamespace
