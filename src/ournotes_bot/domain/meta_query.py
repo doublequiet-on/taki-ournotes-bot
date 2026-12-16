@@ -135,6 +135,30 @@ class MetaSource:
 
 
 @dataclass(frozen=True)
+class ChartReference:
+    """Website ratios, separate from the game level and from points for a deck."""
+    score: float | None = None
+    efficiency: float | None = None
+    skill_share: float | None = None
+    gekisou_score: float | None = None
+    gekisou_efficiency: float | None = None
+    justable: int | None = None
+    fc: tuple[float, str] | None = None
+
+
+@dataclass(frozen=True)
+class LiveRates:
+    notes: int
+    base: float | None
+    windows: tuple[tuple[float, ...], ...]
+    great_factor: float | None
+    solo_ss: int | None
+    five_player_ss: int | None
+    # First judgement in the densest half-open two-second window, and count.
+    peak: tuple[int, int] | None
+
+
+@dataclass(frozen=True)
 class MetaSong:
     song_id: str
     title: str
@@ -147,12 +171,15 @@ class MetaSong:
     warnings: tuple[str, ...] = ()
     audio_duration_ms: float | None = None
     max_level: float | None = None
+    titles: tuple[str, ...] = ()
+    references: tuple[ChartReference, ...] = ()
 
 
 @dataclass(frozen=True)
 class MetaSnapshot:
     source: MetaSource
     songs: tuple[MetaSong, ...]
+    compact: bool = False
 
 
 @dataclass(frozen=True)

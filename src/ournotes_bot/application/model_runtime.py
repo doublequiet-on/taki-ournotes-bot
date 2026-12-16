@@ -777,7 +777,7 @@ class ModelRuntime:
                      'elapsed_ms':int((time.monotonic()-began)*1000)})
             if result.tool_calls:
                 name=result.tool_calls[0].name
-                kind=name if name in TOOLS or getattr(work,'chat',False) and name in ('web_search','story_search','story_read','group_memory_search','group_memory_read','image_read','research_task','read_entity_fields') else 'unrecognized_tool'
+                kind=name if name in TOOLS or getattr(work,'chat',False) and name in ('web_search','story_search','story_read','group_memory_search','group_memory_read','image_read','research_task','read_entity_fields','song_analysis') else 'unrecognized_tool'
             elif tools: kind='routing_text' if result.status=='ok' else 'routing'
             self.check(work,deadline,leases)
             if service_policy is not None:require(self.agent.services.policy(work.model_snapshot,work.request.conversation_id)==service_policy,'chat_service_revoked')

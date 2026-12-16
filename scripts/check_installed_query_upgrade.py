@@ -30,6 +30,7 @@ def main():
                "application.runtime_tasks", "application.notice_gateway", "application.notice_reports", "application.data_owner", "application.backend_bootstrap", "application.backend", "application.backend_protocol", "application.delivery_ledger", "application.replies", "application.reply_preparation", "query.continuation", "query.field_query", "sources.cutoff_history",
                "sources.cutoff_sampler", "rendering.cutoff_trends", "platforms.qq.qq",
                "domain.meta_query", "domain.card_query", "sources.haneoka.song_metrics", "query.song_metrics", "rendering.song_metrics_layout",
+               "sources.haneoka.chart_rates", "query.song_analysis_intent", "query.song_analysis",
                "domain.knowledge", "sources.knowledge_files", "sources.knowledge_embeddings",
                "domain.model_calls", "sources.model_provider", "natural_query.native_tools",
                "application.model_runtime", "application.model_config", "application.model_admin", "application.usage_ledger",

@@ -494,6 +494,90 @@ class QueryRefactorTests(unittest.TestCase):
             self.assertEqual(result.code, OutcomeCode.DATA_UNAVAILABLE)
             self.assertFalse(result.result.meta.rows)
 
+    def test_chat_level_comparisons_keep_difficulty_and_scope(self):
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+        from ournotes_bot.query.song_conditions import extract_song_conditions
+        from ournotes_bot.query.song_metrics import LevelComparison, parse_chat_ranking_question, parse_meta_question
+
+        question = '你评估下哪首28最简单'
+        self.assertFalse(extract_song_conditions(question).has_difficulty)
+        self.assertEqual(extract_song_conditions('简单难度').difficulty, 'EASY')
+        self.assertEqual(extract_song_conditions('EX 28 哪首最困难').difficulty, 'EXPERT')
+        self.assertIsNone(parse_meta_question(question, self.repo))
+        token = CURRENT_REGION.set(REGIONS['tw'])
+        try:
+            for text, expected in (
+                (question, LevelComparison('intl', '', '28', False)),
+                ('哪一首28的歌最简单', LevelComparison('intl', '', '28', False)),
+                ('28最简单的歌是哪首', LevelComparison('intl', '', '28', False)),
+                ('28级最简单的谱面是哪一张', LevelComparison('intl', '', '28', False)),
+                ('Taki你觉得ON的28难度哪首最简单', LevelComparison('intl', '', '28', False)),
+                ('Taki，请问 Our Notes 日服 EX 28 里哪张谱最难？', LevelComparison('jp', 'EXPERT', '28', True)),
+                ('立希，日服最简单的 HARD 21 是哪首？', LevelComparison('jp', 'HARD', '21', False)),
+                ('28.0级里最简单的是哪首', LevelComparison('intl', '', '28.0', False)),
+            ):
+                self.assertEqual(parse_chat_ranking_question(text), expected, text)
+        finally:
+            CURRENT_REGION.reset(token)
+        for text in ('哪首28最简单，限 MyGO', '这28首歌哪首最简单', '28首里哪一首最水', '28首歌里哪首最简单',
+                     '28号哪首新歌最简单', '哪首28最容易FC', '哪首28最简单？再看看活动',
+                     'PJSK哪首28最简单', '哪首28最简单的钢琴谱', '28级任务哪一个最简单',
+                     '日服和国际服28哪首最简单', 'EX 28以上哪首最简单', '哪首128最容易', '哪首2 8最容易'):
+            self.assertIsNone(parse_chat_ranking_question(text), text)
+
+    def test_chat_song_analysis_keeps_conditions_modes_and_score_settings(self):
+        from ournotes_bot.query.song_analysis_intent import Deck, parse_analysis, tool_analysis
+        for question, focus, modes, difficulty, titles in (
+            ('日服EX28哪首密度最高', 'hard', (), 'EXPERT', ()),
+            ('日服EX28哪首密度最低', 'easy', (), 'EXPERT', ()),
+            ('日服EX28哪首最容易FC', 'fc', (), 'EXPERT', ()),
+            ('28级哪首最难全连', 'fc_high', (), '', ()),
+            ('别看定数，哪首28最简单', 'easy', (), '', ()),
+            ('EX哪首歌激奏效率最高', 'efficiency', ('gekisou',), 'EXPERT', ()),
+            ('请分析一下迷星叫 EX', 'analysis', ('normal', 'gekisou'), 'EXPERT', ('迷星叫',)),
+            ('迷星叫普通和激奏的参考分数和效率分别是多少', 'efficiency', ('normal', 'gekisou'), '', ('迷星叫',)),
+            ('《迷星叫》NORMAL 普通模式算分', 'score', ('normal',), 'NORMAL', ('迷星叫',)),
+            ('《迷星叫》普通难度激奏倍率', 'factor', ('gekisou',), 'NORMAL', ('迷星叫',)),
+            ('《迷星叫》EX的难点在哪里', 'peak', (), 'EXPERT', ('迷星叫',)),
+            ('迷星叫 EX有什么难点', 'peak', (), 'EXPERT', ('迷星叫',)),
+            ('歌曲id 100001和《第二首》EX哪首更好打', 'easy', (), 'EXPERT', ('100001', '第二首')),
+        ):
+            with self.subTest(question=question):
+                result = parse_analysis(question, self.repo)
+                self.assertIsNotNone(result)
+                self.assertEqual((result.focus, result.modes, result.difficulty, result.titles),
+                                 (focus, modes, difficulty, titles))
+        for question in ('那激奏呢', 'HARD呢', '定数呢', 'PJSK哪首28最容易FC', '日服和国际服28哪首简单',
+                         '哪首28最简单，限 MyGO', '28首歌里哪首最简单', '哪首28最容易AP', '哪首28最简单？再看看活动',
+                         '迷星叫 EX和HARD哪首好打', '迷星叫 120%活动加成效率', '迷星叫综合力0算分',
+                         '迷星叫 EX技能120/100/130算分', '28级以上哪首效率最高', '激奏活动截止时间',
+                         '迷星叫是谁写的', '乐曲分析页面在哪', '给我推荐配队', '我昨天FC了迷星叫'):
+            self.assertIsNone(parse_analysis(question, self.repo), question)
+        req = parse_analysis('日服 迷星叫 EX 综合力120万 技能100/110/120/130/140 GREAT10% 间隔20秒算分', self.repo)
+        self.assertEqual(req.deck, Deck(1200000, tuple((n, 0, 0) for n in (100, 110, 120, 130, 140)), 10, 20))
+        self.assertEqual(parse_analysis('那激奏呢', self.repo, req).modes, ('gekisou',))
+        self.assertEqual(parse_analysis('换成国际服呢', self.repo, req).resource_server, 'intl')
+        self.assertEqual(parse_analysis('改成综合力123456呢', self.repo, req).deck.power, 123456)
+        self.assertEqual(parse_analysis('换成HARD呢', self.repo, req).deck, req.deck)
+        self.assertIsNone(tool_analysis('别看定数，迷星叫简单吗', 'jp', [100001], 'EXPERT', 'fc'))
+        self.assertIsNone(tool_analysis('迷星叫好打吗', 'jp', [100001], 'EXPERT', 'fc'))
+        self.assertIsNone(tool_analysis('昨天FC了迷星叫，聊聊这歌的难点', 'jp', [100001], 'EXPERT', 'fc'))
+
+    def test_song_analysis_single_character_titles_do_not_capture_ordinary_verbs(self):
+        from dataclasses import replace
+        from ournotes_bot.query.song_analysis_intent import parse_analysis
+        song = self.repo.songs[0]
+        self.repo.songs = [replace(song, id=song.id+i, title=name, titles=(name,))
+                           for i, name in enumerate(('唱', '顔', '合唱'))]
+        for text, titles in (
+            ('分析一下日服 唱 EX', ('唱',)), ('分析一下国际服 顔 EX', ('顔',)),
+            ('分析下唱EX', ('唱',)), ('分析下合唱EX', ('合唱',)),
+            ('分析下《唱》和《顔》EX', ('唱', '顔')),
+        ):
+            self.assertEqual(parse_analysis(text, self.repo).titles, titles)
+        for text in ('能唱首歌吗', '分析一下唱歌怎么样', '谁唱歌更好听', '分析一下我的唱功'):
+            self.assertIsNone(parse_analysis(text, self.repo), text)
+
     def test_meta_ties_unknowns_and_filter_conjunction(self):
         from ournotes_bot.domain.meta_query import MetaSource, MetaSnapshot, MetaSong, MetaQuerySpec, MetaFilter, MetaOrder
         from ournotes_bot.query.song_metrics import select_meta

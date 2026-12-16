@@ -31,6 +31,90 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_public_song_analysis_pins_profiles_rates_and_preserves_independent_fallbacks(self):
+        import gzip
+        import base64
+        from ournotes_bot.sources.haneoka.song_metrics import SongMetricsRepository
+        from ournotes_bot.sources.haneoka.chart_rates import decode_rates
+        from ournotes_bot.sources.haneoka.catalog import _legacy_metrics
+        from ournotes_bot.query.song_analysis import deck_score
+        from ournotes_bot.query.song_analysis_intent import Deck
+
+        ident = dict(server='jp', schema='haneoka-resource-release-identity-v1',
+                     releaseId='r-' + 'a' * 20, sourceId='source-v1')
+        reference = dict(downtimeSeconds=30, durationBasis='maximum-last-judged-note-time-across-song-difficulties')
+        estimate = dict(target='fc-operation-load', estimatedConstant=26.8, sourceId='source-v1',
+                        quality=dict(status='low-confidence', confidence='low', canonicalJudgedCount=4))
+        normal = dict(metaStatus='available', referenceId='legacy-normal-theory-relative-v1',
+                      scoreKind='chart-relative-factor', reference=reference, n=4, r=28, playLevel=28,
+                      nps=8.028, time=93.3, score=7.43108845, eff=3.61610144, sr=.55354001,
+                      difficultyEstimate=estimate)
+        gek = dict(metaStatus='available', referenceId='legacy-gekisou-fixed-rank3-chronological-v2',
+                   reference=dict(reference, segmentRank=3), scoreKind='gekisou-relative', score=12.21412555,
+                   eff=5.94361341, justableKind='type-eligible-not-mission-achievable', justableTotal=2)
+        meta = {'100027': {'3': dict(chart=normal, gekisou=gek)}}
+        documents = {'catalog': dict(server='jp', sourceId='source-v1', resources={
+            name: {'count': 1} for name in ('songs', 'song-meta', 'bands')}), 'song-meta': _legacy_metrics(meta),
+            'songs': {'100027': dict(musicId=100027, musicTitle=['KiLLKiSS'], bandIds=[2],
+                                     difficulty=[dict(difficulty=3, playLevel=28)])},
+            'bands': {'2': dict(bandId=2, bandName=['Ave Mujica'])}}
+        before = copy.deepcopy(documents)
+        # 0, 0, 1999 and 2000 ms. The right endpoint is excluded; simultaneous judgments count.
+        packed = bytes((0, 0, 0, 0, 255, 208, 13, 0, 1, 0))
+        timeline = dict(format='gzip-delta-v1', noteTypes=[[1, 1]], index=[['100027:3', len(packed), []]],
+                        data=base64.b64encode(gzip.compress(packed)).decode())
+        rate = dict(notes=4, base=4.0588, windows=[[.13197, .21547, .244, .21612, .28393]] * 25,
+                    ranks=[[7, 8645281, 14346675]])
+        table = dict(schema='haneoka-chart-rates-v12', releaseId=ident['releaseId'], sourceId='source-v1',
+                     charts={'100027:3': rate}, greatFactor=.8, scoreTimelines=timeline)
+        calls = []
+        def fetch(url, limit, timeout):
+            name = urlsplit(url).path.rsplit('/', 1)[1]
+            calls.append(name)
+            headers = {'x-haneoka-release-id': ident['releaseId'], 'x-haneoka-source-id': ident['sourceId']}
+            if name == 'song-meta':
+                self.assertEqual(parse_qs(urlsplit(url).query), {'release': [ident['releaseId']]})
+            if name == 'jp.json':
+                self.assertEqual(url, 'https://haneoka.org/data/chart-rates/jp.json')
+                return source.encoded(table), {}
+            return source.encoded({'release': ident, 'song-meta': meta}[name]), headers
+
+        metrics = SongMetricsRepository(fetch=fetch, documents=lambda *_: documents)
+        snap = metrics.current('jp')
+        self.assertEqual(calls, ['release'])
+        self.assertIsNone(snap.songs[0].references[3].fc)
+        enriched, rows = metrics.analysis(snap, references=True)
+        self.assertEqual(calls, ['release', 'song-meta', 'jp.json'])
+        ref = enriched.songs[0].references[3]
+        self.assertEqual((ref.fc, ref.justable, ref.gekisou_score), ((26.8, '低'), 2, 12.21412555))
+        row = rows['100027:3']
+        self.assertEqual((row.peak, row.solo_ss, row.five_player_ss), ((0, 3), 8645281, 71733375))
+        # The JS table floors the mean over 120 orders, including floating point error.
+        self.assertEqual(deck_score(row, Deck(), 93.3), (5150289, 2506223))
+        self.assertEqual(metrics.analysis(metrics.current('jp'), references=True)[1], rows)
+        self.assertEqual(calls, ['release', 'song-meta', 'jp.json', 'release'])
+        self.assertEqual(documents, before)
+        for override in (dict(releaseId='stale'), dict(sourceId='wrong'), dict(schema='unknown')):
+            with self.assertRaises(ValueError):
+                decode_rates(source.encoded(dict(table, **override)), snap)
+        for override in (dict(data='%%%'), dict(index=timeline['index'] * 2), dict(index=[['100027:3', 2, []]]),
+                         dict(data=base64.b64encode(gzip.compress(packed[:-1])).decode())):
+            broken = dict(table, scoreTimelines=dict(timeline, **override))
+            bad = decode_rates(source.encoded(broken), snap)['100027:3']
+            self.assertIsNone(bad.peak)
+            self.assertEqual(deck_score(bad, Deck(), 93.3), (5150289, 2506223))
+        rate['notes'] = 5
+        self.assertEqual(decode_rates(source.encoded(table), snap), {})
+        ident['releaseId'] = 'r-' + 'b' * 20
+        estimate['sourceId'] = 'wrong'
+        gek['referenceId'] = 'unknown'
+        new, rows = metrics.analysis(metrics.current('jp'), references=True)
+        self.assertFalse(rows)
+        self.assertIsNone(new.songs[0].references[3].fc)
+        self.assertIsNone(new.songs[0].references[3].gekisou_score)
+        self.assertEqual(new.songs[0].references[3].score, normal['score'])
+        self.assertFalse(metrics.analysis(snap)[1])
+
     def test_metrics_reuses_only_valid_published_resources_and_fetches_missing_at_same_release(self):
         from ournotes_bot.sources.haneoka.song_metrics import SongMetricsRepository
         from ournotes_bot.domain.meta_query import MetaError
