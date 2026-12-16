@@ -115,24 +115,17 @@ def _encode_rosters(players):
     return envelope(bytes(raw))
 
 
-def prune(db, cutoff):
+def prune_roster(db, board, anchor, body, cutoff):
     # Negative windows are invisible to v1 queries. The oldest receipt in the row
     # lets even the v1 maintenance loop discard identities on rollback.
-    while True:
-        due = db.execute("""SELECT board, observed, players FROM observations
-                            WHERE first_pos=-1 AND players IS NOT NULL AND received<=? LIMIT 64""",
-                         (cutoff,)).fetchall()
-        if not due:
-            return
-        for board, anchor, body in due:
-            keep = {t: item for t, item in _rosters(body).items() if item[0] > cutoff}
-            if keep:
-                db.execute("""UPDATE observations SET players=?, received=?
-                              WHERE board=? AND first_pos=-1 AND observed=?""",
-                           (_encode_rosters(keep), min(r for r, _ in keep.values()), board, anchor))
-            else:
-                db.execute("DELETE FROM observations WHERE board=? AND first_pos=-1 AND observed=?",
-                           (board, anchor))
+    keep = {t: item for t, item in _rosters(body).items() if item[0] > cutoff}
+    if keep:
+        db.execute("""UPDATE observations SET players=?, received=?
+                      WHERE board=? AND first_pos=-1 AND observed=?""",
+                   (_encode_rosters(keep), min(r for r, _ in keep.values()), board, anchor))
+    else:
+        db.execute("DELETE FROM observations WHERE board=? AND first_pos=-1 AND observed=?",
+                   (board, anchor))
 
 
 def _ensure_windows(db):
@@ -167,13 +160,24 @@ def record(db, board, page, now, snapshot, tokens):
             raise ValueError("missing Arena block anchor")
         if stamp in chunk:
             received, previous, saved, bad = chunk[stamp]
-            known = _rosters(roster).get(stamp)
+            if bad:
+                return "conflict"
+            existing = _rosters(roster)
+            known = existing.get(stamp)
             if saved != scores or (known and tokens_disagree(known[1], tokens)):
                 chunk[stamp] = received, previous, saved, True
                 db.execute("UPDATE arena_windows SET scores=? WHERE board=? AND first_pos=? AND observed=?",
                            (_encode_frames(chunk), bytes.fromhex(board), first, start))
                 return "conflict"
-            return "conflict" if bad else "duplicate"
+            if known and known[1] != tokens:
+                filled = [a or b for a, b in zip(known[1], tokens, strict=True)]
+                if filled != known[1]:
+                    # A duplicate can fill a previously missing token, never renew its receipt.
+                    existing[stamp] = known[0], filled
+                    db.execute("""UPDATE observations SET players=?
+                                  WHERE board=? AND first_pos=-1 AND observed=?""",
+                               (_encode_rosters(existing), board, start))
+            return "duplicate"
         if len(chunk) < _LIMIT:
             anchor, frames, players = start, chunk, _rosters(roster)
     frames[stamp] = now, snapshot, scores, False

@@ -66,9 +66,16 @@ def _open(db):
 
 def _prune(db, cutoff_ms):
     db.execute("PRAGMA secure_delete=ON")
-    arena_blocks.prune(db, cutoff_ms)
-    db.execute("UPDATE observations SET players=NULL WHERE players IS NOT NULL AND received<=?",
-               (cutoff_ms,))
+    # Limit the time a foreground write holds the writer lock after downtime.
+    due = db.execute("""SELECT board,first_pos,observed,CASE WHEN first_pos=-1 THEN players END
+                        FROM observations WHERE players IS NOT NULL AND received<=?
+                        ORDER BY received LIMIT 32""", (cutoff_ms,)).fetchall()
+    for board, first, stamp, roster in due:
+        if first == -1:
+            arena_blocks.prune_roster(db, board, stamp, roster, cutoff_ms)
+        else:
+            db.execute("UPDATE observations SET players=NULL WHERE board=? AND first_pos=? AND observed=?",
+                       (board, first, stamp))
 
 
 def expire_arena_players(path, now):
@@ -82,10 +89,11 @@ def expire_arena_players(path, now):
                 raise ValueError("arena_history_version")
             # Leave room for the next minute of local maintenance.
             cutoff = int(now * 1000) - _IDENTITY_MS + 120_000
-            if db.execute("SELECT 1 FROM observations WHERE players IS NOT NULL AND received<=? LIMIT 1",
-                          (cutoff,)).fetchone():
+            while db.execute("SELECT 1 FROM observations WHERE players IS NOT NULL AND received<=? LIMIT 1",
+                             (cutoff,)).fetchone():
                 db.execute("BEGIN IMMEDIATE")
                 _prune(db, cutoff)
+                db.commit()
     except (sqlite3.Error, OSError, ValueError, struct.error, zlib.error) as exc:
         logging.getLogger(__name__).warning("Arena player expiry failed type=%s", type(exc).__name__)
 
@@ -105,6 +113,8 @@ def _transaction(path, now, *, readonly=False, timeout=0.15):
     except PublicQueryError:
         raise
     except (sqlite3.Error, OSError, ValueError, TypeError, RecursionError, struct.error, zlib.error) as exc:
+        if isinstance(exc, sqlite3.OperationalError) and str(exc) == "database is locked":
+            raise PublicQueryError("storage_busy", "本地激奏历史正忙，请稍后重试。") from exc
         raise PublicQueryError("storage_error", "本地激奏历史暂不可用。") from exc
 
 
@@ -160,12 +170,18 @@ def _record(db, board, key, page, now, *, sampled=False):
         return "stored"
     if row[2]:
         return "conflict"
-    if _text(row[0]) != scores or (row[1] is not None and arena_blocks.tokens_disagree(
-            (token for token, _ in json.loads(_text(row[1]))),
-            (token for token, _ in json.loads(players or "[]")))):
-        db.execute("UPDATE observations SET conflict=1 WHERE board=? AND first_pos=? AND observed=?", where)
-        return "conflict"
-    return "duplicate"
+    if _text(row[0]) == scores:
+        if row[1] is None or _text(row[1]) == players:
+            return "duplicate"
+        prior, current = json.loads(_text(row[1])), json.loads(players or "[]")
+        if not arena_blocks.tokens_disagree((t for t, _ in prior), (t for t, _ in current)):
+            filled = [b if b[0] and not a[0] else a for a, b in zip(prior, current, strict=True)]
+            if filled != prior:
+                db.execute("UPDATE observations SET players=? WHERE board=? AND first_pos=? AND observed=?",
+                           (_encode(filled), *where))
+            return "duplicate"
+    db.execute("UPDATE observations SET conflict=1 WHERE board=? AND first_pos=? AND observed=?", where)
+    return "conflict"
 
 
 def record_arena_sample(path, instance, app, region, band, page, now):
@@ -263,7 +279,7 @@ class ArenaHistory:
         now = int(self._clock() * 1000)
         batches, scopes = [], []
         windows = sorted({(p - 1) // 100 * 100 + 1 for p in positions})
-        readonly = arena_free_bytes(self.path) < self._min_bytes
+        readonly = not pages or arena_free_bytes(self.path) < self._min_bytes
         if readonly and not self.path.is_file():
             return pages
         with _transaction(self.path, now, readonly=readonly) as (db, secret):
@@ -291,20 +307,23 @@ class ArenaHistory:
             for sid, board, shared, lower, upper, aliases, live in scopes:
                 for first in windows:
                     db.execute("BEGIN")
+                    # The first SELECT pins this window. A concurrent sampler can have
+                    # committed since the request began, so check TTL at read time.
+                    blocks = arena_blocks.fetch(db, shared, first, lower, upper, race)
+                    read_at = int(self._clock() * 1000) if race else now
                     rows = db.execute("""SELECT observed,snapshot,scores,
                         CASE WHEN ? AND received>? AND received<=? THEN players END, conflict, board
                         FROM observations WHERE board IN (?,?) AND first_pos=? AND observed BETWEEN ? AND ?""",
-                        (race, now - _IDENTITY_MS, now, board, shared, first, lower, upper)).fetchall()
-                    blocks = arena_blocks.fetch(db, shared, first, lower, upper, race)
+                        (race, read_at - _IDENTITY_MS, read_at, board, shared, first, lower, upper)).fetchall()
                     db.commit()
                     if first in live and lower <= live[first][0] <= upper:
                         rows.append(live[first])
-                    batches.append((sid, first, shared, rows, aliases, blocks, lower, upper))
+                    batches.append((sid, first, shared, rows, aliases, blocks, lower, upper, read_at))
         # Decode outside the write lock, particularly for full-season charts.
         result = []
         try:
-            for sid, first, shared, rows, aliases, blocks, lower, upper in batches:
-                rows.extend(arena_blocks.observations(blocks, shared, first, lower, upper, now, _IDENTITY_MS))
+            for sid, first, shared, rows, aliases, blocks, lower, upper, read_at in batches:
+                rows.extend(arena_blocks.observations(blocks, shared, first, lower, upper, read_at, _IDENTITY_MS))
                 if race:
                     conflicts = _race_conflicts(rows, shared, aliases)
                     if conflicts:
@@ -328,7 +347,11 @@ class ArenaHistory:
                     if sampled and other and not row[4] and not other[4]:
                         comparable = _encode(list(scores)) if isinstance(scores, arena_blocks.Scores) else scores
                         if comparable == _text(other[2]):
-                            continue
+                            # Before the finish both sources are matched to the same end
+                            # players. Keep the public evidence if a direct ID is missing.
+                            if not race or row[0] == end_ms or (other[3] and all(
+                                    player for player, _ in json.loads(_text(other[3])))):
+                                continue
                     record = (row[0], row[1], scores, row[3], row[4])
                     match = None
                     if race and pages and row[0] != end_ms:

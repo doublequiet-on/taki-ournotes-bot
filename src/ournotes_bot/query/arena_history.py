@@ -227,7 +227,8 @@ def _rank_scores(position, timeline: _Timeline, archive, now, keep, by_rank):
     local = {t: frame[position] for t, frame in timeline.items() if position in frame and (t <= now or t in keep)}
     valid = {t for t, score in archive.items() if score is not None}
     if not by_rank:
-        return {t: slot.score for t, slot in local.items()}, False, set()
+        disputes = {t for t, slot in local.items() if slot.row.state == "conflict"}
+        return {t: slot.score for t, slot in local.items()}, False, disputes
     covered = {_archive_bucket(t, now) for t in valid}
     latest = max(valid, default=0)
     points = dict(archive)
@@ -238,7 +239,8 @@ def _rank_scores(position, timeline: _Timeline, archive, now, keep, by_rank):
             # A tied row can occupy position 10 without a displayed rank 10.
             unmatched = True
             points[stamp] = None
-        elif slot.row.state == "conflict" or (stamp in valid and score is not None and points[stamp] != score):
+        elif slot.row.state == "conflict" or (stamp in valid and (
+                slot.row.state in ("absent", "source_zero") or score is not None and points[stamp] != score)):
             disputes.add(stamp)
             points[stamp] = None
         elif stamp not in valid and (score is None or stamp in keep or stamp in archive
@@ -300,8 +302,8 @@ def _history(source, result, seasons, positions, live, timelines, now_ms):
                 unmatched.add(p)
             if conflicts:
                 disputed.add(p)
-                if current and anchor in conflicts:
-                    live[p] = _conflict(p, anchor)
+                if current and slot and slot.row.observed_ms in conflicts:
+                    live[p] = _conflict(p, slot.row.observed_ms)
             if current and slot is None and result.errors:
                 last = next((t for t in reversed(series) if t <= now and series[t] is not None), None)
                 if last is not None:

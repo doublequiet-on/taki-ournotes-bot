@@ -1017,7 +1017,7 @@ class PublicQueryContractTests(unittest.TestCase):
         now = 500000 * hour + 125
         season = dict(seasonId=2, startAt=now-30*24*hour, endAt=now+hour, leagues=[dict(bandId=1)])
         calls = []
-        at, tie, fail = now, False, False
+        at, tie, fail, edge = now, False, False, None
         samples = [
             (now-16*24*hour, '60'), (now-24*hour, '68'), (now-5*hour, '70'),
             (now-4*hour, None), (now-2*hour, '80'), (now-hour+123, '86'), (now, '100'),
@@ -1035,6 +1035,11 @@ class PublicQueryContractTests(unittest.TestCase):
                         for p in range(first, first+100)]
                 if first == 1 and tie:
                     rows[9].update(rank=9, point=101)
+                if edge == 'absent':
+                    rows = rows[:9]
+                elif edge == 'zero':
+                    rows = rows[:10]
+                    rows[9]['point'] = 0
                 data = dict(region='jp', seasonId='2', bandId=1, start=first, end=first+99, rows=rows,
                             observedAtMs=at, serverTimeMs=at, provider='official')
             return 200, json.dumps(data).encode(), {}
@@ -1092,6 +1097,17 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertEqual((tied.rows[0].rank, tied.rows[0].ap, tied.rows[0].delta_1h), (9, 101, None))
         self.assertEqual(tied.unmatched_ranks, (10,))
         self.assertEqual([p.ap for p in tied.trends[0].points], [80])
+        tie = False
+        for edge in ('zero', 'absent'):
+            source.cache.clear()
+            disputed = read_arena(source, region='jp', band=1, season=season, view='lines',
+                                  positions=(10,), now_ms=now)
+            self.assertEqual(disputed.errors, ())
+            self.assertEqual((disputed.rows[0].state, disputed.disputed_ranks), ('conflict', (10,)))
+            self.assertEqual([p.ap for p in disputed.trends[0].points], [80])
+        edge, tie = None, True
+        source.cache.clear()
+
         def limited(*args):
             raise PublicQueryError('rate_limited', 'later', 90)
 
@@ -1318,15 +1334,20 @@ class PublicQueryContractTests(unittest.TestCase):
                 frames = history.exchange('jp', 1, seasons, (1,), [current], race=True, start_ms=start, end_ms=end)
                 return _merge(frames, seasons, (1,), True)[1]
 
-            race(direct[0])
-            race(page(start, 'B', name='renamed'))
+            race(page(start, 'A', player=None))
+            self.assertEqual(store.record_arena_sample(
+                path, 'bot', 'app', 'jp', 1, page(start, None, player=None), start), 'stored')
             for stamp, snapshot in ((start, None), (end, 'C')):
                 state = store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(stamp, snapshot), stamp)
-                self.assertEqual(state, 'stored')
+                self.assertEqual(state, 'duplicate' if stamp == start else 'stored')
+            # Earlier foreground evidence lacks the ID. The public observation can supply it.
             result = race(direct[1])
             self.assertEqual([frame[1].score for frame in result.values()], [100, 100])
             self.assertEqual(result[start][1].profile, result[end][1].profile)
             self.assertIsNotNone(result[end][1].profile)
+            race(direct[0])
+            race(page(start, 'B', name='renamed'))
+            self.assertEqual(race(direct[1])[start][1].profile, result[end][1].profile)
             self.assertEqual(race(page(end, 'D', player='222'))[end][1].row.state, 'conflict')
             self.assertEqual(race(page(start, 'A', ap=101))[start][1].row.state, 'conflict')
 
@@ -1407,7 +1428,11 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(write(0), 'duplicate')
             with closing(sqlite3.connect(path)) as db, db:
                 self.assertEqual(db.execute('SELECT count(*) FROM arena_windows').fetchone()[0], 3)
-            pages = read(1, 12)
+            # A pure historical read must remain available during a separate write transaction.
+            with closing(sqlite3.connect(path)) as writer:
+                writer.execute('BEGIN IMMEDIATE')
+                pages = read(1, 12)
+                writer.rollback()
             self.assertEqual([p.observed_ms for p in pages], [start + i*60000 for i in range(1, 13)])
             self.assertEqual(pages[5].slots, ())
             self.assertEqual([s.row.state for s in pages[0].slots],
