@@ -163,14 +163,16 @@ class LevelComparison:
 
 _WHICH = r'(?:哪一?首歌?|哪一?张谱面?)'
 _LEVEL_GROUP = (rf"(?:(?P<difficulty>{'|'.join(DIFFICULTY_NAMES)})(?:难度)?)?"
-                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d)?)级?')
+                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d)?)(?:级|难度)?')
 _JUDGEMENT = r'最(?:简单|容易(?:上手|过)?|好打|水|轻松|适合入门|(?P<hard>困难|难打|难))'
-_IN_GROUP = r'的?(?:歌曲?|谱面)?(?:里(?:面)?|中)?,?'
+_CHART_TERM = r'(?:歌曲?|谱面)'
+_IN_GROUP = rf'的?{_CHART_TERM}?(?:里(?:面)?|中)?,?'
+_WHICH_END = rf'(?:的?{_CHART_TERM}?是?{_WHICH}|的谱面?是哪一?张)'
 _COMPARISONS = (
-    rf'{_WHICH}{_LEVEL_GROUP}{_JUDGEMENT}',
+    rf'{_WHICH}{_LEVEL_GROUP}(?:的{_CHART_TERM})?{_JUDGEMENT}',
     rf'{_LEVEL_GROUP}{_IN_GROUP}{_WHICH}{_JUDGEMENT}',
-    rf'{_LEVEL_GROUP}{_IN_GROUP}{_JUDGEMENT}的?是?{_WHICH}',
-    rf'{_JUDGEMENT}的?{_LEVEL_GROUP}是?{_WHICH}',
+    rf'{_LEVEL_GROUP}{_IN_GROUP}{_JUDGEMENT}{_WHICH_END}',
+    rf'{_JUDGEMENT}的?{_LEVEL_GROUP}{_WHICH_END}',
 )
 
 
@@ -180,14 +182,15 @@ def _level_comparison(text):
         return None
     text = re.sub(r'^(?:@?(?:taki|立希))?[\s,:]*(?:请问|请|帮我|你)?'
                   r'(?:评估|分析|觉得|认为|看看|说)?(?:一下|下)?[\s,:]*', '', text)
-    text, game_prefix = re.subn(GAME_PREFIX, '', text)
+    game = GAME_PREFIX + r'(?:的\s*)?'
+    text, game_prefix = re.subn(game, '', text)
     server = CURRENT_REGION.get().catalog
     region = re.match(r'日服|jp|国际服|國際服|intl', text)
     if region:
         server = 'jp' if region[0] in ('日服', 'jp') else 'intl'
         text = text[region.end():].lstrip(' ,:')
         if not game_prefix:
-            text = re.sub(GAME_PREFIX, '', text)
+            text = re.sub(game, '', text)
     text = re.sub(r'\s+', '', text).rstrip('?!。~啊呀呢')
     for pattern in _COMPARISONS:
         match = re.fullmatch(pattern, text, re.I)

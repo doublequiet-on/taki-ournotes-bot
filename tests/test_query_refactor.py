@@ -508,6 +508,10 @@ class QueryRefactorTests(unittest.TestCase):
         try:
             for text, expected in (
                 (question, LevelComparison('intl', '', '28', False)),
+                ('哪一首28的歌最简单', LevelComparison('intl', '', '28', False)),
+                ('28最简单的歌是哪首', LevelComparison('intl', '', '28', False)),
+                ('28级最简单的谱面是哪一张', LevelComparison('intl', '', '28', False)),
+                ('Taki你觉得ON的28难度哪首最简单', LevelComparison('intl', '', '28', False)),
                 ('Taki，请问 Our Notes 日服 EX 28 里哪张谱最难？', LevelComparison('jp', 'EXPERT', '28', True)),
                 ('立希，日服最简单的 HARD 21 是哪首？', LevelComparison('jp', 'HARD', '21', False)),
                 ('28.0级里最简单的是哪首', LevelComparison('intl', '', '28.0', False)),
@@ -515,7 +519,7 @@ class QueryRefactorTests(unittest.TestCase):
                 self.assertEqual(parse_chat_ranking_question(text), expected, text)
         finally:
             CURRENT_REGION.reset(token)
-        for text in ('哪首28最简单，限 MyGO', '这28首歌哪首最简单', '28首里哪一首最水',
+        for text in ('哪首28最简单，限 MyGO', '这28首歌哪首最简单', '28首里哪一首最水', '28首歌里哪首最简单',
                      '28号哪首新歌最简单', '哪首28最容易FC', '哪首28最简单？再看看活动',
                      'PJSK哪首28最简单', '哪首28最简单的钢琴谱', '28级任务哪一个最简单',
                      '日服和国际服28哪首最简单', 'EX 28以上哪首最简单', '哪首128最容易', '哪首2 8最容易'):
