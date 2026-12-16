@@ -3240,6 +3240,94 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('其他乐队更难的曲', part['text'])
         self.client.request.assert_not_awaited()
 
+    async def test_chat_compares_published_charts_at_the_requested_level_before_tools(self):
+        from ournotes_bot.domain.meta_query import MetaError, MetaSnapshot, MetaSource
+        from ournotes_bot.sources.haneoka.song_metrics import normalize_song
+
+        def song(key, title, level, display, nps, notes, index=3, metric_level=None):
+            row = {'musicId': key, 'musicTitle': [title], 'bandIds': [1],
+                   'difficulty': [{'difficulty': index, 'playLevel': level}]}
+            metrics = {str(index): {'chart': {'metaStatus': 'available', 'displayLevel': display,
+                                              'r': display, 'nps': nps, 'n': notes}}}
+            if metric_level is not None:
+                metrics[str(index)]['chart']['playLevel'] = metric_level
+            return normalize_song(str(key), row, metrics, {'1': {'bandName': ['MyGO!!!!!']}},
+                                  'jp', 'fixture-release')
+
+        rows = (song(1, '低密度', 28, 28.5, 6.125, 950), song(2, '少音符', 28, 28, 8, 750),
+                song(3, '高密度', 28, 28, 9, 1100), song(4, '不同等级', 27, 27.9, 1, 100))
+        cases = (
+            ('<@!123> 你评估下哪首28最简单', 'jp', rows, 'success',
+             ('低密度', '少音符', '3 张谱', '750', '平均每秒', '手法')),
+            ('@Taki 你评估下哪首28最简单', 'jp', rows, 'success', ('低密度', '3 张谱')),
+            ('taki你觉得哪首２８级最水？', 'jp', rows, 'success', ('低密度', '3 张谱')),
+            ('/聊 国际服 EX Lv.28.0 里哪一首最难打', 'intl', rows, 'success', ('高密度', '2 张谱')),
+            ('taki 28级最简单的是哪首', 'jp', rows + (song(5, '并列曲', 28, 28, 6.125, 800),),
+             'success', ('并列曲', '并列最低')),
+            ('takiEX28哪首最容易上手', 'jp', rows + (song(6, '其他难度', 28, 28, 1, 20, 2),),
+             'success', ('低密度', '3 张谱')),
+            ('/聊 28哪首最好打', 'jp', rows + (song(7, '缺密度', 28, 28, None, 50),),
+             'partial', ('资料不全', '低密度')),
+            ('/聊 28哪首最好打', 'jp', (song(8, '缺等级', None, 28, 1, 100),),
+             'partial', ('资料不全', '没法比较')),
+            ('/聊 28哪首最好打', 'jp', (song(9, '等级冲突', 28, 28, 1, 100, metric_level=27),),
+             'partial', ('资料不全', '没法比较')),
+            ('/聊 27级的歌里哪首最简单', 'jp', rows[:3], 'empty', ('没查到',)),
+            ('/聊 28哪首最简单', 'jp', rows[:1], 'success', ('只查到', '没法和同级其他谱面比')),
+        )
+        for seq, (question, server, songs, status, evidence) in enumerate(cases, 1):
+            with self.subTest(question=question, status=status):
+                self.repo.song_metrics.current = Mock(return_value=MetaSnapshot(
+                    MetaSource(server, 'fixture-release', 'fixture-source', self.now), songs))
+                plan, attempts = await self.prepare_native(question, seq=seq)
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(attempts, [])
+                self.repo.song_metrics.current.assert_called_once_with(server)
+                part = plan['parts'][0]
+                self.assertEqual(part['business_status'], status)
+                for term in (*evidence, f'Haneoka · {server} · fixture-release'):
+                    self.assertIn(term, part['text'])
+                for term in ('查询已停止', '不同等级', '其他难度', '缺密度', '缺等级'):
+                    self.assertNotIn(term, part['text'])
+
+        self.repo.song_metrics.current.side_effect = MetaError('source_unavailable', '曲库暂不可用')
+        plan, attempts = await self.prepare_native('你评估下哪首28最简单', seq=len(cases)+1)
+        self.assertEqual((attempts, plan['parts'][0]['text']), ([], '曲库暂不可用'))
+        self.client.request.assert_not_awaited()
+
+    async def test_chat_rejected_song_filter_can_clarify_without_dropping_the_extra_condition(self):
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        bodies = self.capture_native_bodies()
+        self.repo.song_metrics.current = Mock(side_effect=AssertionError('not a standalone ranking'))
+        args = dict(level_operator='eq', level=28, integer_level=True)
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('filter', 'song_search', json.dumps(args)),)),
+            self.result('你说的是哪支乐队？')]
+        plan, attempts = await self.prepare_native('taki 那个乐队哪首28最简单')
+        self.assertEqual(len(attempts), 2)
+        output = json.loads(next(row['content'] for row in bodies[-1]['messages'] if row['role']=='tool'))
+        self.assertEqual(output['status'], 'invalid_argument')
+        self.assertTrue(output['retryable'])
+        self.assertIn('未执行', output['data'])
+        self.assertEqual(plan['parts'][0]['text'], '你说的是哪支乐队？')
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    async def test_quoted_level_comparison_stays_with_the_conversation(self):
+        self.repo.song_metrics.current = Mock(side_effect=AssertionError('keep quoted scope'))
+        raw = {**self.request('native1', 1), 'quoted_text': '只看刚才说的那两首歌'}
+        self.client.request.return_value = self.result('你说的两首歌分别叫什么？')
+        bodies = self.capture_native_bodies()
+        with patch.object(self, 'request', return_value=raw):
+            plan, attempts = await self.prepare_native('你评估下哪首28最简单')
+        self.assertEqual(len(attempts), 1)
+        self.assertIn(raw['quoted_text'], str(bodies[0]))
+        self.assertEqual(plan['parts'][0]['text'], '你说的两首歌分别叫什么？')
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
     async def test_named_band_chat_with_a_non_song_superlative_still_uses_chat(self):
         self.repo.song_metrics.current = Mock(side_effect=AssertionError('not a song ranking'))
         self.client.request.return_value = self.result('你说的是哪个时期的造型？')

@@ -52,6 +52,7 @@ def normalize_song(key, row, meta, bands, server, release):
     difficulties = [d.get('difficulty') for d in expected]
     if any(type(d) is not int or d not in range(4) for d in difficulties) or len(set(difficulties)) != len(difficulties):
         raise MetaError('source_incomplete', '歌曲难度目录包含未核定或重复难度。')
+    play_levels = {d['difficulty']: number(d.get('playLevel'), integer=True) for d in expected}
     meta = meta if isinstance(meta, dict) else {}
     charts, times, levels, warnings = [], [], [], set()
     for i, _ in enumerate(DIFFICULTIES):
@@ -79,6 +80,12 @@ def normalize_song(key, row, meta, bands, server, release):
             levels.append(level)
         values = {'level': level, 'notes': number(ch.get('n'), integer=True) if available else None,
                   'nps': number(ch.get('nps'), zero=True) if available else None}
+        if published_chart:
+            # Only published charts participate. A missing game level stays unknown even if r is present.
+            play_level = play_levels[i]
+            if 'playLevel' in ch and number(ch['playLevel'], integer=True) != play_level:
+                play_level = None
+            values['play_level'] = play_level
         for field, raw in (('bpm_first', 'firstBpm'), ('bpm_min', 'minBpm'), ('bpm_max', 'maxBpm')):
             values[field] = number(ch.get(raw)) if available else None
         if all(values[k] is not None for k in ('bpm_min', 'bpm_first', 'bpm_max')) and not (

@@ -5,11 +5,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 
 from ..domain.regions import CURRENT_REGION
 from ..domain.meta_query import (MetaError, MetaFilter, MetaOrder, MetaQuerySpec, MetaResult,
                                MetaRow, MetaCoverage, DIFFICULTIES)
+from .contracts.info import InfoAnswer
 from .entity_lexicon import band_aliases, band_name_variants
+from .song_conditions import DIFFICULTY_NAMES
 
 
 NOTE = r'(?<![a-z0-9_])note(?![a-z0-9_])'
@@ -150,9 +153,56 @@ def parse_meta_question(question, repository):
         difficulty=difficulty, filters=tuple(filters), order_by=tuple(order), limit=limit if limit is not None else (1 if order else 10))
 
 
-def parse_band_ranking_question(question):
+@dataclass(frozen=True)
+class LevelComparison:
+    resource_server: str
+    difficulty: str
+    level: str
+    hardest: bool
+
+
+_WHICH = r'(?:哪一?首歌?|哪一?张谱面?)'
+_LEVEL_GROUP = (rf"(?:(?P<difficulty>{'|'.join(DIFFICULTY_NAMES)})(?:难度)?)?"
+                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d)?)级?')
+_JUDGEMENT = r'最(?:简单|容易(?:上手|过)?|好打|水|轻松|适合入门|(?P<hard>困难|难打|难))'
+_IN_GROUP = r'的?(?:歌曲?|谱面)?(?:里(?:面)?|中)?,?'
+_COMPARISONS = (
+    rf'{_WHICH}{_LEVEL_GROUP}{_JUDGEMENT}',
+    rf'{_LEVEL_GROUP}{_IN_GROUP}{_WHICH}{_JUDGEMENT}',
+    rf'{_LEVEL_GROUP}{_IN_GROUP}{_JUDGEMENT}的?是?{_WHICH}',
+    rf'{_JUDGEMENT}的?{_LEVEL_GROUP}是?{_WHICH}',
+)
+
+
+def _level_comparison(text):
+    """Accept a whole comparison only. Extra conditions and other games stay with the chat agent."""
+    if '最' not in text or '哪' not in text or re.search(r'\d\s+\d', text):
+        return None
+    text = re.sub(r'^(?:@?(?:taki|立希))?[\s,:]*(?:请问|请|帮我|你)?'
+                  r'(?:评估|分析|觉得|认为|看看|说)?(?:一下|下)?[\s,:]*', '', text)
+    text, game_prefix = re.subn(GAME_PREFIX, '', text)
+    server = CURRENT_REGION.get().catalog
+    region = re.match(r'日服|jp|国际服|國際服|intl', text)
+    if region:
+        server = 'jp' if region[0] in ('日服', 'jp') else 'intl'
+        text = text[region.end():].lstrip(' ,:')
+        if not game_prefix:
+            text = re.sub(GAME_PREFIX, '', text)
+    text = re.sub(r'\s+', '', text).rstrip('?!。~啊呀呢')
+    for pattern in _COMPARISONS:
+        match = re.fullmatch(pattern, text, re.I)
+        if match and float(match['level']) <= 40:
+            difficulty = DIFFICULTY_NAMES[match['difficulty'].upper()] if match['difficulty'] else ''
+            return LevelComparison(server, difficulty, match['level'], bool(match['hard']))
+    return None
+
+
+def parse_chat_ranking_question(question):
     """Recognize a complete, single-song ranking in ordinary chat."""
     text = unicodedata.normalize('NFKC', question).casefold().strip()
+    comparison = _level_comparison(text)
+    if comparison:
+        return comparison
     if not re.search(rf'最短|最长|{HIGHEST_LEVEL}', text) or not re.search(r'歌|谱面|时长|哪一?首', text):
         return None
     # A joined address is valid only when the remainder forms a complete band ranking.
@@ -225,6 +275,80 @@ def execute_meta(spec, repository):
         return select_meta(spec, repository.song_metrics.current(spec.resource_server))
     except MetaError as exc:
         return MetaResult(spec, exc.status, warnings=(str(exc),))
+
+
+@dataclass(frozen=True)
+class _ChartCandidate:
+    song_id: int
+    title: str
+    nps: float
+    notes: int
+
+
+def _compare_charts(request, snapshot):
+    field = 'level' if '.' in request.level else 'play_level'
+    target = float(request.level)
+    candidates = []
+    incomplete = False
+    for song in snapshot.songs:
+        for name, chart in zip(DIFFICULTIES, song.charts):
+            difficulty = name.upper()
+            if request.difficulty and request.difficulty != difficulty:
+                continue
+            values = dict(chart)
+            if 'play_level' not in values:
+                continue  # This difficulty isn't in the song's published chart list.
+            if values.get(field) is None:
+                incomplete = True
+                continue
+            if values[field] != target:
+                continue
+            nps, notes = values.get('nps'), values.get('notes')
+            if nps is None or notes is None:
+                incomplete = True
+                continue
+            candidates.append(_ChartCandidate(int(song.song_id), f'《{song.title}》{difficulty}', nps, notes))
+
+    source = snapshot.source
+    server = '日服' if source.server == 'jp' else '国际服'
+    level = (request.difficulty + ' ' if request.difficulty else '') + request.level + ' 级'
+    scope = f'{server} {level}'
+    footer = f'\nHaneoka · {source.server} · {source.release_id}'
+    if not candidates:
+        if incomplete:
+            return InfoAnswer(f'{scope}的谱面资料不全，暂时没法比较。' + footer, 'partial')
+        return InfoAnswer(f'{server}曲库里没查到 {level}的谱面。' + footer, 'empty')
+    # Prefer fewer notes for a density tie on the easy side, more on the hard side.
+    # IDs only make the choice of example stable when both measures tie.
+    direction = -1 if request.hardest else 1
+    pick = min(candidates, key=lambda c: (direction * c.nps, direction * c.notes, c.song_id))
+    qualifiers = '资料不全，只比较密度和音符数都能核实的谱面。' if incomplete else ''
+    if len(candidates) == 1:
+        text = f'{scope}只查到{pick.title}，平均每秒 {pick.nps:.2f} 个音符，没法和同级其他谱面比。'
+    else:
+        density, amount = ('高', '多') if request.hardest else ('低', '少')
+        tie = '并列' if sum(c.nps == pick.nps for c in candidates) > 1 else ''
+        text = (f'{scope}这 {len(candidates)} 张谱里，我会选{pick.title}。'
+                f'平均每秒约 {pick.nps:.2f} 个音符，密度{tie}最{density}。')
+        other = min(candidates, key=lambda c: (direction * c.notes, direction * c.nps, c.song_id))
+        notes_tie = '并列' if sum(c.notes == other.notes for c in candidates) > 1 else ''
+        if other.notes == pick.notes:
+            text += f'总音符数也{notes_tie}最{amount}，有 {pick.notes} 个。'
+        else:
+            text += f'\n只看总音符数，{other.title} {notes_tie}最{amount}，有 {other.notes} 个。'
+        text += '实际打起来还得看局部爆发和手法。'
+    return InfoAnswer(qualifiers + text + footer, 'partial' if incomplete else 'ok')
+
+
+def execute_chat_ranking(request, repository):
+    if isinstance(request, LevelComparison):
+        try:
+            snapshot = repository.song_metrics.current(request.resource_server)
+        except MetaError as exc:
+            return InfoAnswer(str(exc), exc.status)
+        return _compare_charts(request, snapshot)
+    result = execute_meta(request, repository)
+    return InfoAnswer(result.text(), result.status)
 
 
 def execute_many(specs, repository):

@@ -29,7 +29,7 @@ from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
 from ..query.info_query import available as info_available, text_value
-from ..query.song_metrics import execute_meta, parse_band_ranking_question
+from ..query.song_metrics import execute_chat_ranking, parse_chat_ranking_question
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query, seen_episode_query
 from ..query.knowledge_retrieval import chat_evidence_gaps, chat_search_terms
 from ..sources.errors import ChartDataError
@@ -1372,7 +1372,7 @@ class ChatAgent:
         intent = activity_time_intent(question)
         if intent.standalone:
             return intent, None
-        return None, parse_band_ranking_question(question)
+        return None, parse_chat_ranking_question(re.sub(r'^<@!?[\w-]+>\s*', '', question, count=1))
 
     async def host_knowledge(self, work, question, meta_question, server, route, registry, site, leases,
                              tool_deadline, deadline, *, just_card='', guarantee=False):
@@ -2304,12 +2304,12 @@ class ChatAgent:
         if local_ranking is not None:
             repository = await runtime.current_repository()
             runtime.check(work, deadline, leases)
-            result = await runtime.backend.gate.run(execute_meta, local_ranking, repository)
+            result = await runtime.backend.gate.run(execute_chat_ranking, local_ranking, repository)
             runtime.check(work, deadline, leases)
             if isinstance(result, PreparedReply):
                 return result
             trace_evidence('song_metrics', result.status)
-            text = result.text()
+            text = result.text
             if retain_turn:
                 self.audit(self.store.generated, work.delivery, text)
             return PreparedReply(text, parse_origin='policy', processing_route='local',
@@ -3513,6 +3513,10 @@ class ChatAgent:
             if tool.kind=='meta' and str(exc) in ('invalid_argument','unsupported_field'):
                 return {'status':str(exc),'retryable':str(exc)=='invalid_argument',
                         'data':'歌曲指标查询未执行。按原句核对区服、难度、筛选、排序和数量；条件无法确认时只问缺少的条件。不能用候选详情替代全库排序。'},leases
+            if tool.kind in ('song.search','chart.get') and str(exc)=='invalid_argument':
+                return {'status':'invalid_argument','retryable':True,
+                        'data':'歌曲或谱面条件与原话不符，未执行查询。区分难易评价和 EASY、HARD 等难度档。'
+                               '保留等级、难度和其他限制，按已查到的资料回答或只追问缺项，别猜曲名和排名。'},leases
             if tool.kind in ('field','info') and str(exc) in ('invalid_argument','query_entity_mismatch','tool_arguments_invalid'):
                 schedule_hint = ('问的是《Our Notes》活动日程时，改用 activity_schedule。'
                                  if tool.name=='catalog_info' and registry and _ACTIVITY_SCHEDULE_TOOL.name in registry else '')

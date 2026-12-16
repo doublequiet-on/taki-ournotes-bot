@@ -494,6 +494,33 @@ class QueryRefactorTests(unittest.TestCase):
             self.assertEqual(result.code, OutcomeCode.DATA_UNAVAILABLE)
             self.assertFalse(result.result.meta.rows)
 
+    def test_chat_level_comparisons_keep_difficulty_and_scope(self):
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+        from ournotes_bot.query.song_conditions import extract_song_conditions
+        from ournotes_bot.query.song_metrics import LevelComparison, parse_chat_ranking_question, parse_meta_question
+
+        question = '你评估下哪首28最简单'
+        self.assertFalse(extract_song_conditions(question).has_difficulty)
+        self.assertEqual(extract_song_conditions('简单难度').difficulty, 'EASY')
+        self.assertEqual(extract_song_conditions('EX 28 哪首最困难').difficulty, 'EXPERT')
+        self.assertIsNone(parse_meta_question(question, self.repo))
+        token = CURRENT_REGION.set(REGIONS['tw'])
+        try:
+            for text, expected in (
+                (question, LevelComparison('intl', '', '28', False)),
+                ('Taki，请问 Our Notes 日服 EX 28 里哪张谱最难？', LevelComparison('jp', 'EXPERT', '28', True)),
+                ('立希，日服最简单的 HARD 21 是哪首？', LevelComparison('jp', 'HARD', '21', False)),
+                ('28.0级里最简单的是哪首', LevelComparison('intl', '', '28.0', False)),
+            ):
+                self.assertEqual(parse_chat_ranking_question(text), expected, text)
+        finally:
+            CURRENT_REGION.reset(token)
+        for text in ('哪首28最简单，限 MyGO', '这28首歌哪首最简单', '28首里哪一首最水',
+                     '28号哪首新歌最简单', '哪首28最容易FC', '哪首28最简单？再看看活动',
+                     'PJSK哪首28最简单', '哪首28最简单的钢琴谱', '28级任务哪一个最简单',
+                     '日服和国际服28哪首最简单', 'EX 28以上哪首最简单', '哪首128最容易', '哪首2 8最容易'):
+            self.assertIsNone(parse_chat_ranking_question(text), text)
+
     def test_meta_ties_unknowns_and_filter_conjunction(self):
         from ournotes_bot.domain.meta_query import MetaSource, MetaSnapshot, MetaSong, MetaQuerySpec, MetaFilter, MetaOrder
         from ournotes_bot.query.song_metrics import select_meta
