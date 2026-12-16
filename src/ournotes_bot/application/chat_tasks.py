@@ -7,6 +7,7 @@ import time
 import re
 
 from ..query.entity_lexicon import EntityRef, find_anchor, named_song_versions
+from ..query.song_analysis_intent import SongAnalysis
 from ..structured_query import QuerySpec, resolve_query
 
 
@@ -30,6 +31,7 @@ class ResearchTask:
     revision: int = 0
     delivery: str = ''
     transition: str = ''
+    analysis: SongAnalysis | None = None
 
     def coverage(self):
         rows = []
@@ -45,7 +47,7 @@ class ResearchTask:
                     if ref not in supported:
                         missing.append(f'{ref}/knowledge' if ref else 'knowledge')
             rows.append(dict(label=item['label'], complete=not missing, missing=missing))
-        status = ('completed' if rows and all(row['complete'] for row in rows) else
+        status = ('completed' if self.analysis or rows and all(row['complete'] for row in rows) else
                   'partial' if self.readings or self.knowledge_chunks else 'waiting')
         return dict(status=status, items=rows)
 
@@ -86,6 +88,13 @@ class TaskContexts:
             self.topic_cutoffs.pop(key, None)
             return None
         return mid, stamp
+
+    def last_analysis(self, request, valid_source):
+        task = self.tasks.get(self.key(request))
+        if (task and task.analysis and self.clock() - task.updated < self.window
+                and len(task.source_messages) < 40
+                and all(valid_source(mid, stamp) for mid, stamp in task.source_messages.items())):
+            return task.analysis
 
     def begin(self, request, valid_source, *, inherit=True, transition=''):
         self.sweep()
@@ -128,7 +137,11 @@ class TaskContexts:
             mid, stamp, updated = self.topic_cutoffs[key]
             if now - updated < self.window: self.topic_cutoffs[key] = (mid, stamp, now)
             else: self.topic_cutoffs.pop(key, None)
-        if not task.goal: return False
+        if not task.goal and not task.analysis:
+            previous = self.tasks.get(key)
+            if previous and previous.analysis:
+                self.tasks.pop(key, None)
+            return False
         if task.transition == 'resume': self.paused.pop(key, None)
         saved = deepcopy(task)
         retained = set(saved.targets) | {ref for item in saved.requirements for ref in item['entity_refs']}

@@ -471,7 +471,9 @@ class CutoffHistory:
                                 or any(not isinstance(s.title, str) or not isinstance(s.music_id, str)
                                        or any(not isinstance(n, str) for n in s.names) for s in saved_songs.values())):
                             raise ValueError('foreign event metadata')
+                        enabled = data.get('total_ranking_enabled')
                         event = replace(event, title=data['title'], start_ms=data['start_ms'], end_ms=data['end_ms'],
+                                        total_ranking_enabled=enabled if type(enabled) is bool else None,
                                         songs=tuple(saved_songs[s.challenge_id] if s.challenge_id in saved_songs
                                                     and saved_songs[s.challenge_id].music_id == s.music_id else s for s in songs),
                                         banner=data['banner'], metadata_version=data['metadata_version'])
@@ -972,6 +974,7 @@ def configure_sources(repository, settings):
     source.history = SourceHistory(legacy, formal, active=settings.cutoff_source, haneoka=haneoka)
     source.score_display_limit = settings.cutoff_score_display_limit
     from .total_rankings import TotalRankingHistory, TotalRankingRepository, fetch_haneoka_total, fetch_moenotes_total
+    from .haneoka.total_history import TotalArchive
     total_file = ('tracker-total-rankings-v2.sqlite3' if settings.cutoff_source == 'tracker'
                   else 'haneoka-total-rankings-v2.sqlite3' if settings.cutoff_source == 'haneoka'
                   else 'open-total-rankings-v1.sqlite3')
@@ -982,4 +985,5 @@ def configure_sources(repository, settings):
         settings.cutoff_source, enabled=settings.cutoff_history_enabled,
         min_free_mb=settings.cutoff_history_min_free_mb,
         compressed=settings.cutoff_source in {'tracker', 'haneoka'}), fetch=total_fetch,
+        archive=TotalArchive(clock=source.clock, monotonic=source.monotonic) if total_adapter else None,
         clock=source.clock if total_fetch is not None else time.time)

@@ -200,6 +200,11 @@ def information_character_aliases() -> tuple[tuple[str, str], ...]:
     return tuple(_aliases().get("character", {}).items())
 
 
+def song_alias_spellings() -> tuple[str, ...]:
+    """Spellings only. Resolve against the current public resource catalog before use."""
+    return tuple(_aliases().get("song", {}))
+
+
 def song_alias_targets(needle: str) -> set[str]:
     entries = _aliases().get("song", {})
     targets = []

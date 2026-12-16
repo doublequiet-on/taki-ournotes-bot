@@ -7,6 +7,26 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
+class TotalHistorySelection:
+    """A single timestamp's requested scores only. Never a writable board or player record."""
+    scores: tuple[int | None, ...]
+    fetched_ms: int | None
+    status: str
+    source = 'haneoka_archive'
+    quality = 'history'
+    display_ranks = notes = ()
+    server_ms = received_ms = None
+
+    def score(self, rank):
+        return self.scores[rank-1] if 1 <= rank <= len(self.scores) else None
+
+    def player_id(self, rank):
+        return None
+
+    player_name = player_detail = player_id
+
+
+@dataclass(frozen=True)
 class TotalRankingSnapshot:
     event_key: str
     source: str
