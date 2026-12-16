@@ -203,6 +203,16 @@ class PublicTotalHistoryTests(unittest.TestCase):
             answer = self.ask('总榜')
             self.assertFalse(self.calls)
             self.assertEqual(answer.timeline(answer.total)[0][1], (0, 0))
+            ended = replace(event, status='result', end_ms=now)
+            later = now + 3_600_000
+            self.clock = later / 1000
+            result = replace(board, event_key=event_key(ended), fetched_ms=later,
+                             server_ms=later, received_ms=later)
+            with patch.object(self.source, 'event', return_value=ended), \
+                    patch.object(self.totals, 'capture', return_value=result):
+                self.assertEqual(self.ask('总榜').total, result)
+                self.assertFalse(self.calls)
+            self.clock = now / 1000
             full = self.ask('总榜 单档 1')
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(full.total_history.points[0].scores, (100,))
@@ -307,6 +317,20 @@ class PublicTotalHistoryTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 3)
         self.assertEqual(self.ask('id7 总榜 单档 1').total, answer.total)
         self.assertEqual(len(self.calls), 3)
+
+    def test_missing_archive_keeps_live_outage_reason(self):
+        from ournotes_bot.sources.total_rankings import event_key
+
+        event = replace(self.event, status='nowOn')
+        self.clock = (STAMP + 3_600_000) / 1000
+        self.totals.last_errors[event_key(event)] = 'rate_limited'
+        self.record['id'] = '8'
+        with patch.object(self.source, 'event', return_value=event), \
+                patch.object(self.totals, 'capture', return_value=None):
+            answer = self.ask('总榜')
+        self.assertEqual(answer.status, 'data_unavailable')
+        self.assertIn('综合榜来源限流', answer.message)
+        self.assertIn('未找到对应的 Haneoka 综合榜历史', answer.message)
 
     def test_current_outage_does_not_promote_a_history_score_to_live(self):
         self.clock = (STAMP + 4_000_000) / 1000

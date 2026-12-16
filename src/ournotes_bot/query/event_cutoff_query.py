@@ -867,7 +867,10 @@ def _cutoff_for_event(request, source, event, deadline, historical, saved_song_i
                 event = replace(event, total_ranking_enabled=False)
                 rules = event_ranking_format(event)
             if total is None:
-                total_status = warning
+                if historical or exc.code == 'total_disabled':
+                    total_status = warning
+                else:
+                    total_status = ' '.join(filter(None, (total_status, warning)))
             elif exc.code != 'not_found':
                 total_history = replace(total_history, warning=' '.join(filter(None, (total_history.warning, warning))))
         stop = thread_cancel_event.get()

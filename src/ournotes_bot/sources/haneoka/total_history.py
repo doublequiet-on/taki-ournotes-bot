@@ -204,8 +204,9 @@ class TotalArchive:
         through = min(end, int(self.clock() * 1000))
         # A local board anchors both the overview and its 24-hour delta. A sparse
         # archive without a board may still need the full event for its overview.
-        if overview and board is not None and board.fetched_ms and start <= board.fetched_ms <= through:
-            start = max(start, board.fetched_ms - 86_400_000)
+        if overview and board is not None and board.fetched_ms and board.fetched_ms >= start:
+            # A result board may be observed after the event has already closed.
+            start = max(start, min(board.fetched_ms, through) - 86_400_000)
         missing = missing_intervals(view, ranks, start, through) if ranks else {}
         if not missing and (not historical or board is not None):
             return board, view
