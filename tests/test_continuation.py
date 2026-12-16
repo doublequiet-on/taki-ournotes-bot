@@ -21,6 +21,9 @@ from ournotes_bot.sources.yatta import build_data, build_support_cards
 from ournotes_bot.structured_query import QuerySpec, resolve_query
 from test_query import CHARACTERS, CARDS, SONGS, META, SUPPORTS
 
+CHART_SCORE = {"notes": [{"t": 48000}], "events": {
+    "skill": [0, 9600, 19200, 28800, 38400], "bpm": [{"t": 0, "bpm": 120}]}}
+
 
 class Fixture:
     def setup_repo(self):
@@ -74,13 +77,13 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
         self.assertIsNone(third.selected)
 
     def test_mirror_chart_survives_difficulty_and_detail_followups(self):
-        context = self.context("/查谱面 1 EX 镜像 覆盖=5/6.5/8/5/5")
+        context = self.context("/查谱面 100001 EX 镜像 覆盖=5/6.5/8/5/5")
         self.assertEqual(context.query.chart_coverage,(5,6.5,8,5,5))
         self.assertTrue(context.query.chart_mirror)
         result, context = execute_followup(context, Operation("difficulty", "HARD"), self.repo)
         self.assertTrue(result.spec.chart_mirror)
         self.assertEqual(result.chart[1][0].difficulty, "HARD")
-        with patch("ournotes_bot.application.replies.load_chart_score", return_value={"notes": [],"events":{"skill":[0,1,2,3,4]}}), \
+        with patch("ournotes_bot.application.replies.load_chart_score", return_value=CHART_SCORE), \
              patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
             from ournotes_bot.application.replies import complete_chart_reply
             reply = complete_chart_reply(result, self.repo, "zh", context)
@@ -90,9 +93,56 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
         result, _ = execute_followup(context, Operation("detail"), self.repo)
         self.assertTrue(result.spec.chart_mirror)
         self.assertEqual(result.chart[1][0].difficulty, "HARD")
-        ordinary = self.context("/查谱面 1 EX")
+        ordinary = self.context("/查谱面 100001 EX")
         result, _ = execute_followup(ordinary, Operation("difficulty", "HARD"), self.repo)
         self.assertFalse(result.spec.chart_mirror)
+
+    def test_chart_row_selection_is_scoped_and_overrides_only_the_given_options(self):
+        from ournotes_bot.application.replies import recognizes_message
+        from ournotes_bot.commands import split_commands
+
+        result = resolve_command("/查谱面 MyGO 镜像 EX 6", self.repo)
+        context = capture_context(result, self.repo, complete=True)
+        self.assertFalse(recognizes_message("2"))
+        self.assertIsNone(parse_operation("2 HD 5"))
+        for text, difficulty, duration in (
+            ("/2", "EXPERT", 6), ("／２ ＨＤ ５", "HARD", 5),
+            ("<@!123> /2 5.5", "EXPERT", 5.5), ("/2 橙", "HARD", 6),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(recognizes_message(text))
+                operation = parse_operation(split_commands(text)[0])
+                resolved, child = execute_followup(context, operation, self.repo)
+                self.assertEqual(resolved.chart[0].id, 100002)
+                self.assertEqual(resolved.chart[1][0].difficulty, difficulty)
+                self.assertEqual(resolved.spec.chart_coverage, (duration,) * 5)
+                self.assertTrue(resolved.spec.chart_mirror)
+                again, _ = execute_followup(child, Operation("detail"), self.repo)
+                self.assertEqual(again.spec, resolved.spec)
+        for text in ("/0", "/36", "/2 xxx", "/2 EX HD", "/2 0", "/2 5 6"):
+            with self.subTest(text=text):
+                self.assertIsInstance(execute_followup(context, parse_operation(text), self.repo), str)
+        for command in ("/查曲 MyGO", "/查谱面 100001"):
+            followup = execute_followup(self.context(command), parse_operation("/1 HD 5"), self.repo)
+            self.assertIn("请先用 /查谱面", followup)
+
+    def test_chart_selection_prepares_the_chosen_chart_after_list_render(self):
+        from ournotes_bot.rendering.readable_pages import ImagePart
+        from ournotes_bot.application.replies import prepare_followup, prepare_reply
+
+        count = len(self.repo.songs)
+        rendered = ((ImagePart(b"choices", 0, count),), ((0, count),))
+        with patch("ournotes_bot.rendering.song_layout.render_list", return_value=rendered), \
+             patch("ournotes_bot.application.replies.load_chart_score", return_value=CHART_SCORE) as load, \
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
+            reply = prepare_reply("/查谱面 MyGO mirror 6", self.repo, None)
+            self.assertEqual(reply.image, b"choices")
+            load.assert_not_called()
+            answer = prepare_followup(reply.context, parse_operation("/2 HD 5"), self.repo)
+            self.assertEqual(answer.image, b"chart")
+            load.assert_called_once_with(self.repo.songs[1], self.repo.songs[1].charts[0])
+            self.assertEqual(render.call_args.kwargs["skill_durations"], (5,) * 5)
+            self.assertTrue(render.call_args.kwargs["mirror"])
 
     def test_invalid_choice_does_not_guess(self):
         context = self.context()
@@ -113,6 +163,17 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
         with patch("ournotes_bot.query.continuation.alias_version", return_value=-999):
             self.assertEqual(execute_followup(current, Operation("page", 1), self.repo), CHANGED)
 
+    def test_long_chart_text_only_exposes_rows_in_each_message(self):
+        from ournotes_bot.application.replies import expand_replies, prepare_reply
+        with patch("ournotes_bot.rendering.song_layout.render_list", side_effect=ValueError("capture failed")):
+            reply = prepare_reply("/查谱面 MyGO", self.repo, self.parser)
+        parts = expand_replies([reply], text_limit=450)
+        self.assertGreater(len(parts), 1)
+        for part in parts:
+            expected = tuple(i for i in range(1, 36) if f"{i}. ID {100000+i} " in part.text)
+            self.assertEqual(part.visible_indices, expected)
+        self.assertEqual([i for p in parts for i in p.visible_indices], list(range(1, 36)))
+
     def test_chart_source_change_invalidates_previous_selection(self):
         context = self.context()
         self.repo.chart_source = "haneoka"
@@ -127,7 +188,7 @@ class ContinuationCoreTests(Fixture, unittest.TestCase):
         self.assertEqual((spec.page, spec.card_query), (2, ""))
         result = resolve_query(spec, self.repo)
         self.assertEqual(result.catalog.visible[0].id, 17)
-        first = self.context("/查卡")
+        first = capture_context(resolve_query(QuerySpec("card", card_query=""), self.repo), self.repo)
         result, second = execute_followup(first, Operation("page", 1), self.repo)
         with patch.object(self.repo, "card_with_detail", side_effect=lambda c: c) as detail, \
              patch.object(self.repo, "support_card_with_detail", side_effect=AssertionError("wrong type")):
@@ -351,7 +412,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.current_query().page, 1)
 
     async def test_cancel_during_send_keeps_previous_page(self):
-        await self.send(["/查曲 MyGO 页3"])
+        await self.send(["/查曲 MyGO"])
         entered = asyncio.Event()
         message = self.message()
         async def send(**_):
@@ -373,7 +434,7 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.get(self.key))
         await self.send(["/查曲 MyGO 颜色=蓝 EX"])
         await self.send(["/查曲 100001"])
-        self.assertEqual(self.store.get(self.key).query, "/查曲 100001")
+        self.assertEqual([v.entity_id for v in self.store.get(self.key).visible], [100001])
 
 
 class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
@@ -426,6 +487,61 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['parts'][0]['kind'],'image')
         self.assertFalse(plan.get('processing_hint',False))
         return plan
+
+    async def test_chart_gateway_number_after_confirmed_list_only(self):
+        from ournotes_bot.rendering.readable_pages import ImagePart
+
+        self.repo.songs = self.repo.songs[:3]
+        self.backend.gate.prepare = QueryGate(2, 4).prepare
+        rendered = ((ImagePart(b"choices", 0, 3),), ((0, 3),))
+        with patch("ournotes_bot.rendering.song_layout.render_list", return_value=rendered), \
+             patch("ournotes_bot.application.replies.load_chart_score", return_value=CHART_SCORE) as load, \
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
+            first = await self.prepare({**self.request("list", 1), "body": "/查谱面 MyGO 镜像 6"})
+            self.assert_native_image(first)
+            load.assert_not_called()
+            self.event(first, "intent")
+            self.event(first, "ack")
+            chosen = await self.prepare({**self.request("choice", 2), "body": "/2 HD 5"})
+            self.assert_native_image(chosen)
+            load.assert_called_once_with(self.repo.songs[1], self.repo.songs[1].charts[0])
+            self.assertTrue(render.call_args.kwargs["mirror"])
+            self.assertEqual(render.call_args.kwargs["skill_durations"], (5,) * 5)
+            self.event(chosen, "intent")
+            self.event(chosen, "ack")
+            songs = await self.prepare(self.request("songs", 3))
+            self.event(songs, "intent")
+            self.event(songs, "ack")
+            ambiguous = await self.prepare({**self.request("several-lists", 4), "body": "/2 HD 5"})
+            self.assertFalse(ambiguous["send_allowed"])
+            denied = await self.prepare(self.quote("wrong-list", 5, songs, body="/2 HD 5"))
+            self.assertEqual(denied["parts"][0]["kind"], "text")
+            self.assertIn("请先用 /查谱面", denied["parts"][0]["text"])
+            self.assertEqual(load.call_count, 1)
+            self.event(denied, "intent")
+            self.event(denied, "ack")
+            quoted = await self.prepare(self.quote("chart-list", 6, first, body="/3"))
+            self.assert_native_image(quoted)
+            load.assert_called_with(self.repo.songs[2], self.repo.songs[2].charts[1])
+            self.assertEqual(render.call_args.kwargs["skill_durations"], (6,) * 5)
+
+    async def test_chart_text_fallback_only_lets_the_quoted_list_select_a_song(self):
+        self.repo.songs = self.repo.songs[:3]
+        self.backend.gate.prepare = QueryGate(2, 4).prepare
+        with patch("ournotes_bot.rendering.song_layout.render_list", side_effect=ValueError("capture failed")), \
+             patch("ournotes_bot.application.replies.load_chart_score", return_value=CHART_SCORE) as load, \
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)):
+            first = await self.prepare({**self.request("list", 1), "body": "/查谱面 MyGO 镜像 6"})
+            self.assertIn("2. ID 100002", first["parts"][0]["text"])
+            self.event(first, "intent")
+            self.event(first, "ack")
+            chosen = await self.prepare(self.quote("second", 2, first, body="/2 HD 5"))
+            self.assert_native_image(chosen)
+            self.event(chosen, "intent")
+            self.event(chosen, "ack")
+            denied = await self.prepare(self.quote("single", 3, chosen, body="/1"))
+            self.assertIn("请先用 /查谱面", denied["parts"][0]["text"])
+            load.assert_called_once_with(self.repo.songs[1], self.repo.songs[1].charts[0])
 
     async def test_group_catalog_access_requires_a_boolean_and_preserves_public_retries(self):
         from ournotes_bot.application.backend_protocol import ProtocolError, Request, digest

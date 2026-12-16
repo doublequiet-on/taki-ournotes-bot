@@ -29,7 +29,7 @@ Current 直接引用 song_traits 的显示常量；这属于领域表现依赖�
 
 QQ 新入口为 [song_layout.py](song_layout.py)、[song_detail_layout.py](song_detail_layout.py)、[chart_layout.py](chart_layout.py)、[ranking_layout.py](ranking_layout.py)。[note_skin.py](note_skin.py) 只消费注入的原版 atlas；数据获取在来源层。
 HTML 歌曲列表由 [song_html.py](song_html.py) 按 URL 去重，最多四路并发读取曲封。每路继承本次查询权限，复用本次任务内的连接，生成缩略图后按原曲序装入模板。缺图只影响对应曲封。Pillow 歌曲列表通过 `haneoka_theme.prepare_assets` 最多六路并发预取封面和属性图。来源校验和磁盘缓存由注入的加载器负责。回归见 `test_song_asset_reuse.py`。
-歌曲详情按触发时刻展示技能覆盖，长条判定计数见 [chart_judgments.py](chart_judgments.py)。歌曲和谱面使用游戏显示等级，精确等级仍可用于筛选。缺曲封、BPM 或可用谱面时只答「暂无资料」。
+歌曲详情按触发时刻展示技能覆盖，长条判定计数见 [chart_judgments.py](chart_judgments.py)。歌曲、谱面与等级筛选共用游戏内整数等级。缺曲封、BPM 或可用谱面时只答「暂无资料」。
 
 [chart_layout.py](chart_layout.py) 将歌曲资料放在第一条轨道的左侧，用每四分音符拍 144 像素的间距排布音符。各栏由下往上读。镜像只改变音符和左右方向。技能窗口根据实际 BPM 分段计算，默认 5 秒。边长不超过 30,000 像素，整图不超过 9,600 万像素。相关回归见 `test_chart_annotations.py` 和 `test_visual_sample_fidelity.py`。
 

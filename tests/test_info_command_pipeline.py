@@ -536,7 +536,7 @@ class InfoCommandPipelineTests(unittest.TestCase):
 
         cases = (
             ('/查活动 1', 'activity_query.execute_activity', '/查榜线 jp 锁定活动1 总榜'),
-            ('/查角色 1', 'character_query.execute_character', '/查卡 角色ID=123'),
+            ('/查角色 1', 'character_query.execute_character', '/查卡 角色=高松灯'),
             ('/查卡池 12', 'gacha_query.execute_gacha', '/查活动 123'),
         )
         for query, executor, command in cases:
@@ -619,7 +619,7 @@ class InfoCommandPipelineTests(unittest.TestCase):
     def test_character_commands_reach_both_image_delivery_paths(self):
         from ournotes_bot.application.backend import Backend
 
-        commands = ('/查卡 角色ID=1', '/查留影卡 角色ID=1')
+        commands = ('/查卡 角色=高松灯', '/查留影卡 角色=高松灯')
         view = InfoView('高松灯', layout='character', presentation='character',
                         rows=tuple(InfoRow(title, ('1 张',), kind='links', command=cmd)
                                    for title, cmd in zip(('成员卡', '留影卡'), commands)))

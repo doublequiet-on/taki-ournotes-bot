@@ -140,9 +140,15 @@ def main():
     assert all(len(bytes.fromhex(digest)) == 32 for digest in ASSETS.values())
     with tempfile.TemporaryDirectory() as folder:
         repository = SongRepository("", Path(folder) / "cache.json")
-        repository.songs = [Song(1, '安装测试', ('安装测试',), '乐队', '', '', '', '', '', ())]
-        reply = _prepare_reply("/查曲 乐队", repository, None)
-        assert reply.business_status == "success" and "ID 1 安装测试" in reply.text and reply.image
+        repository.songs = [
+            Song(100001, '安装测试', ('安装测试',), 'MyGO!!!!!', '', '', '', '', '', ()),
+            Song(100002, '离线验证', ('离线验证',), 'MyGO!!!!!', '', '', '', '', '', ()),
+        ]
+        reply = _prepare_reply("/查曲 MyGO", repository, None)
+        assert reply.business_status == "success" and reply.image
+        assert "ID 100001 安装测试" in reply.text and "ID 100002 离线验证" in reply.text
+        short = _prepare_reply("/查曲 id1", repository, None)
+        assert short.business_status == "invalid_arguments" and "完整歌曲 ID" in short.text and not short.image
     from ournotes_bot.query.contracts.info import InfoAnswer, InfoView, InfoRow, info_text
     from ournotes_bot.rendering.info_layout import render_info
     views = (InfoView('资料安装测试', rows=(InfoRow('完整结果', ('离线正文',), command='/查角色 1'),)),)

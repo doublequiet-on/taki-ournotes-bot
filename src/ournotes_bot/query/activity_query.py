@@ -11,6 +11,7 @@ from datetime import datetime
 from dataclasses import replace
 
 from ..data import normalize, regional_catalog
+from ..domain.attributes import ATTRIBUTE_ALIASES, attribute_id
 from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
 from ..domain.regions import CURRENT_REGION, REGION_ALIASES, REGIONS
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
@@ -322,10 +323,9 @@ def _short_filter_names(catalog):
         for name in known[kind] | aliases[kind]:
             if name:
                 names.setdefault(name, set()).add(field)
-    for name in ACTIVITY_ATTRIBUTES.values():
-        for spelling in (name, name[0], name.translate(str.maketrans('红蓝绿黄', '紅藍綠黃')),
-                         name[0].translate(str.maketrans('红蓝绿黄', '紅藍綠黃'))):
-            names.setdefault(spelling, set()).add('属性')
+    for name in ATTRIBUTE_ALIASES:
+        names.setdefault(name, set()).add('属性')
+        names.setdefault(name + '色', set()).add('属性')
     for name in ACTIVITY_TYPE_ALIASES:
         names.setdefault(name, set()).add('类型')
     return names
@@ -503,12 +503,11 @@ def _static(query, repository, now):
     elif mode == 'list' and term:
         return InfoAnswer(HELP, 'invalid_arguments')
     attributes = set()
-    colors = {alias: ident for ident, name in ACTIVITY_ATTRIBUTES.items() for alias in (name, name[0])}
     for value in filters.get('属性', ()):
-        color = unicodedata.normalize('NFKC', value).translate(str.maketrans('紅藍綠黃', '红蓝绿黄'))
-        if color not in colors:
-            return InfoAnswer('未知加成属性，可用红色、蓝色、绿色、黄色、紫色。', 'invalid_arguments')
-        attributes.add(colors[color])
+        color = attribute_id(unicodedata.normalize('NFKC', value))
+        if color is None:
+            return InfoAnswer('未知加成属性，可用绯红、绀碧、翡翠、琉金、紫苑。', 'invalid_arguments')
+        attributes.add(color)
     if attributes:
         filters['属性'] = tuple(ACTIVITY_ATTRIBUTES[ident] for ident in sorted(attributes))
     type_ids = set()

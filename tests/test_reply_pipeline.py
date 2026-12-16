@@ -1,5 +1,4 @@
 from __future__ import annotations
-from ournotes_bot.query.card_catalog import query_cards
 
 import asyncio
 import re
@@ -15,10 +14,14 @@ from ournotes_bot.commands import card_matches, support_card_matches
 from ournotes_bot.config import Settings
 from ournotes_bot.data import Card, Chart, Song, SongRepository, SupportCard
 from ournotes_bot.platforms.qq.qq import PreparedReply, _deliver_reply, _prepare_reply, run_bot
-from ournotes_bot.query.song_identity import exact_songs
 from ournotes_bot.structured_query import songs_for
 from ournotes_bot.sources.yatta import BASE
 from ournotes_bot.rendering.readable_pages import ImagePart
+
+
+def chart_score(count=5):
+    return {"notes": [{"t": 48000}], "events": {
+        "skill": [9600 * i for i in range(count)], "bpm": [{"t": 0, "bpm": 120}]}}
 
 
 class ReplyPipelineTests(unittest.TestCase):
@@ -56,7 +59,7 @@ class ReplyPipelineTests(unittest.TestCase):
         hard = Chart("HARD", 20, 20.0, 0, "")
         expert = song.charts[0]
         self.repo.songs = [replace(song, charts=(hard, expert))]
-        command = "/查谱面 1 镜像 5/6.5/8/5/5 EX"
+        command = "/查谱面 100001 镜像 5/6.5/8/5/5 EX"
         for source_error, draw_error, reason in (
             (None, ImageBudgetError("fixture"), "EXPERT 谱面图超出图片大小限制"),
             (None, ValueError("fixture"), "EXPERT 谱面图生成失败"),
@@ -64,7 +67,7 @@ class ReplyPipelineTests(unittest.TestCase):
         ):
             with self.subTest(reason=reason), \
                  patch("ournotes_bot.application.replies.load_chart_score",
-                       return_value={"events": {"skill": list(range(5))}}, side_effect=source_error) as read, \
+                       return_value=chart_score(), side_effect=source_error) as read, \
                  patch("ournotes_bot.rendering.chart_layout.render", side_effect=draw_error) as draw:
                 reply = _prepare_reply(command, self.repo, self.parser)
                 read.assert_called_once_with(self.repo.songs[0], expert)
@@ -98,7 +101,7 @@ class ReplyPipelineTests(unittest.TestCase):
         self.assertIn("未能应用", reply.text)
 
         with patch("ournotes_bot.application.replies.load_chart_score",
-                   return_value={"events": {"skill": list(range(5))}}) as read, \
+                   return_value=chart_score()) as read, \
              patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)):
             reply = _prepare_reply(command, self.repo, self.parser)
             message = self.message(upload_error=TimeoutError("fixture"))
@@ -116,9 +119,9 @@ class ReplyPipelineTests(unittest.TestCase):
         with patch("ournotes_bot.application.replies.load_chart_score",
                    return_value={"events": {"skill": []}}) as read, \
              patch("ournotes_bot.rendering.chart_layout.render", side_effect=ImageBudgetError("fixture")):
-            reply = _prepare_reply("/查谱面 1", self.repo, self.parser)
+            reply = _prepare_reply("/查谱面 100001", self.repo, self.parser)
         read.assert_called_once_with(self.repo.songs[0], expert)
-        self.assertIn("HARD Lv.20 · 0 Notes", reply.text)
+        self.assertNotIn("HARD Lv.20 · 0 Notes", reply.text)
         self.assertIn("EXPERT Lv.25 · 768 Notes", reply.text)
         self.assertIn("EXPERT 谱面图超出图片大小限制", reply.text)
 
@@ -130,32 +133,37 @@ class ReplyPipelineTests(unittest.TestCase):
         expert = song.charts[0]
         charts = (easy, normal, hard, expert)
         cases = (
-            ("1", charts, "EXPERT", False, ()),
-            ("1", charts[:-1], "HARD", False, ()),
-            ("1 hd 反转", charts, "HARD", True, ()),
-            ("1 镜像 ＨＤ 5/6.5/8/5/5", charts, "HARD", True, (5, 6.5, 8, 5, 5)),
-            ("1 ＥＸ", charts, "EXPERT", False, ()),
-            ("1 ex", charts, "EXPERT", False, ()),
-            ("1 Ez", charts, "EASY", False, ()),
-            ("1 nm", charts, "NORMAL", False, ()),
+            ("100001", charts, "EXPERT", False, ()),
+            ("100001 hd 反转", charts, "HARD", True, ()),
+            ("100001 镜像 ＨＤ 5/6.5/8/5/5", charts, "HARD", True, (5, 6.5, 8, 5, 5)),
+            ("100001 ＥＸ", charts, "EXPERT", False, ()),
+            ("100001 ex", charts, "EXPERT", False, ()),
+            ("100001 Ez", charts, "EASY", False, ()),
+            ("100001 nm", charts, "NORMAL", False, ()),
         )
         for suffix, entries, difficulty, mirror, coverage in cases:
             with self.subTest(suffix=suffix, difficulty=difficulty), \
                  patch("ournotes_bot.application.replies.load_chart_score",
-                       return_value={"events": {"skill": list(range(5))}}) as read, \
+                       return_value=chart_score()) as read, \
                  patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as draw:
                 self.repo.songs = [replace(song, charts=entries)]
                 reply = _prepare_reply("/查谱面 " + suffix, self.repo, self.parser)
                 selected = next(chart for chart in entries if chart.difficulty == difficulty)
                 read.assert_called_once_with(self.repo.songs[0], selected)
-                self.assertEqual(draw.call_args.args[1], entries if suffix == "1" else (selected,))
+                self.assertEqual(draw.call_args.args[1], (selected,))
                 self.assertEqual(draw.call_args.args[3], difficulty)
                 self.assertEqual(draw.call_args.kwargs["mirror"], mirror)
                 self.assertEqual(draw.call_args.kwargs["skill_durations"], coverage)
                 self.assertEqual(reply.image, b"chart")
-                if suffix == "1":
-                    self.assertIn("EASY Lv.9 · Note：暂无资料", reply.text)
-                    self.assertIn("HARD Lv.20 · 0 Notes", reply.text)
+                if suffix == "100001":
+                    self.assertNotIn("EASY Lv.9 · Note：暂无资料", reply.text)
+                    self.assertNotIn("HARD Lv.20 · 0 Notes", reply.text)
+        self.repo.songs = [replace(song, charts=charts[:-1])]
+        with patch("ournotes_bot.application.replies.load_chart_score") as read:
+            reply = _prepare_reply("/查谱面 100001", self.repo, self.parser)
+        self.assertIsNone(reply.image)
+        self.assertIn("本曲资料中没有 EXPERT 难度", reply.text)
+        read.assert_not_called()
 
     def test_chart_option_permutations_prepare_the_same_reply(self):
         from itertools import permutations
@@ -165,17 +173,17 @@ class ReplyPipelineTests(unittest.TestCase):
         expert = song.charts[0]
         durations = (5, 6.5, 8, 5, 5)
         cases = (
-            ("/查谱面 1", "ex", "镜像", "5/6.5/8/5/5"),
+            ("/查谱面 100001", "ex", "镜像", "5/6.5/8/5/5"),
             ("/查谱面 迷星叫", "ＥＸ", "反转", "覆盖=5/6.5/8/5/5"),
             ("/譜面 100001", "エキスパート", "镜像", "5/6.5/8/5/5"),
-            ("/chart 1", "专家", "反转", "覆盖=5/6.5/8/5/5"),
+            ("/chart 100001", "专家", "反转", "覆盖=5/6.5/8/5/5"),
         )
         for prefix, *options in cases:
             for order in permutations(options):
                 command = prefix + " " + " ".join(order)
                 with self.subTest(command=command), \
                      patch("ournotes_bot.application.replies.load_chart_score",
-                           return_value={"events": {"skill": list(range(5))}}) as read, \
+                           return_value=chart_score()) as read, \
                      patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as draw:
                     result = resolve_command(command, self.repo)
                     self.assertEqual(result.songs, (song,))
@@ -205,7 +213,7 @@ class ReplyPipelineTests(unittest.TestCase):
             self.repo.songs = candidates
             with self.subTest(suffix=suffix), \
                  patch("ournotes_bot.application.replies.load_chart_score",
-                       return_value={"events": {"skill": list(range(5))}}) as read, \
+                       return_value=chart_score()) as read, \
                  patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as draw:
                 reply = _prepare_reply("/查谱面 " + suffix, self.repo, self.parser)
                 self.assertEqual(reply.business_status, "ambiguous")
@@ -260,13 +268,12 @@ class ReplyPipelineTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_direct_and_natural_text_images_share_one_selection(self):
-        with patch("ournotes_bot.commands.exact_songs", wraps=exact_songs) as select, \
-             patch("ournotes_bot.application.replies.load_chart_score", return_value=None), \
+        with patch("ournotes_bot.application.replies.load_chart_score", return_value=None), \
              patch("ournotes_bot.rendering.song_detail_layout.render", return_value=b"image") as render:
             result = _prepare_reply("/查曲 迷星叫", self.repo, self.parser)
         self.assertEqual(result.image, b"image")
         self.assertIn("100001", result.text)
-        self.assertEqual(select.call_count, 1)
+        render.assert_called_once()
         self.assertEqual(render.call_args.args[0].id, 100001)
 
         with patch("ournotes_bot.structured_query.songs_for", wraps=songs_for) as select, \
@@ -278,9 +285,20 @@ class ReplyPipelineTests(unittest.TestCase):
         self.assertEqual(select.call_count, 1)
         self.assertEqual([song.id for song in render.call_args.args[0]], [100001])
 
+    def test_filtered_song_detail_keeps_missing_metadata_notice(self):
+        from ournotes_bot.sources.haneoka.song_traits import SongTraits
+        song = self.repo.songs[0]
+        self.repo.songs = [replace(song, traits=SongTraits(2, ("JUST",))), replace(song, id=100002)]
+        with patch("ournotes_bot.application.replies.load_chart_score", return_value=None), \
+             patch("ournotes_bot.rendering.song_detail_layout.render", return_value=b"detail") as render:
+            reply = _prepare_reply("/查曲 蓝 EX25", self.repo, self.parser)
+        self.assertEqual(reply.image, b"detail")
+        for text in (reply.text, render.call_args.kwargs["notice"]):
+            self.assertIn("1 首歌曲缺少所需颜色资料", text)
+
     def test_mirror_chart_options_reach_the_renderer(self):
         from ournotes_bot.commands import resolve_command
-        for command in ("/查谱面 1 镜像", "/查谱面 1 反转 EX", "/查谱面 1 EX 镜像"):
+        for command in ("/查谱面 100001 镜像", "/查谱面 100001 反转 EX", "/查谱面 100001 EX 镜像"):
             with self.subTest(command=command), \
                  patch("ournotes_bot.application.replies.load_chart_score", return_value={"notes": []}), \
                  patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
@@ -293,7 +311,7 @@ class ReplyPipelineTests(unittest.TestCase):
 
     def test_custom_chart_coverage_reaches_render_and_rejects_wrong_event_count(self):
         from ournotes_bot.commands import resolve_command
-        command = "/查谱面 1 覆盖=5/6.5/8/5/5 EX 镜像"
+        command = "/查谱面 100001 覆盖=5/6.5/8/5/5 EX 镜像"
         expected = (5,6.5,8,5,5)
         result = resolve_command(command, self.repo)
         self.assertEqual(result.chart_coverage, expected)
@@ -301,7 +319,7 @@ class ReplyPipelineTests(unittest.TestCase):
         self.assertEqual(result.parsed, ("chart", "100001", "EXPERT"))
         for count in (5,4):
             with patch("ournotes_bot.application.replies.load_chart_score",
-                       return_value={"events":{"skill":list(range(count))}, "notes":[]}), \
+                       return_value=chart_score(count)), \
                  patch("ournotes_bot.rendering.chart_layout.render",return_value=(b"chart",)) as render:
                 reply = _prepare_reply(command,self.repo,self.parser)
                 if count == 5:
@@ -315,25 +333,25 @@ class ReplyPipelineTests(unittest.TestCase):
                     self.assertIn("5/6.5/8/5/5", reply.text)
                     self.assertIn("镜像谱面", reply.text)
         for value in ("5/5", "0/5/5/5/5", "-1/5/5/5/5", "nan/5/5/5/5", "5/5/5/5/inf"):
-            result = resolve_command("/查谱面 1 覆盖="+value,self.repo)
+            result = resolve_command("/查谱面 100001 覆盖="+value,self.repo)
             self.assertEqual(result.status,"invalid_arguments")
             self.assertIn("五个正数",result.hint)
 
     def test_bare_skill_windows_match_named_option(self):
         from ournotes_bot.commands import resolve_command
-        for command in ("/查谱面 1 ex 镜像 5/6.5/8/5/5",
-                        "/查谱面 1 ex 5/6.5/8/5/5"):
+        for command in ("/查谱面 100001 ex 镜像 5/6.5/8/5/5",
+                        "/查谱面 100001 ex 5/6.5/8/5/5"):
             named=command.replace("5/6.5/8/5/5","覆盖=5/6.5/8/5/5")
             self.assertEqual(resolve_command(command,self.repo),resolve_command(named,self.repo))
         with patch("ournotes_bot.application.replies.load_chart_score",
-                   return_value={"events":{"skill":[0,1,2,3,4]},"notes":[]}), \
+                   return_value=chart_score()), \
              patch("ournotes_bot.rendering.chart_layout.render",return_value=(b"chart",)) as render:
-            reply=_prepare_reply("/查谱面 1 ex 镜像 5/5/5/5/5",self.repo,self.parser)
+            reply=_prepare_reply("/查谱面 100001 ex 镜像 5/5/5/5/5",self.repo,self.parser)
             self.assertEqual(reply.image,b"chart")
             self.assertTrue(render.call_args.kwargs["mirror"])
             self.assertEqual(render.call_args.kwargs["skill_durations"],(5,5,5,5,5))
         for suffix in ("5/5/5","0/5/5/5/5","-1/5/5/5/5","覆盖=5/5/5/5/5 5/5/5/5/5"):
-            self.assertEqual(resolve_command("/查谱面 1 "+suffix,self.repo).status,"invalid_arguments")
+            self.assertEqual(resolve_command("/查谱面 100001 "+suffix,self.repo).status,"invalid_arguments")
         from dataclasses import replace
         self.repo.songs=[replace(self.repo.songs[0],title="Test 24/7",titles=("Test 24/7",),localized={})]
         result=resolve_command("/查谱面 Test 24/7",self.repo)
@@ -341,8 +359,8 @@ class ReplyPipelineTests(unittest.TestCase):
         self.assertFalse(result.chart_coverage)
 
     def test_chart_and_card_text_images_share_one_selection(self):
-        from ournotes_bot.query.song_identity import unique_candidates
-        with patch("ournotes_bot.query.song_identity.unique_candidates", wraps=unique_candidates) as select, \
+        from ournotes_bot.query.song_identity import direct_song_names
+        with patch("ournotes_bot.commands.direct_song_names", wraps=direct_song_names) as select, \
              patch("ournotes_bot.application.replies.load_chart_score", return_value={"notes": []}), \
              patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
             result = _prepare_reply("/查谱面 100001 EXPERT", self.repo, self.parser)
@@ -351,38 +369,34 @@ class ReplyPipelineTests(unittest.TestCase):
         self.assertEqual(select.call_count, 1)
         self.assertEqual(render.call_args.args[0].id, 100001)
 
-        with patch("ournotes_bot.commands.query_cards", wraps=query_cards) as select, \
-             patch("ournotes_bot.rendering.catalog_layout.render_list", return_value=((ImagePart(b"cards",0,1),),tuple(self.repo.cards),((0,1),))) as render:
-            result = _prepare_reply("/查卡 高松灯", self.repo, self.parser)
-        self.assertIn("我们现在就在这里", result.text)
-        self.assertEqual(result.image, b"cards")
-        self.assertEqual(select.call_count, 1)
-        self.assertEqual([card.id for card in render.call_args.args[0]], [1])
+        for command, title, load in (
+            ("/查卡 高松灯", "我们现在就在这里", "card_with_detail"),
+            ("/查支援卡 高松灯", "并肩前行", "support_card_with_detail"),
+        ):
+            with self.subTest(command=command), \
+                 patch.object(self.repo, load, side_effect=lambda card: card), \
+                 patch("ournotes_bot.rendering.card_detail_layout.render", return_value=(ImagePart(b"card", 0, 1),)) as render:
+                result = _prepare_reply(command, self.repo, self.parser)
+                self.assertIn(title, result.text)
+                self.assertEqual(result.image, b"card")
+                render.assert_called_once()
+                self.assertEqual(render.call_args.args[0].id, 1)
 
-        with patch("ournotes_bot.commands.query_cards", wraps=query_cards) as select, \
-             patch("ournotes_bot.rendering.catalog_layout.render_list", return_value=((ImagePart(b"support cards",0,1),),tuple(self.repo.support_cards),((0,1),))) as render:
-            result = _prepare_reply("/查支援卡 高松灯", self.repo, self.parser)
-        self.assertIn("并肩前行", result.text)
-        self.assertEqual(result.image, b"support cards")
-        self.assertEqual(select.call_count, 1)
-        self.assertEqual([card.id for card in render.call_args.args[0]], [1])
-
-    def test_member_title_list_sends_copyable_text_with_image_and_on_render_failure(self):
-        card = self.repo.cards[0]
-        result_pages = ((ImagePart(b"cards", 0, 1),), (card,), ((0, 1),))
+    def test_member_title_list_uses_one_image_and_preserves_ids_on_render_failure(self):
+        self.repo.cards.append(replace(self.repo.cards[0], id=2, title="我们现在的约定"))
+        result_pages = ((ImagePart(b"cards", 0, 2),), tuple(self.repo.cards), ((0, 2),))
         with patch("ournotes_bot.rendering.catalog_layout.render_list", return_value=result_pages):
             reply = _prepare_reply("/查卡 我们现在", self.repo, self.parser)
-        image, choices = reply.pages
-        self.assertEqual(image.image, b"cards")
-        self.assertEqual(choices.text, "我们现在就在这里 · ID 1 · /查卡 1")
-        self.assertIsNone(choices.image)
-        self.assertEqual(image.visible_indices, choices.visible_indices)
+        self.assertEqual(reply.image, b"cards")
+        self.assertFalse(reply.pages)
+        self.assertEqual(reply.visible_indices, (1, 2))
         with patch("ournotes_bot.rendering.catalog_layout.render_list", side_effect=ValueError("test render failure")):
             reply = _prepare_reply("/查卡 我们现在", self.repo, self.parser)
         self.assertIsNone(reply.image)
-        self.assertIn("/查卡 1", reply.text)
+        self.assertIn("ID 1 我们现在就在这里", reply.text)
+        self.assertIn("ID 2 我们现在的约定", reply.text)
 
-    def test_long_member_candidates_survive_image_render_and_upload_fallback(self):
+    def test_long_member_list_preserves_all_ids_on_render_and_upload_fallback(self):
         from ournotes_bot.application.replies import expand_replies, fallback_cursor, prepare_followup
         from ournotes_bot.query.continuation import Operation
 
@@ -398,13 +412,13 @@ class ReplyPipelineTests(unittest.TestCase):
             while True:
                 yield from parts
                 cursor = parts[-1].context
-                if cursor is None or not cursor.remaining:
+                if not getattr(cursor, "remaining", ()):
                     break
                 parts = expand_replies([prepare_followup(cursor, Operation("continue"), self.repo)], text_limit=limit)
 
         def candidate_ids(parts):
             return [int(card_id) for part in parts if not part.image for card_id in
-                    re.findall(r" · /查卡 (\d+)$", part.text, re.M)]
+                    re.findall(r"^\d+\. ID (\d+) ", part.text, re.M)]
 
         with patch("ournotes_bot.application.replies.visual_asset", return_value=None), \
              patch("ournotes_bot.sources.haneoka.game_assets.asset_bytes", return_value=None):
@@ -412,10 +426,9 @@ class ReplyPipelineTests(unittest.TestCase):
             for limit in (1500, 1800):
                 with self.subTest(text_limit=limit):
                     parts = list(drain(expand_replies([rendered], text_limit=limit), limit=limit))
-                    self.assertEqual(candidate_ids(parts), expected)
-                    self.assertTrue(all(len(part.text) <= limit for part in parts if not part.image))
-                    first_choice = next(part for part in parts if not part.image)
-                    self.assertEqual(first_choice.visible_indices, parts[0].visible_indices)
+                    self.assertEqual(len(parts), 1)
+                    self.assertTrue(parts[0].image)
+                    self.assertEqual([v.entity_id for v in parts[0].context.visible], expected)
 
             with patch("ournotes_bot.rendering.catalog_layout.render_list", side_effect=ValueError("synthetic failure")):
                 text_only = _prepare_reply("/查卡 压力样本", self.repo, self.parser)
@@ -445,6 +458,7 @@ class ReplyPipelineTests(unittest.TestCase):
                                             "member_list_skill_copy": {"liveSkill": copy},
                                             "live_score_bands": [{"value": 14500, "condition": "perfect"},
                                                                  {"value": 15500, "condition": "perfect"}]})]
+        self.repo.cards.append(replace(self.repo.cards[0], id=2))
         painted = []
         original = Canvas.text
 
@@ -455,7 +469,7 @@ class ReplyPipelineTests(unittest.TestCase):
         with patch.object(Canvas, "text", record), \
              patch("ournotes_bot.application.replies.visual_asset", return_value=None), \
              patch("ournotes_bot.sources.haneoka.game_assets.asset_bytes", return_value=None):
-            for command in ("/查卡", "/查卡 145%", "/查卡 155%", "/查卡 PERFECT加分"):
+            for command in ("/查卡 高松灯", "/查卡 基础145%", "/查卡 155%", "/查卡 PERFECT加分"):
                 with self.subTest(command=command):
                     painted.clear()
                     reply = _prepare_reply(command, self.repo, self.parser)

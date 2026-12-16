@@ -25,19 +25,32 @@ class CorrectnessTests(unittest.TestCase):
         song = self.repo.songs[0]
         self.repo.songs.append(replace(song, id=100002))
         result = resolve_command("/查谱面 迷星叫 EX", self.repo)
-        self.assertEqual(result.status, "ambiguous")
-        self.assertFalse(result.songs)
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.parsed, ("songs", "迷星叫", 1))
+        self.assertEqual([song.id for song in result.songs], [100001, 100002])
         text = handle_command("/查谱面 迷星叫 EX", self.repo, result)
-        self.assertIn("/查谱面 100001 EXPERT", text)
-        self.assertIn("/查谱面 100002 EXPERT", text)
+        self.assertIn("ID 100001", text)
+        self.assertIn("ID 100002", text)
+        self.assertIn("/2 HD 5", text)
         self.assertEqual(len(resolve_command("/查曲 迷星叫", self.repo).songs), 2)
+
+    def test_chart_band_qualifies_versions_but_cannot_steal_a_complete_title(self):
+        song = self.repo.songs[0]
+        other = replace(song, id=100002, band="Ave Mujica", localized={})
+        named = replace(other, id=100003, title="Ave Mujica", titles=("Ave Mujica",))
+        self.repo.songs = [song, other, named]
+        for text, expected in (("MyGO 迷星叫", song), ("迷星叫 MyGO", song), ("Ave Mujica 迷星叫", other),
+                               ("迷星叫 母鸡卡", other), ("Ave Mujica", named)):
+            with self.subTest(text=text):
+                self.assertEqual(resolve_command("/查谱面 " + text, self.repo).songs, (expected,))
+        self.assertEqual(resolve_command("/查谱面 母鸡卡", self.repo).songs, (other, named))
 
     def test_entity_name_before_difficulty_or_level(self):
         song = replace(self.repo.songs[0], title="A EX", titles=("A EX",), localized={})
         self.repo.songs = [song]
         result = resolve_command("/查谱面 A EX", self.repo)
         self.assertEqual(result.songs, (song,))
-        self.assertIsNone(result.parsed[2])
+        self.assertEqual(result.parsed[2], "EXPERT")
         self.repo.songs = [replace(song, title="Song 25", titles=("Song 25",))]
         self.assertEqual(len(resolve_command("/查曲 Song 25", self.repo).songs), 1)
 
@@ -50,7 +63,7 @@ class CorrectnessTests(unittest.TestCase):
                 self.repo.songs = [replace(song, title="Song", titles=("Song",), localized={}), full_title]
                 result = resolve_command(f"/查谱面 {title}", self.repo)
                 self.assertEqual(result.songs, (full_title,))
-                self.assertIsNone(result.parsed[2])
+                self.assertEqual(result.parsed[2], "EXPERT")
                 self.assertFalse(result.chart_mirror)
                 self.assertEqual(result.chart_coverage, ())
                 result = resolve_command(f"/查谱面 {title} 镜像 5/6.5/8/5/5 ＨＤ", self.repo)
@@ -60,18 +73,51 @@ class CorrectnessTests(unittest.TestCase):
                 self.assertEqual(result.chart_coverage, (5, 6.5, 8, 5, 5))
 
     def test_chart_options_keep_ambiguity_and_retry_parameters(self):
+        from ournotes_bot.query.continuation import capture_context, execute_followup, parse_operation
         song = self.repo.songs[0]
         self.repo.songs.append(replace(song, id=100002))
         command = "/查谱面 迷星叫 反转 5/6.5/8/5/5 ex"
         result = resolve_command(command, self.repo)
-        self.assertEqual(result.status, "ambiguous")
-        self.assertEqual(result.candidates, tuple(self.repo.songs))
-        for retry in handle_command(command, self.repo, result).splitlines()[1:]:
-            resolved = resolve_command(retry.split("→ ", 1)[1], self.repo)
+        self.assertEqual(result.songs, tuple(self.repo.songs))
+        context = capture_context(result, self.repo)
+        for i, candidate in enumerate(self.repo.songs, 1):
+            resolved, _ = execute_followup(context, parse_operation(f"/{i}"), self.repo)
             self.assertEqual(resolved.status, "success")
-            self.assertEqual(resolved.parsed[2], "EXPERT")
-            self.assertTrue(resolved.chart_mirror)
-            self.assertEqual(resolved.chart_coverage, (5, 6.5, 8, 5, 5))
+            self.assertEqual(resolved.chart[0].id, candidate.id)
+            self.assertEqual(resolved.spec.difficulty, "EXPERT")
+            self.assertTrue(resolved.spec.chart_mirror)
+            self.assertEqual(resolved.spec.chart_coverage, (5, 6.5, 8, 5, 5))
+
+    def test_chart_options_any_order_with_full_ids_and_color_aliases(self):
+        for names, difficulty in (
+            (("蓝", "青色", "ＥＺ", "easy"), "EASY"), (("绿色", "绿", "nm", "普通"), "NORMAL"),
+            (("橙", "黄色", "困难", "HARD"), "HARD"), (("紅", "红色", "EX", "专家"), "EXPERT"),
+        ):
+            for name in names:
+                command = f"/查谱面 {name} 5.5 ＃１００００１ {difficulty} -M 镜像 反转 mirror"
+                with self.subTest(command=command):
+                    result = resolve_command(command, self.repo)
+                    self.assertEqual(result.parsed, ("chart", "100001", difficulty))
+                    self.assertTrue(result.chart_mirror)
+                    self.assertEqual(result.chart_coverage, (5.5,) * 5)
+        for values in ("5 6.5 8 5 5", "5、6.5、8、5、5", "５，６．５，８，５，５", "覆盖=5 / 6.5 / 8 / 5 / 5"):
+            result = resolve_command(f"/查谱面 {values} ID 100001", self.repo)
+            self.assertEqual(result.songs, tuple(self.repo.songs))
+            self.assertEqual(result.chart_coverage, (5, 6.5, 8, 5, 5))
+
+    def test_chart_id_and_duration_requirements(self):
+        for query in ("1", "5", "10.5 EX", "覆盖=6", "5/5/5/5/5", "HD 镜像"):
+            result = resolve_command("/查谱面 " + query, self.repo)
+            self.assertEqual(result.status, "invalid_arguments")
+            self.assertIn("请指定歌曲", result.hint)
+        for query in ("id1", "#25", "100001 100002", "100001/100002", "100001 0", "迷星叫 1 2"):
+            with self.subTest(query=query):
+                result = resolve_command("/查谱面 " + query, self.repo)
+                self.assertEqual(result.status, "invalid_arguments")
+                self.assertFalse(result.songs)
+        result = resolve_command("/查谱面 MyGO", self.repo)
+        self.assertEqual(result.parsed[0], "songs")
+        self.assertEqual(result.songs, tuple(self.repo.songs))
 
     def test_chart_three_han_typo_yields_to_exact_titles_aliases_and_substrings(self):
         song = self.repo.songs[0]
@@ -140,8 +186,7 @@ class CorrectnessTests(unittest.TestCase):
 
     def test_chart_reports_repeated_or_invalid_options(self):
         for options, hint in (
-            ("EX 镜像 ＨＤ", "难度只能指定一次"),
-            ("镜像 EX 反转", "镜像只能指定一次"),
+            ("EX 镜像 ＨＤ", "查询条件存在冲突"),
             ("5/6.5/8/5/5 EX 覆盖=5/5/5/5/5", "覆盖时间只能指定一组"),
             ("覆盖=5/5/5/5/5 反转 5/6.5/8/5/5", "覆盖时间只能指定一组"),
             ("5/5/5 EX 镜像", "五个正数"),
@@ -151,23 +196,18 @@ class CorrectnessTests(unittest.TestCase):
             ("5/5/NaN/5/5 镜像 EX", "五个正数"),
         ):
             with self.subTest(options=options):
-                command = "/查谱面 1 " + options
+                command = "/查谱面 100001 " + options
                 result = resolve_command(command, self.repo)
                 self.assertEqual(result.status, "invalid_arguments")
                 self.assertIn(hint, handle_command(command, self.repo, result))
 
     def test_chart_help_explains_omitted_difficulty(self):
-        for command, text_hint, image_hint in (
-            ("/查谱面", "文字列出各档数据", "图片只绘制一档，优先 EXPERT"),
-            ("/chart", "text lists all available difficulties", "image shows one chart, preferring EXPERT"),
-            ("/譜面", "テキストには取得済みの全難易度", "画像はEXPERTを優先して1つ"),
-        ):
+        for command, hint in (("/查谱面", "默认 EX"), ("/chart", "Defaults to EX"), ("/譜面", "省略時は EX")):
             with self.subTest(command=command):
                 reply = handle_command(command, self.repo)
-                self.assertIn("EZ", reply)
-                self.assertIn(text_hint, reply)
-                self.assertIn(image_hint, reply)
-                self.assertIn(command + " 1 镜像 5/6.5/8/5/5 EX", reply)
+                self.assertIn("EZ/NM/HD/EX", reply)
+                self.assertIn(hint, reply)
+                self.assertIn(command, reply)
 
     def test_missing_and_zero_survive_cache_and_old_rows_remain_readable(self):
         meta = deepcopy(META)
@@ -181,9 +221,8 @@ class CorrectnessTests(unittest.TestCase):
         self.assertEqual([c["notes"] for c in payload["songs"][0]["charts"]][:2], [0, 0])
         self.repo._load_cache()
         self.assertEqual([c.notes for c in self.repo.songs[0].charts][:2], [None, 0])
-        text = handle_command("/查谱面 100001", self.repo)
-        self.assertIn("Note：暂无资料", text)
-        self.assertIn("0 Notes", text)
+        self.assertIn("Note：暂无资料", handle_command("/查谱面 100001 EZ", self.repo))
+        self.assertIn("0 Notes", handle_command("/查谱面 100001 NM", self.repo))
         del payload["chart_notes_known"]
         del payload["metadata"]["chart_notes_known"]
         self.repo.cache_file.write_text(json.dumps(payload), encoding="utf-8")
@@ -229,7 +268,7 @@ class CorrectnessTests(unittest.TestCase):
         self.repo._load_cache()
         self.assertIsNone(self.repo.songs[0].charts[0].notes)
 
-    def test_numeric_title_before_short_id_and_fuzzy_tail_not_ignored(self):
+    def test_numeric_title_before_duration_and_unknown_option_not_ignored(self):
         original = self.repo.songs[0]
         song = replace(original, title="123", titles=("123",), localized={})
         self.repo.songs = [song, replace(original, id=100123)]
@@ -238,9 +277,9 @@ class CorrectnessTests(unittest.TestCase):
         self.repo.songs = [replace(original, title=title, titles=(title,), localized={})]
         query = f"/查谱面 {title} foo=1 EX"
         result = resolve_command(query, self.repo)
-        self.assertEqual(result.status, "ambiguous")
+        self.assertEqual(result.status, "invalid_arguments")
         self.assertFalse(result.songs)
-        self.assertIn("/查谱面 100001 EXPERT", handle_command(query, self.repo, result))
+        self.assertIn("foo=1", handle_command(query, self.repo, result))
 
 
 if __name__ == "__main__":

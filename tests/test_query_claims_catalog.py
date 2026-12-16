@@ -60,7 +60,7 @@ class CatalogFieldClaimsTests(unittest.TestCase):
         all_levels = self.ask("100001等级")
         self.assertEqual(all_levels.code.value, "success", all_levels.text)
         self.assertIn("HARD：Lv.20", all_levels.text)
-        self.assertIn("EXPERT：Lv.25.5", all_levels.text)
+        self.assertIn("EXPERT：Lv.25", all_levels.text)
         for question, code, text in (
             ("100001 EZ 等级", "data_unavailable", "该难度暂无资料"),
             ("陌生歌曲 EX 等级", "unknown_entity", "未找到"),

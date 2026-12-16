@@ -1,11 +1,28 @@
 # L3
 # Input: Canonical card identities and validated selection dimensions.
-# Output: Immutable filters and requests, including resolved member title matches.
+# Output: Immutable filters, cast groups, title matches and skill conditions.
 # Pos: Domain / pure card selection contract, shared by direct and natural queries.
 # Effects: None; no parsing, repository, alias, network or rendering access.
 """Canonical card selection, independent of command grammar and storage."""
 from dataclasses import dataclass, field
 from typing import Literal
+
+from .skill_query import SkillTerm
+
+
+@dataclass(frozen=True)
+class CastGroup:
+    """Joined names must appear together. Exclusive groups allow no other names."""
+    kind: Literal["character", "band"]
+    names: frozenset[str]
+    exclusive: bool = False
+
+
+@dataclass(frozen=True)
+class SnapshotCast:
+    groups: tuple[CastGroup, ...] = ()
+    counts: tuple[int | Literal["multiple"], ...] = ()
+    bands: Literal["same", "cross"] | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +66,10 @@ class CardRequest:
     live_conditions: tuple[str, ...] = ()
     # Inclusive percent bounds, in hundredths of a percent. None is an open end.
     live_score_ranges: tuple[tuple[int | None, int | None], ...] = ()
+    direct: bool = False
+    cast: SnapshotCast | None = None
+    skill_terms: tuple[SkillTerm, ...] = ()
+    suggested_title_ids: tuple[int, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.filters, CardFilters):
@@ -61,6 +82,10 @@ class CardRequest:
             raise ValueError("only a filtered card request can carry title matches")
         if self.filters.leader and self.support:
             raise ValueError("only member cards have leader skills")
+        if self.cast and not self.support:
+            raise ValueError("only snapshots have a cast")
+        if self.card_id is not None and (self.cast or self.skill_terms):
+            raise ValueError("filtered IDs belong in title_ids, not the ID shortcut")
         if (self.live_conditions or self.live_score_ranges) and (self.support or self.card_id is not None):
             raise ValueError("only a filtered member request can carry LIVE score conditions")
         if self.mode == "art" and self.card_id is None:

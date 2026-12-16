@@ -44,6 +44,10 @@ class QuerySpecificationTests(unittest.TestCase):
             10, 2, 0, 0, 0, '', '', '', catalog=detail_catalog(raw_detail(True)))]
         self.repo.metadata = {'cached_at': 'query-spec-v1', 'schema': self.repo.CACHE_SCHEMA,
                               'member_skill_index_complete': True, 'card_catalog_version': 1}
+        for name in ('card_with_detail', 'support_card_with_detail'):
+            load = patch.object(self.repo, name, side_effect=lambda card: card)
+            load.start()
+            self.addCleanup(load.stop)
         self.parser = AIQueryParser(Settings('', '', BASE, self.repo.cache_file, 6, 'fixture-key',
             ai_quota_file=root / 'quota.json', ai_metrics_file=root / 'metrics.json'))
 
@@ -150,12 +154,15 @@ class QuerySpecificationTests(unittest.TestCase):
     def test_song_normalization_and_complete_sets(self):
         cases = (
             ('蓝色 lv25', '蓝色 lv25的歌曲', True, '=', 25.0, (100001, 100002)),
-            ('蓝色 lv25.0', '蓝色 lv25.0的歌曲', False, '=', 25.0, (100002,)),
-            ('蓝色 lv<=20', '蓝色 20级以下的歌曲', False, '<=', 20.0, ()),
-            ('蓝色 HD lv<=20', '蓝色 HD 20级以下的歌曲', False, '<=', 20.0, (100001,)),
+            ('蓝色 lv<=20', '蓝色 20级以下的歌曲', True, '<=', 20.0, ()),
+            ('蓝色 HD lv<=20', '蓝色 HD 20级以下的歌曲', True, '<=', 20.0, (100001,)),
         )
         with patch.object(self.parser, '_request', side_effect=AssertionError('model called')) as model, \
              patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')) as quota:
+            for query in ('蓝色 lv25.0的歌曲', '蓝色 EX 25.5级以上的歌曲'):
+                rejected = self.parser.answer_with_outcome('/问 ' + query, self.repo)
+                self.assertIn('仅支持整数等级查询', rejected.text)
+                self.assertIsNone(rejected.result)
             for direct, question, integer, operator, level, ids in cases:
                 with self.subTest(direct=direct):
                     a = resolve_command('/查曲 ' + direct, self.repo)
@@ -198,7 +205,8 @@ class QuerySpecificationTests(unittest.TestCase):
                     self.assertEqual(local.code.value, 'success')
                     self.assertEqual(local.result.catalog.request.filters, direct.catalog.request.filters)
                     self.assertEqual(tuple(c.id for c in local.result.catalog.cards), ids)
-                    self.assertEqual(direct.catalog.request.mode, 'list')
+                    self.assertEqual(direct.catalog.request.mode, 'detail' if len(ids) == 1 else 'list')
+                    self.assertEqual(tuple(c.id for c in direct.catalog.cards), ids)
         with patch.object(self.repo, 'card_with_detail', side_effect=lambda card: card):
             self.assertEqual(resolve_command('/查卡 3', self.repo).catalog.request.mode, 'detail')
         self.assertEqual(resolve_command('/查卡 EX', self.repo).status, 'invalid_arguments')

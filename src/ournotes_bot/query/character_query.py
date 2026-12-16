@@ -106,9 +106,9 @@ def _detail(person, catalog, people):
             (prose if key in ('catchCopy','description') else rows).append(InfoRow(label, (value,),
                 kind='prose' if key in ('catchCopy','description') else 'fact'))
     rows.extend(prose)
-    rows.extend((InfoRow('成员卡', (_card_count(catalog.cards, person.id),), command=f'/查卡 角色ID={person.id}',kind='links'),
+    rows.extend((InfoRow('成员卡', (_card_count(catalog.cards, person.id),), command=f'/查卡 角色={display}',kind='links'),
                  InfoRow('留影卡', (_card_count(catalog.support_cards, person.id), '含多人留影卡；每张卡只计一次。'),
-                          command=f'/查留影卡 角色ID={person.id}',kind='links')))
+                          command=f'/查留影卡 角色={display}',kind='links')))
     return answer((InfoView(display, person.band, person.image_url or person.face_url,
                             tuple(rows), footer(catalog, shared=True), 'character', presentation='character', characters=(person,)),))
 

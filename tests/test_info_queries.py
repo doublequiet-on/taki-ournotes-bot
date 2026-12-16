@@ -120,9 +120,9 @@ class InformationQueryTests(unittest.TestCase):
         result = execute_activity('历史 属性＝紅色 乐队=MyGO', repo, now=NOW)
         self.assertEqual([r.command for r in result.views[0].rows], ['/查活动 1'])
         self.assertIn('加成乐队 · MyGO!!!!!', result.text)
-        self.assertIn('加成属性 · 红色', result.text)
+        self.assertIn('加成属性 · 绯红', result.text)
         self.assertEqual([fact.bonus_attribute for fact in first.details[0].facts], [1, 2])
-        self.assertIn('蓝色', execute_activity('1', repo, now=NOW).text)
+        self.assertIn('绀碧', execute_activity('1', repo, now=NOW).text)
         self.assertEqual(execute_activity('历史 属性=未知', repo, now=NOW).status, 'invalid_arguments')
 
     def test_activity_rejects_ignored_sections_and_numeric_expressions(self):
@@ -219,8 +219,8 @@ class InformationQueryTests(unittest.TestCase):
             with self.subTest(query=query):
                 result = execute_activity(query, repo, now=NOW)
                 self.assertEqual([row.command for row in result.views[0].rows], ['/查活动 3', '/查活动 2'])
-                self.assertIn('加成属性 · 蓝色', result.text)
-                self.assertIn('加成属性 · 红色', result.text)
+                self.assertIn('加成属性 · 绀碧', result.text)
+                self.assertIn('加成属性 · 绯红', result.text)
                 self.assertIn('挑战演出活动（类型 ID 1）', result.text)
         self.assertEqual(execute_activity('历史 类型 对邦', repo, now=NOW).status, 'invalid_arguments')
         self.assertEqual(execute_activity('历史 红,未知', repo, now=NOW).status, 'invalid_arguments')
@@ -562,7 +562,7 @@ class InformationQueryTests(unittest.TestCase):
             result = execute_character(term, repo)
             self.assertEqual(result.views[0].title, '若叶睦')
             self.assertIn('艺名\nMortis', result.text)
-            self.assertIn('/查卡 角色ID=7', result.text)
+            self.assertIn('/查卡 角色=若叶睦', result.text)
 
     def test_character_ambiguous_partial_keeps_candidates(self):
         repo = Repository(catalog(characters=(person(1, '高松灯'), person(2, '高桥测试'))))
@@ -605,7 +605,7 @@ class InformationQueryTests(unittest.TestCase):
         result = execute_character('1', repo)
         counts = [row.body[0] for row in result.views[0].rows if row.title in {'成员卡', '留影卡'}]
         self.assertEqual(counts, ['1 张', '1 张'])
-        self.assertIn('/查留影卡 角色ID=1', result.text)
+        self.assertIn('/查留影卡 角色=高松灯', result.text)
         self.assert_same_text(result)
 
     def test_character_incomplete_links_do_not_claim_exact_count(self):

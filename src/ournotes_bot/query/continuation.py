@@ -19,6 +19,7 @@ from ..domain.meta_query import MetaResult
 from ..domain.regions import CURRENT_REGION
 from ..commands import CommandResult, PAGE_SIZE, page_slice, resolve_command
 from ..structured_query import QueryResult, QuerySpec, resolve_query
+from .chart_parameters import parse_chart_parameters
 from .entity_lexicon import EntityRef, alias_version
 from .song_identity import QueryProblem
 from .song_query import DIFFS
@@ -45,6 +46,7 @@ class ContextKey:
 class Operation:
     kind: str
     value: int | str = ""
+    chart_options: str = ""
 
 
 def _number(text):
@@ -62,7 +64,11 @@ def _number(text):
 
 
 def parse_operation(content: str) -> Operation | None:
-    text = unicodedata.normalize("NFKC", content).strip().lstrip("/")
+    text = unicodedata.normalize("NFKC", content).strip()
+    match = re.fullmatch(r"/([0-9]+)(?:\s+(.+))?", text)
+    if match:
+        return Operation("chart_select", _number(match[1]), match[2] or "")
+    text = text.lstrip("/")
     if not re.match(r"^(?:查|问|ask)\s+", text, re.I) and re.match(r"^(?:下一页|上一页|选|难度)", text):
         return None
     text = re.sub(r"^(?:查|问|ask)\s+", "", text, flags=re.I).strip(" ?？。!")
@@ -105,6 +111,7 @@ class QueryContext:
     visible_indices: tuple[int, ...] = ()
     meta: MetaResult | None = None
     region: str = 'jp'
+    locale: str = 'zh'
 
 
 def catalog_version(repository) -> str:
@@ -183,10 +190,12 @@ def capture_context(result, repository, *, catalog_before=None, complete=False,
         kind, query, value = result.parsed
         if kind == "songs":
             page = int(value)
-            # Preserve the established bare-integer level grammar for legacy lists.
-            spec = f"/查曲 {query}"
+            chart_list = isinstance(spec, QuerySpec) and spec.intent == "chart"
+            difficulty = spec.difficulty if chart_list else ""
+            if not chart_list:
+                spec = f"/查曲 {query}"
             pages = max(1, (len(result.songs) + PAGE_SIZE - 1) // PAGE_SIZE)
-            visible = tuple(Choice("song", s.id) for s in
+            visible = tuple(Choice("song", s.id, difficulty) for s in
                             (result.songs if complete else page_slice(result.songs, page)))
         else:
             page, pages = 1, 1
@@ -215,6 +224,19 @@ def capture_context(result, repository, *, catalog_before=None, complete=False,
 
 def execute_followup(context: QueryContext, operation: Operation, repository):
     """Return (captured result, next context) or a local terminal problem."""
+    if operation.kind == "chart_select":
+        query = context.query
+        if (not isinstance(query, QuerySpec) or query.intent != "chart" or query.subject is not None
+                or context.selected is not None):
+            return QueryProblem("请先用 /查谱面 查询候选歌曲，再发送列表序号。")
+        try:
+            options = parse_chart_parameters(operation.chart_options, locale=context.locale, followup=True)
+        except ValueError as exc:
+            return QueryProblem(str(exc))
+        query = replace(query, difficulty=options.difficulty or query.difficulty,
+                        chart_mirror=options.mirror or query.chart_mirror,
+                        chart_coverage=options.coverage or query.chart_coverage)
+        context = replace(context, query=query)
     if context.meta is not None:
         if operation.kind not in {'select', 'detail'}:
             return QueryProblem('此结果支持固定分页和序号详情；更换条件或难度请发送完整查询。', 'invalid_arguments')
@@ -244,13 +266,15 @@ def execute_followup(context: QueryContext, operation: Operation, repository):
         result = (resolve_query(replace(query, page=page), repository) if isinstance(query, QuerySpec)
                   else resolve_command(f"{query} 页{page}", repository))
         candidate = capture_context(result, repository, catalog_before=context.version[0])
-    elif operation.kind in {"select", "detail", "difficulty"}:
+    elif operation.kind in {"select", "chart_select", "detail", "difficulty"}:
         selected = context.selected
-        if operation.kind == "select":
+        if operation.kind in {"select", "chart_select"}:
             indices = context.visible_indices or tuple(range(1, len(context.visible)+1))
             if operation.value not in indices:
                 return QueryProblem("请选择本条消息中已展示的序号：" + "、".join(map(str, indices)) + "。", "invalid_arguments")
             selected = context.visible[indices.index(operation.value)]
+            if operation.kind == "chart_select":
+                selected = replace(selected, difficulty=context.query.difficulty)
         elif selected is None:
             if len(context.visible) != 1:
                 return QueryProblem("已展示的结果有多个，请按列表中的 ID 重新查询详情。", "ambiguous")

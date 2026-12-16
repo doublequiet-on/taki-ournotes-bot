@@ -232,8 +232,6 @@ def read_entity_fields(repository, identity, fields, difficulty=''):
                     if index < len(card.catalog.get('skill_levels', [])) else []) for index, s in enumerate(card.skills)]
                 if not card.catalog.get('skill_index_complete', card.catalog.get('detail_loaded', False)): incomplete.add('skills')
     else:
-        # Both level fields come from the same chart selection. Only the
-        # Haneoka catalog carries the original integer playLevel in Chart.level.
         for name in dict.fromkeys('level' if f == 'play_level' else f for f in fields):
             if name in ('skills', 'attributes'): continue
             spec = QuerySpec('song', EntityRef('song', ident)) if name == 'summary' else QuerySpec(
@@ -244,26 +242,24 @@ def read_entity_fields(repository, identity, fields, difficulty=''):
             if song is None and result.chart: song = result.chart[0]
             if song is None: continue
             if name == 'summary': values[name] = dict(id=ident, title=song.title, band=song.band)
-            elif name in ('level', 'notes'):
-                values[name] = {chart.difficulty: (chart.display_level if name == 'level' else chart.notes)
-                                for chart in result.chart[1] if name != 'notes' or chart.notes is not None}
-                if name == 'notes' and any(chart.notes is None for chart in result.chart[1]): incomplete.add(name)
-                if name == 'level' and repository.metadata.get('data_source') == 'haneoka':
-                    levels = {c.difficulty: c.level for c in result.chart[1] if type(c.level) is int and 0 < c.level < 100}
-                    if levels:
-                        values['play_level'] = levels
-                    if len(levels) != len(result.chart[1]):
-                        incomplete.add('play_level')
+            elif name == 'notes':
+                values[name] = {chart.difficulty: chart.notes for chart in result.chart[1] if chart.notes is not None}
+                if len(values[name]) != len(result.chart[1]):
+                    incomplete.add(name)
+            elif name == 'level':
+                if repository.metadata.get('data_source') != 'haneoka':
+                    continue
+                levels = {c.difficulty: c.level for c in result.chart[1] if type(c.level) is int and 0 < c.level < 100}
+                if levels:
+                    values['level'] = values['play_level'] = levels
+                if len(levels) != len(result.chart[1]):
+                    incomplete.update(('level', 'play_level'))
             elif name == 'difficulties': values[name] = [chart.difficulty for chart in song.charts]
             elif song.traits: values[name] = getattr(song.traits, name)
     selected = {name: values[name] for name in fields if name in values}
     missing = [name for name in fields if name not in selected or name in incomplete]
     result = dict(entity_ref=entity_ref(kind, ident), fields=selected, missing_fields=missing,
                   difficulty=difficulty,status='ok' if not missing else 'partial' if selected else 'not_available')
-    if 'level' in selected:
-        # The display value and the game's integer belong to the same chart.
-        # Context does not satisfy a task field the caller didn't request.
-        result['level_note'] = 'level 是网站显示等级。游戏内等级只看 play_level，不用小数取整。问几级先报游戏等级。'
-        if 'play_level' not in fields:
-            result['play_level'] = values.get('play_level', {})
+    if 'level' in selected and 'play_level' not in fields:
+        result['play_level'] = values['level']
     return result

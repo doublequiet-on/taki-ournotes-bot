@@ -205,6 +205,15 @@ def song_alias_spellings() -> tuple[str, ...]:
     return tuple(_aliases().get("song", {}))
 
 
+def song_aliases_by_target() -> dict[str, list[str]]:
+    """Join to visible song IDs/titles downstream, never materialize hidden records."""
+    result = {}
+    for alias, targets in _aliases().get("song", {}).items():
+        for target in targets if isinstance(targets, list) else (targets,):
+            result.setdefault(normalize(str(target)), []).append(normalize(alias))
+    return result
+
+
 def song_alias_targets(needle: str) -> set[str]:
     entries = _aliases().get("song", {})
     targets = []
@@ -323,6 +332,9 @@ def _resolve_source_entity(intent: str, term: str, repository: SongRepository) -
     return None
 
 
+BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
+
+
 def band_name_variants(name: str) -> set[str]:
     names = {normalize(name)}
     dream = {normalize(n) for n in ('夢限大みゅーたいぷ', '梦限大MewType', '夢限大MewType')}
@@ -332,6 +344,16 @@ def band_name_variants(name: str) -> set[str]:
 def band_aliases() -> tuple[tuple[str, str], ...]:
     """Names only; callers verify targets against their own resource identity."""
     return tuple(_aliases().get('band', {}).items())
+
+
+def band_id(term: str) -> int | None:
+    names = {key: band_name_variants(name) for key, name in BANDS.items()}
+    for alias, target in band_aliases():
+        for key, name in BANDS.items():
+            if band_name_variants(target) & band_name_variants(name):
+                names[key].update(band_name_variants(alias))
+    matches = [key for key, variants in names.items() if band_name_variants(term) & variants]
+    return matches[0] if len(matches) == 1 else None
 
 
 def character_name_variants(name: str) -> set[str]:

@@ -48,12 +48,12 @@ class QueryTests(unittest.TestCase):
     def test_song_chart_card_queries(self):
         self.assertIn("迷星叫", handle_command("/查曲 100001", self.repo))
         self.assertIn("迷星叫", handle_command("/查曲 迷星叫", self.repo))
-        self.assertIn("768 Notes", handle_command("/查谱面 1 EXPERT", self.repo))
+        self.assertIn("768 Notes", handle_command("/查谱面 100001 EXPERT", self.repo))
         with patch("ournotes_bot.sources.yatta.card_detail", return_value={}):
             self.assertIn("高松灯", handle_command("/查卡 1", self.repo))
         self.assertIn("高松灯", handle_command("/查卡 我们现在就在这里", self.repo))
         self.assertIn("并肩前行", handle_command("/查支援卡 高松灯", self.repo))
-        self.assertEqual(parse_query("/查谱面 1 EXPERT"), ("chart", "100001", "EXPERT"))
+        self.assertEqual(parse_query("/查谱面 100001 EXPERT"), ("chart", "100001", "EXPERT"))
         self.assertEqual(parse_query("/查支援卡 tmr 页2"), ("support_cards", "tmr", 2))
 
     def test_card_rarity_filters_entities_and_skills_without_ai(self):
@@ -67,13 +67,18 @@ class QueryTests(unittest.TestCase):
         ]
         parser = AIQueryParser(Settings("", "", BASE, self.repo.cache_file, 6, "test-key"))
         with patch.object(parser, "_request", side_effect=AssertionError("unexpected AI call")), \
-             patch.object(parser._quota, "reserve", side_effect=AssertionError("unexpected AI charge")):
+             patch.object(parser._quota, "reserve", side_effect=AssertionError("unexpected AI charge")), \
+             patch.object(self.repo, "support_card_with_detail", side_effect=lambda card: card), \
+             patch.object(self.repo, "card_with_detail", side_effect=lambda card: card):
             for token in ("SSR", "ssr", "四星", "4星", "４星", "★4", "4★", "★★★★", "星级=4", "rarity=4", "4-star"):
                 with self.subTest(token=token):
                     direct = resolve_command(f"/查卡 {token}", self.repo)
                     _, natural = parser.answer_with_plan(f"/问 所有{token}卡有哪些", self.repo)
-                    self.assertEqual([card.id for card in direct.cards], [1, 3, 4])
-                    self.assertEqual(natural.cards, direct.cards)
+                    self.assertEqual([card.id for card in natural.cards], [1, 3, 4])
+                    if token.upper() == "SSR":
+                        self.assertEqual(natural.cards, direct.cards)
+                    else:
+                        self.assertEqual(direct.status, "invalid_arguments")
             for question, expected in (
                 ("高松灯的三星卡有哪些", [2]), ("tmr有哪些4星卡", [1]),
                 ("只看SSR的MyGO卡", [1, 3]), ("查看mygo的四星卡", [1, 3]),
@@ -86,12 +91,12 @@ class QueryTests(unittest.TestCase):
                     _, selected = parser.answer_with_plan("/问 " + question, self.repo)
                     self.assertIsNotNone(selected)
                     self.assertEqual([card.id for card in selected.cards], expected)
-            for command, expected in (("/查卡 tmr 三星", [2]), ("/查卡 ★4 mygo", [1, 3]),
+            for command, expected in (("/查卡 tmr SR", [2]), ("/查卡 SSR mygo", [1, 3]),
                                       ("/查卡 SR", [2]), ("/查卡 R", [6]),
                                       ("/查卡 id 1 SSR", [1]), ("/查卡 5", [5])):
                 with self.subTest(command=command):
                     self.assertEqual([card.id for card in resolve_command(command, self.repo).cards], expected)
-            direct = resolve_command("/查支援卡 三星", self.repo)
+            direct = resolve_command("/查支援卡 SR", self.repo)
             _, natural = parser.answer_with_plan("/问 tmr的SR支援卡", self.repo)
             self.assertEqual(direct.support_cards, natural.support_cards)
             self.assertEqual(len(natural.support_cards), 1)
@@ -109,7 +114,7 @@ class QueryTests(unittest.TestCase):
         with patch.object(parser, "_request", side_effect=AssertionError("unexpected AI call")):
             for condition in ("零星", "一星", "五星", "6星", "4.5星", "-4星", "三到四星", "四星以上", "至少四星", "★★★★★★"):
                 with self.subTest(condition=condition):
-                    self.assertIn("请指定", handle_command("/查卡 " + condition, self.repo))
+                    self.assertIn("不支持星级", handle_command("/查卡 " + condition, self.repo))
                     answer, selected = parser.answer_with_plan("/问 " + condition + "卡", self.repo)
                     self.assertIn("请指定", answer)
                     self.assertIsNone(selected)
@@ -137,8 +142,11 @@ class QueryTests(unittest.TestCase):
                 if command.startswith("/问"):
                     answer, selected = parser.answer_with_plan(command, self.repo)
                 else:
-                    selected = resolve_command(command, self.repo)
-                    answer = handle_command(command, self.repo, resolved=selected)
+                    self.assertEqual(resolve_command(command, self.repo).status, "invalid_arguments")
+                    selected = resolve_command(command.removesuffix(" 页2"), self.repo)
+                    self.assertEqual([card.id for card in selected.catalog.visible], list(range(1, 18)))
+                    self.assertNotIn("下一页", selected.catalog.text())
+                    continue
                 self.assertIn("第 2/2 页", answer)
                 self.assertIn("共17张", answer.replace(" ", ""))
                 with patch("ournotes_bot.application.replies." + renderer, return_value=b"image") as render:
@@ -147,7 +155,9 @@ class QueryTests(unittest.TestCase):
         first = parser.answer("/问 mygo的SSR卡", self.repo)
         next_command = first.split("下一页：", 1)[1].splitlines()[0]
         self.assertIn("4星", next_command)
-        self.assertEqual([card.id for card in resolve_command(next_command, self.repo).cards], list(range(1, 18)))
+        answer, selected = parser.answer_with_plan(next_command, self.repo)
+        self.assertIn("第 2/2 页", answer)
+        self.assertEqual([card.id for card in selected.cards], list(range(1, 18)))
         first = parser.answer("/问 SR支援卡有哪些", self.repo)
         next_command = first.split("下一页：", 1)[1].splitlines()[0]
         self.assertIn("3星", next_command)
@@ -159,7 +169,7 @@ class QueryTests(unittest.TestCase):
         score = {"notes": [{"t": 0, "pos": 6, "size": 6}]}
         with patch("ournotes_bot.application.replies.load_chart_score", return_value=score) as load, \
              patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"full chart",)) as render:
-            self.assertEqual(prepare_reply("/查谱面 1 EXPERT", self.repo, None).image, b"full chart")
+            self.assertEqual(prepare_reply("/查谱面 100001 EXPERT", self.repo, None).image, b"full chart")
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1])
             self.assertIs(render.call_args.args[2], score)
         settings = Settings("", "", BASE, self.repo.cache_file, 6, "test-key", "test-model", "https://ai.example", 4)
@@ -180,7 +190,7 @@ class QueryTests(unittest.TestCase):
         with patch("ournotes_bot.application.replies.load_chart_data", return_value=result) as load, \
              patch("ournotes_bot.application.replies.load_chart_score", side_effect=AssertionError("old source")), \
              patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
-            self.assertEqual(prepare_reply("/查谱面 1 EXPERT", self.repo, None).image, b"chart")
+            self.assertEqual(prepare_reply("/查谱面 100001 EXPERT", self.repo, None).image, b"chart")
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1], source="haneoka")
             self.assertIs(render.call_args.args[2], score)
             self.assertIn("旧缓存", render.call_args.kwargs["notice"])
@@ -277,6 +287,7 @@ class QueryTests(unittest.TestCase):
         parser = AIQueryParser(settings)
         with patch.object(parser, "_request", side_effect=AssertionError("should not call model")):
             self.assertIn("迷星叫", parser.answer("/问 mygo25级以上的歌曲", self.repo))
+            self.assertIn("仅支持整数等级", parser.answer("/问 MyGO EX 25.5以上的歌", self.repo))
             for question, command, found in (
                 ("/问 MyGO 25级及以上的歌", "查曲 MyGO lv>=25", True),
                 ("/问 25级以上的MyGO歌曲", "查曲 MyGO lv>=25", True),
@@ -288,7 +299,7 @@ class QueryTests(unittest.TestCase):
                 ("/问 MyGO低于25级的歌", "查曲 MyGO lv<25", False),
                 ("/问 MyGO不到25级的歌", "查曲 MyGO lv<25", False),
                 ("/问 EX25级以上的MyGO歌曲", "查曲 MyGO lv>=25 diff=EXPERT", True),
-                ("/问 MyGO EX 25.5以上的歌", "查曲 MyGO lv>=25.5 diff=EXPERT", False),
+
                 ("/问 25级以上的歌", "查曲 lv>=25", True),
                 ("/问 MyGO 25以上第2页", "查曲 MyGO lv>=25 页2", False),
             ):

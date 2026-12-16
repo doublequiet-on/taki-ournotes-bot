@@ -184,6 +184,7 @@ class PreparedReply:
     parse_origin: str = 'unknown'
     processing_route: str | None = None
     visible_indices: tuple[int, ...] = ()
+    choice_lines: tuple[str, ...] = ()
     layout_version: str = 'prepared-reply/1'
     evidence: tuple = ()
     evidence_deadline: float | None = None  # Monotonic; never extended by delivery/ACK.
@@ -275,6 +276,15 @@ def _line_chunks(text, limit):
 def _split_reply_text(reply, limit, *, image_already_prepared=False):
     split = _line_chunks if reply.keep_text_lines else text_chunks
     chunks = split(reply.text, limit)
+    if reply.choice_lines:
+        choices = dict(zip(reply.choice_lines, reply.visible_indices))
+        parts = []
+        for text in chunks:
+            lines = tuple(line for line in text.splitlines() if line in choices)
+            indices = tuple(choices[line] for line in lines)
+            parts.append(replace(reply, text=text, context=reply.context if indices else None,
+                                 choice_lines=lines, visible_indices=indices))
+        return tuple(parts)
     last = len(chunks) - 1
     # Candidate captions follow the matching image. They can retain its row scope.
     keep_scope = image_already_prepared and reply.keep_text_lines and bool(reply.visible_indices)
@@ -691,7 +701,7 @@ def regional_view(repository, region):
                          parse_origin='direct', processing_route='direct')
 
 
-_COPYABLE = re.compile(r'(?m)(^\s*| · )(/(?:查卡池|查活动|查角色|查卡|查留影卡|查曲|查谱面|查卡面|查留影卡面)) (?=(?:角色ID=)?\d+\b)')
+_COPYABLE = re.compile(r'(?m)(^\s*| · | → )(/(?:查卡池|查活动|查角色|查卡|查留影卡|查曲|查谱面|查卡面|查留影卡面)) (?=\d+\b|角色=)')
 
 
 def pin_link_region(reply, code):
@@ -753,7 +763,7 @@ def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, cata
         return None
     candidate = capture_context(result, repository, catalog_before=before, complete=True)
     if candidate is not None:
-        candidate = replace(candidate, origin=origin)
+        candidate = replace(candidate, origin=origin, locale=locale_for(content))
     short = None
     if is_ai_request(content) and isinstance(result, CommandResult) and result.activity is not None:
         from ..natural_query.on_query import activity_time_field
@@ -763,7 +773,8 @@ def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, cata
     prepared = (PreparedReply(short, complete_text=True) if short is not None else
                 render_prepared(reply, result, repository, locale_for(content), candidate))
     prepared = bind_info_expiry(prepared, result)
-    prepared = replace(prepared, business_status=getattr(result, 'status', None), parse_origin=origin,processing_route=route)
+    prepared = replace(prepared, business_status=prepared.business_status or getattr(result, 'status', None),
+                       parse_origin=origin, processing_route=route)
     logger.info("查询完成；内容=%s 文本=%d字 图片=%s 耗时=%.0fms",
                 describe(content) if log_content else '[redacted]', len(reply),
                 f"{len(prepared.image):,}B" if prepared.image else "无", elapsed())
@@ -836,15 +847,17 @@ def _prepare_selected_followup(context, operation, repository, origin):
     try:
         outcome = execute_followup(context, operation, repository)
         if isinstance(outcome, str):
-            return PreparedReply(outcome)
+            return PreparedReply(outcome, business_status=getattr(outcome, 'status', None),
+                                 parse_origin=origin, processing_route='continuation')
         result, candidate = outcome
         if candidate is not None:
             candidate = replace(candidate, origin=origin)
         if isinstance(result, QueryResult):
-            text = answer_for(result.spec, repository, result=result)
+            text = answer_for(result.spec, repository, locale=context.locale, result=result)
         else:
             text = handle_command("/查曲", repository, resolved=result)
-        return replace(render_prepared(text, result, repository, "zh", candidate), business_status=result.status,
+        prepared = render_prepared(text, result, repository, context.locale, candidate)
+        return replace(prepared, business_status=prepared.business_status or result.status,
                        parse_origin=origin,processing_route='continuation')
     except Exception as exc:
         logger.error("续查准备失败；错误类型=%s", type(exc).__name__)
@@ -878,8 +891,20 @@ def _capture(sheet, *, candidate=None, locale=None, catalog=None, chart_version=
     return html_sheet.render_html(sheet, batch=batch, identity=identity, deadline=CURRENT_CONTENT_DEADLINE.get())
 
 
-def _game_levels(result):
-    return isinstance(result, CommandResult) and result.game_levels
+def _chart_choices(result):
+    return getattr(getattr(result, "query_spec", None), "intent", None) == "chart"
+
+
+def _chart_choice_page(songs, start, locale, candidate, image=None):
+    from ..data import localized_text
+
+    indices = tuple(range(start + 1, start + len(songs) + 1))
+    lines = tuple(" ".join(
+        f"{i}. ID {song.id} {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}".split()
+    ) for i, song in zip(indices, songs))
+    action = tr(locale, "chart_list_actions")
+    return PreparedReply("\n".join((*lines, action)), image, context=candidate, visible_indices=indices,
+                         choice_lines=lines, keep_text_lines=True, image_commands=(action,) if image else ())
 
 
 def complete_list_reply(result,repository,locale,candidate):
@@ -946,9 +971,13 @@ def complete_list_reply(result,repository,locale,candidate):
     pages=[]
     from ..data import localized_text
     for part,(start,stop) in zip(parts,ranges):
+        ctx=replace(candidate,visible=candidate.visible[:stop]) if candidate else None
+        if _chart_choices(result):
+            pages.append(_chart_choice_page(records[start:stop], start, locale, ctx, part.image))
+            continue
         text='\n'.join(f'{i+1}. ID {r.id} '+localized_text(r,'title',locale)+' · '+
                        (localized_text(r,'character',locale)+'\n'+'\n'.join(localized_text(skill,'description',locale) for skill in r.skills)
-                        if hasattr(r,'skills') else localized_text(r,'band',locale)+' · '+' / '.join(f'{ch.difficulty} {ch.level if _game_levels(result) else ch.display_level:g} ({ch.notes if ch.notes is not None else "?"} Note)' for ch in r.charts)
+                        if hasattr(r,'skills') else localized_text(r,'band',locale)+' · '+' / '.join(f'{ch.difficulty} {ch.level:g} ({ch.notes if ch.notes is not None else "?"} Note)' for ch in r.charts)
                         +'\n'+describe_song_traits(r))
                        for i,r in enumerate(records[start:stop],start))
         total=len({r.id for r in records})
@@ -959,11 +988,12 @@ def complete_list_reply(result,repository,locale,candidate):
             from ..query.card_catalog import catalog_notice
             text += catalog_notice(records)
         if notice:text+='\n'+notice
-        if songs and not cards:text+='\n'+tr(locale,'song_list_actions')
-        ctx=replace(candidate,visible=candidate.visible[:stop]) if candidate else None
+        if songs and not cards:
+            text += "\n" + tr(locale, "song_list_actions")
         indices = tuple(range(start+1,stop+1))
         candidate_list = result.catalog is not None and result.catalog.is_candidate_list
-        pages.append(PreparedReply(text,part.image,context=ctx,visible_indices=indices,keep_text_lines=candidate_list))
+        pages.append(PreparedReply(text,part.image,context=ctx,visible_indices=indices,
+                                   keep_text_lines=candidate_list))
         if result.catalog is not None:
             choices = result.catalog.candidate_choices(records[start:stop], locale)
             if choices:
@@ -1013,6 +1043,18 @@ def complete_detail_reply(result,repository,locale,candidate):
     return pages[0] if len(pages) == 1 else PreparedReply(text, pages=pages, context=candidate)
 
 
+def _chart_coverage_limits(score, skills):
+    from ..rendering.song_art import score_present
+    from ..rendering.song_detail_layout import seconds_at
+
+    if not score_present(score):
+        return ()
+    end = max((node["t"] for note in score["notes"] for node in note.get("node", [note])), default=0)
+    ticks = [*sorted(skills), end]
+    times = [seconds_at(t, score["events"]["bpm"]) for t in ticks]
+    return tuple(round(stop - start, 3) for start, stop in zip(times, times[1:]))
+
+
 def complete_chart_reply(result, repository, locale, candidate):
     if result is None:
         return None
@@ -1035,7 +1077,7 @@ def complete_chart_reply(result, repository, locale, candidate):
     from ..rendering.image_output import ImageBudgetError
     from ..rendering.labels import label as ui_label
 
-    prepared = prepare_chart_reply(song, charts, repository.chart_source, locale, game_levels=_game_levels(result),
+    prepared = prepare_chart_reply(song, charts, repository.chart_source, locale,
                                    load_score=load_chart_score, load_data=load_chart_data)
     text = prepared.text
     if mirror:
@@ -1054,11 +1096,21 @@ def complete_chart_reply(result, repository, locale, candidate):
             reason += "\n" + tr(locale, "chart_coverage_not_applied")
         return PreparedReply(text + "\n" + reason, context=candidate)
 
-    if coverage:
-        count = len(prepared.score.get('events', {}).get('skill', []))
-        if count != len(coverage):
-            reason = ui_label("此谱面有 {count} 个技能点位，无法应用五段覆盖时间。", locale).format(count=count)
-            return PreparedReply(text + "\n" + reason, context=candidate)
+    skills = prepared.score.get("events", {}).get("skill", ())
+    if coverage and len(skills) != len(coverage):
+        reason = ui_label("此谱面有 {count} 个技能点位，无法应用五段覆盖时间。", locale).format(count=len(skills))
+        return PreparedReply(text + "\n" + reason, context=candidate, business_status="data_unavailable")
+    if len(skills) == 5:
+        limits = _chart_coverage_limits(prepared.score, skills)
+        if not limits:
+            return PreparedReply(text + "\n" + tr(locale, "chart_clock_missing"), context=candidate,
+                                 business_status="data_unavailable")
+        unit = "s" if locale == "en" else "秒"
+        exceeded = [f"S{i} {limit:g}{unit}" for i, (duration, limit) in
+                    enumerate(zip(coverage or (5,) * 5, limits), 1) if duration > limit]
+        if exceeded:
+            reason = tr(locale, "chart_coverage_exceeded", limits=" / ".join(exceeded))
+            return PreparedReply(text + "\n" + reason, business_status="invalid_arguments")
     try:
         args = prepared.song, prepared.charts, prepared.score, prepared.preview, prepared.locale
         options = dict(notice=prepared.notice, mirror=mirror, skill_durations=coverage)
@@ -1080,26 +1132,30 @@ def complete_chart_reply(result, repository, locale, candidate):
 
 
 def song_detail_reply(result,repository,locale,candidate):
-    if result is None or len(result.songs)!=1 or result.catalog or result.song_selection:return None
-    from ..data import normalize
+    if result is None or len(result.songs)!=1 or result.catalog:return None
+    if result.song_selection and (not result.song_selection.direct or len(result.song_selection.request.ids) > 1):
+        return None
     song=result.songs[0]
     if isinstance(result,QueryResult):
         if result.spec.intent!='song' or result.spec.field or not result.spec.subject or result.spec.subject.kind!='song':return None
-    elif result.parsed[0]!='songs' or (result.parsed[1]!=str(song.id) and normalize(result.parsed[1]) not in {normalize(t) for t in song.titles+(song.title,)}):return None
-    from ..application.reply_preparation import prepare_song_reply
+    elif result.parsed[0] != 'songs' or _chart_choices(result):
+        return None
+    from .reply_preparation import captured_catalog_notice, prepare_song_reply
     from ..rendering.song_detail_layout import render
-    prepared=prepare_song_reply(song,repository.chart_source,locale,game_levels=_game_levels(result),
-                                load_score=load_chart_score,load_data=load_chart_data)
+    warning = captured_catalog_notice(result, locale)
+    prepared = prepare_song_reply(song, repository.chart_source, locale, catalog_notice=warning,
+                                  load_score=load_chart_score, load_data=load_chart_data)
     args = prepared.song, prepared.score, prepared.locale
     options = dict(band_logos=prepared.band_logos, notice=prepared.notice)
     if html_sheet.enabled():
         from ..rendering.song_html import build_song_detail
         sheet = build_song_detail(*args, load=_art_bytes, **options)
-        image = _capture(sheet, candidate=candidate, locale=locale, catalog=repository,
+        image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if warning else repository,
                          chart_version=prepared.chart_version) if sheet else None
     else:
         image = render(*args, load=visual_asset, **options)
-    return PreparedReply(prepared.text if image else '暂无资料',image,context=candidate)
+    unavailable = '\n'.join(filter(None, ('暂无资料', warning)))
+    return PreparedReply(prepared.text if image else unavailable, image, context=candidate)
 
 
 
@@ -1253,6 +1309,8 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
     except Exception as exc:
         logger.warning("图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         image = None
+        if _chart_choices(result) and result.songs:
+            return _chart_choice_page(result.songs, 0, locale, candidate)
         reply, candidate = complete_fallback(reply, result, locale, candidate, repository)
     if (image is None and result is not None and result.catalog is not None
             and result.catalog.request.mode == "art" and not result.catalog.error):
@@ -1304,7 +1362,7 @@ def complete_fallback(reply, result, locale, candidate, repository):
         records = songs
         rows = [f'{i}. ID {song.id} '+localized_text(song,'title',locale)+' · '+
                 localized_text(song,'band',locale)+'\n'+' / '.join(
-                    f'{chart.difficulty} {chart.level if _game_levels(result) else chart.display_level:g} · {chart.notes if chart.notes is not None else "?"} Note'
+                    f'{chart.difficulty} {chart.level:g} · {chart.notes if chart.notes is not None else "?"} Note'
                     for chart in song.charts)+'\n'+describe_song_traits(song)
                 for i,song in enumerate(records,1)]
     else:
@@ -1325,5 +1383,5 @@ def complete_fallback(reply, result, locale, candidate, repository):
         text += '\n' + choices
     kind = result.spec.intent if isinstance(result, QueryResult) else result.parsed[0]
     if songs and not cards and kind in {'song', 'songs'}:
-        text += '\n'+tr(locale,'song_list_actions')
+        text += '\n' + tr(locale, 'song_list_actions')
     return text, candidate

@@ -1,24 +1,25 @@
 # L3
-# Input: 筛选文本、SongRepository、成员／SNAP 模式、卡牌 ID 与页码；成员卡直接命令支持卡名片段。
-# Output: CardRequest 与 CardAnswer；cards 保存完整选择集合，visible 提供当前页，text 输出列表／详情／原卡面说明或错误。
+# Input: 筛选文本、可见图鉴、成员／SNAP 模式和卡面请求。
+# Output: CardRequest 与 CardAnswer；直接指令单张详情、多张完整列表，结构化请求保留原有分页。
 # Pos: Query / Deterministic 的成员卡与 SNAP 确定性筛选及展示模式选择；见 L2-2.md。
-# Effects/Dependencies: 实体解析可读别名 JSON；ID／详情路径可经仓库补全详情并联网，不调用模型或绘图。
+# Effects/Dependencies: 实体解析可读别名 JSON；详情路径可经仓库补全详情，不调用模型或绘图。
 
 """Platform independent card catalog: validated filters, complete sets and output modes."""
 from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from ..domain.card_query import CardFilters, CardRequest
-from ..data import Card, SupportCard, localized_text, normalize, character_identity
+from ..domain.attributes import ATTRIBUTE_NAMES, attribute_id
+from ..domain.card_query import CardFilters, CardRequest, CastGroup, SnapshotCast
+from ..data import SupportCard, localized_text, normalize, character_identity
+from .card_titles import related_titles, title_matches
 from .entity_lexicon import card_alias_spellings, resolve_exact_alias, resolve_character_fragment, CharacterAmbiguity
+from .skill_filters import looks_like_skill, match_skill_terms, parse_skill_term, validate_skill_terms
 
 RARITIES = {"R": 2, "SR": 3, "SSR": 4, "EX": 10, "BD": 20}
-# Public /images/CardType{attribute}.webp, inspected against the five actual icons.
-# These are Chinese colour aliases, not invented official attribute names.
-TYPES = {1: "红色（日轮）", 2: "蓝色（星球）", 3: "绿色（流星）", 4: "黄色（闪光）", 5: "紫色（月亮）"}
+TYPES = ATTRIBUTE_NAMES
 MEMBER_LIVE = {"score": "分数提升", "life": "LIFE回复", "judgement": "判定强化"}
 LIVE = {**MEMBER_LIVE, "duration": "技能延长", "life_guard": "LIFE减少无效"}
 PAGE_SIZE = 16
@@ -29,33 +30,35 @@ _FIELDS = {"稀有度": "rarity", "星级": "rarity", "rarity": "rarity",
            "live": "live", "击奏": "gekisou", "激奏": "gekisou", "gekisou": "gekisou",
            "得意": "tags", "得意乐曲": "tags", "tags": "tags"}
 _CHARACTER_ID_FIELDS = {"角色id", "characterid"}
-_DIRECT_FIELDS = {**_FIELDS, "卡名": "title", "id": "id",
-                  **dict.fromkeys(_CHARACTER_ID_FIELDS, "character_ids")}
-_MEMBER_FIELDS = {**_DIRECT_FIELDS, "演出": "live", "队长": "leader"}
+_DIRECT_FIELDS = {**_FIELDS, "卡名": "title", "id": "id", "演出": "live", "队长": "leader",
+                  "活动": "activity", "活动名": "activity", "卡池": "gacha", "卡池名": "gacha"}
 _LEADER_TYPES = {"同色", "同技", "同激", "异色"}
 _LIVE_SHORT = {"分卡": "score", "奶卡": "life", "判卡": "judgement"}
 _LIVE_NAMES = {label.casefold(): category for category, label in LIVE.items()}
 _SNAP_LIVE_ALIASES = {**_LIVE_SHORT, "延长": "duration", **_LIVE_NAMES}
-_SNAP_SKILL_FIELDS = {"live", "激奏", "击奏", "gekisou"}
 _JUST_WINDOW = "just_window_expand"
-_LIVE_CONDITIONS = {"血量加分": "life", "life加分": "life", "perfect加分": "perfect"}
+_BARE_FIELDS = {"id", "演出", "队长", "live", "激奏", "击奏", "gekisou", "技能"}
+_SKILL_ID = re.compile(r"(技能|演出|队长|live|激奏|击奏|gekisou)(?:id|#)(\d*)", re.I)
+_CARD_ID = re.compile(r"(?:id\s*[:=]?\s*|#)?([1-9][0-9]{0,15})", re.I)
+_CAST_COUNT = {**{f"{n}人": i for i, n in enumerate("一二三四五", 1)},
+               **{f"{n}人": n for n in range(1, 6)}, "单人": 1, "双人": 2, "两人": 2,
+               "多人": "multiple", "合照": "multiple"}
+_CAST_BANDS = {"同团": "same", "同队": "same", "跨团": "cross", "跨队": "cross"}
 _LIVE_CONDITION_LABELS = {
     "zh": {"life": "血量加分", "perfect": "PERFECT加分"},
     "en": {"life": "LIFE threshold", "perfect": "PERFECT bonus"},
     "ja": {"life": "LIFE条件", "perfect": "PERFECT加点"},
 }
-_PERCENT = r"\d+(?:\.\d{1,2})?%?"
-_SCORE_ARG = re.compile(rf"({_PERCENT})(?:(以上|以下)|到({_PERCENT}))?")
 _SEPARATORS = ",，、|/或"
 _NAME_END = re.compile(rf"(?=$|[\s{re.escape(_SEPARATORS)}])")
-_MEMBER_FIELD = re.compile(rf"([^\s=:{re.escape(_SEPARATORS)}]+)\s*[=:]\s*")
+_MEMBER_FIELD = re.compile(rf"([^\s=:<>{re.escape(_SEPARATORS)}]+)\s*[=:]\s*")
 _WORD = re.compile(rf"[^\s{re.escape(_SEPARATORS)}]+")
 _PLAIN_TITLE_WORD = rf'[^\s=:"{re.escape(_SEPARATORS)}]+'
 _MULTIWORD_TITLE = re.compile(rf"{_PLAIN_TITLE_WORD}(?:\s+{_PLAIN_TITLE_WORD})+")
-_QUOTED_TITLE = re.compile(r'"([^"]*)"')
+_QUOTES = {'"': '"', "'": "'", "“": "”", "‘": "’", "「": "」", "『": "』"}
+_PAGE = re.compile(r"(?:页|page|ページ)\s*\d+$|第\s*\d+\s*页$|^(?:页|第|page|ページ)$", re.I)
 _UNRESTRICTED = {"全部", "不限", "すべて"}
 _COLOURS = {"红": 1, "蓝": 2, "绿": 3, "黄": 4, "紫": 5}
-_SNAP_ATTRIBUTE_NAMES = {"红赤": 1, "绀碧": 2, "翡翠": 3, "琉金": 4, "紫苑": 5}
 _RARITY_NUMBER = r"[0-9零〇一二两三四五六七八九十百.]+"
 _MEMBER_RARITY = re.compile(
     rf"(?:星(?:级)?{_RARITY_NUMBER}|[★☆]+(?:{_RARITY_NUMBER})?|"
@@ -137,19 +140,24 @@ class CardAnswer:
 
     @property
     def visible(self):
+        if self.request.direct:
+            return self.cards
         start = (self.request.page - 1) * PAGE_SIZE
         return self.cards[start:start + PAGE_SIZE] if self.request.page > 0 else ()
 
     @property
     def footer(self):
         req, total = self.request, len(self.cards)
+        if req.direct:
+            return f"共 {total} 张。" + catalog_notice(self.cards) + self.cache_notice
         pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        question = f"/问 {'留影卡' if req.support else '成员卡'} {req.query}".rstrip()
         if not 1 <= req.page <= pages:
-            return f"页码超出范围，共 {pages} 页。发送 {req.command} {req.query} 页1"
+            return f"页码超出范围，共 {pages} 页。发送 {question} 页1"
         start = (req.page - 1) * PAGE_SIZE + 1 if total else 0
         text = f"共 {total} 张 · 第 {req.page}/{pages} 页 · 本页 {start}–{min(req.page * PAGE_SIZE, total)}"
         if req.page < pages:
-            text += f"\n下一页：{req.command} {req.query} 页{req.page + 1}"
+            text += f"\n下一页：{question} 页{req.page + 1}"
         if any(c.catalog.get("detail_stale") for c in self.cards):
             text += "\n部分详情使用上次有效缓存。"
         return text + self.cache_notice
@@ -157,7 +165,7 @@ class CardAnswer:
     @property
     def is_candidate_list(self):
         req = self.request
-        return req.mode == "list" and (req.matched_title_ids is not None or req.has_live_details)
+        return not req.direct and req.mode == "list" and (req.matched_title_ids is not None or req.has_live_details)
 
     def live_match_label(self, card, locale="zh"):
         req = self.request
@@ -221,6 +229,8 @@ class CardAnswer:
                 text += f"\n  {req.command} {card.id}"
             lines.append(text)
         lines.append(self.footer)
+        if req.direct:
+            return "\n".join(lines)
         if any(not c.catalog.get("detail_loaded") for c in self.cards):
             lines.append("部分技能资料未获取，未知分类不会当作无技能。")
         lines.append("按稀有度降序、ID升序；查询详情请指定ID。")
@@ -298,13 +308,11 @@ def _exact_card_ids(value, repository, *, support=False):
     return [card.id for card in source if any(normalize(name) == needle for name in _card_titles(card))]
 
 
-def _bare_filter(value, *, legacy=False):
+def _legacy_bare_filter(value):
     upper = value.upper()
-    looks_like_rarity = (re.search(r"星|[★☆]|-?stars?$", value, re.I) if legacy
-                         else _MEMBER_RARITY.fullmatch(value))
-    if upper in RARITIES or looks_like_rarity:
+    if upper in RARITIES or re.search(r"星|[★☆]|-?stars?$", value, re.I):
         return "rarity"
-    if value.removesuffix("色") in _COLOURS or (legacy and value.endswith("色") and not value.endswith("角色")):
+    if value.removesuffix("色") in _COLOURS or (value.endswith("色") and not value.endswith("角色")):
         return "type"
     if upper in {"JUST", "COMBO", "LUCK"}:
         return "gekisou"
@@ -314,10 +322,6 @@ def _bare_filter(value, *, legacy=False):
 def _card_filter(value, key, repository, *, support=False):
     from ..commands import split_card_rarity
     upper = value.upper()
-    if key == "character_ids":
-        if not re.fullmatch(r"[1-9][0-9]{0,15}", value) or int(value) > 2**53 - 1:
-            raise ValueError("角色ID须为正整数，例如 角色ID=2。")
-        return key, int(value)
     if key == "rarity":
         if value in {"2", "3", "4"}:
             rarity = int(value)
@@ -336,9 +340,9 @@ def _card_filter(value, key, repository, *, support=False):
             raise ValueError("BD 仅在角色卡数据中已核实，SNAP 不支持 BD 筛选。")
         return "rarity", rarity
     if key == "type":
-        color = _COLOURS.get(value.removesuffix("色"))
+        color = attribute_id(value)
         if color is None:
-            raise ValueError("未知颜色；可用红色、蓝色、绿色、黄色、紫色。")
+            raise ValueError(f"未知颜色“{value}”，可用红、蓝、绿、黄、紫。")
         return "type", color
     if key == "live":
         category = {**_LIVE_NAMES, "分数up": "score", "スコアアップ": "score", "スコアup": "score",
@@ -346,17 +350,17 @@ def _card_filter(value, key, repository, *, support=False):
                     "判定強化": "judgement", "life減少無效": "life_guard"}.get(value.casefold())
         if not category:
             choices = LIVE if support else MEMBER_LIVE
-            raise ValueError(f"未知LIVE分类，可用{'、'.join(choices.values())}。")
+            raise ValueError(f"未知LIVE分类“{value}”，可用{'、'.join(choices.values())}。")
         if not support and category not in MEMBER_LIVE:
             raise ValueError(f"{LIVE[category]}目前仅在 SNAP 的 LIVE 支援中核实。")
         return key, category
     if key == "gekisou":
         if upper not in {"JUST", "COMBO", "LUCK"}:
-            raise ValueError("未知击奏分类；可用 JUST、COMBO、LUCK。")
+            raise ValueError(f"未知击奏分类“{value}”，可用 JUST、COMBO、LUCK。")
         return "gekisou", upper
     if key == "leader":
         if value not in _LEADER_TYPES:
-            raise ValueError("队长类型可用同色、同技、同激、异色。")
+            raise ValueError(f"无法识别队长类型“{value}”，可用同团、同色、同技、同激、异色。")
         return key, value
     if key == "tags":
         if support:
@@ -372,11 +376,8 @@ def _card_filter(value, key, repository, *, support=False):
     return _entity(value, key, repository)
 
 
-def _card_parts(query, repository, *, support):
-    # Protect complete source names before treating punctuation or spaces as syntax.
+def _card_parts(query, repository, titles, related, *, support):
     names = set(card_alias_spellings(support=support))
-    source = repository.support_cards if support else repository.cards
-    titles = {normalize(title) for card in source for title in _card_titles(card) if title}
     for card in repository.cards:
         names.update((card.character, card.band))
         names.update(card.localized.get("character", {}).values())
@@ -387,231 +388,327 @@ def _card_parts(query, repository, *, support):
     for card in repository.support_cards:
         names.update(card.characters)
         names.update(card.catalog.get("bands", ()))
-    names = {normalize(name) for name in names if name} | titles
-    max_name = max(map(len, names), default=0)
-    after_title_field = False
-    bare_value = True
+    names = {normalize(name) for name in names if name}
+    all_titles = {name for row in titles.values() for name in row}
+    all_titles.update(name for section in related.values() for name in section)
+    max_name = max(map(len, names | all_titles), default=0)
+    after_title = False
     start = 0
     while start < len(query):
         if query[start].isspace():
             start += 1
             continue
+        if query[start] in _QUOTES:
+            stop = query.find(_QUOTES[query[start]], start + 1)
+            if stop < 0:
+                raise ValueError("卡名引号未闭合。")
+            yield "quoted", query[start + 1:stop]
+            start, after_title = stop + 1, False
+            continue
         field = _MEMBER_FIELD.match(query, start)
         name_end = start
-        explicit_field = field and (field[1] == "卡名" or field[1].casefold() in _CHARACTER_ID_FIELDS)
-        standalone_separator = query[start] in _SEPARATORS and _NAME_END.match(query, start + 1)
-        if not explicit_field and not standalone_separator and not (after_title_field and query[start] == '"'):
+        if not (field and field[1].casefold() in _DIRECT_FIELDS) and query[start] not in _SEPARATORS:
             for boundary in _NAME_END.finditer(query, start + 1):
                 stop = boundary.start()
                 if query[stop - 1].isspace():
                     continue
                 candidate = query[start:stop]
                 spelling = normalize(candidate)
-                if len(spelling) > max_name:
+                if not spelling:
+                    continue
+                if support and "+" in candidate:
+                    joined = re.sub("^(?:仅|纯|all)", "", spelling).split("+")
+                    if all(name in names for name in joined):
+                        name_end = stop
+                        continue
+                if len(spelling) > max_name and "+" not in candidate:
                     break
-                fragment = (after_title_field and query[start] not in _SEPARATORS
-                            or bare_value and _MULTIWORD_TITLE.fullmatch(candidate))
-                if spelling and (spelling in names or (fragment and any(spelling in title for title in titles))):
+                if spelling in names or spelling in all_titles:
+                    name_end = stop
+                elif ((after_title or _MULTIWORD_TITLE.fullmatch(candidate) and re.search("[a-z]", candidate, re.I))
+                      and any(spelling in title for title in all_titles)):
                     name_end = stop
         if name_end > start:
             end, kind = name_end, "value"
-        elif query[start] == '"':
-            quoted = _QUOTED_TITLE.match(query, start)
-            if quoted is None:
-                raise ValueError("卡名引号未闭合。")
-            end, kind = quoted.end(), "quoted"
         elif field:
             end, kind = field.end(), "field"
         elif query[start] in _SEPARATORS:
             end, kind = start + 1, "separator"
         else:
             end, kind = _WORD.match(query, start).end(), "value"
-        yield start, end, kind, field[1] if kind == "field" else query[start:end]
-        after_title_field = kind == "field" and field[1] == "卡名"
-        bare_value = kind not in {"field", "separator"}
+        word = field[1] if kind == "field" else query[start:end]
+        yield kind, word
+        after_title = kind == "field" and _DIRECT_FIELDS.get(word) in {"title", "activity", "gacha"}
         start = end
 
 
-def _score_bound(value):
-    integer, _, fraction = value.removesuffix("%").partition(".")
-    return int(integer) * 100 + int(fraction.ljust(2, "0"))
+def _cast_groups(value, repository, dimension):
+    prefix = re.match(r"仅|纯|all", value, re.I)
+    names = value[prefix.end():] if prefix else value
+    by_kind = {}
+    for word in names.split("+"):
+        word = word.strip()
+        if not word:
+            raise ValueError(f"出镜条件“{value}”缺少角色或乐队。")
+        kind, name = _entity(word, dimension, repository)
+        by_kind.setdefault(kind, set()).add(normalize(name))
+    if prefix and len(by_kind) > 1:
+        raise ValueError("查询条件存在冲突。限定出镜范围时请只写角色或只写乐队。")
+    return [CastGroup(kind, frozenset(group), bool(prefix)) for kind, group in by_kind.items()]
 
 
-def _score_argument(value):
-    match = _SCORE_ARG.fullmatch(value)
-    if not match:
+def _snapshot_cast(filters, groups, counts, bands):
+    if not (groups or counts or bands):
         return None
-    first, suffix, last = match.groups()
-    low = _score_bound(first)
-    high = _score_bound(last) if last is not None else low
-    if low > high:
-        raise ValueError("演出加分区间的起点不能大于终点。")
-    return (None if suffix == "以下" else low, None if suffix == "以上" else high)
+    for kind in {group.kind for group in groups}:
+        for name in filters.pop(kind, ()):
+            groups.append(CastGroup(kind, frozenset((normalize(name),))))
+    relation = next(iter(bands), None)
+    if len(bands) > 1 or (relation and set(counts) == {1}):
+        raise ValueError("查询条件存在冲突。")
+    for kind in ("character", "band"):
+        choices = [g for g in groups if g.kind == kind]
+        if not choices:
+            continue
+        if kind == "character":
+            def allows_count(group):
+                size = len(group.names)
+                if not group.exclusive:
+                    return not counts or "multiple" in counts or size <= max(counts)
+                if relation and size == 1:
+                    return False
+                return not counts or size in counts or ("multiple" in counts and size > 1)
+            if not any(map(allows_count, choices)):
+                raise ValueError("查询条件存在冲突。")
+        elif counts and "multiple" not in counts and all(len(g.names) > max(counts) for g in choices):
+            raise ValueError("查询条件存在冲突。")
+        if kind == "band" and (
+                relation == "same" and all(len(g.names) > 1 for g in choices)
+                or relation == "cross" and all(g.exclusive and len(g.names) == 1 for g in choices)):
+            raise ValueError("查询条件存在冲突。")
+    return SnapshotCast(tuple(dict.fromkeys(groups)), tuple(dict.fromkeys(counts)), relation)
 
 
-def _parse_direct_filters(query, page, repository, *, support):
+def _matches_cast(card, cast):
+    characters = {normalize(character_identity(n)) for n in card.characters if n}
+    ids = card.catalog.get("character_ids")
+    count = len(set(ids)) if ids else len(characters)
+    source_bands = card.catalog.get("bands", ())
+    bands = {normalize(n) for n in source_bands if n and n != "未知乐队"}
+    if count and cast.counts and count not in cast.counts and not ("multiple" in cast.counts and count > 1):
+        return False
+    if count == 1 and cast.bands:
+        return False
+    if card.catalog.get("character_links_complete") is False or not count:
+        return None
+    complete = bool(bands) and all(n and n != "未知乐队" for n in source_bands)
+    if cast.bands and complete and (cast.bands == "same") != (len(bands) == 1):
+        return False
+    unknown = bool(cast.bands and not complete)
+    for kind, actual in (("character", characters), ("band", bands)):
+        groups = [group for group in cast.groups if group.kind == kind]
+        if not groups:
+            continue
+        if not actual or (kind == "band" and not complete):
+            unknown = True
+        elif not any(g.names == actual if g.exclusive else g.names <= actual for g in groups):
+            return False
+    return None if unknown else True
+
+
+def _snap_category_unions(parts):
+    categories = {}
+    for i in range(1, len(parts) - 1):
+        if parts[i][0] != "separator" or parts[i-1][0] != "value" or parts[i+1][0] != "value":
+            continue
+        left, right = parts[i-1][1].casefold(), parts[i+1][1].casefold()
+        if left in _SNAP_LIVE_ALIASES and right in _SNAP_LIVE_ALIASES:
+            categories[i-1] = "live", _SNAP_LIVE_ALIASES[left]
+            categories[i+1] = "live", _SNAP_LIVE_ALIASES[right]
+        elif "扩判" in (left, right) and {left, right} <= {"扩判", "just", "combo", "luck"}:
+            categories[i-1] = "gekisou", _JUST_WINDOW if left == "扩判" else left.upper()
+            categories[i+1] = "gekisou", _JUST_WINDOW if right == "扩判" else right.upper()
+    return categories
+
+
+def _direct_values(parts):
+    field = None
+    pending = separated = seen = False
+    for i, (kind, value) in enumerate(parts):
+        word = value.casefold()
+        skill_id = _SKILL_ID.fullmatch(word) if kind == "value" else None
+        if skill_id and not pending:
+            field = skill_id[1] + "id"
+            number = skill_id[2]
+            if number:
+                yield i, field, number
+                pending = separated = False
+                seen = True
+                continue
+            kind = "field"
+            word = field
+        if kind == "field" or kind == "value" and not pending and not separated and word in _BARE_FIELDS:
+            if pending or separated:
+                raise ValueError(f"{field or '筛选条件'}缺少筛选值。")
+            field, pending = word, True
+            continue
+        if kind == "separator":
+            if pending or separated or not seen:
+                raise ValueError("分隔符两侧都需要筛选值。")
+            separated = True
+            continue
+        if not pending and not separated:
+            field = None
+        if kind == "quoted":
+            if field is None:
+                field = "卡名"
+            if _DIRECT_FIELDS.get(field) not in {"title", "activity", "gacha"}:
+                raise ValueError(f"无法识别“{field}”的筛选值“{value}”。")
+        if not value.strip():
+            raise ValueError(f"{field or '筛选条件'}缺少筛选值。")
+        yield i, field, value
+        pending = separated = False
+        seen = True
+    if pending or separated:
+        raise ValueError(f"{field if pending else '分隔符后'}缺少筛选值。")
+
+
+class MissingRelation(ValueError):
+    """The selected regional publication lacks the requested information catalog."""
+
+
+def _parse_direct_filters(query, repository, *, support):
     filters = {}
-    title_spans = []
-    explicit_title = quoted_title = False
-    field = field_name = None
-    pending = separated = have_value = False
-    explicit_id = None
-    live_conditions = []
-    score_ranges = []
-    explicit_score = False
-    fields = _DIRECT_FIELDS if support else _MEMBER_FIELDS
-    bare_fields = {"id", *_SNAP_SKILL_FIELDS} if support else {"id", "演出", "队长"}
+    groups, counts, band_conditions = [], [], set()
+    terms, skills = [], []
+    cards = repository.support_cards if support else repository.cards
+    titles = {c.id: {normalize(t) for t in _card_titles(c) if t} for c in cards}
+    related = {} if support else related_titles(repository.capture_catalog())
+    parts = list(_card_parts(query, repository, titles, related, support=support))
+    categories = _snap_category_unions(parts) if support else {}
 
     def add(dimension, value):
         filters.setdefault(dimension, []).append(value)
 
-    for start, end, kind, value in _card_parts(query, repository, support=support):
-        short = value.casefold()
-        snap_live = _SNAP_LIVE_ALIASES.get(short) if support else None
-        snap_color = _SNAP_ATTRIBUTE_NAMES.get(value.removesuffix("属性")) if support else None
-        snap_just_window = support and value == "扩判"
-        if kind == "value" and not pending and not separated:
-            # A complete title can share a spelling with a newly accepted bare alias.
-            if support and (snap_live or snap_color or snap_just_window or short in _SNAP_SKILL_FIELDS):
-                if _exact_card_ids(value, repository, support=True):
-                    title_spans.append((start, end))
-                    field = None
-                    have_value = True
-                    continue
-            if short in bare_fields:
-                kind = "field"
-        if kind == "field":
-            if pending or separated:
-                raise ValueError(f"{field_name or '筛选条件'}缺少筛选值。")
-            field_name = value
-            field = fields.get(value.casefold())
-            if field is None:
-                available = ("ID、卡名、稀有度、颜色、获取分类、乐队、角色、角色ID、LIVE、击奏" if support
-                             else "ID、卡名、稀有度、颜色、获取分类、乐队、角色、角色ID、队长、演出、击奏、得意")
-                raise ValueError(f"未知筛选维度“{value}”；可用 {available}。")
-            pending = True
+    for index, field, value in _direct_values(parts):
+        key = _DIRECT_FIELDS.get(field)
+        if key in {"title", "activity", "gacha"}:
+            if key != "title":
+                if support:
+                    raise ValueError(f"留影卡不支持“{field}”筛选。")
+                if key not in related:
+                    raise MissingRelation(f"当前区服的{field}资料暂不可用。")
+            terms.append((key, value))
             continue
-        if kind == "separator":
-            if not have_value or pending or separated:
-                raise ValueError("分隔符两侧都需要筛选值。")
-            separated = True
+        if field in _CHARACTER_ID_FIELDS or re.fullmatch(r"(?:角色(?:id|编号)|characterid)\d*", value, re.I):
+            raise ValueError("不再支持角色编号，请用角色名查询。")
+        if field == "星级" or _MEMBER_RARITY.fullmatch(value) or (key == "rarity" and value.isdecimal()):
+            raise ValueError(f"不支持星级“{value}”，请用 R、SR、SSR 或 {'EX' if support else 'BD'}。")
+        if field is None and _PAGE.search(value) and not any(normalize(value) in row for row in titles.values()):
+            raise ValueError("不支持页码，请直接输入查卡条件。")
+        if field is None and re.fullmatch(r"[+-]\d+", value):
+            raise ValueError(f"无法识别“{value}”，激奏数值请带上类型。")
+        if key == "id" or field is None and _CARD_ID.fullmatch(value):
+            ident = _CARD_ID.fullmatch(value)
+            if not ident:
+                raise ValueError(f"请提供完整卡牌 ID，无法识别“{value}”。")
+            add("title_ids", int(ident[1]))
             continue
-        key = field if pending or separated else None
-        field = key
-        pending = separated = False
-        have_value = True
-        if kind == "quoted" and key != "title":
-            raise ValueError("含引号的卡名请用 卡名= 指定。")
-        score_literal = value.removeprefix("演出") if key is None else value
-        if key == "title":
-            explicit_title = True
-            quoted_title |= kind == "quoted"
-            title_spans.append((start, end))
-        elif key == "id" or (support and key is None and value.isdecimal()):
-            if not value.isdecimal() or explicit_id is not None:
-                raise ValueError("详情查询只能指定一个卡牌 ID。")
-            explicit_id = int(value)
-        elif kinds := _acquisition_values(value, key):
+        if field is None and (value.startswith("#") or re.match(r"id[+-]?\d", value, re.I) or value.isdecimal()):
+            raise ValueError(f"请提供完整卡牌 ID，无法识别“{value}”。")
+        if value in _UNRESTRICTED and (field is None or key in _FIELDS.values()):
+            continue
+        if (field is None or key) and (kinds := _acquisition_values(value, key)):
             filters.setdefault("acquisition", []).extend(kinds)
-        elif snap_live and key in (None, "live"):
-            add("live", snap_live)
-            field = "live"
-        elif snap_just_window and key in (None, "gekisou"):
-            add("gekisou", _JUST_WINDOW)
-            field = "gekisou"
-        elif snap_color and key in (None, "type"):
-            add("type", snap_color)
-            field = "type"
-        elif not support and key in (None, "live") and short in _LIVE_CONDITIONS:
-            live_conditions.append(_LIVE_CONDITIONS[short])
-            field = "live"
-        elif not support and key in (None, "live") and short in _LIVE_SHORT:
-            add("live", _LIVE_SHORT[short])
-            field = "live"
-        elif not support and key in (None, "live", "score") and (bounds := _score_argument(score_literal)) is not None:
-            if key is None and not value.isdecimal() and _exact_card_ids(value, repository):
-                title_spans.append((start, end))
-            else:
-                score_ranges.append(bounds)
-                explicit_score |= key == "live" or not value.isdecimal()
-                field = "score"
-        elif key == "score":
-            raise ValueError("演出数值可用 150、150以上、150以下 或 120到155。")
-        elif value in _UNRESTRICTED and key != "character_ids":
             continue
-        elif dimension := key or _bare_filter(value):
-            add(*_card_filter(value, dimension, repository, support=support))
-        else:
+        if key == "rarity" and value.upper() not in RARITIES:
+            raise ValueError(f"无法识别稀有度“{value}”，请用 R、SR、SSR 或 {'EX' if support else 'BD'}。")
+        if key == "rarity" or field is None and value.upper() in RARITIES:
+            add(*_card_filter(value, "rarity", repository, support=support))
+            continue
+        if key == "type" or field is None and attribute_id(value) is not None:
+            add(*_card_filter(value, "type", repository, support=support))
+            continue
+        if support and field is None:
+            if value in _CAST_COUNT:
+                counts.append(_CAST_COUNT[value])
+                continue
+            if value in _CAST_BANDS:
+                band_conditions.add(_CAST_BANDS[value])
+                continue
+            if re.fullmatch(r"[\d零六七八九十]+人", value):
+                raise ValueError(f"无法识别出镜人数“{value}”，可用 1人 至 5人 或 多人。")
+        if index in categories and (not field or key == categories[index][0]):
+            add(*categories[index])
+            continue
+        if key in {None, "live", "gekisou", "leader"}:
+            skill = parse_skill_term(value, support=support, field=field)
+            if skill is not None:
+                skills.append(skill)
+                continue
+        if field and key is None:
+            raise ValueError(f"无法识别筛选条件“{field}={value}”。")
+        if key == "leader" and support:
+            raise ValueError("留影卡没有队长技能。")
+        if key in (None, "live"):
+            category = (_SNAP_LIVE_ALIASES if support else _LIVE_SHORT).get(value.casefold())
+            if category:
+                add("live", category)
+                continue
+        if support and key in (None, "character", "band") and (
+                "+" in value or re.match(r"(?:仅|纯|all).+", value, re.I)):
             try:
-                add(*_entity(value, None, repository))
+                groups.extend(_cast_groups(value, repository, key))
             except UnknownCardEntity:
-                title_spans.append((start, end))
-    if pending or separated:
-        raise ValueError(f"{field_name if pending else '分隔符后'}缺少筛选值。")
-    title_ids = (_card_title_matches(query, title_spans, repository, support=support,
-                                     explicit=explicit_title, quoted=quoted_title)
-                 if title_spans else None)
-    if score_ranges and not (explicit_score or filters or live_conditions or title_ids or explicit_title or explicit_id is not None):
-        raise ValueError("演出数值请搭配乐队、角色等卡牌条件，或写成 演出150。")
-    if explicit_id is not None:
-        add("title_ids", explicit_id)
-    return CardRequest(support=support, mode="detail" if explicit_id is not None else "list", page=page, query=query,
+                needle = normalize(value)
+                if key or not any(needle in name for row in titles.values() for name in row):
+                    raise
+                terms.append(("title", value))
+            continue
+        if key:
+            add(*_card_filter(value, key, repository, support=support))
+            continue
+        try:
+            add(*_entity(value, None, repository))
+        except UnknownCardEntity:
+            kind = "support_card" if support else "card"
+            alias = resolve_exact_alias(kind, value, repository)
+            if alias.entity and alias.entity.kind == kind:
+                add("title_ids", alias.entity.value)
+                continue
+            if looks_like_skill(value) and not any(normalize(value) in name for row in titles.values() for name in row):
+                raise ValueError(f"无法识别技能条件“{value}”。") from None
+            terms.append((None, value))
+    validate_skill_terms(skills)
+    cast = _snapshot_cast(filters, groups, counts, band_conditions)
+    ids, suggestions = title_matches(terms, titles, related) if terms else (None, ())
+    return CardRequest(support=support, query=query, direct=True, cast=cast,
                        filters=CardFilters(**{key: tuple(dict.fromkeys(values)) for key, values in filters.items()}),
-                       matched_title_ids=title_ids, live_conditions=tuple(dict.fromkeys(live_conditions)),
-                       live_score_ranges=tuple(dict.fromkeys(score_ranges)))
-
-
-def _card_title_matches(query, spans, repository, *, support, explicit, quoted):
-    contiguous = not any(_WORD.search(query, left[1], right[0]) for left, right in zip(spans, spans[1:]))
-    title = query[spans[0][0]:spans[-1][1]]
-    if quoted and len(spans) != 1:
-        raise ValueError("请只指定一段连续卡名，可用 卡名=明确指定。")
-    if quoted:
-        title = _QUOTED_TITLE.fullmatch(title)[1]
-    if contiguous:
-        exact = _exact_card_ids(title, repository, support=support)
-        if exact:
-            return tuple(exact)
-    if not explicit and len(spans) > 1:
-        # Keep legacy multi-select of complete names. Only one fragment is allowed.
-        parts = [_exact_card_ids(query[start:end], repository, support=support) for start, end in spans]
-        if all(parts):
-            return tuple(dict.fromkeys(card_id for ids in parts for card_id in ids))
-    if not contiguous:
-        raise ValueError("请只指定一段连续卡名，可用 卡名=明确指定。")
-    needle = normalize(title)
-    if not needle:
-        raise ValueError("请提供卡名或一段连续的卡名。")
-    source = repository.support_cards if support else repository.cards
-    return tuple(card.id for card in source
-                 if any(needle in normalize(name) for name in _card_titles(card)))
+                       matched_title_ids=ids, suggested_title_ids=suggestions,
+                       skill_terms=tuple(dict.fromkeys(skills)))
 
 
 def parse_card_request(query, repository, *, support=False, art=False, direct_command=False):
     from ..commands import _split_page
-    full_query = unicodedata.normalize("NFKC", query).strip()
-    direct_command = direct_command and not art
-    query, page = _split_page(full_query)
-    if direct_command and query != full_query and len(full_query) <= 512:
-        # A page-shaped suffix can belong to a complete title after other filters.
-        parts = list(_card_parts(full_query, repository, support=support))
-        start, end, kind, value = parts[-1]
-        explicit_name = len(parts) > 1 and parts[-2][2:] == ("field", "卡名")
-        if (end == len(full_query) and kind == "value"
-                and (start < len(query) or start == 0 or explicit_name)
-                and _exact_card_ids(value, repository, support=support)):
-            query, page = full_query, 1
+    query = unicodedata.normalize("NFKC", query).strip()
     if len(query) > 512:
         raise ValueError("筛选条件过长，请精简到512字以内。")
+    if art or direct_command:
+        if ident := _CARD_ID.fullmatch(query):
+            return CardRequest(support, "art" if art else "detail", int(ident[1]), query=query, direct=True)
+        if art:
+            command = "/查留影卡面" if support else "/查卡面"
+            raise ValueError(f"请指定一张卡的完整 ID，例如 {command} 65。")
+        if not query:
+            raise ValueError("用 /查留影卡 65 查详情，或用 /查留影卡 灯+爱音 查同框。" if support else
+                             "用 /查卡 65 查详情，或用 /查卡 MyGO SSR 150% 筛选。")
+        return _parse_direct_filters(query, repository, support=support)
+    query, page = _split_page(query)
     if page < 1:
         raise ValueError("页码必须从1开始。")
     ident = re.fullmatch(r"(?:ID\s*[:=]?\s*)?(\d+)", query, re.I)
     if ident:
-        return CardRequest(support, "art" if art else "detail", int(ident[1]), page, query)
-    if art:
-        raise ValueError("只输出卡面需要明确卡牌ID；请先用 /查卡 或 /查留影卡 按条件查列表。")
-    if direct_command:
-        return _parse_direct_filters(query, page, repository, support=support)
+        return CardRequest(support, "detail", int(ident[1]), page, query)
     filters = {}
     explicit_id = None
     def add(key, value):
@@ -657,7 +754,7 @@ def parse_card_request(query, repository, *, support=False, art=False, direct_co
             if kinds := _acquisition_values(value, key):
                 filters.setdefault("acquisition", []).extend(kinds)
                 continue
-            dimension = key or _bare_filter(value, legacy=True)
+            dimension = key or _legacy_bare_filter(value)
             if dimension is not None:
                 add(*_card_filter(value, dimension, repository, support=support))
                 continue
@@ -715,12 +812,13 @@ def execute_card_request(req, repository):
             return CardAnswer(req, (matches[0],), cache_state=cache_state)
         detail = repository.support_card_with_detail if req.support else repository.card_with_detail
         return CardAnswer(req, (detail(matches[0]),), cache_state=cache_state)
+    suggested = set(req.suggested_title_ids)
     if req.matched_title_ids is not None:
-        matching_ids = set(req.matched_title_ids)
+        matching_ids = set(req.matched_title_ids) | suggested
         cards = [card for card in cards if card.id in matching_ids]
     if req.has_live_details and req.filters.live and "score" not in req.filters.live:
         return CardAnswer(req, cache_state=cache_state)
-    selected = []
+    selected, corrections = [], []
     missing = set()
     for card in {c.id: c for c in cards}.values():
         keep = True
@@ -787,6 +885,18 @@ def execute_card_request(req, repository):
             # deciding whether this card could still belong to the result.
             if not match and not unknown:
                 keep = False
+        if keep and req.cast:
+            match = _matches_cast(card, req.cast)
+            if match is None:
+                card_missing.add("出镜角色与乐队")
+            elif not match:
+                keep = False
+        if keep and req.skill_terms:
+            match = match_skill_terms(card, req.skill_terms)
+            if match is None:
+                card_missing.add("队长技能分类" if all(t.scope == "leader" for t in req.skill_terms) else "技能资料")
+            elif not match:
+                keep = False
         if keep and req.has_live_details:
             bands = card.catalog.get("live_score_bands")
             if bands is None:
@@ -794,7 +904,10 @@ def execute_card_request(req, repository):
             elif not _matching_score_bands(bands, req):
                 keep = False
         if keep:
-            if card_missing:
+            if card.id in suggested:
+                if not card_missing:
+                    corrections.append(card)
+            elif card_missing:
                 missing.update(card_missing)
             else:
                 selected.append(card)
@@ -806,6 +919,12 @@ def execute_card_request(req, repository):
                           status="data_unavailable", cache_state=cache_state)
     if missing:
         return CardAnswer(req, error="卡牌索引不完整（" + "、".join(sorted(missing)) + "），不能保证完整筛选；请等待数据同步后重试，未将未知分类当作无技能。", status="data_unavailable", cache_state=cache_state)
+    if not selected and corrections:
+        lines = [f"未找到符合“{req.query}”的卡牌。你可能想查以下卡名："]
+        lines.extend(f"{card.title} · {req.command} {card.id}" for card in corrections[:5])
+        return CardAnswer(req, error="\n".join(lines), status="ambiguous", cache_state=cache_state)
+    if req.direct and len(selected) == 1:
+        req = replace(req, mode="detail")
     if req.mode == "detail" and selected:
         detail = repository.support_card_with_detail if req.support else repository.card_with_detail
         selected = [detail(selected[0])]
@@ -816,6 +935,8 @@ def query_cards(query, repository, *, support=False, art=False, direct_command=F
     try:
         req = parse_card_request(query, repository, support=support, art=art, direct_command=direct_command)
         return execute_card_request(req, repository)
+    except MissingRelation as exc:
+        return CardAnswer(CardRequest(support, query=query), error=str(exc), status="data_unavailable")
     except ValueError as exc:
         return CardAnswer(CardRequest(support, query=query), error=str(exc),
                           status="ambiguous" if isinstance(exc, CharacterAmbiguity) else "invalid_arguments")

@@ -10,6 +10,7 @@ from ..domain.meta_query import ChartReference, DIFFICULTIES, LiveRates, MetaErr
 from .contracts.info import InfoAnswer
 from .entity_lexicon import scoped_song_matches
 from .song_analysis_intent import Deck, SongAnalysis
+from .song_conditions import INTEGER_LEVEL_HINT
 
 
 @dataclass(frozen=True)
@@ -85,8 +86,6 @@ def _profile(chart):
     facts = []
     if values.get('play_level') is not None:
         facts.append(f"{values['play_level']} 级")
-    if values.get('level') is not None and values['level'] != values.get('play_level'):
-        facts.append(f"网站等级 {values['level']:g}")
     if values.get('notes') is not None:
         facts.append(f"{values['notes']} 个音符")
     if values.get('nps') is not None:
@@ -305,7 +304,6 @@ def _select(snapshot, request, rates):
         songs = chosen
     charts, incomplete = [], False
     difficulty = request.difficulty or ('' if request.level else 'EXPERT')
-    field = 'level' if '.' in request.level else 'play_level'
     for song in songs:
         for i, (name, pairs) in enumerate(zip(DIFFICULTIES, song.charts)):
             if difficulty and difficulty != name.upper():
@@ -314,10 +312,10 @@ def _select(snapshot, request, rates):
             if 'play_level' not in values:
                 continue
             if request.level:
-                if values.get(field) is None:
+                if values['play_level'] is None:
                     incomplete = True
                     continue
-                if values[field] != float(request.level):
+                if values['play_level'] != int(request.level):
                     continue
             reference = song.references[i] if song.references else ChartReference()
             charts.append(Chart(song, name.upper(), values, reference, rates.get(f'{song.song_id}:{i}')))
@@ -327,6 +325,8 @@ def _select(snapshot, request, rates):
 
 
 def execute_analysis(request: SongAnalysis, repository):
+    if request.level and not request.level.isdecimal():
+        return InfoAnswer(INTEGER_LEVEL_HINT, 'invalid_argument')
     footer = ''
     try:
         metrics = repository.song_metrics

@@ -162,8 +162,7 @@ class QueryResult:
 
 
 def query_page_notice(spec: QuerySpec, total: int, locale: str) -> str:
-    uses_ask = ((spec.intent == "card" and (spec.skill_query or spec.skill_kind))
-                or (spec.intent == "support_card" and spec.subject is None))
+    uses_ask = spec.intent in ("card", "support_card")
     if not uses_ask:
         kind = {"song": "songs", "card": "cards", "support_card": "support_cards"}[spec.intent]
         return page_notice(kind, spec.query_label(), spec.page, total, locale)
@@ -177,7 +176,11 @@ def query_page_notice(spec: QuerySpec, total: int, locale: str) -> str:
                "en": f"Page {spec.page}/{pages} · {total} cards",
                "ja": f"{spec.page}/{pages}ページ · 全{total}枚"}[locale]
     if spec.page < pages:
-        next_query = "/" + replace(spec, page=spec.page + 1).command_label()
+        if spec.skill_query or spec.skill_kind or (spec.intent == "support_card" and spec.subject is None):
+            next_query = "/" + replace(spec, page=spec.page + 1).command_label()
+        else:
+            kind = "支援卡" if spec.intent == "support_card" else "成员卡"
+            next_query = f"/问 {spec.query_label()}{kind}第{spec.page + 1}页"
         return summary + "\n" + {"zh": "下一页：", "en": "Next: ", "ja": "次："}[locale] + next_query
     return summary
 
@@ -264,11 +267,11 @@ def songs_for(spec: QuerySpec, repository: SongRepository) -> list[Song]:
     }[spec.comparison]
     if spec.difficulty:
         return [song for song in songs if any(
-            chart.difficulty == spec.difficulty and compare(chart.display_level)
+            chart.difficulty == spec.difficulty and compare(chart.level)
             for chart in song.charts
         )]
     return [song for song in songs if song.charts and compare(
-        max(chart.display_level for chart in song.charts)
+        max(chart.level for chart in song.charts)
     )]
 
 
@@ -358,7 +361,7 @@ def answer_for(spec: QuerySpec, repository: SongRepository, locale: str = "zh",
             return page_notice("songs", spec.query_label(), spec.page, len(matches), locale)
         return tr(locale, "songs") + "\n" + "\n".join(
             f"{index:02d}. ID {song.id}  {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}  "
-            + " / ".join(f"{chart.display_level:g}" for chart in song.charts)
+            + " / ".join(f"{chart.level:g}" for chart in song.charts)
             + "\n" + describe_song(song) for index, song in enumerate(visible, 1)
         ) + "\n" + page_notice("songs", spec.query_label(), spec.page, len(matches), locale) + "\n" + tr(locale, "song_list_actions")
 
@@ -368,7 +371,7 @@ def answer_for(spec: QuerySpec, repository: SongRepository, locale: str = "zh",
             return tr(locale, "not_found_chart", query=spec.display_name)
         song, charts = chart
         return f"[{tr(locale, 'chart')}] {localized_text(song, 'title', locale)}（ID {song.id}）\n{describe_song(song)}\n" + (
-            "\n".join(f"{chart.difficulty} Lv.{chart.display_level:g} · {note_text(chart.notes)}" for chart in charts)
+            "\n".join(f"{chart.difficulty} Lv.{chart.level:g} · {note_text(chart.notes)}" for chart in charts)
             or tr(locale, "no_charts")
         )
 

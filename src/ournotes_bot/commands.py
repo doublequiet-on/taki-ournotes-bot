@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -16,9 +15,10 @@ from typing import TypeVar
 
 from .data import Card, CatalogView, Skill, Song, SongRepository, SupportCard, character_identity, localized_text, normalize, resolve_character_alias
 from .query.entity_lexicon import alias_status, resolve_exact_alias, unverified_alias_count
+from .query.chart_parameters import parse_chart_parameters
 from .i18n import tr
 from .natural_query.query_debug import QUERY_DEBUG_COUNTERS
-from .query.song_query import SongAnswer, parse_filter, execute as execute_song_filter
+from .query.song_query import SongAnswer, parse_filter, execute as execute_song_filter, song_order
 from .query.song_identity import direct_song_names, exact_songs, song_suggestions, song_suggestion_text
 from .sources.haneoka.song_traits import describe as describe_song
 from .query.card_catalog import CardAnswer, query_cards
@@ -30,10 +30,8 @@ from .domain.regions import CURRENT_REGION, RANKING_HEADS, ranking_arguments
 
 HELP_TEXT = """Taki · Our Notes 资料查询
 群内查询先 @机器人，回复 @发送者；启用聊天后，/聊 或叫立希、taki 无需 @，回复不 @。
-/查曲 [歌名关键词/ID/乐队] [颜色] [激奏条件] [EX] [25以下]（歌名关键词用空格分隔，如 /查曲 迷 叫）
-颜色：红、蓝、绿、黄、紫；例 /查曲 颜色=蓝/绿
-如 /查曲 MyGO just 或 /查曲 激奏 just。just 表示包含，纯JUST 表示全段同类，混合 表示多种类型，JUST/JUST/COMBO 按顺序匹配。类型大小写均可。
-/查谱面 歌名或ID [难度] [镜像／反转] [5/6.5/8/5/5]：歌名或 ID 在前，参数顺序不限；100001 可简写为 1
+/查曲 迷星叫、/查曲 #100001、/查曲 MyGO 绀碧 J?L EX25
+/查谱面 迷星叫 [EX] [镜像] [5 或 5/6.5/8/5/5]
 /主服务器 [日服/港澳台服/韩服/英服/重置]：查看或设置当前群或私聊的个人主服，未设置时跟随群默认服。
 歌曲、谱面、角色、卡牌和卡面共用图鉴。活动、卡池和榜线按服查询，例如 /查卡池 港服 30。
 /查榜线 [jp/hk/kr/en] [id7或活动="完整名称"] [总榜或单曲 [曲名或曲ID=100071]] [排名] [仅数值]。默认综合榜及各曲六档走势，id7 查该期已保存观测。
@@ -44,9 +42,9 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 /查角色 [姓名/昵称/ID/乐队]：人物档案和关联卡；无参数查看目录，可用 乐队=MyGO 担当=吉他
 榜线按位置查分，实际名次可能并列。已保存观测不代表终榜。
 四服：日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。仅数值只回文字。
-/查卡 [BD/SSR/SR/R] [分类=限定] [颜色=红色] [角色=tmr] [乐队=MyGO] [LIVE=分数提升] [击奏=JUST] [页N]：条件卡牌列表；指定ID看详情
-/查留影卡 [卡名] [分类=通行证,赠送] [稀有度/颜色/角色/乐队] [LIVE分类] [激奏类型]：留影列表，支持 EX 延长、黄 just、扩判，发不完用 /继续（兼容 /查支援卡、/查SNAP）
-/查卡面 ID、/查留影卡面 ID：只输出卡面；条件多选用逗号，同维度任选、跨维度同时满足
+/查卡 [卡名或ID] [乐队或角色] [稀有度] [属性] [获取分类] [技能]，如 /查卡 梦限大 SSR 155P
+/查留影卡 灯+爱音、/查留影卡 EX 延时、/查留影卡 黄 扩判，兼容 /查支援卡、/查SNAP
+/查卡面 #65、/查留影卡面 #51 只输出卡面
 /聊 想聊的内容：聊天；也可在正文提到立希或 taki（需启用聊天 Agent）
 /问、/ask：兼容 /查 的旧查询入口
 /查 想查的内容：歌曲、谱面、成员卡和SNAP；活动、卡池和人物资料支持本地固定问法（其他复杂问法需配置 AI）
@@ -65,8 +63,8 @@ HELP_TEXTS = {
     "en": """Our Notes commands
 /song [title keywords or ID] [level or lv level] (separate title keywords with spaces)
 /chart <title or ID> [difficulty]: view level and note count
-/card <character, title or ID> [page N]: search cards
-/support <character, title or ID>: search support cards, use /继续 for unsent results
+/card <character, title or ID>: search cards
+/support <character, title or ID> searches support cards. Use + for joint appearances.
 /查活动 [ID or title], /查卡池 [ID or title], /查角色 [name or ID]: catalog information in Chinese
 /一图流 [jp/hk/kr/en] shows the current or latest event guide in Chinese.
 Songs, charts, characters and cards share a catalog. /主服务器 [jp/hk/kr/en] sets the server for events, gachas and rankings.
@@ -76,8 +74,8 @@ Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
     "ja": """Our Notes コマンド
 /曲 [曲名のキーワードまたはID] [レベルまたはlvレベル]（キーワードは空白で区切る）
 /譜面 <曲名またはID> [難易度]：レベルとノーツ数
-/カード <キャラクター名・カード名・ID> [ページN]：カードを検索
-/サポート <キャラクター名・カード名・ID>：サポートカードを検索。未送信分は /继续
+/カード <キャラクター名・カード名・ID>：カードを検索
+/サポート <キャラクター名・カード名・ID> で検索。共演するキャラクターは + でつなぐ。
 /查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]（中国語表示）
 /一图流 [jp/hk/kr/en]：開催中または直近のイベント早見表（中国語表示）
 楽曲・譜面・キャラクター・カードの図鑑は全サーバー共通です。/主服务器 [jp/hk/kr/en] でイベント・ガチャ・ランキングのサーバーを設定。
@@ -92,69 +90,52 @@ HELP_TEXT += ('\n/查激奏舞台 [服] [乐队] [赛季=N] 查看五队或单�
 HELP_TEXTS['zh'] = HELP_TEXT + '\n/语言：查看英文和日文指令'
 
 COMMAND_HELP = {
-    "songs": (
-        "/查曲 迷 叫（按歌名片段找歌）\n"
-        "/查曲 MyGO 蓝色 EX（按条件筛歌）\n"
-        "/查曲 100001（看歌曲详情）\n"
-        "没发完时用 /继续。\n\n"
-        "歌名关键词用空格分隔，也可用已收录昵称、乐队或 ID。"
-        "按等级筛选可用 /查曲 MyGO EX 25以下。25以上、25以下含 25，大于25、小于25 不含 25，"
-        "也可加「级」或使用小数，例如 27.5级以下。原 lv<=25 等写法仍可用，省略难度按最高等级。"
-        "裸等级 27 包含 27.5。\n"
-        "颜色=蓝/绿 匹配任一颜色。用 /查曲 MyGO just 查包含 JUST 的歌曲，也可写 激奏 just。类型大小写均可。"
-        "纯COMBO 匹配整首同类，混合 匹配多种类型，JUST/JUST/COMBO 按顺序匹配，"
-        "包含全部JUST/COMBO 要求同时包含两种类型。颜色、激奏等不同维度的条件都要满足。\n"
-        "页N 指定文字列表的页码，例如 /查曲 蓝色 MyGO EX just 页2。"
-    ),
-    "chart": "查询谱面等级与 Note 数，支持歌名或曲目 ID。100001 可简写为 1。难度可写 EZ、NM、HD、EX 或全称。省略难度时，文字列出各档数据，图片只绘制一档，优先 EXPERT。\n歌名或 ID 在前，难度、镜像／反转和覆盖时间顺序不限。镜像左右翻转音符与划键方向。覆盖时间 5/6.5/8/5/5 按 S1～S5 指定最终秒数，也可写 覆盖=5/6.5/8/5/5。\n示例：/查谱面 1 HD 反转、/查谱面 1 镜像 5/6.5/8/5/5 EX",
-    "cards": "角色卡条件查询始终返回列表，QQ单图优先，超限完整续发，显示完整总数，剩余内容用 /继续。ID精确查详情，/查卡面 ID 只发公开full卡面。\n用法：/查卡 [卡名] [BD/SSR/SR/R] [颜色=红色,蓝色] [角色=tmr,skk] [乐队=MyGO] [队长 同色] [LIVE=分数提升] [击奏=JUST] [得意=MyGO] [页N]\n不同维度AND、同维度多选OR，得意标签全部包含。BD为生日卡；旧二/三/四星别名保留。获取分类支持常驻、限定、期限、生日、活动、通行证、赠送、梦限、联动、未知。限定包含期限、生日、DreamFes；分类=BD 查生日限定。\n队长类型：同色、同技、同激、异色。例如 /查卡 mygo 队长 异色。\n演出短写：分卡、奶卡、判卡、血量加分、PERFECT加分。纯数字查ID，带筛选的数字查Lv.5演出加分，例如 /查卡 mygo 155、/查卡 SSR 150以上、/查卡 演出120到155。ID加条件用 /查卡 id 72 mygo。",
-    "support_cards": (
-        "/查留影卡 [卡名] [SSR/EX/SR/R] [颜色] [角色] [乐队] [LIVE分类] [激奏类型]\n"
-        "获取分类可用 /查留影卡 EX 分类=通行证,赠送，也可直接用 pass、gift 等简称。\n例如 /查留影卡 EX 延长、/查留影卡 黄 just。LIVE 可写分卡、奶卡、判卡、延长，"
-        "也可写 LIVE 延长 或 LIVE=技能延长。用 LIVE=LIFE减少无效 查防止扣血的支援，奶卡只查 LIFE 回复。"
-        "激奏可直接写 JUST、COMBO、LUCK，也可写 激奏 just。"
-        "扩判筛 JUST 判定范围扩大，也可写 激奏 扩判。\n"
-        "颜色可用红、蓝、绿、黄、紫，也可用红赤、绀碧、翡翠、琉金、紫苑。"
-        "支持完整卡名和一段连续卡名，重名用 卡名=。条件可换序，同类多选任选。\n"
-        "输入 ID 查详情，/查留影卡面 ID 只发卡面。QQ 单图优先，发不完用 /继续。"
-    ),
+    "songs": "/查曲 迷 叫、/查曲 MyGO 绀碧 EX25、/查曲 100001\n按歌名、完整 ID 或条件查歌。详见 /帮助 查曲。",
+    "chart": "/查谱面 迷星叫 EX 5\n可用完整歌曲 ID，默认 EX。镜像和时长可选。",
+    "cards": "/查卡 灯 SSR、/查卡 155P、/查卡 #65\n数字查卡号，150% 查满级最高加分。/查卡面 65 只发卡面。",
+    "support_cards": "/查留影卡 灯+爱音、/查留影卡 EX 延长、/查留影卡 #51\n/查留影卡面 51 只发卡面。",
 }
 COMMAND_HELPS = {
     "zh": COMMAND_HELP,
     "en": {
-        "songs": (
-            "/song 迷 叫 (find a song by title keywords)\n"
-            "/song MyGO 蓝色 EX (filter by band, blue color, and difficulty)\n"
-            "/song 100001 (view song details)\n"
-            "Use /继续 if QQ has more results to send.\n\n"
-            "Separate title keywords with spaces. Band names and registered nicknames also work. "
-            "27 and lv27 match base level 27. 27.5 and lv27.5 match the displayed level exactly. "
-            "An exact song ID takes priority over a bare number.\n"
-            "For example, /song MyGO EX 25以下 includes level 25 and below. The lv<=25 form also works.\n"
-            "Use /song MyGO just or /song 激奏 just to find songs containing JUST. Mission types are case-insensitive.\n"
-            "Use page N for text pagination, for example /song mygo 27 page 2."
-        ),
-        "chart": "Look up level and note count by title or ID. Song 100001 can be shortened to 1. Use EZ, NM, HD, EX, or the full difficulty name. If omitted, text lists all available difficulties and the image shows one chart, preferring EXPERT.\nPut the title or ID first. Difficulty, mirror (镜像 or 反转), and five skill durations can follow in any order. The durations are one group in S1–S5 order.\nExample: /chart 1 镜像 5/6.5/8/5/5 EX",
-        "cards": "Search by card ID, character, card title, or band. QQ shows complete results; use /继续 for unsent parts.\nUsage: /card <query or ID> [page N]\nExamples: /card tomori, /card mygo page 2. A lone integer is a card ID. To filter Lv.5 LIVE score gain, use /card mygo 155 or /card 155%. To test an ID against the band filter, use /card id 72 mygo.",
-        "support_cards": "Search support cards by ID, character, exact title or one title fragment. Combine filters in any order. QQ shows complete results. Use /继续 for unsent parts.\nUsage: /support <query or ID>\nExamples: /support EX Abraca or /support 1",
+        "songs": "Use a title, a full song ID, or filters such as /song MyGO Azure EX25. Levels must be integers.",
+        "chart": "/chart 100001 EX mirror 5. Use EZ, NM, HD or EX. One duration sets all five skills.",
+        "cards": "/card tomori SSR or /card #65. Use 150% for maximum score gain.",
+        "support_cards": "/support EX or /support #51. Use + to require both characters.",
     },
     "ja": {
-        "songs": (
-            "/曲 迷 叫（曲名の一部で探す）\n"
-            "/曲 MyGO 蓝色 EX（バンド・青属性・難易度で絞り込む）\n"
-            "/曲 100001（楽曲情報を見る）\n"
-            "QQで結果がまだ残っている場合は /继续 を送ってください。\n\n"
-            "曲名のキーワードは空白で区切ります。バンド名や登録済みの略称も使えます。"
-            "27とlv27は基本レベル27、27.5とlv27.5は表示レベル27.5に一致します。"
-            "数字が曲IDと一致する場合はIDを優先します。\n"
-            "/曲 MyGO EX 25以下 でレベル25以下を検索できます。lv<=25 も使えます。\n"
-            "/曲 MyGO just や /曲 激奏 just で JUST を含む楽曲を検索します。タイプ名の大文字・小文字は区別しません。\n"
-            "ページN はテキスト一覧のページ指定に使います。例 /曲 mygo 27 ページ2"
-        ),
-        "chart": "曲名またはIDでレベルとノーツ数を確認します。100001は1と省略できます。難易度はEZ、NM、HD、EXまたは正式名で指定できます。難易度を省略すると、テキストには取得済みの全難易度を表示し、画像はEXPERTを優先して1つの難易度を描画します。\n最初に曲名またはIDを書き、その後に難易度、ミラー（镜像 または 反转）、スキル時間を任意の順で指定できます。スキル時間はS1～S5の順にまとめて入力します。\n例：/譜面 1 镜像 5/6.5/8/5/5 EX",
-        "cards": "カードID、キャラクター名、カード名、バンド名で検索します。QQでは全件表示し、未送信分は /继续 で受け取れます。\n使い方：/カード <名前またはID> [ページN]\n例：/カード 祥子、/カード mygo ページ2、/カード 51。整数だけの場合はカードIDです。Lv.5ライブスコア上昇率の検索は /カード mygo 155 または /カード 155%。IDとバンド指定の併用は /カード id 72 mygo。",
-        "support_cards": "サポートカードID、キャラクター名、カード名で検索します。カード名は完全名か連続した一部分を指定でき、条件の順番は自由です。QQでは全件表示し、未送信分は /继续 で受け取れます。\n使い方：/サポート <名前またはID>\n例：/サポート EX Abraca、/サポート 1",
+        "songs": "曲名、曲ID、または条件で検索できます。例 /曲 MyGO 紺碧 EX25。レベルは整数で指定してください。",
+        "chart": "/譜面 100001 EX mirror 5。難易度は EZ、NM、HD、EX。秒数を1つ指定すると5回すべてに適用します。",
+        "cards": "/カード 祥子 SSR、/カード #65。最大スコア上昇率は 150% のように指定します。",
+        "support_cards": "/サポート EX、/サポート #51。2人を + でつなぐと両方が登場するカードを検索します。",
     },
+}
+QUERY_GUIDES = {
+    "songs": (
+        "/查曲 迷星叫  或  /查曲 100001 100004\n"
+        "支持歌名片段、别名、多个乐队、原创、翻唱或虚拟、J-POP、动画、游戏、其他。\n"
+        "属性可用绯红、绀碧、翡翠、琉金、紫苑，也可用红、蓝、绿、黄、紫。\n"
+        "J、C、L 对应 JUST、COMBO、LUCK。JC 不限顺序，J?L 按位置，? 表示任意一段。\n"
+        "用整数等级筛选。25 或 25-27 看任意一档，25以上看最高档，HD18 EX25 要求两档都满足。"
+    ),
+    "chart": (
+        "/查谱面 歌名或完整ID [EZ/NM/HD/EX] [镜像] [秒数]\n"
+        "默认 EX，五段各 5 秒。可用 6.5 指定全部，或按顺序写 5/6.5/8/5/5。\n"
+        "每段最长到下次技能开始，最后一段到谱面结束。匹配多首时用 /2 HD 5 选第二首并修改参数。"
+    ),
+    "cards": (
+        "/查卡 mygo SSR 限定 155P\n"
+        "成员可多选。稀有度有 R、SR、SSR、BD。限定包含生日，也可单查普通限定。\n"
+        "150 查卡号，150% 查满级最高加分。可组合基础145% 155P、150血 血量900、130分。\n"
+        "队长可写同团、同色红、同技P、同激J、异色黄、Tec150。血J4 指血量型 JUST，血 J4 分别限定演出与激奏。\n"
+        "演出id7、激奏id17、队长id49 可按技能编号查卡。"
+    ),
+    "support_cards": (
+        "/查留影卡 灯 爱音 匹配其中一人，灯+爱音 要求两人同框。仅MyGO 排除其他乐队。支持多人、同团、跨团。\n"
+        "属性和获取分类与成员卡相同，稀有度为 R、SR、SSR、EX。\n"
+        "可查延长、回血、转P、转GOOD、叠分、转J、扩判、保连、加分、保底、回槽。\n"
+        "叠分J 限定 JUST 本身叠分，J 叠分 可跨技能满足。演出id1,6 可按编号查支援。"
+    ),
 }
 
 ALIASES = {
@@ -180,6 +161,8 @@ PAGE_SIZE = 16
 
 def _clean_message(content: str) -> str:
     content = re.sub(r"<@!?\w+>", "", content)
+    if re.match(r"^[/／]\d+(?:\s|$)", content.strip()):
+        return content.strip()
     return content.strip().lstrip("/／").strip()
 
 
@@ -344,7 +327,9 @@ def song_matches(repository: SongRepository, query: str, *, match_names=_song_na
         term = normalized[:level_range.start()].strip()
         matches = match_names(repository, term)
         operator, value, difficulty = level_range.groups()
-        level = float(value)
+        if '.' in value:
+            return []
+        level = int(value)
         compare = {
             ">=": lambda actual: actual >= level,
             ">": lambda actual: actual > level,
@@ -353,11 +338,11 @@ def song_matches(repository: SongRepository, query: str, *, match_names=_song_na
         }[operator]
         if difficulty:
             return [song for song in matches if any(
-                chart.difficulty == difficulty.upper() and compare(chart.display_level)
+                chart.difficulty == difficulty.upper() and compare(chart.level)
                 for chart in song.charts
             )]
         return [song for song in matches if song.charts and compare(
-            max(chart.display_level for chart in song.charts)
+            max(chart.level for chart in song.charts)
         )]
     prefixed = re.search(r"(?:^|\s)lv\.?\s*(\d+(?:\.\d+)?)\s*$", normalized, re.I)
     level_match = prefixed or re.search(r"(?:^|\s)(\d+(?:\.\d+)?)\s*$", normalized)
@@ -371,8 +356,7 @@ def song_matches(repository: SongRepository, query: str, *, match_names=_song_na
         return matches
     level_text = level_match.group(1)
     if "." in level_text:
-        level = float(level_text)
-        return [song for song in matches if any(chart.display_level == level for chart in song.charts)]
+        return []
     level = int(level_text)
     return [song for song in matches if any(chart.level == level for chart in song.charts)]
 
@@ -401,80 +385,6 @@ def page_notice(kind: str, query: str, page: int, total: int, locale: str) -> st
     return summary
 
 
-_CHART_DIFFICULTIES = {
-    "E": "EASY", "EZ": "EASY", "EASY": "EASY", "イージー": "EASY", "简单": "EASY",
-    "N": "NORMAL", "NM": "NORMAL", "NORMAL": "NORMAL", "ノーマル": "NORMAL", "普通": "NORMAL",
-    "H": "HARD", "HD": "HARD", "HARD": "HARD", "ハード": "HARD", "困难": "HARD",
-    "EX": "EXPERT", "EXP": "EXPERT", "EXPERT": "EXPERT", "エキスパート": "EXPERT", "专家": "EXPERT",
-}
-
-
-def _chart_difficulty(word: str) -> str | None:
-    return _CHART_DIFFICULTIES.get(unicodedata.normalize("NFKC", word).upper())
-
-
-def _looks_like_chart_coverage(word: str) -> bool:
-    if word.startswith("覆盖="):
-        return True
-    if "/" not in word:
-        return False
-    values = word.split("/")
-    # Keep numeric slash groups and recognize a mistyped value in a five-part group.
-    number_like = sum(bool(re.fullmatch(r"[0-9.eE+-]*|[+-]?(?:nan|inf(?:inity)?)", value, re.I))
-                      for value in values)
-    return number_like == len(values) or (len(values) == 5 and number_like >= 3)
-
-
-def _parse_chart_coverage(word: str, locale: str) -> tuple[float, ...]:
-    values = word.removeprefix("覆盖=").split("/")
-    if len(values) != 5 or any(not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", v) for v in values):
-        raise ValueError(tr(locale, "chart_coverage_invalid"))
-    durations = tuple(float(value) for value in values)
-    if any(not math.isfinite(duration) or duration <= 0 for duration in durations):
-        raise ValueError(tr(locale, "chart_coverage_invalid"))
-    return durations
-
-
-def _parse_chart_arguments(
-    query: str, repository: SongRepository | None = None, locale: str = "zh",
-) -> tuple[str, str | None, bool, tuple[float, ...]]:
-    """Consume a suffix of chart options, stopping at the longest exact song name."""
-    from .query.song_identity import exact_songs
-
-    difficulty = None
-    mirror = False
-    coverage = ()
-    while True:
-        if repository is not None and exact_songs(repository, query):
-            return query, difficulty, mirror, coverage
-        parts = query.rsplit(None, 1)
-        if len(parts) == 1:
-            break
-        name, word = parts
-        requested_difficulty = _chart_difficulty(word)
-        if requested_difficulty:
-            if difficulty is not None:
-                raise ValueError(tr(locale, "chart_difficulty_repeated"))
-            difficulty = requested_difficulty
-        elif word in {"镜像", "反转"}:
-            if mirror:
-                raise ValueError(tr(locale, "chart_mirror_repeated"))
-            mirror = True
-        elif _looks_like_chart_coverage(word):
-            if coverage:
-                raise ValueError(tr(locale, "chart_coverage_repeated"))
-            coverage = _parse_chart_coverage(word, locale)
-        else:
-            break
-        query = name
-
-    # Only chart lookup accepts the shortened 100000-series song ID.
-    short_id = unicodedata.normalize("NFKC", query)
-    if short_id.isdecimal() and 1 <= int(short_id) < 100000:
-        query = str(100000 + int(short_id))
-    return query, difficulty, mirror, coverage
-
-
 def parse_query(content: str) -> tuple[str, str, str | int | None] | None:
     text = _clean_message(content)
     parts = text.split(None, 1)
@@ -489,10 +399,10 @@ def parse_query(content: str) -> tuple[str, str, str | int | None] | None:
         return ("songs", query, page) if query else None
     if kind == "chart":
         try:
-            query, difficulty, _, _ = _parse_chart_arguments(query)
+            chart = parse_chart_parameters(query)
         except ValueError:
             return None
-        return "chart", query, difficulty
+        return "chart", chart.query, chart.difficulty or "EXPERT"
     if kind == "cards":
         query, page = _split_page(query)
         return ("cards", query, page) if query else None
@@ -577,7 +487,7 @@ def _suggest(query: str, values: list[tuple[str, str]], locale: str) -> str:
 def _format_charts(song: Song) -> str:
     from .data import note_text
     return "\n".join(
-        f"{chart.difficulty:<6} Lv.{chart.display_level:g} · {note_text(chart.notes)}"
+        f"{chart.difficulty:<6} Lv.{chart.level:g} · {note_text(chart.notes)}"
         for chart in song.charts
     ) or "暂无谱面数据"
 
@@ -645,8 +555,6 @@ class CommandResult:
     info: InfoAnswer | None = None
     chart_mirror: bool = False
     chart_coverage: tuple[float, ...] = ()
-    # Direct song and chart commands show the in-game level. /问 keeps its original scale.
-    game_levels: bool = True
 
     def __post_init__(self):
         for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info):
@@ -701,23 +609,27 @@ def resolve_command(content: str, repository: SongRepository, *,
         return CommandResult((kind, answer.request.query, answer.request.page),
                              cards=() if support else answer.cards,
                              support_cards=answer.cards if support else (), catalog=answer)
-    # Page syntax can also be part of a complete title.
     if kind == "songs" and direct_song_keywords and len(parts) > 1:
-        raw_query = parts[1].strip()
-        if split_page(raw_query)[0] != raw_query:
-            exact = exact_songs(repository, raw_query)
-            if exact:
-                return CommandResult(("songs", raw_query, 1), songs=tuple({song.id: song for song in exact}.values()))
-    mirror = False
-    coverage = ()
-    if kind == "chart" and len(parts) > 1:
+        query = parts[1].strip()
+        parsed = ("songs", query, 1)
         try:
-            query, difficulty, mirror, coverage = _parse_chart_arguments(parts[1], repository, locale_for(content))
+            request = parse_filter(query, repository, direct_syntax=True)
         except ValueError as exc:
-            return CommandResult(("chart", parts[1], None), hint=str(exc), status="invalid_arguments")
-        parsed = ("chart", query, difficulty)
-    else:
-        parsed = parse_query(content)
+            return CommandResult(parsed, hint=str(exc), status="invalid_arguments")
+        answer = execute_song_filter(request, repository, direct_song_keywords=True)
+        if request.term and request.query == request.term and not answer.songs:
+            if answer.suggestions:
+                hint = song_suggestion_text(answer.suggestions, locale_for(content), answer.warning,
+                                            limit=answer.suggestion_limit)
+                return CommandResult(parsed, status="ambiguous", candidates=answer.suggestions, hint=hint)
+            hint = tr(locale_for(content), "not_found_song", query=query)
+            if answer.warning:
+                hint += "\n" + answer.warning
+            return CommandResult(parsed, hint=hint)
+        return CommandResult(parsed, songs=answer.songs, song_selection=answer, candidates=answer.suggestions)
+    if kind == "chart":
+        return _chart_command(parts[1] if len(parts) > 1 else "", repository, locale_for(content))
+    parsed = parse_query(content)
     if not parsed:
         return None
     kind, query, _ = parsed
@@ -725,38 +637,16 @@ def resolve_command(content: str, repository: SongRepository, *,
         try:
             exact = exact_songs(repository, query)
             if exact:
-                return CommandResult(parsed, songs=tuple({song.id: song for song in exact}.values()),
-                                     game_levels=direct_song_keywords)
+                return CommandResult(parsed, songs=tuple({song.id: song for song in exact}.values()))
             has_conditions = re.search(r"颜色|属性|激奏|击奏|乐队=|\blv|[<>=]|(?:^|\s)(?:EX|HD|NM|EZ|EXPERT|HARD|NORMAL|EASY)(?:\s|$)", query, re.I)
             request = parse_filter(query, repository, force=bool(has_conditions), direct_syntax=direct_song_keywords)
             if request is not None:
                 answer = execute_song_filter(request, repository, int(parsed[2]),
                                              direct_song_keywords=direct_song_keywords)
-                return CommandResult(parsed, songs=answer.songs, song_selection=answer, candidates=answer.suggestions,
-                                     game_levels=direct_song_keywords)
+                return CommandResult(parsed, songs=answer.songs, song_selection=answer, candidates=answer.suggestions)
         except ValueError as exc:
             return CommandResult(parsed, hint=str(exc), status="invalid_arguments")
-        if direct_song_keywords:
-            suggestion_limit = 0
-
-            def select_names(repo, term):
-                nonlocal suggestion_limit
-                songs, suggestion_limit = direct_song_names(repo, term)
-                return list(songs)
-
-            songs = tuple(song_matches(repository, query, match_names=select_names))
-            if songs and not suggestion_limit:
-                return CommandResult(parsed, songs=songs)
-            locale = locale_for(content)
-            warning = ("Haneoka 旧缓存；未命中不代表最新资料不存在。"
-                       if repository.capture_catalog().cache_state == "stale" else "")
-            if songs:
-                candidates = song_suggestions(songs, suggestion_limit)
-                return CommandResult(parsed, status="ambiguous", candidates=candidates,
-                                     hint=song_suggestion_text(candidates, locale, warning, limit=suggestion_limit))
-            hint = tr(locale, "not_found_song", query=query)
-            return CommandResult(parsed, hint="\n".join(filter(None, (hint, warning))))
-        return CommandResult(parsed, songs=tuple(song_matches(repository, query)), game_levels=False)
+        return CommandResult(parsed, songs=tuple(song_matches(repository, query)))
     if kind in {"cards", "support_cards"}:
         try:
             if kind == "cards":
@@ -764,17 +654,37 @@ def resolve_command(content: str, repository: SongRepository, *,
             return CommandResult(parsed, support_cards=tuple(support_card_matches(repository, query)))
         except ValueError:
             return CommandResult(parsed, hint=CARD_RARITY_HELP[locale_for(content)])
-    from .query.song_identity import chart_candidates, candidate_text, literal_song_match
-    matches, short_typo = chart_candidates(repository, query)
-    if matches and (short_typo or len(matches) > 1 or not literal_song_match(repository, query, matches[0])):
-        hint = candidate_text(matches, parsed[2], mirror=mirror, coverage=coverage,
-                              short_typo=short_typo, locale=locale_for(content))
-        return CommandResult(parsed, hint=hint,
-                             status="ambiguous", candidates=matches, chart_mirror=mirror, chart_coverage=coverage)
-    song = matches[0] if matches else None
-    hint = None if song else tr(locale_for(content), "not_found_generic", query=query)
-    return CommandResult(parsed, songs=(song,) if song else (), hint=hint, chart_mirror=mirror, chart_coverage=coverage,
-                         status="success" if song else "unknown_entity", game_levels=direct_song_keywords)
+    return None
+
+
+def _chart_command(text: str, repository: SongRepository, locale: str) -> CommandResult:
+    from .query.song_identity import candidate_text, SHORT_SONG_SUGGESTION_LIMIT
+    from .structured_query import QuerySpec
+
+    if not text:
+        return CommandResult(("chart", "", None), hint=tr(locale, "chart_usage"), status="invalid_arguments")
+    try:
+        options = parse_chart_parameters(text, repository, locale)
+    except ValueError as exc:
+        return CommandResult(("chart", text, None), hint=str(exc), status="invalid_arguments")
+    query, difficulty = options.query or " ".join(options.bands), options.difficulty or "EXPERT"
+    parsed = ("chart", query, difficulty)
+    matches, limit = direct_song_names(repository, options.query)
+    if options.bands:
+        matches = tuple(song for song in matches if song.band in options.bands)
+    if not matches:
+        return CommandResult(parsed, status="unknown_entity", hint=tr(locale, "not_found_chart", query=text))
+    if limit:
+        candidates = song_suggestions(matches, limit)
+        hint = candidate_text(candidates, difficulty, mirror=options.mirror, coverage=options.coverage,
+                              short_typo=limit == SHORT_SONG_SUGGESTION_LIMIT, locale=locale)
+        return CommandResult(parsed, hint=hint, status="ambiguous", candidates=candidates,
+                             chart_mirror=options.mirror, chart_coverage=options.coverage)
+    if len(matches) > 1 or not options.query:
+        spec = QuerySpec("chart", display_name=query, difficulty=difficulty, chart_mirror=options.mirror,
+                         chart_coverage=options.coverage)
+        return CommandResult(("songs", query, 1), songs=tuple(sorted(matches, key=song_order)), query_spec=spec)
+    return CommandResult(parsed, songs=matches, chart_mirror=options.mirror, chart_coverage=options.coverage)
 
 
 def _safe_sync_time(value: object, locale: str) -> str:
@@ -851,6 +761,10 @@ def handle_command(content: str, repository: SongRepository,
     from .query.continuation import parse_operation, MISSING
     if parse_operation(text) is not None:
         return MISSING
+    if text.startswith("帮助 "):
+        topic = text.split(None, 1)[1].strip().lstrip("/").casefold()
+        if (key := ALIASES.get(topic)) in QUERY_GUIDES:
+            return QUERY_GUIDES[key]
     if text.casefold() in {"帮助", "help", "菜单", "指令", "ヘルプ"}:
         return HELP_TEXTS[locale]
     if text.casefold() in {"语言", "language", "言語"}:
@@ -921,6 +835,10 @@ def handle_command(content: str, repository: SongRepository,
         return selection.hint
     if parsed and parsed[0] == "songs":
         matches = selection.songs
+        if getattr(selection.query_spec, "intent", "") == "chart":
+            rows = [f"{i}. {localized_text(s, 'title', locale)} · {localized_text(s, 'band', locale)} · ID {s.id}"
+                    for i, s in enumerate(matches, 1)]
+            return "\n".join((*rows, tr(locale, "chart_list_actions")))
         if not matches:
             variants = [(title, f"{localized_text(song, 'title', locale)}（{song.id}）") for song in repository.songs
                         for title in (*song.titles, *song.localized.get("title", {}).values())]
@@ -930,7 +848,7 @@ def handle_command(content: str, repository: SongRepository,
         if not visible:
             return page_notice("songs", parsed[1], page, len(matches), locale)
         return tr(locale, "songs") + "\n" + "\n".join(
-            f"{index:02d}. ID {song.id}  {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}  " + " / ".join(f"{chart.level if selection.game_levels else chart.display_level:g}" for chart in song.charts)
+            f"{index:02d}. ID {song.id}  {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}  " + " / ".join(f"{chart.level:g}" for chart in song.charts)
             + "\n" + describe_song(song) for index, song in enumerate(visible, 1)
         ) + "\n" + page_notice("songs", parsed[1], page, len(matches), locale) + "\n" + tr(locale, "song_list_actions")
 
@@ -939,16 +857,10 @@ def handle_command(content: str, repository: SongRepository,
         song = selection.songs[0] if selection.songs else None
         hint = selection.hint
         if not song:
-            from .query.song_identity import is_three_han_title
-            suggestion = ""
-            if not is_three_han_title(normalize(query)):
-                variants = [(title, f"{localized_text(item, 'title', locale)}（{item.id}）") for item in repository.songs
-                            for title in (*item.titles, *item.localized.get("title", {}).values())]
-                suggestion = _suggest(query, variants, locale)
-            return tr(locale, "not_found_chart", query=query) + suggestion + "\n" + COMMAND_HELPS[locale]["chart"]
+            return hint or tr(locale, "not_found_chart", query=query)
         charts = song.charts if parsed[2] is None else tuple(c for c in song.charts if c.difficulty == parsed[2])
         from .data import note_text
-        result = f"[{tr(locale, 'chart')}] {localized_text(song, 'title', locale)}（ID {song.id}）\n" + ("\n".join(f"{c.difficulty} Lv.{c.level if selection.game_levels else c.display_level:g} · {note_text(c.notes)}" for c in charts) or tr(locale, "no_charts"))
+        result = f"[{tr(locale, 'chart')}] {localized_text(song, 'title', locale)}（ID {song.id}）\n" + ("\n".join(f"{c.difficulty} Lv.{c.level:g} · {note_text(c.notes)}" for c in charts) or tr(locale, "no_charts"))
         result += "\n" + describe_song(song)
         return f"{result}\n{hint}" if hint else result
 

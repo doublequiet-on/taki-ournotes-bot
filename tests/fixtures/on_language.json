@@ -262,20 +262,16 @@
       "question": "25.0级的歌曲有哪些",
       "command": "/查曲 lv=25.0",
       "kind": "song",
-      "ids": [
-        100002
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "development"
     },
     {
       "question": "25.5级的歌曲有哪些",
       "command": "/查曲 lv=25.5",
       "kind": "song",
-      "ids": [
-        100001
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "development"
     },
     {
@@ -293,17 +289,15 @@
       "command": "/查曲 lv=26.0",
       "kind": "song",
       "ids": [],
-      "status": "empty",
+      "status": "invalid_arguments",
       "split": "development"
     },
     {
       "question": "26.2级的歌曲有哪些",
       "command": "/查曲 lv=26.2",
       "kind": "song",
-      "ids": [
-        100003
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "development"
     },
     {
@@ -341,10 +335,8 @@
       "question": "蓝色EX25.0级歌曲",
       "command": "/查曲 蓝色 EX lv=25.0",
       "kind": "song",
-      "ids": [
-        100002
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "development"
     },
     {
@@ -362,6 +354,7 @@
       "command": "/查曲 蓝色 EX lv<=25",
       "kind": "song",
       "ids": [
+        100001,
         100002
       ],
       "status": "success",
@@ -382,10 +375,8 @@
       "question": "蓝色高于25级歌曲",
       "command": "/查曲 蓝色 lv>25",
       "kind": "song",
-      "ids": [
-        100001
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "empty",
       "split": "development"
     },
     {
@@ -1020,10 +1011,8 @@
       "question": "請查詢蓝色25.5級歌曲",
       "command": "/查曲 蓝色 lv=25.5",
       "kind": "song",
-      "ids": [
-        100001
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "heldout"
     },
     {
@@ -1041,10 +1030,8 @@
       "question": "蓝色EXPERT25.0级谱面",
       "command": "/查曲 蓝色 EXPERT lv=25.0",
       "kind": "song",
-      "ids": [
-        100002
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "heldout"
     },
     {
@@ -1061,10 +1048,8 @@
       "question": "绿色EX26.2级谱面有哪些",
       "command": "/查曲 绿色 EX lv=26.2",
       "kind": "song",
-      "ids": [
-        100003
-      ],
-      "status": "success",
+      "ids": [],
+      "status": "invalid_arguments",
       "split": "heldout"
     },
     {
@@ -1341,7 +1326,7 @@
     },
     {
       "question": "迷星叫的谱面",
-      "command": "/查谱面 100001 ",
+      "command": "/查谱面 100001",
       "kind": "chart",
       "ids": [
         100001
@@ -1349,7 +1334,6 @@
       "status": "success",
       "split": "development",
       "difficulties": [
-        "HARD",
         "EXPERT"
       ]
     },

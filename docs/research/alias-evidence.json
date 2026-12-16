@@ -1122,6 +1122,45 @@
     },
     {
       "kind": "band",
+      "alias": "梦限大",
+      "target": "梦限大MewType",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "维护者确认的乐队简称。梦限单独指获取分类。"
+    },
+    {
+      "kind": "band",
+      "alias": "夢限大",
+      "target": "梦限大MewType",
+      "status": "maintainer_requested",
+      "language": "zh-Hant",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "维护者确认的乐队简称。梦限单独指获取分类。"
+    },
+    {
+      "kind": "band",
+      "alias": "MewType",
+      "target": "梦限大MewType",
+      "status": "maintainer_requested",
+      "language": "en",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "维护者确认的乐队简称。梦限单独指获取分类。"
+    },
+    {
+      "kind": "band",
       "alias": "孟宪达",
       "target": "梦限大MewType",
       "status": "maintainer_requested",

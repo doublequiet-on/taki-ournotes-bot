@@ -44,7 +44,7 @@ def grounded_catalog(arguments, intent, question, repository):
                 proposed, value = set(proposed), set(value)
             if proposed != value:
                 invalid.append(key)
-        if req.band:
+        if req.bands or req.categories or len(req.levels) > 1 or any(len(d) > 1 for d, _ in req.levels):
             # The model contract still has one song/band subject; explicit
             # simultaneous song+band conditions must be handled locally.
             invalid.append("query")

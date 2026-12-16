@@ -16,6 +16,7 @@ from ournotes_bot.query.card_catalog import query_cards, labels
 from ournotes_bot.commands import resolve_command, handle_command
 from ournotes_bot.config import Settings
 from ournotes_bot.data import Card, SupportCard, SongRepository
+from ournotes_bot.domain.skill_facts import SkillFact
 from ournotes_bot.visuals import render_catalog, render_card, render_support_card
 
 
@@ -93,6 +94,7 @@ class CardCatalogTests(unittest.TestCase):
             self.assertEqual(len(query_cards("", self.repo).cards), 2)
 
     def test_title_fragments_can_contain_acquisition_aliases(self):
+        self.repo.data_source = "haneoka"
         for command, attr, base in (("/查卡", "cards", self.base), ("/查留影卡", "support_cards", self.support)):
             setattr(self.repo, attr, [
                 replace(base, id=50, title="Into a World Yet Unknown", catalog={"acquisition": "permanent"}),
@@ -132,35 +134,40 @@ class CardCatalogTests(unittest.TestCase):
                     self.assertEqual(answer.status, "data_unavailable")
                     self.assertIn(expected, answer.error)
 
-    def test_profile_card_links_follow_source_character_ids_through_direct_commands(self):
+    def test_profile_card_links_use_names_while_internal_character_ids_remain_scoped(self):
         from test_info_queries import person
+        from ournotes_bot.domain.card_query import CardFilters, CardRequest
+        from ournotes_bot.query.card_catalog import execute_card_request
 
-        self.repo.characters = (person(1, '高松灯'), person(2, '高松灯'), person(3, '无卡角色'))
-        self.repo.metadata['info_catalog_available'] = {'characters': True}
-        first = replace(self.base, id=10, catalog={'character_ids': [1], 'character_links_complete': True})
-        second = replace(self.base, id=20, title='高松灯',
-                         catalog={'character_ids': [2], 'character_links_complete': False})
+        self.repo.characters = (person(1, "高松灯"), person(2, "丰川祥子"), person(3, "无卡角色"))
+        self.repo.metadata["info_catalog_available"] = {"characters": True}
+        first = replace(self.base, id=10, catalog={"character_ids": [1], "character_links_complete": True})
+        second = replace(self.base, id=20, character="丰川祥子", title="高松灯",
+                         catalog={"character_ids": [2], "character_links_complete": True})
         self.repo.cards = [first, second, second]
-        snap = replace(self.support, id=2, catalog={'character_ids': [1, 2], 'character_links_complete': True})
+        snap = replace(self.support, id=2, catalog={**self.support.catalog, "character_ids": [1, 2],
+                                                   "character_links_complete": True})
         self.repo.support_cards = [snap, snap]
-        profile = resolve_command('/查角色 2', self.repo).info.views[0]
-        links = [row.command for row in profile.rows if row.kind == 'links']
-        self.assertEqual(links, ['/查卡 角色ID=2', '/查留影卡 角色ID=2'])
+        profile = resolve_command("/查角色 2", self.repo).info.views[0]
+        links = [row.command for row in profile.rows if row.kind == "links"]
+        self.assertEqual(links, ["/查卡 角色=丰川祥子", "/查留影卡 角色=丰川祥子"])
         self.assertEqual([[card.id for card in resolve_command(link, self.repo).catalog.cards] for link in links],
                          [[20], [2]])
-        for command, expected in (('/查卡 characterId=１/２ SSR', [10, 20]),
-                                  ('/查卡 角色ID=2 颜色=红', [20]),
-                                  ('/查留影卡 角色ID=1/2', [2])):
-            self.assertEqual([card.id for card in resolve_command(command, self.repo).catalog.cards], expected)
-        self.assertEqual(resolve_command('/查卡 角色ID=3', self.repo).status, 'empty')
-        self.assertEqual(resolve_command('/查卡 角色ID=99', self.repo).status, 'unknown_entity')
-        for value in ('-1', '不限', '0', '1/99'):
-            expected = 'unknown_entity' if value == '1/99' else 'invalid_arguments'
-            self.assertEqual(resolve_command(f'/查卡 角色ID={value}', self.repo).status, expected)
+        for command in ("/查卡 characterId=１/２ SSR", "/查卡 角色ID=2 颜色=红", "/查留影卡 角色ID=1/2",
+                        "/查卡 角色编号2", "/查卡 角色ID 2", "/查留影卡 角色=1"):
+            with self.subTest(command=command):
+                self.assertEqual(resolve_command(command, self.repo).status, "invalid_arguments")
+
+        def linked(*ids):
+            return execute_card_request(CardRequest(filters=CardFilters(character_ids=ids)), self.repo)
+
+        self.assertEqual([c.id for c in linked(1, 2).cards], [10, 20])
+        self.assertEqual(linked(3).status, "empty")
+        self.assertEqual(linked(99).status, "unknown_entity")
         self.repo.cards.append(replace(first, id=11, catalog={}))
-        self.assertEqual(resolve_command(links[0], self.repo).status, 'data_unavailable')
-        self.repo.metadata.pop('info_catalog_available')
-        self.assertEqual(resolve_command(links[1], self.repo).status, 'data_unavailable')
+        self.assertEqual(linked(1).status, "data_unavailable")
+        self.repo.metadata.pop("info_catalog_available")
+        self.assertEqual(linked(2).status, "data_unavailable")
 
     def test_birthday_rarity_is_member_only_and_named_bd(self):
         from ournotes_bot.query.card_catalog import rarity_name
@@ -179,7 +186,7 @@ class CardCatalogTests(unittest.TestCase):
         self.assertEqual(self.ids("角色=tmr,skk", True), [1])
         self.assertEqual(self.ids("乐队=MyGO 角色=skk"), [])
 
-    def test_direct_member_names_keep_symbols_exact_and_offer_copyable_details(self):
+    def test_direct_member_names_keep_symbols_and_require_all_title_terms(self):
         symbolic = "流星或旅途/心声：A"
         self.repo.cards = [replace(self.base, id=51, title=symbolic, card_type=4),
                            replace(self.base, id=52, title=symbolic + " 后篇", card_type=2),
@@ -193,31 +200,58 @@ class CardCatalogTests(unittest.TestCase):
                                 ("卡名=MyGO", [54]), ("流星或旅途", [51, 52]),
                                 ('卡名="Winter JUST" 黄', [55]), ("Winter JUST Pages 页2", [55]),
                                 ("流星或旅途 黄", [51]), ("颜色=蓝 流星或旅途", [52]),
-                                ("白昼序曲 / 夜幕尾声 黄", [56, 57])):
+                                ("白昼序曲 / 夜幕尾声 黄", [])):
             with self.subTest(query=query):
                 answer = resolve_command("/查卡 " + query, self.repo).catalog
-                self.assertEqual(answer.request.mode, "list")
+                self.assertEqual(answer.request.mode, "detail" if len(expected) == 1 else "list")
                 self.assertEqual([card.id for card in answer.cards], expected)
                 for card_id in expected:
-                    self.assertIn(f"/查卡 {card_id}", answer.text())
+                    self.assertIn(f"ID {card_id}", answer.text())
 
-    def test_member_title_page_suffix_stays_with_title_in_any_filter_order(self):
+    def test_titles_require_every_keyword_and_quote_reserved_words(self):
+        for command, attr, base in (("/查卡", "cards", self.base), ("/查留影卡", "support_cards", self.support)):
+            setattr(self.repo, attr, [
+                replace(base, id=20, title="爱音的星空", localized={"title": {"ja": "愛音の夜空"}}),
+                replace(base, id=21, title="另一片星空", localized={"title": {"ja": "別の星空"}}),
+                replace(base, id=22, title="红与蓝", card_type=4),
+            ])
+            for query, expected in (
+                ('"爱音" 星空', [20]), ("星空 SSR 夜空", [20]), ("卡名=夜空 SSR 卡名=星空", [20]),
+                ("“爱音” 红", [20]), ("红", [20, 21]), ("「红」", [22]), ("星空 蓝", []),
+                ("另一片 夜空", []), ("星空 星空", [20, 21]),
+            ):
+                with self.subTest(command=command, query=query):
+                    answer = resolve_command(f"{command} {query}", self.repo).catalog
+                    self.assertEqual([card.id for card in answer.cards], expected)
+                    self.assertEqual(answer.request.mode, "detail" if len(expected) == 1 else "list")
+
+    def test_title_corrections_are_text_only_and_obey_the_other_filters(self):
+        for command, attr, base in (("/查卡", "cards", self.base), ("/查留影卡", "support_cards", self.support)):
+            setattr(self.repo, attr, [
+                replace(base, id=21, title="星空的旅程", card_type=1),
+                replace(base, id=22, title="星空的旅途", card_type=2),
+                replace(base, id=23, title="星空的旅人", rarity=3),
+            ])
+            result = resolve_command(f"{command} 星空的旅承 SSR 红", self.repo)
+            self.assertEqual(result.status, "ambiguous")
+            self.assertFalse(result.catalog.cards)
+            self.assertIn(f"星空的旅程 · {command} 21", result.catalog.text())
+            self.assertNotIn("旅途", result.catalog.text())
+            self.assertNotIn("旅人", result.catalog.text())
+            self.assertEqual(resolve_command(f"{command} 星空的旅承 紫", self.repo).status, "empty")
+            self.assertEqual(resolve_command(f"{command} 星空的旅承 22 红", self.repo).status, "empty")
+            self.assertEqual(resolve_command(f"{command} 星空的旅承 红 无关", self.repo).status, "empty")
+
+    def test_member_title_page_suffix_is_protected_but_explicit_pages_are_rejected(self):
         title = "Winter JUST Pages 页2"
         self.repo.cards = [replace(self.base, id=50, title=title, card_type=4)]
-        self.repo.cards.extend(replace(self.base, id=card_id, title=f"测试备用 {card_id}", card_type=4)
-                               for card_id in range(1, 18))
-        for query, page in ((f"{title} 黄", 1), (f"黄 {title}", 1), (f"颜色=黄 卡名={title}", 1),
-                            (f'黄 卡名:"{title}"', 1), (f"黄 {title} 页3", 3)):
+        for query in (f"{title} 黄", f"黄 {title}", f"颜色=黄 卡名={title}", f'黄 卡名:"{title}"'):
             with self.subTest(query=query):
                 answer = resolve_command("/查卡 " + query, self.repo).catalog
-                self.assertEqual(answer.request.page, page)
                 self.assertEqual([card.id for card in answer.cards], [50])
-        answer = resolve_command("/查卡 黄 页2", self.repo).catalog
-        self.assertEqual(answer.request.page, 2)
-        self.assertEqual([c.id for c in answer.visible], [17, 50])
-        answer = resolve_command('/查卡 黄 卡名:"Winter JUST" 页2', self.repo).catalog
-        self.assertEqual(answer.request.page, 2)
-        self.assertEqual([c.id for c in answer.cards], [50])
+        for query in (f"黄 {title} 页3", "黄 页2", '黄 卡名:"Winter JUST" 页2', "第 2 页 SSR", "SSR page 3"):
+            with self.subTest(query=query):
+                self.assertEqual(resolve_command("/查卡 " + query, self.repo).status, "invalid_arguments")
 
     def test_direct_member_reorders_mixed_filters_without_relaxing_them(self):
         self.repo.cards = [replace(self.base, card_type=4),
@@ -231,14 +265,14 @@ class CardCatalogTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual([c.id for c in resolve_command("/查卡 " + query, self.repo).cards], [1, 2])
         self.assertEqual([c.id for c in resolve_command("/card 黄 BAND=Ave Mujica SSR", self.repo).cards], [4])
-        for query in ("角色=不存在", "未知=黄", "颜色= SSR", "稀有度=SSR,",
-                      "前段 SSR 后段", "卡名=前段 SSR 卡名=后段"):
+        for query in ("角色=不存在", "未知=黄", "颜色= SSR", "稀有度=SSR,"):
             with self.subTest(query=query):
                 self.assertEqual(resolve_command("/查卡 " + query, self.repo).status, "invalid_arguments")
-        for query in ("不存在的标题 黄", "合成卡 紫", "卡名:合成卡 紫"):
+        for query in ("不存在的标题 黄", "合成卡 紫", "卡名:合成卡 紫", "前段 SSR 后段", "卡名=前段 SSR 卡名=后段"):
             with self.subTest(query=query):
                 answer = resolve_command("/查卡 " + query, self.repo).catalog
                 self.assertEqual(answer.status, "empty")
+                self.assertIn(query, answer.text())
                 self.assertIn("未放宽", answer.text())
         art = resolve_command("/查卡面 1", self.repo).catalog
         self.assertEqual((art.request.mode, art.cards[0].id), ("art", 1))
@@ -253,6 +287,86 @@ class CardCatalogTests(unittest.TestCase):
         with patch.object(self.repo, "card_with_detail", side_effect=AssertionError):
             self.assertEqual(resolve_command("/查卡 2 卡名=不存在", self.repo).status, "empty")
 
+    def test_direct_entry_requires_an_argument_and_accepts_only_full_ids_for_art(self):
+        for head in ("/查卡", "/查留影卡"):
+            for suffix in ("", "面"):
+                command = head + suffix
+                answer = resolve_command(command, self.repo).catalog
+                self.assertFalse(answer.cards)
+                self.assertIn(command, answer.text())
+                for number in ("1", "＃１", "ID1", "Ｉｄ＝１", "id 1"):
+                    with self.subTest(command=command, number=number):
+                        result = resolve_command(f"{command} {number}", self.repo).catalog
+                        self.assertEqual(result.request.mode, "art" if suffix else "detail")
+                        self.assertEqual([c.id for c in result.cards], [1])
+            for invalid in ("0", "#0", "ID-1", "ID=1.1", "1,2", "1 2", "1 页2", "1 SSR", "SSR", "id", "灯"):
+                with self.subTest(head=head, invalid=invalid):
+                    self.assertEqual(resolve_command(f"{head}面 {invalid}", self.repo).status, "invalid_arguments")
+            for invalid in ("三星", "★", "4星", "星级=4", "稀有度=4", "页3", "1 页1"):
+                self.assertEqual(resolve_command(f"{head} {invalid}", self.repo).status, "invalid_arguments")
+
+    def test_appearance_groups_counts_and_exclusivity(self):
+        def snap(ident, names, bands):
+            return replace(self.support, id=ident, characters=tuple(names.split()),
+                           catalog={**self.support.catalog, "bands": list(bands)})
+        mygo, ave, mew = "MyGO!!!!!", "Ave Mujica", "梦限大MewType"
+        self.repo.support_cards = [
+            snap(1, "高松灯", [mygo]), snap(2, "高松灯 千早爱音", [mygo]),
+            snap(3, "千早爱音 丰川祥子", [mygo, ave]),
+            snap(4, "高松灯 千早爱音 丰川祥子", [mygo, ave]),
+            snap(5, "高松灯 丰川祥子 藤都子 宫永野乃花", [mygo, ave, mew]),
+            snap(6, "丰川祥子 若叶睦 三角初华 八幡海铃 祐天寺若麦", [ave]),
+        ]
+        for query, expected in (
+            ("灯 爱音", [1, 2, 3, 4, 5]), ("灯+爱音", [2, 4]), ("灯 ＋ ANON", [2, 4]),
+            ("灯+爱音 仅灯", [1, 2, 4]), ("仅灯+爱音", [2]), ("灯+tmr", [1, 2, 4, 5]),
+            ("纯MyGO", [1, 2]), ("仅MyGO", [1, 2]), ("AllMyGo", [1, 2]),
+            ("MyGO+Mujica", [3, 4, 5]), ("仅MyGO+Mujica", [3, 4]), ("仅MyGO+Ave Mujica", [3, 4]),
+            ("同团", [2, 6]), ("同队", [2, 6]), ("跨团", [3, 4, 5]), ("跨队", [3, 4, 5]),
+            ("同团 MyGO", [2]), ("跨团 灯+爱音", [4]), ("合照", [2, 3, 4, 5, 6]),
+            ("多人", [2, 3, 4, 5, 6]), ("单人", [1]), ("两人", [2, 3]), ("三人", [4]),
+            ("四人", [5]), ("五人", [6]), ("1人 ２人", [1, 2, 3]), ("3人 4人 5人", [4, 5, 6]),
+        ):
+            with self.subTest(query=query):
+                result = resolve_command(f"/查留影卡 {query}", self.repo)
+                self.assertEqual([c.id for c in result.support_cards], expected, result.catalog.error)
+        for conflict in ("单人 同团", "跨团 同队", "仅MyGO 跨团", "灯+爱音 1人", "同团 MyGO+Mujica",
+                         "仅灯 同团", "仅灯+爱音 三人"):
+            self.assertIn("查询条件存在冲突", resolve_command(f"/查留影卡 {conflict}", self.repo).catalog.error)
+        for invalid in ("灯+", "+爱音", "灯+不存在", "6人"):
+            self.assertEqual(resolve_command(f"/查留影卡 {invalid}", self.repo).status, "invalid_arguments")
+        self.repo.support_cards.append(replace(self.support, id=7, card_type=2,
+                                               catalog={"character_links_complete": False}))
+        self.assertEqual(resolve_command("/查留影卡 跨团", self.repo).status, "data_unavailable")
+        self.assertEqual([c.id for c in resolve_command("/查留影卡 跨团 红", self.repo).support_cards], [3, 4, 5])
+
+    def test_related_titles_only_use_the_visible_regional_member_catalog(self):
+        from ournotes_bot.domain.info_catalog import ActivityInfo, CardRef, GachaInfo
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+
+        self.repo.metadata.update(catalog_server="jp", info_catalog_available={"activities": True, "gachas": True})
+        self.repo.activities = (ActivityInfo(4, "海边的假日", {"ja": "海辺の休日"},
+                                             reward_cards=(CardRef(2, 1), CardRef(3, 2)),
+                                             bonus_cards=(CardRef(2, 3),)),)
+        self.repo.gachas = (GachaInfo(2, "海边招募", {}, pickup_cards=(CardRef(2, 2), CardRef(2, 3))),)
+        self.repo.cards[2] = replace(self.repo.cards[2], catalog={**self.base.catalog, "server": "intl"})
+        for query, expected in (("海边的假日", [1]), ("海辺の休日", [1]), ("活动=假日", [1]),
+                                ("假日 蓝", []), ("海边招募", [2]), ("卡池=海边", [2]), ("卡名=海边", [])):
+            with self.subTest(query=query):
+                a = resolve_command(f"/查卡 {query}", self.repo).catalog
+                self.assertEqual([c.id for c in a.cards], expected)
+        self.assertEqual(resolve_command("/查留影卡 海边招募", self.repo).status, "empty")
+        self.assertEqual(resolve_command("/查卡 3", self.repo).status, "success")
+        token = CURRENT_REGION.set(REGIONS["tw"])
+        try:
+            self.assertEqual(resolve_command("/查卡 海边招募", self.repo).status, "empty")
+            self.assertEqual(resolve_command("/查卡 活动=假日", self.repo).status, "data_unavailable")
+        finally:
+            CURRENT_REGION.reset(token)
+        self.repo.metadata["info_catalog_available"]["gachas"] = False
+        self.assertEqual(resolve_command("/查卡 海边招募", self.repo).status, "empty")
+        self.assertEqual(resolve_command("/查卡 卡池=海边", self.repo).status, "data_unavailable")
+
     def test_individual_dimensions_both_objects(self):
         for query in ("SSR", "颜色=红色", "乐队=MyGO", "角色=tmr", "LIVE=分数提升", "击奏=JUST"):
             self.assertIn(1, self.ids(query))
@@ -262,9 +376,12 @@ class CardCatalogTests(unittest.TestCase):
     def test_direct_snap_title_filters_keep_punctuation_and_object(self):
         ssr = replace(self.support, id=51, title="在迷失中，相伴一生")
         ex = replace(self.support, id=70, title="Abracadabra", rarity=10)
-        self.repo.support_cards = [ssr, ex, replace(ssr, id=80, title="Another Abracadabra")]
+        self.repo.support_cards = [ssr, ex, replace(ssr, id=80, title="Another Abracadabra"),
+                                   replace(ssr, id=16, title="纯真无瑕的光芒", rarity=3)]
         for query, ids in (
             ("在迷失中，相伴一生", [51]),
+            ("纯真无瑕的光芒", [16]),
+            ("纯真 SR", [16]),
             ("颜色=红 在迷失中，相伴一生 SSR", [51]),
             ("Abracadabra", [70]),
             ("EX Abra", [70]),
@@ -274,10 +391,9 @@ class CardCatalogTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 result = resolve_command("/查留影卡 " + query, self.repo)
-                self.assertEqual(result.catalog.request.mode, "list")
+                self.assertEqual(result.catalog.request.mode, "detail" if len(ids) == 1 else "list")
                 self.assertEqual([card.id for card in result.support_cards], ids)
-                if result.catalog.request.matched_title_ids is not None:
-                    self.assertIn(f"/查留影卡 {ids[0]}", result.catalog.candidate_choices(result.support_cards))
+                self.assertFalse(result.catalog.candidate_choices(result.support_cards))
         command = resolve_command("/查留影卡 LIVE=技能延长 70 EX", self.repo)
         self.assertEqual(command.catalog.request.mode, "detail")
         self.assertEqual([card.id for card in command.support_cards], [70])
@@ -339,33 +455,33 @@ class CardCatalogTests(unittest.TestCase):
             replace(self.support, id=52, title="延长"),
             replace(self.support, id=53, title="激奏"),
         ]
-        for query, expected in (("翡翠", [51]), ("属性=翡翠", [3]), ("延长 红", [52]),
-                                ("卡名=延长", [52]), ("激奏", [53]), ("激奏=LUCK 黄", [4, 51])):
+        for query, expected in (("翡翠", [3]), ("属性=翡翠", [3]), ("延长 红", [1, 52, 53]),
+                                ("卡名=延长", [52]), ('"翡翠"', [51]), ('"激奏"', [53]), ("激奏=LUCK 黄", [4, 51])):
             with self.subTest(query=query):
                 result = resolve_command("/查留影卡 " + query, self.repo)
                 self.assertEqual([card.id for card in result.support_cards], expected)
 
-    def test_snap_help_points_to_continue_for_long_lists(self):
+    def test_snap_help_shows_the_one_image_syntax(self):
         from ournotes_bot.commands import COMMAND_HELPS, HELP_TEXTS
 
         general = handle_command("/帮助", self.repo)
         snap = next(line for line in general.splitlines() if line.startswith("/查留影卡 "))
-        self.assertIn("/继续", snap)
+        self.assertIn("灯+爱音", snap)
         self.assertNotIn("页N", snap)
         for command in ("/查留影卡76", "/查支援卡76"):
             with self.subTest(command=command):
                 help_text = handle_command(command, self.repo)
-                self.assertIn("/继续", help_text)
+                self.assertNotIn("/继续", help_text)
                 self.assertIn("/查留影卡 EX 延长", help_text)
                 self.assertNotIn("页N", help_text)
         for locale, command, old_page in (("en", "/support ", "[page N]"),
                                           ("ja", "/サポート ", "[ページN]")):
             with self.subTest(locale=locale):
                 help_text = COMMAND_HELPS[locale]["support_cards"]
-                self.assertIn("/继续", help_text)
+                self.assertNotIn("/继续", help_text)
                 self.assertNotIn(old_page, help_text)
                 entry = next(line for line in HELP_TEXTS[locale].splitlines() if line.startswith(command))
-                self.assertIn("/继续", entry)
+                self.assertNotIn("/继续", entry)
                 self.assertNotIn(old_page, entry)
 
     def test_member_leader_types_compose_with_card_and_live_filters(self):
@@ -378,16 +494,16 @@ class CardCatalogTests(unittest.TestCase):
         for command, expected in (
             ("/查卡 队长 同色", [1]),
             ("/查卡 SSR 队长=同技/同激", [2, 3]),
-            ("/查卡 mygo 队长 异色 黄 155", [4]),
-            ("/查角色卡 155 黄 队长:异色 mygo", [4]),
+            ("/查卡 mygo 队长 异色 黄 155%", [4]),
+            ("/查角色卡 155% 黄 队长:异色 mygo", [4]),
             ("/查卡 红 队长 异色", []),
         ):
             with self.subTest(command=command):
                 answer = resolve_command(command, self.repo).catalog
                 self.assertFalse(answer.error, answer.error)
-                self.assertEqual(answer.request.mode, "list")
+                self.assertEqual(answer.request.mode, "detail" if len(expected) == 1 else "list")
                 self.assertEqual([card.id for card in answer.cards], expected)
-        self.assertEqual(resolve_command("/查卡 队长 技巧", self.repo).status, "invalid_arguments")
+        self.assertEqual(resolve_command("/查卡 队长 技巧", self.repo).status, "data_unavailable")
         self.assertEqual(resolve_command("/查留影卡 队长=同色", self.repo).status, "invalid_arguments")
 
     def test_member_leader_unknowns_only_block_when_other_filters_match(self):
@@ -411,19 +527,21 @@ class CardCatalogTests(unittest.TestCase):
                            card(72, 4, (145, 155), "perfect"),
                            card(150, 3, (155,), "", band="Ave Mujica")]
         for query, expected in (
-            ("mygo 155", [72]), ("155 MyGO", [72]), ("１５５％ MyGO", [72]),
-            ("颜色=黄 SSR MyGO 155", [72]), ("mygo 血量加分 140", [51]),
-            ("mygo 演出=血量加分 140", [51]), ("mygo perfect加分 155", [72]),
-            ("mygo 血量加分 155", []), ("mygo 150", [53]), ("mygo 145", [72]),
+            ("mygo 155", []), ("155 MyGO", []), ("１５５％ MyGO", [72]), ("mygo 150", []),
+            ("颜色=黄 SSR MyGO 155%", [72]), ("mygo 血量加分 140%", [51]),
+            ("mygo 演出=血量加分 140%", [51]), ("mygo perfect加分 155%", [72]),
+            ("mygo 血量加分 155%", []), ("mygo 150%", [53]), ("mygo 145%", []),
             ("演出155", [72, 150]), ("155%", [72, 150]), ("演出 155%", [72, 150]),
-            ("mygo 120/150/155", [51, 53, 72]), ("mygo 150以上", [53, 72]),
-            ("mygo 120以下", [51]), ("mygo 演出120到155", [51, 53, 72]),
-            ("mygo JUST 155", [72]), ("卡名:Sample 72 黄 155", [72]),
+            ("mygo 140%/150%/155%", [51, 53, 72]), ("mygo 150以上", [53, 72]),
+            ("mygo 120以下", []), ("mygo 演出120到155", [51, 53, 72]),
+            ("mygo JUST 155%", [72]), ("卡名:Sample 72 黄 155%", [72]),
+            ("SSR 150", [150]), ("150% SSR", [53]), ("基础145% 155P", [72]),
         ):
             with self.subTest(query=query):
                 answer = resolve_command("/查卡 " + query, self.repo).catalog
                 self.assertFalse(answer.error, answer.error)
-                self.assertEqual((answer.request.mode, [c.id for c in answer.cards]), ("list", expected))
+                self.assertEqual(answer.request.mode, "detail" if len(expected) == 1 else "list")
+                self.assertEqual([c.id for c in answer.cards], expected)
         for query in ("150", "id 150 Ave Mujica", "Ave Mujica ID=150"):
             with self.subTest(query=query):
                 answer = resolve_command("/查卡 " + query, self.repo).catalog
@@ -434,17 +552,82 @@ class CardCatalogTests(unittest.TestCase):
         composite = {**self.base.catalog, "categories": {"live": ["score", "life", "judgement"]},
                      "live_score_bands": [{"value": 15000, "condition": "perfect"}]}
         self.repo.cards = [replace(self.base, catalog=composite), replace(self.base, id=2, card_type=2)]
-        for name in ("分卡", "奶卡", "判卡"):
-            self.assertEqual([c.id for c in resolve_command("/查卡 红 " + name, self.repo).cards], [1])
-        self.assertEqual(resolve_command("/查卡 红 奶卡 150", self.repo).status, "empty")
-        self.assertEqual(resolve_command("/查卡 mygo 150", self.repo).status, "data_unavailable")
-        self.assertEqual([c.id for c in resolve_command("/查卡 红 PERFECT加分 150", self.repo).cards], [1])
+        for name in ("分数提升", "奶卡", "判卡"):
+            self.assertEqual([c.id for c in resolve_command("/查卡 红 LIVE=" + name, self.repo).cards], [1])
+        self.assertEqual(resolve_command("/查卡 红 分卡", self.repo).status, "empty")
+        self.assertEqual(resolve_command("/查卡 mygo 150%", self.repo).status, "data_unavailable")
+        self.assertEqual([c.id for c in resolve_command("/查卡 红 PERFECT加分 150%", self.repo).cards], [1])
 
-    def test_known_title_keeps_digits_in_skill_shaped_text(self):
-        self.repo.cards[0] = replace(self.base, title="演出155")
-        result = resolve_command("/查卡 红 演出155", self.repo).catalog
+    def test_joined_skills_and_independent_filters_select_different_cards(self):
+        def card(row, ident, *facts):
+            slots = {}
+            evidence = []
+            for fact in facts:
+                slots.setdefault(fact.kind, []).append(fact.id)
+                evidence.append(dict(kind=fact.kind, id=fact.id, fact=fact))
+            if isinstance(row, SupportCard):
+                slots.setdefault("gekisouSupportSkill", [0])
+            return replace(row, id=ident, catalog={**row.catalog, "skill_slots": slots, "skill_evidence": evidence})
+
+        def check(query, expected):
+            with self.subTest(query=query):
+                result = resolve_command(query, self.repo)
+                self.assertFalse(result.catalog.error, result.catalog.error)
+                self.assertEqual({c.id for c in result.catalog.cards}, expected)
+
+        life = SkillFact("liveSkill", 1, "血", 135, 150, life=900)
+        blood = SkillFact("gekisouSkill", 2, "血", 2, 4, "", "JUST")
+        stack = replace(blood, id=3, effect="叠")
+        red = SkillFact("leaderSkill", 4, "队长", 40, 50, targets=(("同色", 1),))
+        self.repo.cards = [
+            card(replace(self.base, card_type=2), 1, replace(life, effect="分", life=None), blood, red),
+            card(self.base, 2, life, stack, replace(red, targets=(("同色", 2),))),
+            card(self.base, 3, life, replace(stack, maximum=5), replace(red, targets=())),
+        ]
+        check("/查卡 血J4", {1})
+        check("/查卡 血 J4", {2})
+        check("/查卡 血J4 叠J5", {1, 3})
+        check("/查卡 同色红", {1})
+        check("/查卡 红 同色", {2})
+        check("/查卡 血量900 150%", {2, 3})
+
+        chance = SkillFact("gekisouSkill", 10, "概率", 100, 100, "%", "LUCK", chance=87)
+        self.repo.cards += [card(self.base, 7, chance), card(self.base, 8, replace(chance, chance=65))]
+        check("/查卡 L100 概率L87", {7})
+        check("/查卡 L>=100 概率L<=65", {8})
+        check("/查卡 L300 概率L87", set())
+        check("/查卡 血J4 概率L87", {1, 7})
+        check("/查卡 J>=4 L<=100", {1, 2, 3, 7, 8})
+        self.assertIn("冲突", handle_command("/查卡 概率L>87 概率L<=65", self.repo))
+
+        duration = SkillFact("supportSkill", 5, "延长", 1.5, 3, "秒")
+        just = SkillFact("gekisouSupportSkill", 9, "叠分", 10, 40, "%", "JUST")
+        self.repo.support_cards = [
+            card(self.support, 4, SkillFact("supportSkill", 6, "叠分", 125, 240),
+                 replace(just, effect="转J", maximum=4, unit="次")),
+            card(self.support, 5, duration, just),
+            card(self.support, 6, duration, replace(duration, id=7, base=2.5, maximum=5)),
+        ]
+        check("/查留影卡 J 叠分", {4, 5})
+        check("/查留影卡 叠分J", {5})
+        check("/查留影卡 基础1.5秒 5秒", set())
+        check("/查留影卡 基础2.5秒 5秒", {6})
+
+    def test_unsupported_skill_syntax_cannot_turn_into_a_title(self):
+        for query in ("/查卡 血L", "/查卡 减伤20%", "/查卡 同色白", "/查留影卡 演出扩判"):
+            with self.subTest(query=query):
+                result = resolve_command(query, self.repo)
+                self.assertEqual(result.status, "invalid_arguments")
+                self.assertIn(query.split()[1], result.catalog.text())
+        self.repo.cards[0] = replace(self.base, title="演出前夜")
+        self.assertEqual([card.id for card in resolve_command("/查卡 演出前", self.repo).cards], [1])
+
+    def test_skill_spelling_takes_priority_unless_quoted(self):
+        self.repo.cards[0] = replace(self.base, title="演出155",
+                                     catalog={**self.base.catalog, "live_score_bands": []})
+        self.assertEqual(resolve_command("/查卡 红 演出155", self.repo).status, "empty")
+        result = resolve_command('/查卡 红 "演出155"', self.repo).catalog
         self.assertEqual([c.id for c in result.cards], [1])
-        self.assertFalse(result.request.has_live_details)
 
     def test_zero_single_and_multiple_are_lists(self):
         for q, count in (("颜色=红色", 1), ("SSR", 2), ("颜色=紫色", 0)):
@@ -479,17 +662,17 @@ class CardCatalogTests(unittest.TestCase):
             "1": {"zh": "MyGO!!!!!"}, "2": {"zh": "Ave Mujica"}}})
         self.assertEqual(self.ids("得意=MyGO,Ave Mujica"), [1])
 
-    def test_pages_complete_stable_and_executable(self):
+    def test_direct_lists_are_complete_and_only_structured_requests_page(self):
         self.repo.cards = [replace(self.base, id=i) for i in reversed(range(1, 36))]
+        result = resolve_command("/查卡 SSR 颜色=红色", self.repo)
+        self.assertEqual([c.id for c in result.catalog.visible], list(range(1, 36)))
+        self.assertNotIn("下一页", result.catalog.text())
+        self.assertEqual(resolve_command("/查卡 SSR 颜色=红色 页2", self.repo).status, "invalid_arguments")
         seen = []
         for page in range(1, 4):
-            result = resolve_command(f"/查卡 SSR 颜色=红色 页{page}", self.repo)
-            answer = result.catalog
+            answer = query_cards(f"SSR 颜色=红色 页{page}", self.repo)
             seen += [c.id for c in answer.visible]
             self.assertEqual(len(answer.cards), 35)
-            if page < 3:
-                next_cmd = answer.footer.split("下一页：")[1]
-                self.assertEqual(resolve_command(next_cmd, self.repo).catalog.request.page, page + 1)
         self.assertEqual(seen, list(range(1, 36)))
         out = query_cards("SSR 页4", self.repo)
         self.assertEqual(out.visible, ())
@@ -651,7 +834,8 @@ class CardCatalogTests(unittest.TestCase):
                 direct = resolve_command(command, self.repo)
                 text, natural = parser.answer_with_plan("/问 " + question, self.repo)
                 self.assertIsNotNone(natural, text)
-                self.assertEqual(direct.catalog.request.filters, natural.catalog.request.filters)
+                self.assertEqual(natural.catalog.request.mode, "list")
+                self.assertEqual(direct.catalog.request.mode, "detail" if len(natural.catalog.cards) == 1 else "list")
                 self.assertEqual(direct.catalog.cards, natural.catalog.cards)
             model.assert_not_called()
 

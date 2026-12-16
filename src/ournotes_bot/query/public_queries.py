@@ -14,10 +14,9 @@ from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES
 from ..domain.public_queries import ArenaRequest, PublicQueryError
 from .contracts.info import ArenaView, InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot, StageBand, StageRound
 from .info_query import answer
-from .entity_lexicon import band_aliases, band_name_variants
+from .entity_lexicon import BANDS, band_id
 from .ranking_positions import ARENA_POSITIONS, select_positions, signed
 
-BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
 STAGE_COMMAND = '查激奏舞台'
 RANK_COMMAND = '查激奏榜线'
 STAGE_HELP = '/查激奏舞台 [服] [乐队] [概览] [赛季=N]'
@@ -48,16 +47,6 @@ def region_tokens(tokens):
     if len(set(regions)) > 1:
         raise PublicQueryError('invalid_arguments', '请一次指定一个区服。')
     return regions[0] if regions else CURRENT_REGION.get().code, [t for t in tokens if t.lower() not in REGION_ALIASES]
-
-
-def _arena_band(term):
-    names = {key: band_name_variants(name) for key, name in BANDS.items()}
-    for alias, target in band_aliases():
-        for key, name in BANDS.items():
-            if band_name_variants(target) & band_name_variants(name):
-                names[key].update(band_name_variants(alias))
-    matches = [key for key, variants in names.items() if band_name_variants(term) & variants]
-    return matches[0] if len(matches) == 1 else None
 
 
 def _race(tokens):
@@ -133,7 +122,7 @@ def parse_arena(query, *, command=None):
         request = replace(request, view=view, first=positions[0], last=positions[-1], target=choice.target,
                           positions=positions if view in {'overview', 'lines', 'seasons'} else ())
 
-    band = _arena_band(term) if term else None
+    band = band_id(term) if term else None
     if term and band is None:
         raise PublicQueryError('invalid_arguments', '无法确认乐队或参数。\n' + help_text)
     if live and band is None:
