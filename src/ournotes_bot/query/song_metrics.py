@@ -5,11 +5,16 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 
 from ..domain.regions import CURRENT_REGION
 from ..domain.meta_query import (MetaError, MetaFilter, MetaOrder, MetaQuerySpec, MetaResult,
                                MetaRow, MetaCoverage, DIFFICULTIES)
+from .contracts.info import InfoAnswer
 from .entity_lexicon import band_aliases, band_name_variants
+from .song_conditions import DIFFICULTY_NAMES
+from .song_analysis import execute_analysis
+from .song_analysis_intent import SongAnalysis
 
 
 NOTE = r'(?<![a-z0-9_])note(?![a-z0-9_])'
@@ -150,9 +155,59 @@ def parse_meta_question(question, repository):
         difficulty=difficulty, filters=tuple(filters), order_by=tuple(order), limit=limit if limit is not None else (1 if order else 10))
 
 
-def parse_band_ranking_question(question):
+@dataclass(frozen=True)
+class LevelComparison:
+    resource_server: str
+    difficulty: str
+    level: str
+    hardest: bool
+
+
+_WHICH = r'(?:哪一?首歌?|哪一?张谱面?)'
+_LEVEL_GROUP = (rf"(?:(?P<difficulty>{'|'.join(DIFFICULTY_NAMES)})(?:难度)?)?"
+                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d)?)(?:级|难度)?')
+_JUDGEMENT = r'最(?:简单|容易(?:上手|过)?|好打|水|轻松|适合入门|(?P<hard>困难|难打|难))'
+_CHART_TERM = r'(?:歌曲?|谱面)'
+_IN_GROUP = rf'的?{_CHART_TERM}?(?:里(?:面)?|中)?,?'
+_WHICH_END = rf'(?:的?{_CHART_TERM}?是?{_WHICH}|的谱面?是哪一?张)'
+_COMPARISONS = (
+    rf'{_WHICH}{_LEVEL_GROUP}(?:的{_CHART_TERM})?{_JUDGEMENT}',
+    rf'{_LEVEL_GROUP}{_IN_GROUP}{_WHICH}{_JUDGEMENT}',
+    rf'{_LEVEL_GROUP}{_IN_GROUP}{_JUDGEMENT}{_WHICH_END}',
+    rf'{_JUDGEMENT}的?{_LEVEL_GROUP}{_WHICH_END}',
+)
+
+
+def _level_comparison(text):
+    """Accept a whole comparison only. Extra conditions and other games stay with the chat agent."""
+    if '最' not in text or '哪' not in text or re.search(r'\d\s+\d', text):
+        return None
+    text = re.sub(r'^(?:@?(?:taki|立希))?[\s,:]*(?:请问|请|帮我|你)?'
+                  r'(?:评估|分析|觉得|认为|看看|说)?(?:一下|下)?[\s,:]*', '', text)
+    game = GAME_PREFIX + r'(?:的\s*)?'
+    text, game_prefix = re.subn(game, '', text)
+    server = CURRENT_REGION.get().catalog
+    region = re.match(r'日服|jp|国际服|國際服|intl', text)
+    if region:
+        server = 'jp' if region[0] in ('日服', 'jp') else 'intl'
+        text = text[region.end():].lstrip(' ,:')
+        if not game_prefix:
+            text = re.sub(game, '', text)
+    text = re.sub(r'\s+', '', text).rstrip('?!。~啊呀呢')
+    for pattern in _COMPARISONS:
+        match = re.fullmatch(pattern, text, re.I)
+        if match and float(match['level']) <= 40:
+            difficulty = DIFFICULTY_NAMES[match['difficulty'].upper()] if match['difficulty'] else ''
+            return LevelComparison(server, difficulty, match['level'], bool(match['hard']))
+    return None
+
+
+def parse_chat_ranking_question(question):
     """Recognize a complete, single-song ranking in ordinary chat."""
     text = unicodedata.normalize('NFKC', question).casefold().strip()
+    comparison = _level_comparison(text)
+    if comparison:
+        return comparison
     if not re.search(rf'最短|最长|{HIGHEST_LEVEL}', text) or not re.search(r'歌|谱面|时长|哪一?首', text):
         return None
     # A joined address is valid only when the remainder forms a complete band ranking.
@@ -225,6 +280,21 @@ def execute_meta(spec, repository):
         return select_meta(spec, repository.song_metrics.current(spec.resource_server))
     except MetaError as exc:
         return MetaResult(spec, exc.status, warnings=(str(exc),))
+
+
+def analysis_request(request):
+    if isinstance(request, LevelComparison):
+        return SongAnalysis(request.resource_server, request.difficulty, request.level,
+                            focus='hard' if request.hardest else 'easy')
+    return request if isinstance(request, SongAnalysis) else None
+
+
+def execute_chat_ranking(request, repository):
+    analysis = analysis_request(request)
+    if analysis:
+        return execute_analysis(analysis, repository)
+    result = execute_meta(request, repository)
+    return InfoAnswer(result.text(), result.status)
 
 
 def execute_many(specs, repository):

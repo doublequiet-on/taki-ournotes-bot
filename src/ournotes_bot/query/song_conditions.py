@@ -28,7 +28,7 @@ LEVEL_PHRASES = (
 EXPLICIT_LV = re.compile(r"lv\s*(?P<operator>>=|<=|>|<)\s*(?P<level>\d+(?:\.\d+)?)", re.I)
 DIFFICULTY_PATTERN = re.compile(
     r"(?<![A-Za-z])(?:EXPERT|EXP|EX|HARD|HD|NORMAL|NM|EASY|EZ)(?![A-Za-z])"
-    r"|(?:专家|困难|普通|简单)(?:难度)?", re.I,
+    r"|(?:专家|普通|(?<!最)(?:困难|简单))(?:难度)?", re.I,
 )
 DIFFICULTY_NAMES = {
     "EXPERT": "EXPERT", "EXP": "EXPERT", "EX": "EXPERT", "专家": "EXPERT",

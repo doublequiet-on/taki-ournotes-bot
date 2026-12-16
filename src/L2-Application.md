@@ -44,6 +44,8 @@ CLI 模式与组合、配置根/数据路径、包身份；为多个系统域提
 
 - [application/notice_deadline.py](ournotes_bot/application/notice_deadline.py)：定位被引用的任务或紧接同一位群友的任务提醒，仅从对应公告小节的期间与时区提取截止时间。`chat_agent.py` 负责查证、缺项反馈和来源时效。
 
+- [application/chat_agent.py](ournotes_bot/application/chat_agent.py) 将独立的乐曲分析问题交给本地查询。混合问题的 `song_analysis` 工具只接受已确认歌曲。[chat_tasks.py](ournotes_bot/application/chat_tasks.py) 收到送达回执后按会话和用户保留追问条件，数值由每轮重新查证。见[群聊里的乐曲分析](../docs/QUERY_CHAT_PACKAGE2A.md#群聊里的乐曲分析)。
+
 - [application/chat_topics.py](ournotes_bot/application/chat_topics.py) 识别独立子问题、角色资料、公开场次、首播调档、群内指代和防剧透等约束，调用 [site_guide.py](ournotes_bot/application/site_guide.py) 按区服和用途提供本地菜单概览、相关页面与操作指引。两者均无读写副作用。取证、额度、来源有效期与送达由 [chat_agent.py](ournotes_bot/application/chat_agent.py) 处理。
 
 ## Dependencies
