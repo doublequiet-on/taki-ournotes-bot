@@ -343,9 +343,14 @@ def fetch_haneoka_total(source, event, deadline):
     """Adapt the official public total board without mixing point or song boards."""
     if event.source != 'haneoka':
         raise SourceError('invalid_total_identity')
-    key = event_key(event)
+    event_key(event)
     data, headers = source._json(
         f'https://haneoka.org/api/v1/game/records/{event.server}/events/{event.event_id}/total/latest', deadline)
+    return decode_haneoka_total(event, data, headers, int(source.clock()*1000))
+
+
+def decode_haneoka_total(event, data, headers, received_ms):
+    key = event_key(event)
     if (data.get('region') != event.server or data.get('eventId') != event.event_id
             or data.get('provider') != 'official' or 'challengeId' in data
             or type(data.get('stale')) is not bool):
@@ -393,7 +398,7 @@ def fetch_haneoka_total(source, event, deadline):
     if invalid_scores:
         notes += ('部分分数无法精确核对，保留原位空槽。',)
     return TotalRankingSnapshot(key, 'haneoka', tuple(scores), observed, server,
-        received_ms=int(source.clock()*1000), player_ids=tuple(ids), player_names=tuple(names),
+        received_ms=received_ms, player_ids=tuple(ids), player_names=tuple(names),
         stale=data['stale'], notes=notes, http_date_ms=_http_date(headers), snapshot_id=snapshot_id,
         source_read_ms=fetched, player_details=tuple(details), display_ranks=tuple(ranks))
 
@@ -757,10 +762,11 @@ class TotalRankingRepository:
     Queries update only current cache;
     sample() is the sole history writer, called at the existing sampler cadence.
     """
-    def __init__(self, history, *, fetch=None, clock=time.time):
+    def __init__(self, history, *, fetch=None, clock=time.time, archive=None):
         if fetch is not None and not callable(fetch):
             raise ValueError('total-ranking adapter must be callable')
         self.history,self.fetch,self.clock=history,fetch,clock
+        self.archive = archive
         self._locks_guard = threading.Lock()
         self._locks = WeakValueDictionary()
         self.current = {}

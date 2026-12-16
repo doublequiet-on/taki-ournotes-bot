@@ -331,18 +331,6 @@ def _board_height(total,title):
     return 116 if total else 86+54*len(title)
 
 
-def _label(answer,board):
-    if not any(value is not None for value in board.scores):
-        return '暂时无法获取'
-    if getattr(board,'stale',False) or getattr(board,'freshness','') == 'stale':
-        return '旧快照'
-    if answer.historical:
-        return '本地历史'
-    if board.quality != 'valid':
-        return board.status
-    return ''
-
-
 @reclaim_after_render
 def render(answer, *, assets, load, display_time, server_label, timezone_label, catalogs=({}, {}),
            bonus_marks=(), song_bands=None):
@@ -383,14 +371,15 @@ def render(answer, *, assets, load, display_time, server_label, timezone_label, 
                     and plot.start_ms is not None and plot.end_ms is not None
                     and plot.end_ms-plot.start_ms < DAY and plot.start_ms == event.start_ms):
                 title_text = '本期全程'
-            chart = Chart(replace(plot,title=title_text), shades, event=True)
+            chart = Chart(replace(plot,title=title_text), shades, event=True,
+                          note=plot.title.partition(' · ')[2] if total else '')
             charts.append(chart)
             height += chart.height
         if answer.trend:
             history = answer.total_history if total else answer.history_for(board)
             if history.warning:
                 notes.append(history.warning)
-        if ((total and board.source=='haneoka' and any(board.score(p) == 0 for p in answer.ranks))
+        if ((total and board.source in ('haneoka', 'haneoka_archive') and any(board.score(p) == 0 for p in answer.ranks))
                 or (not total and 'source_zero' in board.value_states)):
             notes.append('来源零值含义未确认')
         blocks.append((board,name,heading,entries,charts))
@@ -404,7 +393,7 @@ def render(answer, *, assets, load, display_time, server_label, timezone_label, 
         for board,name,heading,entries,charts in blocks:
             for i,item in enumerate(entries):
                 if i == 0 or dense and i%20 == 0:
-                    _board_label(c,y,name,board,board is answer.total,assets,_label(answer,board))
+                    _board_label(c,y,name,board,board is answer.total,assets,answer.board_label(board))
                     y += heading
                 item.draw(c,y,art,i)
                 y += item.height

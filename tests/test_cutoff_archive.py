@@ -20,6 +20,246 @@ from ournotes_bot.sources.moenotes_events import EventCutoffRepository, EventSna
 STAMP = 1790937673000
 
 
+class PublicTotalHistoryTests(unittest.TestCase):
+    """Real query and stores, with archived totals served by an anonymous offline transport."""
+    def setUp(self):
+        from ournotes_bot.sources.cutoff_history import configure_sources
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.clock = (STAMP + 8_000_000) / 1000
+        self.source = EventCutoffRepository(self.root / 'tracker', clock=lambda: self.clock,
+                                            monotonic=lambda: self.clock, transport=self.no_live)
+        self.repo = SimpleNamespace(event_cutoffs=self.source)
+        configure_sources(self.repo, SimpleNamespace(
+            cache_file=self.root / 'main.json', cutoff_source='tracker', cutoff_history_file=None,
+            moenotes_open_history_file=None, cutoff_history_enabled=True,
+            cutoff_history_min_free_mb=0, cutoff_score_display_limit=30_000_000))
+        self.totals = self.source.total_rankings
+        self.totals.archive.fetch = self.fetch
+        self.calls = []
+        self.song = EventSong('20', '101', '合成曲')
+        self.event = EventSnapshot('jp', '7', '合成活动', 'result', STAMP, STAMP + 7_200_000,
+                                   (self.song,), total_ranking_enabled=True)
+        self.record = dict(id='7', status='result', startAtMs=STAMP, endAtMs=self.event.end_ms,
+                           totalRankingEnabled=True, challenges=[
+                               dict(id='20', musicId='101', enabled=True, status='archived')])
+        self.pages = {}
+
+    def no_live(self, *args, **kwargs):
+        raise AssertionError('unexpected call to current event or live tracker')
+
+    def fetch(self, url, limit, timeout, *, error_body):
+        prefix = 'https://haneoka.org/api/'
+        self.assertTrue(url.startswith(prefix))
+        self.assertTrue(0 < timeout <= 3)
+        path = url[len(prefix):]
+        self.calls.append(path)
+        if path.endswith('/events/archive'):
+            body = dict(region=path.split('/')[3], events=[self.record])
+        else:
+            page = path.split('/total/')[-1]
+            body = self.pages[page]
+            if isinstance(body, tuple):
+                return body
+        return 200, json.dumps(body).encode(), {}
+
+    def ask(self, args='id7 总榜'):
+        return execute_cutoff(parse_cutoff('/查榜线 ' + args), self.repo)
+
+    def store(self, minutes, scores):
+        from ournotes_bot.sources.total_rankings import TotalRankingSnapshot, event_key
+        when = STAMP + minutes * 60_000
+        snapshot = TotalRankingSnapshot(event_key(self.event), 'tracker', scores, when, when, received_ms=when)
+        self.assertEqual(self.totals.history.record(self.event, snapshot), 'valid')
+
+    def test_missing_total_with_local_songs_reads_both_pages_without_writing(self):
+        board = BoardSnapshot(self.song, (123,), STAMP, STAMP, STAMP)
+        self.assertEqual(self.source.history.record(self.event, board), 'valid')
+        page = 'timeline?milestones=1'
+        scores = [str(70_000_000 - n) for n in (*range(1, 11), *range(20, 101, 10))]
+        mid = STAMP + 3_600_000
+        self.pages[page] = dict(samples=[dict(atMs=self.event.end_ms + 100, scores=scores),
+                                         dict(atMs=mid, scores=scores)], nextBefore=mid)
+        self.pages[page + f'&before={mid}'] = dict(
+            samples=[dict(atMs=STAMP, scores=[str(int(s)+3) for s in scores]),
+                     dict(atMs=STAMP-10, scores=scores)], nextBefore=None)
+        self.assertIsNone(self.ask('id7 单曲').total)
+        self.assertFalse(self.calls)
+        result = self.ask('活动="合成活动"')
+        self.assertEqual(result.status, 'success')
+        self.assertEqual(result.boards[0].score(1), 123)
+        self.assertEqual(result.total.score(100), 69_999_900)
+        self.assertEqual(result.total.score(2), 69_999_998)
+        self.assertIsNone(result.total.score(4))
+        self.assertIsNone(result.total.player_id(1))
+        self.assertEqual(result.total.fetched_ms, mid)
+        self.assertEqual([p.time_ms for p in result.total_history.points], [STAMP, mid])
+        self.assertTrue(all(p.break_before and not p.received_ms for p in result.total_history.points))
+        self.assertEqual(result.timeline(result.total)[0][100], (-3, None))
+        self.assertIn('Haneoka', result.total_text)
+        self.assertNotIn('ID：', result.total_text)
+        self.assertEqual(self.ask().total, result.total)
+        self.assertEqual(len(self.calls), 3)
+        self.assertFalse(self.totals.history.path.exists())
+
+    def test_no_local_database_and_arbitrary_ranks_keep_one_observation(self):
+        from ournotes_bot.rendering.cutoff_html import build_cutoff
+
+        self.pages['timeline?rank=37'] = dict(samples=[dict(atMs=STAMP, score='9007199254740993')],
+                                              nextBefore=None)
+        self.pages['timeline?rank=91'] = dict(samples=[dict(atMs=STAMP+10, score='200'),
+                                                       dict(atMs=STAMP, score=None)], nextBefore=None)
+        result = self.ask('hk id7 总榜 T37 T91')
+        self.assertEqual(result.event.server, 'tw')
+        self.assertTrue(all('/records/tw/' in call for call in self.calls))
+        self.assertEqual(result.total_history.points[0].scores, (9007199254740993, None))
+        self.assertEqual(result.total_history.points[1].scores, (None, 200))
+        self.assertIsNone(result.total.score(37))
+        self.assertEqual(result.total.score(91), 200)
+        self.assertFalse(result.boards)
+        one = self.ask('hk id7 总榜 单档 37')
+        sheet = build_cutoff(one, assets={}, load=None, display_time=None,
+                             server_label=one.total_region_label, timezone_label=None)
+        row = sheet.model['boards'][0]['rows'][0]
+        self.assertEqual(row['score'], '9007199254740993')
+        self.assertEqual(row['name'], '')
+        self.assertIsNone(row['rank'])
+        self.assertFalse(list(self.root.iterdir()))
+
+    def test_dense_local_positions_do_not_trigger_or_break_on_other_positions(self):
+        for minute in range(0, 121, 5):
+            self.store(minute, (1000 + minute, None if 30 < minute < 90 else 500))
+        self.assertEqual(self.ask('id7 总榜 单档 1').total.score(1), 1120)
+        self.assertFalse(self.calls)
+        self.pages['timeline?rank=2'] = dict(samples=[
+            dict(atMs=STAMP + i*60_000, score=str(400+i)) for i in (90, 67, 60, 30, 12)], nextBefore=None)
+        result = self.ask('id7 总榜 T1 T2')
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(result.total.source, 'tracker')
+        self.assertEqual(result.total.score(2), 500)
+        extra = [p for p in result.total_history.points if p.source == 'haneoka_archive']
+        self.assertEqual([p.scores for p in extra], [(None, 460), (None, 467)])
+        changes, plots = result.timeline(result.total)
+        one, two = plots[0].lines
+        self.assertEqual(len(one.points), 25)
+        self.assertFalse(any(p[2] for p in one.points[1:]))
+        self.assertEqual([v for _, v, broken in two.points if broken], [500, 460, 467, 500])
+        self.assertEqual(changes[1], (60, None))
+        self.assertEqual(self.totals.history.read(self.event, (1, 2)).total, 25)
+
+    def test_mismatched_and_disabled_archives_do_not_supply_scores(self):
+        self.store(30, (15,))
+        for patch_row in (dict(startAtMs=STAMP-1), dict(id='8'), dict(totalRankingEnabled=False),
+                          dict(challenges=[dict(self.record['challenges'][0], musicId='999')])):
+            with self.subTest(patch_row=patch_row), patch.dict(self.record, patch_row):
+                self.clock += 60
+                answer = self.ask('id7 总榜 单档 1')
+                self.assertEqual(answer.total.score(1), 15)
+                self.assertEqual(len(answer.total_history.points), 1)
+        self.assertTrue(all(path.endswith('/events/archive') for path in self.calls))
+
+    def test_history_rate_limit_preserves_local_and_suppresses_other_positions(self):
+        self.store(0, (11, 10))
+        self.pages['timeline?rank=1'] = (429, b'{}', {'retry-after': '90'})
+        first = self.ask('id7 总榜 单档 1')
+        self.assertIn('限流', first.total_history.warning)
+        self.clock += 40
+        self.assertEqual(self.ask('id7 总榜 单档 2').total.score(2), 10)
+        self.assertEqual(len(self.calls), 2)
+        self.clock += 51
+        self.pages['timeline?rank=2'] = dict(samples=[dict(atMs=STAMP+1, score='20')], nextBefore=None)
+        self.assertEqual(len(self.ask('id7 总榜 单档 2').total_history.points), 2)
+
+    def test_archived_table_uses_one_whole_board_with_post_event_label(self):
+        after = self.event.end_ms + 1000
+        self.pages['latest'] = dict(region='jp', eventId='7', provider='official', stale=True,
+                                    fetchedAtMs=after, observedAtMs=after, serverTimeMs=after + 10,
+                                    rows=[dict(rank=1, scoreExact='99999999', name='合成甲'),
+                                          None, dict(rank=3, scoreExact='5000')])
+        answer = self.ask('id7 总榜 1-3')
+        self.assertEqual(answer.total.scores, (99999999, None, 5000))
+        self.assertEqual(answer.total.player_name(1), '合成甲')
+        self.assertIn('活动结束后观测', answer.total_text)
+        self.assertFalse(answer.total_history.points)
+        self.assertEqual(self.calls[-1], 'v1/game/records/jp/events/7/total/latest')
+
+    def test_cancelled_bad_scores_or_bad_cursors_keep_local_data(self):
+        import threading
+        from ournotes_bot.domain.query_cancellation import thread_cancel_event
+
+        self.store(0, (10,))
+        stopped = threading.Event()
+        stopped.set()
+        token = thread_cancel_event.set(stopped)
+        try:
+            self.assertEqual(self.ask().status, 'data_unavailable')
+            self.assertFalse(self.calls)
+        finally:
+            thread_cancel_event.reset(token)
+        row = dict(atMs=STAMP + 60_000, score='5')
+        for page in (dict(samples=[row], nextBefore=STAMP+1), dict(samples=[row, row], nextBefore=None),
+                     *(dict(samples=[dict(row, score=v)], nextBefore=None) for v in
+                       (True, -1, '1e3', '9223372036854775808', '1.23'))):
+            self.clock += 35
+            self.pages['timeline?rank=1'] = page
+            result = self.ask('id7 总榜 单档 1')
+            self.assertEqual(result.total.score(1), 10)
+            self.assertIn('暂不可用', result.total_history.warning)
+            self.assertEqual(len(result.total_history.points), 1)
+
+    def test_second_page_limited_keeps_validated_history_with_warning(self):
+        mid = STAMP + 3_600_000
+        self.pages['timeline?rank=1'] = dict(samples=[dict(atMs=mid, score='100')], nextBefore=mid)
+        self.pages[f'timeline?rank=1&before={mid}'] = (429, b'{}', {'retry-after': '90'})
+        answer = self.ask('id7 总榜 单档 1')
+        self.assertEqual(answer.total.score(1), 100)
+        self.assertIn('限流', answer.total_history.warning)
+        self.assertIn('部分', answer.total_history.warning)
+        self.assertIn('每档至多 1 点', answer.timeline(answer.total)[1][0].title)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.ask('id7 总榜 单档 1').total, answer.total)
+        self.assertEqual(len(self.calls), 3)
+
+    def test_current_outage_does_not_promote_a_history_score_to_live(self):
+        self.clock = (STAMP + 4_000_000) / 1000
+        self.pages['timeline?rank=1'] = dict(samples=[dict(atMs=STAMP, score='555'),
+                                                     dict(atMs=STAMP-1, score='444')], nextBefore=None)
+        with patch.object(self.source, 'event', return_value=replace(self.event, status='nowOn')), \
+                patch.object(self.totals, 'capture', return_value=None):
+            answer = self.ask('总榜 单档 1')
+        self.assertEqual(answer.status, 'success')
+        self.assertFalse(answer.historical)
+        self.assertIsNone(answer.total.score(1))
+        self.assertIsNone(answer.total.fetched_ms)
+        self.assertEqual([p.scores for p in answer.total_history.points], [(555,)])
+        self.assertIn('仅展示历史走势', answer.total_text)
+        self.assertNotIn('源采集', answer.total_text)
+        self.assertNotIn('ID：', answer.total_text)
+        self.assertNotIn('latest', self.calls[-1])
+
+    def test_saved_disabled_and_legacy_unknown_do_not_probe_a_total_board(self):
+        board = BoardSnapshot(self.song, (123,), STAMP, STAMP, STAMP)
+        self.record['totalRankingEnabled'] = False
+        for enabled in (False, None):
+            with self.subTest(enabled=enabled):
+                self.source.history.record(replace(self.event, total_ranking_enabled=enabled), board)
+                answer = self.ask('id7 总榜')
+                self.assertEqual(answer.status, 'empty')
+                self.assertIn('未开放', answer.message)
+                self.assertEqual(len(self.calls), int(enabled is None))
+        self.assertTrue(self.calls[0].endswith('/events/archive'))
+
+    def test_conflicting_timeline_identity_never_overrides_the_local_board(self):
+        self.store(0, (10,))
+        for extra in (dict(region='kr'), dict(eventId='8'), dict(challengeId='20')):
+            self.clock += 35
+            self.pages['timeline?rank=1'] = dict(samples=[dict(atMs=STAMP+1, score='99')], nextBefore=None, **extra)
+            answer = self.ask('id7 总榜 单档 1')
+            self.assertEqual([p.scores for p in answer.total_history.points], [(10,)])
+            self.assertIn('不一致', answer.total_history.warning)
+
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

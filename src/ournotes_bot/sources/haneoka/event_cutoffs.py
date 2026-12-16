@@ -57,6 +57,11 @@ def decode_current(data, region):
         raise SourceError('invalid_event')
     if row is None:
         raise SourceError("not_found")
+    return decode_event(row, region, provider(data))
+
+
+def decode_event(row, region, provider_name=None):
+    """Shared event identity in the current response and the region's archive."""
     if not isinstance(row, dict):
         raise SourceError("invalid_event")
     ident = identifier(row.get("id"))
@@ -88,7 +93,7 @@ def decode_current(data, region):
         raise SourceError('invalid_event')
     return EventSnapshot(region, ident, f"活动 {ident}", status, start, end, tuple(songs),
                          source="haneoka", challenge_order_verified=False, metadata_version="",
-                         total_ranking_enabled=total, provider=provider(data))
+                         total_ranking_enabled=total, provider=provider_name)
 
 
 def provider(data):
