@@ -131,11 +131,9 @@ function overviewKind(note) {
           ? "flick-right"
           : "flick";
     case "SlideBegin":
-    case "SlideBeginTrace":
     case "HiddenSlideBegin":
       return "slide-start";
     case "SlideEnd":
-    case "SlideEndTrace":
     case "HiddenSlideEnd":
       return "slide-end";
     case "SlideConnection":
@@ -143,6 +141,8 @@ function overviewKind(note) {
     case "Combo":
       return "slide-node";
     case "Trace":
+    case "SlideBeginTrace":
+    case "SlideEndTrace":
     case "GuideBeginTrace":
     case "GuideEndTrace":
       return "trace";
