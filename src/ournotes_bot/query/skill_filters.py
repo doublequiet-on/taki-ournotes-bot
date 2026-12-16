@@ -29,7 +29,7 @@ _STAT = re.compile("|".join(_STATS))
 _MEMBER_EFFECTS = {"JUST": ("纯", "血", "叠", "减伤"), "COMBO": ("纯", "血", "连", "减伤"),
                    "LUCK": ("纯", "点数", "概率", "减伤")}
 _SUPPORT_ALIASES = {"技能延长": "延长", "延时": "延长", "转good": "转G", "转perfect": "转P",
-                    "转just": "转J", **{key.casefold(): key for key in SUPPORT_EFFECTS}}
+                    "转just": "转J", **{key.casefold(): key for key in SUPPORT_EFFECTS if key != "免伤"}}
 _BIG = {2: 70, 3: 100, 4: 130, 20: 115}
 
 
@@ -358,7 +358,11 @@ def match_skill_terms(card: Card | SupportCard, terms: Sequence[SkillTerm]) -> b
             def check(term):
                 if term.axis == "id":
                     return term.value == ident
-                return _matches(fact, term, card.rarity) if fact else None
+                if fact:
+                    return _matches(fact, term, card.rarity)
+                if kind == "gekisouSupportSkill" and term.axis == "effect" and term.effect == "扩判":
+                    return card.catalog.get("just_window_expand")
+                return None
 
             return _every(_any(check(term) for term in group) for group in clauses)
 

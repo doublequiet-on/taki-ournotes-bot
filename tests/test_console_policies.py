@@ -6197,7 +6197,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_song_field_probes_one_second_apart(self):
         part, fields = await self.check_song_field_probes(replace_notes=False)
         self.assertEqual(part['business_status'], 'success')
-        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}, {'notes': {'EXPERT': 725}}])
+        self.assertEqual(fields, [{'level': {'EXPERT': 24}}, {'notes': {'EXPERT': 725}}])
 
     async def test_shared_song_fields_cite_the_edition_that_has_the_song(self):
         part, fields = await self.check_song_field_probes(replace_notes=False, intl_only=True)
@@ -6209,7 +6209,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_song_field_probes_reject_same_release_replacement(self):
         part, fields = await self.check_song_field_probes(replace_notes=True)
         self.assertEqual(part['business_status'], 'query_source_changed')
-        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}])
+        self.assertEqual(fields, [{'level': {'EXPERT': 24}}])
 
     def test_catalog_version_counts_metadata_except_the_freshness_probe_timestamp(self):
         from ournotes_bot.query.continuation import catalog_version

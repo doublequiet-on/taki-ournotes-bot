@@ -257,7 +257,7 @@ class VisualTests(unittest.TestCase):
             self.assertLess(chip_bottom, identity[1])
             self.assertFalse(any("属性：" in text or "颜色：" in text for text, _ in calls))
         missing = self.capture(lambda: visuals.render_chart(song, song.charts))
-        self.assertTrue(any("蓝色（图标暂缺）" in text for text, _ in missing))
+        self.assertTrue(any("绀碧（图标暂缺）" in text for text, _ in missing))
 
     def test_three_mission_marks_have_distinct_pixels_and_keep_labels(self):
         from ournotes_bot.sources.haneoka.song_traits import SongTraits

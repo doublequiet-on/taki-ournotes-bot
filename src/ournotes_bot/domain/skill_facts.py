@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 
 SUPPORT_EFFECTS = {
-    "延长": ("秒", ("live",)), "回血": ("", ("live",)), "转G": ("次", ("live",)),
+    "免伤": ("秒", ("live",)), "延长": ("秒", ("live",)), "回血": ("", ("live",)), "转G": ("次", ("live",)),
     "叠分": ("%", ("live", "JUST", "COMBO")), "转P": ("次", ("live", "COMBO")),
     "转J": ("次", ("JUST",)), "扩判": ("%", ("JUST",)), "保连": ("次", ("COMBO",)),
     "加分": ("%", ("LUCK",)), "保底": ("%", ("LUCK",)), "回槽": ("%", ("LUCK",)),

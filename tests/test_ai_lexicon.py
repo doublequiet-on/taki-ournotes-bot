@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ournotes_bot.ai_query import AIQueryParser, AMBIGUOUS_ENTITY, UNKNOWN_ENTITY
-from ournotes_bot.commands import card_matches, handle_command, song_matches
+from ournotes_bot.commands import card_matches, handle_command, resolve_command, song_matches
 from ournotes_bot.config import Settings
 from ournotes_bot.data import Card, Chart, Song, SongRepository
 from ournotes_bot.query.entity_lexicon import EntityRef, find_anchor, resolve_entity
@@ -87,7 +87,9 @@ class AIEntityLexiconTests(unittest.TestCase):
                 self.assertEqual({song.band for song in song_matches(self.repo, f"{nickname} lv>=25")}, {expected})
                 self.assertEqual({card.band for card in card_matches(self.repo, nickname)}, {expected})
                 self.assertIn(expected, handle_command(f"/查曲 {nickname}", self.repo))
-                self.assertIn("角色卡列表", handle_command(f"/查卡 {nickname}", self.repo))
+                detail = handle_command(f"/查卡 {nickname}", self.repo)
+                self.assertIn("成员卡详情", detail)
+                self.assertIn(expected, detail)
                 with patch.object(self.parser, "_request", side_effect=AssertionError("model called")):
                     self.assertIn(expected, self.parser.answer(f"/问 {nickname}的歌有哪些", self.repo))
 
@@ -139,6 +141,7 @@ class AIEntityLexiconTests(unittest.TestCase):
                 self.assertEqual(song_matches(self.repo, "撞名"), [])
                 reply = prepare_reply("/查曲 撞名", self.repo, None)
                 self.assertIn("没有找到", reply.text)
+                self.assertEqual(resolve_command("/查谱面 撞名", self.repo).songs, ())
                 self.assertIsNone(reply.image)
                 self.assertFalse(reply.pages)
                 self.assertEqual([song.id for song in song_matches(self.repo, "迷星叫")], [100001])

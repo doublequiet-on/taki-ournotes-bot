@@ -40,7 +40,7 @@ class FieldTests(unittest.TestCase):
 
     def test_fields_are_local_and_do_not_draw(self):
         for question, expected in (("迷星叫EX物量", "768 Notes"), ("迷星叫 EX 几级", "Lv.25"),
-                                   ("迷星叫的颜色是什么", "蓝色"), ("迷星叫激奏顺序是什么", "JUST → COMBO"),
+                                   ("迷星叫的颜色是什么", "绀碧"), ("迷星叫激奏顺序是什么", "JUST → COMBO"),
                                    ("迷星叫有哪些难度", "EASY / NORMAL / HARD / EXPERT")):
             with self.subTest(question=question):
                 self.assertIn(expected, self.ask(question))
@@ -56,8 +56,8 @@ class FieldTests(unittest.TestCase):
     def test_documented_question_word_order_stays_local(self):
         for question, expected in (("迷星叫 EX 多少 Note", "768 Notes"),
                                    ("迷星叫EX有多少个音符", "768 Notes"),
-                                   ("迷星叫是什么颜色", "蓝色"),
-                                   ("迷星叫是什么属性", "蓝色")):
+                                   ("迷星叫是什么颜色", "绀碧"),
+                                   ("迷星叫是什么属性", "绀碧")):
             with self.subTest(question=question):
                 self.assertIn(expected, self.ask(question))
 
@@ -96,8 +96,10 @@ class FieldTests(unittest.TestCase):
     def test_numbering_is_visible_and_distinct_from_id(self):
         text = handle_command("/查曲 MyGO", self.repo)
         self.assertIn("01. ID 100001", text)
+        self.repo.cards.append(replace(self.repo.cards[0], id=73))
         text = handle_command("/查卡 MyGO", self.repo)
         self.assertIn("01. ID 1", text)
+        self.assertIn("02. ID 73", text)
 
 
 if __name__ == "__main__":

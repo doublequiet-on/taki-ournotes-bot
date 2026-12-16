@@ -5,6 +5,7 @@
 # Effects: Pure projection. Missing or new mechanics use the existing source summary.
 """Bind the approved /查卡 list copy to mechanics rather than individual skills."""
 
+from ...domain.attributes import ATTRIBUTE_NAMES
 from ...domain.skill_facts import SkillFact, live_fact
 from .catalog_text import clean
 from .song_traits import MISSIONS
@@ -37,7 +38,6 @@ COPY = {
 }
 
 _ATTRIBUTES = {1000: "全", 1001: "技巧", 1002: "形象", 1003: "表演"}
-_COLORS = {1: "红赤", 2: "绀碧", 3: "翡翠", 4: "琉金", 5: "紫苑"}
 _STACK_ATTRIBUTES = {1501: 1001, 1502: 1002, 1503: 1003}
 _LEADER_FIELDS = {"_id", "_leaderSkillID", "_level", "_skillEffectType", "_effectValue", "_icon",
                   "_skillConditionGroup", "_skillCumulativeConditionID", "_skillTargetIDs",
@@ -141,19 +141,26 @@ def _leader_target(row, refs):
         raise ValueError("limited leader bonus")
     if effect in _STACK_ATTRIBUTES and not ids:
         step, count, targets = _cumulative(refs, row["cumulativeConditionId"], 3000)
-        colors = {target_selector(refs, ident, _COLOR_TARGET) for ident in targets}
-        excluded = _COLORS.keys() - colors
-        if (step != 1 or len(targets) != len(colors) or not colors <= _COLORS.keys() or len(excluded) != 1
-                or condition_group(refs, row["conditionGroup"]) != ((3000, True, (), targets),)):
+        if not targets or step != 1 or condition_group(refs, row["conditionGroup"]) != ((3000, True, (), targets),):
             raise ValueError("unconfirmed leader stack")
-        return "异色", excluded.pop(), _STACK_ATTRIBUTES[effect], count
+        sample = refs["targets"][targets[0]]["raw"]
+        field = _GEKISOU_TARGET if sample[_GEKISOU_TARGET] else _COLOR_TARGET
+        options = MISSIONS if field == _GEKISOU_TARGET else ATTRIBUTE_NAMES
+        included = {target_selector(refs, ident, field) for ident in targets}
+        excluded = options.keys() - included
+        if len(targets) != len(included) or not included <= options.keys() or len(excluded) != 1:
+            raise ValueError("unconfirmed leader exclusion")
+        target = excluded.pop()
+        if field == _GEKISOU_TARGET:
+            return "异激", MISSIONS[target], _STACK_ATTRIBUTES[effect], count
+        return "异色", target, _STACK_ATTRIBUTES[effect], count
     if effect not in _STATS or row["conditionGroup"] or row["cumulativeConditionId"] or ids != row["targetIds"]:
         raise ValueError("unconfirmed leader effect")
     (ident,) = ids
     raw = refs["targets"][ident]["raw"]
     (field,) = (key for key in _TARGET_KEYS if raw[key])
     target = target_selector(refs, ident, field)
-    if field == _COLOR_TARGET and target not in _COLORS:
+    if field == _COLOR_TARGET and target not in ATTRIBUTE_NAMES:
         raise ValueError("unknown leader color")
     if field == _LIVE_TARGET:
         target = _LIVE_TYPES[target]
@@ -169,7 +176,7 @@ def _leader(skill, rows, refs, card, band_ids):
     stack_count = 0
     for row in rows:
         key, target, stat, count = _leader_target(row, refs)
-        if key == "异色":
+        if key in ("异色", "异激"):
             stack_count = count
         group = bonuses.setdefault((key, target), {})
         if stat in group:
@@ -194,9 +201,10 @@ def _leader(skill, rows, refs, card, band_ids):
         return fact, COPY["队01" if stat == 1000 else "队02"].format(能力=ability, 加成=band_bonus)
     key, target = next(k for k in bonuses if k[0] != "同团")
     bonus = _pct(total - base)
-    if key == "异色":
+    if key in ("异色", "异激"):
+        excluded = ATTRIBUTE_NAMES[target] if key == "异色" else target
         return fact, COPY["队06"].format(能力=ability, 乐队加成=band_bonus, 人数上限=stack_count,
-                                       排除属性=_COLORS[target], 加成上限=bonus)
+                                       排除属性=excluded, 加成上限=bonus)
     if stat == 1000:
         return fact, ""
     skills = card["resolvedSkills"]

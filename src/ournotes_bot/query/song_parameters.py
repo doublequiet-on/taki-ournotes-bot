@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from ..data import normalize
 from ..domain.attributes import ATTRIBUTE_NAMES, attribute_id
-from .entity_lexicon import band_aliases, band_name_variants
+from .entity_lexicon import band_aliases, band_name_variants, resolve_exact_alias, song_alias_spellings
 from ..domain.bounds import Bounds
 from .number_filter import parse_bounds
 from .song_identity import protect_entity
@@ -126,7 +126,10 @@ def band_names(repository):
         for name in (song.band, *song.localized.get("band", {}).values()):
             if name:
                 names[normalize(name)] = song.band
+    song_aliases = {normalize(value) for value in song_alias_spellings()} if repository is not None else set()
     for alias, target in band_aliases():
+        if normalize(alias) in song_aliases and resolve_exact_alias("song", alias, repository).ambiguous:
+            continue
         for spelling in band_name_variants(target):
             if spelling in names:
                 names[normalize(alias)] = names[spelling]

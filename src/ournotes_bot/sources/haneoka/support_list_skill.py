@@ -100,6 +100,7 @@ def support_list_skill_copy(kind, description, band):
 _SUPPORT_VALUES = {
     (15000, None): ("延长", "effectValue", 1000),
     (3001, None): ("回血", "effectValue", 1),
+    (3003, None): ("免伤", "activationTimeSecond", 1),
     (2001, None): ("叠分", "maxEffectValue", 100),
     (12006, 5): ("转P", "effectLimitCount", 1),
     (12006, 3): ("转G", "effectLimitCount", 1),
