@@ -6,6 +6,7 @@
 """Read the total board only. Its timeline is indexed by response position, not display rank."""
 from __future__ import annotations
 
+import asyncio
 from bisect import bisect_right
 from collections import OrderedDict
 from dataclasses import replace
@@ -27,6 +28,7 @@ from .transport import ORIGIN, public_http_scope, public_response, response_fail
 _MILESTONES = (*range(1, 11), *range(20, 101, 10))
 _GAP_MS = 900_000
 _MAX_PAGES = 12
+_REQUEST_TIMEOUT = 4
 
 
 def _check_time(deadline, monotonic):
@@ -101,6 +103,9 @@ def missing_intervals(view, ranks, start, end):
 class TotalArchive:
     """One instance per repository. Only query paths may ask for supplemental history."""
 
+    # Share a connection from event lookup through the final page of this query.
+    query_scope = staticmethod(public_http_scope)
+
     def __init__(self, *, clock=time.time, monotonic=time.monotonic, fetch=public_response):
         self.clock, self.monotonic, self.fetch = clock, monotonic, fetch
         self.cache = OrderedDict()
@@ -127,11 +132,13 @@ class TotalArchive:
 
         try:
             try:
-                status, raw, headers = self.fetch(ORIGIN + path, 524_288, min(left, 3), error_body=True)
+                # Slow first headers must not spend half the budget on a second connection.
+                status, raw, headers = self.fetch(ORIGIN + path, 524_288, min(left, _REQUEST_TIMEOUT),
+                                                  header_retry=False, error_body=True)
             except (OSError, ChartDataError) as exc:
                 # A caller's short deadline is not evidence of an outage for the next user.
                 _check_time(deadline, self.monotonic)
-                if left < 3 and isinstance(exc.__cause__ or exc, TimeoutError):
+                if left < _REQUEST_TIMEOUT and isinstance(exc.__cause__ or exc, (TimeoutError, asyncio.TimeoutError)):
                     raise SourceError('total_history_interrupted') from exc
                 with self.ready:
                     self._remember(path, 30, SourceError('total_archive_unavailable'))

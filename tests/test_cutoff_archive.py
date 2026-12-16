@@ -50,10 +50,12 @@ class PublicTotalHistoryTests(unittest.TestCase):
     def no_live(self, *args, **kwargs):
         raise AssertionError('unexpected call to current event or live tracker')
 
-    def fetch(self, url, limit, timeout, *, error_body):
+    def fetch(self, url, limit, timeout, *, error_body, header_retry):
         prefix = 'https://haneoka.org/api/'
         self.assertTrue(url.startswith(prefix))
-        self.assertTrue(0 < timeout <= 3)
+        self.assertTrue(0 < timeout <= 4)
+        self.assertTrue(error_body)
+        self.assertFalse(header_retry)
         path = url[len(prefix):]
         self.calls.append(path)
         if path.endswith('/events/archive'):
@@ -216,6 +218,38 @@ class PublicTotalHistoryTests(unittest.TestCase):
             full = self.ask('总榜 单档 1')
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(full.total_history.points[0].scores, (100,))
+
+    def test_history_uses_one_connection_scope_and_does_not_halve_slow_headers(self):
+        from ournotes_bot.sources.haneoka.transport import _connections
+
+        scopes = []
+        def slow(url, limit, timeout, **kwargs):
+            scopes.append(_connections.scope)
+            latency = 3.5 if url.endswith('/events/archive') else 1
+            self.assertGreater(timeout, latency)
+            self.clock += latency
+            return self.fetch(url, limit, timeout, **kwargs)
+
+        self.pages['timeline?rank=1'] = dict(samples=[dict(atMs=STAMP, score='100')], nextBefore=None)
+        with patch.object(self.totals.archive, 'fetch', side_effect=slow):
+            answer = self.ask('id7 总榜 单档 1')
+        self.assertEqual(answer.total.score(1), 100)
+        self.assertEqual(len(scopes), 2)
+        self.assertIs(scopes[0], scopes[1])
+        self.assertIsNone(getattr(_connections, 'scope', None))
+
+    def test_wrapped_short_async_timeout_does_not_block_next_query(self):
+        import asyncio
+        from ournotes_bot.sources.errors import ChartDataError
+
+        def short(*args, **kwargs):
+            raise ChartDataError('request failed') from asyncio.TimeoutError()
+
+        archive = self.totals.archive
+        with patch.object(archive, 'fetch', side_effect=short), self.assertRaises(SourceError) as raised:
+            archive.event('jp', '7', self.clock + 0.5)
+        self.assertEqual(raised.exception.code, 'total_history_interrupted')
+        self.assertEqual(archive.event('jp', '7', self.clock + 5).event_id, '7')
 
     def test_inflight_fetch_does_not_block_other_region_or_duplicate_same_path(self):
         import time

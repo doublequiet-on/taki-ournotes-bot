@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import json
 import unicodedata
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from ..data import regional_catalog
 
@@ -587,9 +588,13 @@ def actual_rank(board, position):
 
 
 def execute_cutoff(request: CutoffRequest, repository) -> CutoffAnswer:
-    with repository.event_cutoffs.foreground():
-        return replace(_execute_cutoff(request, repository), score_display_limit=
-                       getattr(repository.event_cutoffs, 'score_display_limit', 30_000_000))
+    source = repository.event_cutoffs
+    archive = (getattr(getattr(source, 'total_rankings', None), 'archive', None)
+               if request.board_scope != 'song' else None)
+    lookup = archive is not None and (request.event_id or request.event_name)
+    with source.foreground(), (archive.query_scope() if lookup else nullcontext()):
+        return replace(_execute_cutoff(request, repository, archive),
+                       score_display_limit=getattr(source, 'score_display_limit', 30_000_000))
 
 
 def _archive_join_issue(songs, total):
@@ -741,15 +746,13 @@ def _archive_error(exc):
     }.get(exc.code, 'Haneoka 综合榜历史暂不可用。')
 
 
-def _execute_cutoff(request: CutoffRequest, repository) -> CutoffAnswer:
+def _execute_cutoff(request: CutoffRequest, repository, archive) -> CutoffAnswer:
     if request.error:
         return CutoffAnswer(request, message=request.error, status=request.code)
     if request.server not in SERVERS:
         return CutoffAnswer(request, message="未知服务器。" + HELP, status="invalid_arguments")
     source = repository.event_cutoffs
     deadline = source.deadline()
-    archive = (getattr(getattr(source, 'total_rankings', None), 'archive', None)
-               if request.board_scope != 'song' else None)
     historical = bool(request.event_id or request.event_name)
     event = None
     current_error = None
