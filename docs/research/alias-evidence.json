@@ -1210,6 +1210,90 @@
       ],
       "accessed": "2026-10-17",
       "reason": "维护者在本次会话明确指定此乐队简称。"
+    },
+    {
+      "kind": "song",
+      "alias": "无呼吸义务",
+      "target": "100118",
+      "status": "accepted",
+      "language": "zh",
+      "evidence_kind": "community",
+      "sources": [
+        "https://www.bilibili.com/video/BV1Nm41167DE/",
+        "https://www.bilibili.com/video/BV11D421H7Bt/"
+      ],
+      "accessed": "2026-12-16",
+      "reason": "Independently corroborated Chinese usage; public ON song identity checked in both regional catalogs: https://haneoka.org/intl/zh-CN/songs/100118/"
+    },
+    {
+      "kind": "song",
+      "alias": "夏露露",
+      "target": "100019",
+      "status": "accepted",
+      "language": "zh",
+      "evidence_kind": "community",
+      "sources": [
+        "https://moegirl.icu/Charles",
+        "https://www.bilibili.com/video/BV1b6sEeRE15/"
+      ],
+      "accessed": "2026-12-16",
+      "reason": "Independently corroborated Chinese usage; public ON song identity checked in both regional catalogs: https://haneoka.org/intl/zh-CN/songs/100019/"
+    },
+    {
+      "kind": "song",
+      "alias": "白噪音",
+      "target": "100105",
+      "status": "accepted",
+      "language": "zh",
+      "evidence_kind": "community",
+      "sources": [
+        "https://www.marumaru-x.com/japanese-song/play-1poxq3pxry",
+        "https://www.bilibili.com/video/BV1n8411v7jn/"
+      ],
+      "accessed": "2026-12-16",
+      "reason": "Independently corroborated Chinese usage; public ON song identity checked in both regional catalogs: https://haneoka.org/intl/zh-CN/songs/100105/"
+    },
+    {
+      "kind": "song",
+      "alias": "白噪声",
+      "target": "100105",
+      "status": "accepted",
+      "language": "zh",
+      "evidence_kind": "community",
+      "sources": [
+        "https://moegirl.icu/MyGO!!!!!%E7%BF%BB%E5%94%B1%E6%AD%8C%E6%9B%B2",
+        "https://github.com/Yamamoto-2/tsugu-bangdream-bot/blob/c7443b56874597be2bddaee7787c36325ace8806/backend/config/nickname_song.xlsx"
+      ],
+      "accessed": "2026-12-16",
+      "reason": "Independently corroborated Chinese usage; public ON song identity checked in both regional catalogs: https://haneoka.org/intl/zh-CN/songs/100105/"
+    },
+    {
+      "kind": "song",
+      "alias": "苍蓝所栖",
+      "target": "100072",
+      "status": "accepted",
+      "language": "zh",
+      "evidence_kind": "community",
+      "sources": [
+        "https://www.bilibili.com/video/BV1hV411M7cN/",
+        "https://www.bilibili.com/video/BV1kv466REaa/"
+      ],
+      "accessed": "2026-12-16",
+      "reason": "Independently corroborated Chinese usage; public ON song identity checked in both regional catalogs: https://haneoka.org/intl/zh-CN/songs/100072/"
+    },
+    {
+      "kind": "song",
+      "alias": "拟剧论",
+      "target": "100077",
+      "status": "accepted",
+      "language": "zh",
+      "evidence_kind": "community",
+      "sources": [
+        "https://www.bilibili.com/video/BV19x41157tV/",
+        "https://www.bilibili.com/video/BV1ZJ411r7jo/"
+      ],
+      "accessed": "2026-12-16",
+      "reason": "Independently corroborated Chinese usage; public ON song identity checked in both regional catalogs: https://haneoka.org/intl/zh-CN/songs/100077/"
     }
   ]
 }

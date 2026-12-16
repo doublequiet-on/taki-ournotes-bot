@@ -447,6 +447,26 @@
       "id": 100113,
       "title": "神の名を",
       "band": "Ave Mujica"
+    },
+    {
+      "id": 100118,
+      "title": "ノンブレス・オブリージュ",
+      "band": "MyGO!!!!!"
+    },
+    {
+      "id": 100077,
+      "title": "ドラマツルギー",
+      "band": "millsage"
     }
-  ]
+  ],
+  "additional_sources": {
+    "100118": {
+      "url": "https://haneoka.org/jp/ja/songs/100118/",
+      "accessed": "2026-12-16"
+    },
+    "100077": {
+      "url": "https://haneoka.org/jp/ja/songs/100077/",
+      "accessed": "2026-12-16"
+    }
+  }
 }
