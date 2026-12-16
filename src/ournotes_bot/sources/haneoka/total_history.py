@@ -10,7 +10,7 @@ from bisect import bisect_right
 from collections import OrderedDict
 from dataclasses import replace
 import re
-from threading import Lock
+from threading import Condition
 import time
 
 from ...domain.query_cancellation import thread_cancel_event
@@ -104,13 +104,15 @@ class TotalArchive:
     def __init__(self, *, clock=time.time, monotonic=time.monotonic, fetch=public_response):
         self.clock, self.monotonic, self.fetch = clock, monotonic, fetch
         self.cache = OrderedDict()
-        self.lock = Lock()
+        self.ready = Condition()
+        self.loading = set()
         self.retry_at = 0
 
-    def _get(self, path, deadline):
-        if not self.lock.acquire(timeout=_check_time(deadline, self.monotonic)):
-            raise SourceError('total_history_interrupted')
-        try:
+    def _read(self, path, deadline):
+        with self.ready:
+            # Only callers waiting for the same resource need to wait on its I/O.
+            while path in self.loading:
+                self.ready.wait(min(_check_time(deadline, self.monotonic), 0.1))
             left = _check_time(deadline, self.monotonic)
             now = self.monotonic()
             saved = self.cache.get(path)
@@ -118,28 +120,42 @@ class TotalArchive:
                 self.cache.move_to_end(path)
                 if isinstance(saved[1], SourceError):
                     raise SourceError(saved[1].code, saved[0] - now)
-                raw, headers, received = saved[1]
-            else:
-                if now < self.retry_at:
-                    raise SourceError('rate_limited', self.retry_at - now)
-                try:
-                    status, raw, headers = self.fetch(ORIGIN + path, 524_288, min(left, 3), error_body=True)
-                except (OSError, ChartDataError) as exc:
-                    self._remember(path, 30, SourceError('total_archive_unavailable'))
-                    raise SourceError('total_archive_unavailable') from exc
+                return saved[1]
+            if now < self.retry_at:
+                raise SourceError('rate_limited', self.retry_at - now)
+            self.loading.add(path)
+
+        try:
+            try:
+                status, raw, headers = self.fetch(ORIGIN + path, 524_288, min(left, 3), error_body=True)
+            except (OSError, ChartDataError) as exc:
+                # A caller's short deadline is not evidence of an outage for the next user.
                 _check_time(deadline, self.monotonic)
-                if status != 200:
-                    code, retry = response_failure(status, raw, headers)
+                if left < 3 and isinstance(exc.__cause__ or exc, TimeoutError):
+                    raise SourceError('total_history_interrupted') from exc
+                with self.ready:
+                    self._remember(path, 30, SourceError('total_archive_unavailable'))
+                raise SourceError('total_archive_unavailable') from exc
+            if status != 200:
+                code, retry = response_failure(status, raw, headers)
+                with self.ready:
                     if code == 'rate_limited':
-                        self.retry_at = self.monotonic() + (retry or 30)
+                        self.retry_at = max(self.retry_at, self.monotonic() + (retry or 30))
                     self._remember(path, retry or 30, SourceError(code))
-                    raise SourceError(code, retry or 30)
-                # Cache bounded bytes, not a tree of player details or connection headers.
-                headers = {'date': headers.get('date', '')}
-                received = int(self.clock() * 1000)
-                self._remember(path, 30, (raw, headers, received))
+                raise SourceError(code, retry or 30)
+            _check_time(deadline, self.monotonic)
+            # Cache bounded bytes, not a tree of player details or connection headers.
+            result = raw, {'date': headers.get('date', '')}, int(self.clock() * 1000)
+            with self.ready:
+                self._remember(path, 30, result)
+            return result
         finally:
-            self.lock.release()
+            with self.ready:
+                self.loading.remove(path)
+                self.ready.notify_all()
+
+    def _get(self, path, deadline):
+        raw, headers, received = self._read(path, deadline)
         try:
             data = decode_json(raw)
         except (ValueError, RecursionError) as exc:
@@ -180,12 +196,16 @@ class TotalArchive:
         status = 'Haneoka 活动结束后观测' if board.fetched_ms > event.end_ms else 'Haneoka 历史观测'
         return replace(board, status=status, source='haneoka_archive')
 
-    def fill(self, event, ranks, board, view, *, historical, deadline):
+    def fill(self, event, ranks, board, view, *, historical, deadline, overview=False):
         """Only add missing history. A missing current board keeps its scores empty."""
         start, end = event_window(event)
         if not start or not end:
             raise SourceError('invalid_total_identity')
         through = min(end, int(self.clock() * 1000))
+        # A local board anchors both the overview and its 24-hour delta. A sparse
+        # archive without a board may still need the full event for its overview.
+        if overview and board is not None and board.fetched_ms and start <= board.fetched_ms <= through:
+            start = max(start, board.fetched_ms - 86_400_000)
         missing = missing_intervals(view, ranks, start, through) if ranks else {}
         if not missing and (not historical or board is not None):
             return board, view

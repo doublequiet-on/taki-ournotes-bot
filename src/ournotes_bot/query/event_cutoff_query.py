@@ -833,11 +833,34 @@ def _cutoff_for_event(request, source, event, deadline, historical, saved_song_i
                                 else '综合榜历史暂不可用。' if historical else '综合榜活动身份或快照暂不可用。')
             if stop is not None and stop.is_set():
                 return CutoffAnswer(request, event, status='data_unavailable')
+    no_songs = not songs or (not historical and all(
+        not song.enabled or song.collect_status == 'disabled' for song in songs))
+    if no_songs and len(songs) != len(event.songs) and (request.song_id or request.song_name):
+        return CutoffAnswer(request, event, message='所选歌曲没有开放挑战榜。', status='empty')
+    # Optional history must not use the time needed to fetch current song boards.
+    boards = None
+    if not no_songs and request.board_scope != 'total':
+        try:
+            if historical:
+                boards = tuple(source.history.latest(event, song) if song.challenge_id in saved_song_ids
+                               else BoardSnapshot(song, source=event.source, status='未采集或无法核对该曲的本地历史')
+                               for song in songs)
+            else:
+                boards = source.boards(event, songs, deadline)
+            if (len(boards) != len(songs)
+                    or any((b.song.challenge_id, b.song.music_id) != (song.challenge_id, song.music_id)
+                           or b.game_region and b.game_region != event.server
+                           for b, song in zip(boards, songs))):
+                return CutoffAnswer(request, event, message='单曲榜与所查活动或区服不一致。', status='data_unavailable')
+        except SourceError:
+            # Still allow the total and its history to stand on their own.
+            boards = None
     if archive is not None and rules.total_enabled is not False:
         ranks = (request.ranks or NODES) if request.mode in {'trend', 'discrete'} else ()
         try:
             total, total_history = archive.fill(event, ranks, total, total_history,
-                                                historical=historical, deadline=deadline)
+                                                historical=historical, deadline=deadline,
+                                                overview=request.mode == 'trend')
         except SourceError as exc:
             warning = _archive_error(exc)
             if exc.code == 'total_disabled' and total is None and rules.total_enabled is None:
@@ -850,10 +873,6 @@ def _cutoff_for_event(request, source, event, deadline, historical, saved_song_i
         stop = thread_cancel_event.get()
         if stop is not None and stop.is_set():
             return CutoffAnswer(request, event, status='data_unavailable')
-    no_songs = not songs or (not historical and all(
-        not song.enabled or song.collect_status == 'disabled' for song in songs))
-    if no_songs and len(songs) != len(event.songs) and (request.song_id or request.song_name):
-        return CutoffAnswer(request, event, message='所选歌曲没有开放挑战榜。', status='empty')
     if no_songs and rules.total_enabled is False:
         activity = event.event_id if event.server == 'jp' else 'hk' if event.server == 'tw' else event.server
         message = (f'{REGIONS[event.server].label} · {event.title}\n'
@@ -873,19 +892,7 @@ def _cutoff_for_event(request, source, event, deadline, historical, saved_song_i
         if request.board_scope != 'song' and rules.total_enabled is not False:
             return CutoffAnswer(request, event, message=total_status, status='data_unavailable')
         return CutoffAnswer(request, event, message="本活动没有挑战歌曲榜。", status="empty")
-    try:
-        if historical:
-            boards = tuple(source.history.latest(event, song) if song.challenge_id in saved_song_ids
-                           else BoardSnapshot(song, source=event.source, status='未采集或无法核对该曲的本地历史')
-                           for song in songs)
-        else:
-            boards = source.boards(event, songs, deadline)
-        if (len(boards) != len(songs)
-                or any((b.song.challenge_id, b.song.music_id) != (song.challenge_id, song.music_id)
-                       or b.game_region and b.game_region != event.server
-                       for b, song in zip(boards, songs))):
-            return CutoffAnswer(request, event, message='单曲榜与所查活动或区服不一致。', status='data_unavailable')
-    except SourceError:
+    if boards is None:
         if total is not None and (total_history.points or any(total.score(rank) is not None for rank in request.ranks or NODES)):
             return CutoffAnswer(request, event, total=total, total_history=total_history, status='success')
         return CutoffAnswer(request, event, message='历史库暂不可用，未改查当前活动。' if historical else '单曲榜暂时取数失败，请稍后重试。', status='data_unavailable')

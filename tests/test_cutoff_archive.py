@@ -149,6 +149,92 @@ class PublicTotalHistoryTests(unittest.TestCase):
         self.assertEqual(changes[1], (60, None))
         self.assertEqual(self.totals.history.read(self.event, (1, 2)).total, 25)
 
+    def test_live_song_boards_precede_archive_and_survive_its_short_timeout(self):
+        from ournotes_bot.sources.total_rankings import TotalRankingSnapshot, event_key
+
+        event = replace(self.event, status='nowOn')
+        self.clock = (STAMP + 3_600_000) / 1000
+        calls = []
+
+        def capture(current, deadline):
+            calls.append('total')
+            self.clock = deadline - 1
+            now = int(self.clock * 1000)
+            return TotalRankingSnapshot(event_key(current), 'tracker', (123,), now, now, received_ms=now)
+
+        def boards(current, songs, deadline):
+            calls.append('song')
+            self.assertGreater(deadline, self.clock)
+            return (BoardSnapshot(self.song, (456,), STAMP, STAMP, STAMP),)
+
+        def short_timeout(url, limit, timeout, **kwargs):
+            calls.append('archive')
+            self.assertEqual(timeout, 1)
+            self.clock += timeout
+            raise TimeoutError
+
+        with patch.object(self.source, 'event', return_value=event), \
+                patch.object(self.totals, 'capture', side_effect=capture), \
+                patch.object(self.source, 'boards', side_effect=boards), \
+                patch.object(self.totals.archive, 'fetch', side_effect=short_timeout):
+            answer = self.ask('')
+        self.assertEqual(calls, ['total', 'song', 'archive'])
+        self.assertEqual((answer.total.score(1), answer.boards[0].score(1)), (123, 456))
+        self.assertIn('时间预算', answer.total_history.warning)
+        # The next query has a fresh budget, even on the same event catalog path.
+        self.assertEqual(self.totals.archive.event('jp', '7', self.clock + 3).event_id, '7')
+        self.assertEqual(len(self.calls), 1)
+
+    def test_overview_ignores_early_gap_but_full_event_still_fills_it(self):
+        from ournotes_bot.sources.cutoff_history import HistoryPoint, HistoryView
+        from ournotes_bot.sources.total_rankings import TotalRankingSnapshot, event_key
+
+        day = 86_400_000
+        now = STAMP + 2 * day
+        self.clock = now / 1000
+        event = replace(self.event, status='nowOn', end_ms=now + day)
+        self.record.update(status='nowOn', endAtMs=event.end_ms)
+        board = TotalRankingSnapshot(event_key(event), 'tracker', (123,) * 100, now, now, received_ms=now)
+        points = tuple(HistoryPoint(t, (123,) * 6, t) for t in range(now - day, now + 1, 300_000))
+        self.pages['timeline?rank=1'] = dict(samples=[dict(atMs=STAMP, score='100')], nextBefore=None)
+        with patch.object(self.source, 'event', return_value=event), \
+                patch.object(self.totals, 'capture', return_value=board), \
+                patch.object(self.totals.history, 'read', return_value=HistoryView(points, total=len(points))):
+            answer = self.ask('总榜')
+            self.assertFalse(self.calls)
+            self.assertEqual(answer.timeline(answer.total)[0][1], (0, 0))
+            full = self.ask('总榜 单档 1')
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(full.total_history.points[0].scores, (100,))
+
+    def test_inflight_fetch_does_not_block_other_region_or_duplicate_same_path(self):
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from ournotes_bot.sources.haneoka.total_history import TotalArchive
+
+        started, release = Event(), Event()
+
+        def fetch(url, *args, **kwargs):
+            if '/jp/' in url:
+                started.set()
+                self.assertTrue(release.wait(5))
+            return self.fetch(url, *args, **kwargs)
+
+        archive = TotalArchive(fetch=fetch)
+        archive.event('en', '7', time.monotonic() + 3)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one = pool.submit(archive.event, 'jp', '7', time.monotonic() + 5)
+            try:
+                self.assertTrue(started.wait(3))
+                two = pool.submit(archive.event, 'jp', '7', time.monotonic() + 5)
+                cached = archive.event('en', '7', time.monotonic() + 1)
+                self.assertEqual(cached.server, 'en')
+            finally:
+                release.set()
+            self.assertEqual(one.result(), two.result())
+        self.assertEqual(len(self.calls), 2)
+
     def test_mismatched_and_disabled_archives_do_not_supply_scores(self):
         self.store(30, (15,))
         for patch_row in (dict(startAtMs=STAMP-1), dict(id='8'), dict(totalRankingEnabled=False),
