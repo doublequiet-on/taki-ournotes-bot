@@ -207,7 +207,7 @@ class CardAnswer:
         if req.mode == "detail":
             return detail_text(self.cards[0], locale) + self.cache_notice
         if req.mode == "art":
-            return f"{title} ID {self.cards[0].id} · 卡面（公开 full 版本）" + self.cache_notice
+            return f"{title} ID {self.cards[0].id} · 完整卡面" + self.cache_notice
         lines = [f"{title}列表 · 条件：{req.query or '不限'}"]
         for index, card in enumerate(self.visible, 1):
             live, gek = labels(card)
@@ -799,7 +799,7 @@ def execute_card_request(req, repository):
             else:
                 selected.append(card)
     if "获取分类" in missing and repository.data_source == "yume":
-        return CardAnswer(req, error="当前数据源 Project Yume 不提供获取分类，此筛选需要 Haneoka 日服卡表。",
+        return CardAnswer(req, error="当前数据源 Project Yume 不提供获取分类，此筛选需要 Haneoka 卡表。",
                           status="data_unavailable", cache_state=cache_state)
     if missing == {"获取分类"}:
         return CardAnswer(req, error="当前卡表的获取分类资料不完整，请等待资料同步后重试。",
@@ -824,7 +824,7 @@ def query_cards(query, repository, *, support=False, art=False, direct_command=F
 def card_source(card):
     if card.catalog.get("source") != "haneoka":
         return "Project Yume"
-    return "Haneoka INTL" if card.catalog.get("server") == "intl" else "Haneoka JP"
+    return "Haneoka"
 
 
 def detail_text(card, locale="zh"):
@@ -863,7 +863,7 @@ def detail_text(card, locale="zh"):
                      (relation["name"].get(locale) or relation["name"].get("ja") or "未知"))
     if not card.skills:
         lines.append("技能详情暂不可用；不代表无技能。")
-    lines.append(card_source(card) + " 公开资料 · 卡面为公开 full 版本")
+    lines.append("资料与完整卡面：" + card_source(card))
     if card.catalog.get("detail_stale"):
         lines.append("详情使用上次有效缓存。")
     return "\n".join(lines)

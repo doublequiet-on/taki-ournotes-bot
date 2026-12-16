@@ -9,6 +9,7 @@ import re
 import json
 import unicodedata
 from dataclasses import dataclass, replace
+from ..data import regional_catalog
 
 from ..sources.moenotes_events import (BoardSnapshot, EventSnapshot, EventSong, SERVERS, SourceError,
                                       display_time, zone_label, event_ranking_format)
@@ -601,7 +602,7 @@ def _historical_event(request, repository):
     """Resolve only recorded challenge identities; static song associations never create boards."""
     history = repository.event_cutoffs.history
     totals = getattr(repository.event_cutoffs, 'total_rankings', None)
-    catalog = repository.capture_catalog() if request.server == 'jp' and hasattr(repository, 'capture_catalog') else None
+    catalog = regional_catalog(repository.capture_catalog()) if request.server == 'jp' and hasattr(repository, 'capture_catalog') else None
     records = {str(record.id): record for record in catalog.activities} if catalog else {}
     def normalize(value):
         return ' '.join(unicodedata.normalize('NFKC', value).casefold().split())

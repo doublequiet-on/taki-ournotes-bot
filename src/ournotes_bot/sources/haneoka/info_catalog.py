@@ -244,23 +244,18 @@ def _event_details(server, document, identity, row, start, end, *, jp_notices=No
                 pt_cards=pt, exchange_cards=exchange, featured_cards=tuple(sorted(featured)))
 
 
-def convert_info(documents, identity, fetched_at, identity_intl=None):
-    server = identity.get("server", "jp")
-    if server not in {"jp", "intl"}:
-        raise ValueError("unsupported catalog region")
-    document, other = documents[server], documents["intl"]
+def convert_characters(documents, identity, fetched_at, people):
+    """Resolve the supplied profiles against their own release's roster and bands."""
+    document, other = documents[identity.get("server", "jp")], documents["intl"]
     release = identity["releaseId"]
     common = dict(release=release, source_id=identity["sourceId"], fetched_at=fetched_at)
-    characters, gachas, activities, available = [], [], [], set()
-    people, ready = _rows(document, "characters")
+    characters = []
     flags = {}
     if document.get("masterCharacterRoster") is not None:
         try:
             flags = character_flags(document["masterCharacterRoster"], identity)
         except ValueError:
             logger.warning("角色可用标志未通过同版校验，保留原人物资料")
-    if ready:
-        available.add("characters")
     bands, _ = _rows(document, "bands")
     other_people, _ = _rows(other, "characters")
     other_bands, _ = _rows(other, "bands")
@@ -297,6 +292,20 @@ def convert_info(documents, identity, fetched_at, identity_intl=None):
             _image(row.get("faceImage"), release), color,
             {field: _text(row, peer, field, matched) for field in text_fields}, born,
             non_playable=flags.get(ident), **common))
+    return characters
+
+
+def convert_info(documents, identity, fetched_at, identity_intl=None):
+    server = identity.get("server", "jp")
+    if server not in {"jp", "intl"}:
+        raise ValueError("unsupported catalog region")
+    document, other = documents[server], documents["intl"]
+    release = identity["releaseId"]
+    common = dict(release=release, source_id=identity["sourceId"], fetched_at=fetched_at)
+    people, ready = _rows(document, "characters")
+    characters = convert_characters(documents, identity, fetched_at, people)
+    gachas, activities = [], []
+    available = {"characters"} if ready else set()
 
     for resource, label in (("gacha", "gachas"), ("events", "activities")):
         if resource == "events":

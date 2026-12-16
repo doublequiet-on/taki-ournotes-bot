@@ -119,12 +119,27 @@ class HaneokaChartTests(unittest.TestCase):
         self.fetch.side_effect = None
         self.fetch.return_value = self.responses.raw, {'x-haneoka-source-id':identity['sourceId'],
                                                       'x-haneoka-release-id':identity['releaseId']}
-        self.assertEqual(self.load().notice('zh'), 'Haneoka INTL')
+        loaded = self.load()
+        self.assertEqual(loaded.server, 'intl')
+        self.assertEqual(loaded.notice('zh'), 'Haneoka')
         self.assertEqual(self.load().cache_state, 'cached')
         self.assertEqual(self.path().read_bytes(), jp)
         row['difficulty'][3]['file'] = self.responses.song['difficulty'][3]['file']
         with self.assertRaises(ChartDataError):
             self.load()
+
+    def test_restricted_song_uses_neither_public_disk_cache_nor_stale_fallback(self):
+        self.load()
+        cached = self.path().read_bytes()
+        self.song = replace(self.song, catalog={"chart_source": {
+            "identity": IDENTITY, "song": self.responses.song, "memory_only": True}})
+        with patch.object(source, "_read", side_effect=AssertionError("read public chart")), \
+             patch.object(source, "_save", side_effect=AssertionError("wrote private metadata")):
+            self.assertEqual(self.load().score, SCORE["score"])
+            self.fetch.side_effect = OSError("offline")
+            with self.assertRaises(ChartDataError):
+                self.load()
+        self.assertEqual(self.path().read_bytes(), cached)
 
     def test_four_difficulties_use_returned_paths_and_preserve_entire_score(self):
         for index, chart in enumerate(self.charts):
