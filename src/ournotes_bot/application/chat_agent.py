@@ -29,7 +29,9 @@ from ..query.activity_query import execute_activity
 from ..query.continuation import catalog_version
 from ..query.entity_lexicon import band_aliases, alias_scope, alias_status, alias_version
 from ..query.info_query import available as info_available, text_value
-from ..query.song_metrics import execute_chat_ranking, parse_chat_ranking_question
+from ..query.song_metrics import analysis_request, execute_chat_ranking, parse_chat_ranking_question
+from ..query.song_analysis import AnalysisAnswer
+from ..query.song_analysis_intent import analysis_topic, parse_analysis, tool_analysis
 from ..query.story_retrieval import chapter_numbers, chapter_subject_query, seen_episode_query
 from ..query.knowledge_retrieval import chat_evidence_gaps, chat_search_terms
 from ..sources.errors import ChartDataError
@@ -214,6 +216,14 @@ _RELATIVE_DAY_OFFSETS = {'今天':0, '明天':1, '后天':2, '後天':2}
 _ACTIVITY_SCHEDULE_FIELDS = {
     'current_start': '开始', 'current_end': '结束', 'current_remaining': '剩余', 'next_start': '下期开始',
 }
+_SONG_ANALYSIS_TOOL = Tool(
+    'song_analysis',
+    '读一至两首已确认的歌曲。analysis 看谱面与最密两秒，normal/gekisou/both 看网站普通或激奏参考，'
+    '只在用户本轮明确问全连或定数时用 fc 并保留可信度。倍率不是分数，手感因人而异。',
+    obj({'entity_refs': {'type': 'array', 'items': string(80), 'minItems': 1, 'maxItems': 2},
+         'difficulty': enum(('', 'EASY', 'NORMAL', 'HARD', 'EXPERT')),
+         'focus': enum(('analysis', 'normal', 'gekisou', 'both', 'fc'))},
+        ('entity_refs', 'difficulty', 'focus')), 'research')
 _ACTIVITY_SCHEDULE_TOOL = Tool(
     'activity_schedule',
     '查《Our Notes》当期开场、截止、剩余或下期开场。多问分别指定区服时，clause 原样填所问的完整原句。',
@@ -1020,7 +1030,9 @@ class ChatAgent:
             self.task_event(work,'set')
             return {'status':'ok','data':task.context()}
         require(all(ref in task.entities for ref in args['entity_refs']),'query_entity_mismatch')
-        require(requested_server(chat_query_question(work.public_question)) in (None,'jp'),'query_server_mismatch')
+        question = chat_query_question(work.public_question)
+        server = requested_server(question)
+        require(server in ((None, 'jp', 'intl') if name == 'song_analysis' else (None, 'jp')), 'query_server_mismatch')
         owner_version=catalog_version(self.runtime.backend.query_repository().capture_catalog())
         repository=await self.runtime.current_repository()
         view=repository.capture_catalog();version=catalog_version(view)
@@ -1029,6 +1041,27 @@ class ChatAgent:
         # Current queries verify a private view without publishing it to the owner.
         # A later owner publication may match that view; a different version revokes it.
         if not work.entity_owner_version:work.entity_owner_version=owner_version
+        if name == 'song_analysis':
+            identities = [task.entities[ref] for ref in args['entity_refs']]
+            for item in identities:
+                require(item['kind'] == 'song' and any(
+                    song.id == item['id'] and song.title == item['name'] and song.band == item.get('band', song.band)
+                    for song in view.songs), 'query_entity_mismatch')
+            analysis = tool_analysis(question, server, [item['id'] for item in identities],
+                                     args['difficulty'], args['focus'])
+            require(analysis is not None, 'tool_arguments_invalid')
+            result = await self.runtime.backend.gate.run(execute_chat_ranking, analysis, repository)
+            self.runtime.check(work, turn_deadline, leases)
+            if isinstance(result, PreparedReply):
+                return {'status': result.business_status or 'not_available', 'data': '暂时无法核实乐曲分析。'}
+            if result.status in ('ok', 'partial'):
+                note = result.text.splitlines()[-1]
+                if note.startswith('Haneoka · ') and note not in site.source_notes:
+                    site.source_notes.append(note)
+                for item in identities:
+                    evidence = EntityEvidence('song', item['id'], item['ref'], item['name'])
+                    work.entity_evidence = tuple(dict.fromkeys((*work.entity_evidence, evidence)))
+            return {'status': result.status, 'data': result.text}
         items=[]
         for ref in args['entity_refs']:
             identity=task.entities[ref]
@@ -1372,7 +1405,12 @@ class ChatAgent:
         intent = activity_time_intent(question)
         if intent.standalone:
             return intent, None
-        return None, parse_chat_ranking_question(re.sub(r'^<@!?[\w-]+>\s*', '', question, count=1))
+        question = re.sub(r'^<@!?[\w-]+>\s*', '', question, count=1)
+        ranking = parse_chat_ranking_question(question)
+        if ranking:
+            return None, ranking
+        previous = self.tasks.last_analysis(request, lambda mid, stamp: self.store.source_valid(request.scope, mid, stamp))
+        return None, parse_analysis(question, self.runtime.backend.query_repository(), previous)
 
     async def host_knowledge(self, work, question, meta_question, server, route, registry, site, leases,
                              tool_deadline, deadline, *, just_card='', guarantee=False):
@@ -1999,13 +2037,19 @@ class ChatAgent:
         entity_question = tool_question if topics else user_question
         named=(explicit_entities(catalog,('SNAP ' if route=='just_card' else '')+entity_question)
                if entity_question and (task_enabled or proactive_evidence=='just_card') and not activity_questions
-               and not (story_fact or story_premise) and requested_server(chat_query_question(entity_question)) in (None,'jp') else {})
+               and not (story_fact or story_premise) and requested_server(chat_query_question(entity_question)) in
+               ((None, 'jp', 'intl') if analysis_topic(entity_question) else (None, 'jp')) else {})
         if route == 'just_card':
             just_card,just_levels,missing=just_card_question(user_question,named)
             if missing:
                 local_answer='告诉我'+'、'.join(missing)+'。'
-        work.chat_task=(self.tasks.begin(request,valid_source,inherit=not (quote_focus or standalone),transition=transition)
+        analysis = analysis_request(local_ranking)
+        follow = bool(analysis and analysis.followup)
+        work.chat_task=(self.tasks.begin(request,valid_source,inherit=follow or not (quote_focus or standalone),transition=transition)
                         if retain_turn and task_enabled else ResearchTask())
+        if follow and not work.chat_task.analysis:
+            return PreparedReply('上次的乐曲分析已经失效，请再给我歌名或等级。', business_status='context_expired')
+        work.chat_task.analysis = None
         if (plain_request and task_enabled and not (lookup or route or topics or event_lookup or work.chat_task.goal)
                 and (fixed_role_question(user_question) or catalog_profile_question(user_question))
                 and requested_server(user_question) in (None,'jp') and role_catalog_available(catalog)):
@@ -2027,6 +2071,11 @@ class ChatAgent:
         work.chat_task.source_messages.update({row.message_id:row.timestamp_ms for row in getattr(work,'chat_additions',())})
         registry=dict(self.tools)
         if work.proactive is None or getattr(work,'continuation',False):registry.update(research_tools())
+        if (task_enabled and not standalone and analysis_topic(work.public_question)
+                and (any(item['kind'] == 'song' for item in work.chat_task.entities.values())
+                     or re.search(r'歌|乐曲|谱面|[《》]|音符|定数|全连|(?<![a-z])(?:ex(?:pert)?|hard|easy|normal|fc)(?![a-z])',
+                                  work.public_question, re.I))):
+            registry[_SONG_ANALYSIS_TOOL.name] = _SONG_ANALYSIS_TOOL
         if (task_enabled and (mixed_countdown or not (route or lookup))
                 and not (work.chat_task.goal or has_quote or request.attachments
                                   or work.chat_addition_images)):
@@ -2309,6 +2358,12 @@ class ChatAgent:
             if isinstance(result, PreparedReply):
                 return result
             trace_evidence('song_metrics', result.status)
+            if analysis and isinstance(result, AnalysisAnswer):
+                # FC output sorts charts and may omit a missing estimate. Keep the user's
+                # original pair as the scope; numbered follow-ups use displayed order.
+                titles = analysis.titles if analysis.focus in ('fc', 'fc_high') else (
+                    tuple(key for key, _ in result.picks) if analysis.titles else ())
+                work.chat_task.analysis = replace(analysis, picks=result.picks, titles=titles)
             text = result.text
             if retain_turn:
                 self.audit(self.store.generated, work.delivery, text)
@@ -2861,7 +2916,7 @@ class ChatAgent:
                             'elapsed_ms':round((time.monotonic()-tool_started)*1000),
                             'source':{key:provenance[key] for key in ('source','server','release','text_release','observed_at','source_revision')
                                       if key in provenance}})
-                    if call.name in ('knowledge_search','site_search','site_read','read_entity_fields','story_search','story_read') or (
+                    if call.name in ('knowledge_search','site_search','site_read','read_entity_fields','song_analysis','story_search','story_read') or (
                             activity_questions and call.name=='catalog_info'):
                         fallback=call.name in ('site_search','site_read') and any(key[0]=='knowledge_search' for key,value in seen.values())
                         data=dict(action=call.name,status=output['status'],elapsed_ms=round((time.monotonic()-tool_started)*1000),

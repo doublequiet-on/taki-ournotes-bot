@@ -5691,6 +5691,111 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.repo.metadata.update(data_source='haneoka',data_version='r-fixture',text_version='t-fixture')
         verify=patch('ournotes_bot.application.site_lookup.verify_catalog');verify.start();self.addCleanup(verify.stop)
 
+    def analysis_catalog(self):
+        from ournotes_bot.domain.meta_query import ChartReference, LiveRates, MetaSong, MetaSource, MetaSnapshot
+
+        self.catalog()
+        titles = ('合成晴空', '合成星河')
+        for index, title in enumerate(titles):
+            self.repo.songs[index] = replace(self.repo.songs[index], title=title, titles=(title,))
+        songs, rates = [], {}
+        for i, title in enumerate(titles):
+            key = str(100001 + i)
+            ref = ChartReference(7 + i, 3 + i, .55, 12 + i, 6 - i, 200, (26.8 + i, '低'))
+            ex = (('play_level', 28), ('nps', 7.5 + i), ('notes', 950 - 100 * i))
+            hd = (('play_level', 21), ('nps', 5 + i), ('notes', 550 - 100 * i))
+            songs.append(MetaSong(key, title, (1,), '合成乐队', '', 90, ((), (), hd, ex),
+                                  references=(ChartReference(), ChartReference(), ref, ref)))
+            for n, row in enumerate((hd, ex), 2):
+                rates[f'{key}:{n}'] = LiveRates(dict(row)['notes'], 4 + i, ((.25,) * 5,) * 25, .8,
+                                                 8_000_000, 70_000_000, (12345, 30 + i))
+        def snapshot(server):
+            return MetaSnapshot(MetaSource(server, 'fixture-release', 'fixture-source', self.now), tuple(songs))
+        self.repo.song_metrics.current = Mock(side_effect=snapshot)
+        self.repo.song_metrics.analysis = Mock(side_effect=lambda snap, **kw: (snap, rates if kw['rates'] else {}))
+
+    async def test_song_analysis_chat_rechecks_scope_and_never_carries_fc_into_ordinary_questions(self):
+        self.analysis_catalog()
+        cases = (
+            ('<@!123> 你评估下哪首28最简单', 'jp', ('合成晴空', '合成星河', '最密', '30 个判定点')),
+            ('/聊 那哪首最容易全连？', 'jp', ('26.8', '可信度低', '操作负荷')),
+            ('/聊 那激奏效率呢', 'jp', ('激奏效率最高的是《合成晴空》', '600%', '五人房 SS')),
+            ('/聊 换成普通模式呢', 'jp', ('普通效率最高的是《合成星河》', '400%', '6,250,000')),
+            ('/聊 国际服呢', 'intl', ('国际服', '6,250,000')),
+            ('/聊 分析一下合成晴空 EX', 'jp', ('普通倍率 700%', '激奏倍率 1200%', '5,250,000', '12.3 秒')),
+            ('/聊 换成 HARD 呢', 'jp', ('HARD', '550 个音符')),
+            ('/聊 合成晴空和合成星河 EX 哪个好打', 'jp', ('合成晴空', '合成星河', '8.50')),
+            ('/聊 那定数呢', 'jp', ('26.8', '27.8', '可信度低')),
+            ('/聊 合成晴空 EX 普通和激奏的参考分数和效率', 'jp', ('普通倍率 700%', '300%', '激奏倍率 1200%', '600%')),
+            ('/聊 按综合力120万算呢', 'jp', ('1,200,000', '6,300,000')),
+            ('takiEX28哪首最容易FC', 'jp', ('全连负荷', '可信度低')),
+            ('/聊 合成晴空 EX 难吗', 'jp', ('同为 EXPERT 28 级', '排第 1', '判定点')),
+            ('/聊 HARD 21 哪首最简单', 'jp', ('合成晴空', '合成星河')),
+            ('/聊 那这两首的激奏效率呢', 'jp', ('看效率选《合成晴空》', '看倍率选《合成星河》', 'HARD')),
+            ('/聊 那第二首呢', 'jp', ('合成星河', 'HARD', '500%')),
+            ('/聊 改成28级 EX 呢', 'jp', ('激奏效率最高的是《合成晴空》', 'EXPERT')),
+        )
+        for seq, (question, server, expected) in enumerate(cases, 1):
+            with self.subTest(question=question):
+                self.repo.song_metrics.current.reset_mock()
+                plan, attempts = await self.prepare_native(question, seq=seq)
+                part = plan['parts'][0]
+                self.event(plan, 'intent')
+                self.event(plan, 'ack')
+                self.assertEqual(attempts, [], part)
+                self.repo.song_metrics.current.assert_called_once_with(server)
+                self.assertEqual(part['business_status'], 'success', part)
+                for term in (*expected, f'Haneoka · {server} · fixture-release'):
+                    self.assertIn(term, part['text'])
+                if '定数' not in question and '全连' not in question and 'FC' not in question:
+                    for term in ('26.8', '27.8', 'FC', '定数', '可信度'):
+                        self.assertNotIn(term, part['text'])
+                if '激奏效率' in question:
+                    self.assertNotIn('平均约', part['text'])
+        self.client.request.assert_not_called()
+
+    async def test_song_analysis_context_requires_ack_same_speaker_and_valid_sources(self):
+        self.analysis_catalog()
+        plan, _ = await self.prepare_native('/聊 分析一下合成晴空 EX')
+        tasks = self.backend.model_runtime.agent.tasks
+        self.assertFalse(tasks.tasks)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.assertEqual(len(tasks.tasks), 1)
+        self.repo.song_metrics.current.reset_mock()
+        self.current_user = 'u2'
+        other, attempts = await self.prepare_native('/聊 那定数呢', seq=2)
+        self.assertTrue(attempts)
+        self.event(other, 'intent')
+        self.event(other, 'ack')
+        self.current_user = 'u1'
+        saved = next(iter(tasks.tasks.values()))
+        saved.updated -= tasks.window
+        _, attempts = await self.prepare_native('/聊 那定数呢', seq=3)
+        self.assertTrue(attempts)
+        self.repo.song_metrics.current.assert_not_called()
+
+    async def test_song_analysis_tool_uses_only_issued_songs_and_user_opted_in_estimates(self):
+        self.analysis_catalog()
+        bodies = self.capture_native_bodies()
+        def tool(focus, ref='song:100001'):
+            return self.call('song_analysis', entity_refs=[ref], difficulty='EXPERT', focus=focus)
+        self.client.request.side_effect = [
+            self.result(calls=(tool('fc'),)), self.result(calls=(tool('normal', 'song:100002'),)),
+            self.result(calls=(tool('both'),)), self.result('查到这首歌的普通与激奏参考了。')]
+        plan, _ = await self.prepare_native('/聊 合成晴空 EX 的效率怎么样，顺便聊聊这首歌的背景')
+        outputs = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role'] == 'tool']
+        self.assertEqual([o['status'] for o in outputs], ['tool_arguments_invalid', 'query_entity_mismatch', 'ok'])
+        self.assertIn('激奏倍率 1200%', outputs[-1]['data'])
+        self.assertNotIn('26.8', json.dumps(outputs, ensure_ascii=False))
+        self.repo.song_metrics.current.assert_called_once_with('jp')
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.client.request.side_effect = [self.result(calls=(tool('fc'),)), self.result('实验定数 26.8，可信度低。')]
+        await self.prepare_native('/聊 合成晴空 EX 全连定数呢，顺便说说歌名', seq=2)
+        read = json.loads(next(m['content'] for m in bodies[-1]['messages'] if m['role'] == 'tool'))
+        self.assertIn('26.8（可信度低）', read['data'])
+
     async def test_task_cancel_and_result_audits_record_only_counts_and_tool_timing(self):
         self.catalog()
         refs = ['song:100001']

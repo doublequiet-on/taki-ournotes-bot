@@ -28,6 +28,7 @@ from ..query.continuation import (QueryContext, catalog_version,
                                   capture_context, execute_followup, parse_operation)
 from ..query.entity_lexicon import alias_scope
 from ..query.song_metrics import meta_question_text, parse_chat_ranking_question
+from ..query.song_analysis_intent import parse_analysis
 from ..domain.query_policy import CURRENT_CONTENT_DEADLINE, CURRENT_POLICY, continuation_allowed
 from .runtime_tasks import finish_thread
 from ..domain.query_images import MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
@@ -73,7 +74,8 @@ def named_chat(content: str) -> bool:
     if not text or text.startswith(('/', '／')) or recognizes_message(text):
         return False
     return bool('立希' in text or re.search(r'(?<![A-Za-z0-9_])taki(?![A-Za-z0-9_])', text, re.I)
-                or (text[:4].casefold() == 'taki' and parse_chat_ranking_question(text) is not None))
+                or (text[:4].casefold() == 'taki' and (
+                    parse_chat_ranking_question(text) is not None or parse_analysis(text) is not None)))
 
 
 def chat_text(text: str) -> str:

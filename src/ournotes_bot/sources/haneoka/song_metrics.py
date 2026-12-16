@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import time
@@ -10,17 +11,21 @@ from dataclasses import replace
 from threading import Lock
 from urllib.parse import urlencode
 
-from ...domain.meta_query import MetaError, MetaSnapshot, MetaSong, MetaSource, DIFFICULTIES
+from ...domain.meta_query import ChartReference, MetaError, MetaSnapshot, MetaSong, MetaSource, DIFFICULTIES
 from ..json_validation import decode_json
 from ..errors import ChartDataError
 from .identity import release_identity, check_headers
 from .transport import ORIGIN, public_get, public_http_scope
 from .catalog_assets import asset_url
+from .chart_rates import decode_rates
+
+
+logger = logging.getLogger(__name__)
 
 
 def number(value, *, integer=False, zero=False):
-    return value if (type(value) in ((int,) if integer else (int, float)) and math.isfinite(value)
-                     and (value >= 0 if zero else value > 0)) else None
+    return value if (type(value) in ((int,) if integer else (int, float))
+                     and (value >= 0 if zero else value > 0) and value < 2**53) else None
 
 
 def text_value(value):
@@ -30,7 +35,48 @@ def text_value(value):
     return next((v[:300] for v in value if isinstance(v, str) and v.strip()), '')
 
 
-def normalize_song(key, row, meta, bands, server, release):
+def _chart_reference(item, values, source_id):
+    """Keep only published observations under known website reference settings."""
+    if not isinstance(item, dict) or 'play_level' not in values:
+        return ChartReference()
+    chart = item.get('chart')
+    if (not isinstance(chart, dict) or chart.get('metaStatus') != 'available'
+            or not values.get('notes') or chart.get('n') != values['notes']):
+        return ChartReference()
+    score = efficiency = share = gek_score = gek_eff = just = fc = None
+    normal = chart.get('reference')
+    if (isinstance(normal, dict) and normal.get('downtimeSeconds') == 30
+            and chart.get('referenceId') == 'legacy-normal-theory-relative-v1'
+            and chart.get('scoreKind', 'chart-relative-factor') == 'chart-relative-factor'):
+        score, efficiency = number(chart.get('score')), number(chart.get('eff'))
+        share = number(chart.get('sr'), zero=True)
+        if share is not None and share > 1:
+            share = None
+    gek = item.get('gekisou')
+    if (isinstance(gek, dict) and gek.get('metaStatus') == 'available'
+            and gek.get('referenceId') == 'legacy-gekisou-fixed-rank3-chronological-v2'
+            and gek.get('scoreKind') == 'gekisou-relative'
+            and isinstance(gek.get('reference'), dict) and gek['reference'].get('segmentRank') == 3
+            and gek['reference'].get('downtimeSeconds') == 30):
+        gek_score, gek_eff = number(gek.get('score')), number(gek.get('eff'))
+        if gek.get('justableKind') == 'type-eligible-not-mission-achievable':
+            just = number(gek.get('justableTotal'), integer=True, zero=True)
+            if just is not None and just > values['notes']:
+                just = None
+    estimate = chart.get('difficultyEstimate')
+    if (isinstance(estimate, dict) and estimate.get('target') == 'fc-operation-load'
+            and source_id and estimate.get('sourceId') == source_id):
+        quality = estimate.get('quality')
+        constant = number(estimate.get('estimatedConstant'))
+        if (constant and isinstance(quality, dict) and quality.get('status') in ('estimated', 'low-confidence')
+                and quality.get('canonicalJudgedCount', values['notes']) == values['notes']):
+            confidence = '低' if quality['status'] == 'low-confidence' else {
+                'low': '低', 'medium': '中', 'high': '高'}.get(str(quality.get('confidence')), '未标注')
+            fc = (constant, confidence)
+    return ChartReference(score, efficiency, share, gek_score, gek_eff, just, fc)
+
+
+def normalize_song(key, row, meta, bands, server, release, source_id=''):
     if not isinstance(row, dict) or row.get('musicId') != int(key):
         raise MetaError('source_incomplete', '歌曲详情身份不一致。')
     title = text_value(row.get('musicTitle'))
@@ -101,8 +147,12 @@ def normalize_song(key, row, meta, bands, server, release):
     sound = row.get('musicSound')
     audio_duration = number(sound.get('durationMs')) if isinstance(sound, dict) else None
     max_level = max(levels) if all(level is not None for level in levels) else None
+    references = tuple(_chart_reference(meta.get(str(i)), dict(chart), source_id)
+                       for i, chart in enumerate(charts))
+    titles = tuple(v[:300] for v in row['musicTitle'] if isinstance(v, str) and v.strip())
     return MetaSong(key, title, ids, band, jacket, duration, tuple(charts), published,
-                    tuple(sorted(warnings))[:30], audio_duration, max_level=max_level)
+                    tuple(sorted(warnings))[:30], audio_duration, max_level=max_level,
+                    titles=titles, references=references)
 
 
 class SongMetricsRepository:
@@ -111,6 +161,8 @@ class SongMetricsRepository:
         self.documents = documents
         self._locks = {s: Lock() for s in ('jp', 'intl')}
         self._cache = {}
+        self._rates = {}
+        self._analysis_locks = {s: Lock() for s in self._locks}
         self._observations = {}
 
     def status(self):
@@ -223,9 +275,68 @@ class SongMetricsRepository:
             items = batch.get('items')
             if batch.get('missing') != [] or not isinstance(items, dict) or set(items) != set(requested):
                 raise MetaError('source_incomplete', '歌曲详情批次不完整。')
-            records.extend(normalize_song(k, items[k], meta[k], bands, server, source.release_id) for k in requested)
-        snapshot = MetaSnapshot(source, tuple(records))
+            records.extend(normalize_song(k, items[k], meta[k], bands, server, source.release_id, source.source_id)
+                           for k in requested)
+        # The cache can hold a reduced song-meta projection after a size-limited save.
+        compact = 'song-meta' in documents and not any(
+            'gekisou' in row for row in meta.values() if isinstance(row, dict))
+        snapshot = MetaSnapshot(source, tuple(records), compact)
         if self.monotonic() > deadline:
             raise MetaError('source_unavailable', '歌曲指标来源读取超时。')
         self._cache[server] = snapshot
         return snapshot
+
+    @public_http_scope()
+    def analysis(self, snapshot, *, references=False, rates=True):
+        """Optional enrichment never substitutes data for a different release or blocks basic metrics."""
+        source = snapshot.source
+        server = source.server
+        deadline = self.monotonic() + 6
+        if not self._analysis_locks[server].acquire(timeout=6):
+            return snapshot, {}
+        try:
+            current = self._cache.get(server)
+            if current is None or (current.source.release_id, current.source.source_id) != (
+                    source.release_id, source.source_id):
+                return snapshot, {}
+            if references and current.compact:
+                try:
+                    url = f'{ORIGIN}/api/v1/servers/{server}/song-meta?' + urlencode({'release': source.release_id})
+                    raw, headers = self.fetch(url, 8_000_000, max(.01, deadline - self.monotonic()))
+                    check_headers(headers, {'releaseId': source.release_id, 'sourceId': source.source_id})
+                    meta = decode_json(raw)
+                    if not isinstance(meta, dict) or not all(song.song_id in meta for song in current.songs):
+                        raise ValueError('missing public chart profiles')
+                    def restore(song):
+                        row = meta[song.song_id]
+                        if not isinstance(row, dict):
+                            raise ValueError('invalid chart profiles')
+                        return replace(song, references=tuple(
+                            _chart_reference(row.get(str(i)), dict(chart), source.source_id)
+                            for i, chart in enumerate(song.charts)))
+                    enriched = replace(current, songs=tuple(map(restore, current.songs)), compact=False)
+                    if self._cache.get(server) is current:
+                        self._cache[server] = enriched
+                    current = enriched
+                except (OSError, ValueError, ChartDataError) as exc:
+                    logger.warning('Haneoka %s 完整乐曲参考暂缺，保留已核实的精简字段 (%s)', server, type(exc).__name__)
+            snapshot = replace(current, source=source)
+            if not rates:
+                return snapshot, {}
+            key = (source.release_id, source.source_id)
+            cached = self._rates.get(server)
+            if cached and cached[0] == key:
+                return snapshot, cached[1]
+            remaining = deadline - self.monotonic()
+            if remaining <= 0:
+                return snapshot, {}
+            try:
+                raw, _ = self.fetch(f'{ORIGIN}/data/chart-rates/{server}.json', 4_000_000, remaining)
+                rows = decode_rates(raw, snapshot)
+            except (OSError, ValueError, ChartDataError) as exc:
+                logger.warning('Haneoka %s 同版打分表不可用 (%s)', server, type(exc).__name__)
+                return snapshot, {}
+            self._rates[server] = key, rows
+            return snapshot, rows
+        finally:
+            self._analysis_locks[server].release()

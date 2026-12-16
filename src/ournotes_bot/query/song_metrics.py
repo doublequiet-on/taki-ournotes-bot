@@ -13,6 +13,8 @@ from ..domain.meta_query import (MetaError, MetaFilter, MetaOrder, MetaQuerySpec
 from .contracts.info import InfoAnswer
 from .entity_lexicon import band_aliases, band_name_variants
 from .song_conditions import DIFFICULTY_NAMES
+from .song_analysis import execute_analysis
+from .song_analysis_intent import SongAnalysis
 
 
 NOTE = r'(?<![a-z0-9_])note(?![a-z0-9_])'
@@ -280,76 +282,17 @@ def execute_meta(spec, repository):
         return MetaResult(spec, exc.status, warnings=(str(exc),))
 
 
-@dataclass(frozen=True)
-class _ChartCandidate:
-    song_id: int
-    title: str
-    nps: float
-    notes: int
-
-
-def _compare_charts(request, snapshot):
-    field = 'level' if '.' in request.level else 'play_level'
-    target = float(request.level)
-    candidates = []
-    incomplete = False
-    for song in snapshot.songs:
-        for name, chart in zip(DIFFICULTIES, song.charts):
-            difficulty = name.upper()
-            if request.difficulty and request.difficulty != difficulty:
-                continue
-            values = dict(chart)
-            if 'play_level' not in values:
-                continue  # This difficulty isn't in the song's published chart list.
-            if values.get(field) is None:
-                incomplete = True
-                continue
-            if values[field] != target:
-                continue
-            nps, notes = values.get('nps'), values.get('notes')
-            if nps is None or notes is None:
-                incomplete = True
-                continue
-            candidates.append(_ChartCandidate(int(song.song_id), f'《{song.title}》{difficulty}', nps, notes))
-
-    source = snapshot.source
-    server = '日服' if source.server == 'jp' else '国际服'
-    level = (request.difficulty + ' ' if request.difficulty else '') + request.level + ' 级'
-    scope = f'{server} {level}'
-    footer = f'\nHaneoka · {source.server} · {source.release_id}'
-    if not candidates:
-        if incomplete:
-            return InfoAnswer(f'{scope}的谱面资料不全，暂时没法比较。' + footer, 'partial')
-        return InfoAnswer(f'{server}曲库里没查到 {level}的谱面。' + footer, 'empty')
-    # Prefer fewer notes for a density tie on the easy side, more on the hard side.
-    # IDs only make the choice of example stable when both measures tie.
-    direction = -1 if request.hardest else 1
-    pick = min(candidates, key=lambda c: (direction * c.nps, direction * c.notes, c.song_id))
-    qualifiers = '资料不全，只比较密度和音符数都能核实的谱面。' if incomplete else ''
-    if len(candidates) == 1:
-        text = f'{scope}只查到{pick.title}，平均每秒 {pick.nps:.2f} 个音符，没法和同级其他谱面比。'
-    else:
-        density, amount = ('高', '多') if request.hardest else ('低', '少')
-        tie = '并列' if sum(c.nps == pick.nps for c in candidates) > 1 else ''
-        text = (f'{scope}这 {len(candidates)} 张谱里，我会选{pick.title}。'
-                f'平均每秒约 {pick.nps:.2f} 个音符，密度{tie}最{density}。')
-        other = min(candidates, key=lambda c: (direction * c.notes, direction * c.nps, c.song_id))
-        notes_tie = '并列' if sum(c.notes == other.notes for c in candidates) > 1 else ''
-        if other.notes == pick.notes:
-            text += f'总音符数也{notes_tie}最{amount}，有 {pick.notes} 个。'
-        else:
-            text += f'\n只看总音符数，{other.title} {notes_tie}最{amount}，有 {other.notes} 个。'
-        text += '实际打起来还得看局部爆发和手法。'
-    return InfoAnswer(qualifiers + text + footer, 'partial' if incomplete else 'ok')
+def analysis_request(request):
+    if isinstance(request, LevelComparison):
+        return SongAnalysis(request.resource_server, request.difficulty, request.level,
+                            focus='hard' if request.hardest else 'easy')
+    return request if isinstance(request, SongAnalysis) else None
 
 
 def execute_chat_ranking(request, repository):
-    if isinstance(request, LevelComparison):
-        try:
-            snapshot = repository.song_metrics.current(request.resource_server)
-        except MetaError as exc:
-            return InfoAnswer(str(exc), exc.status)
-        return _compare_charts(request, snapshot)
+    analysis = analysis_request(request)
+    if analysis:
+        return execute_analysis(analysis, repository)
     result = execute_meta(request, repository)
     return InfoAnswer(result.text(), result.status)
 

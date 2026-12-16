@@ -525,6 +525,44 @@ class QueryRefactorTests(unittest.TestCase):
                      '日服和国际服28哪首最简单', 'EX 28以上哪首最简单', '哪首128最容易', '哪首2 8最容易'):
             self.assertIsNone(parse_chat_ranking_question(text), text)
 
+    def test_chat_song_analysis_keeps_conditions_modes_and_score_settings(self):
+        from ournotes_bot.query.song_analysis_intent import Deck, parse_analysis, tool_analysis
+        for question, focus, modes, difficulty, titles in (
+            ('日服EX28哪首密度最高', 'hard', (), 'EXPERT', ()),
+            ('日服EX28哪首密度最低', 'easy', (), 'EXPERT', ()),
+            ('日服EX28哪首最容易FC', 'fc', (), 'EXPERT', ()),
+            ('28级哪首最难全连', 'fc_high', (), '', ()),
+            ('别看定数，哪首28最简单', 'easy', (), '', ()),
+            ('EX哪首歌激奏效率最高', 'efficiency', ('gekisou',), 'EXPERT', ()),
+            ('请分析一下迷星叫 EX', 'analysis', ('normal', 'gekisou'), 'EXPERT', ('迷星叫',)),
+            ('迷星叫普通和激奏的参考分数和效率分别是多少', 'efficiency', ('normal', 'gekisou'), '', ('迷星叫',)),
+            ('《迷星叫》NORMAL 普通模式算分', 'score', ('normal',), 'NORMAL', ('迷星叫',)),
+            ('《迷星叫》普通难度激奏倍率', 'factor', ('gekisou',), 'NORMAL', ('迷星叫',)),
+            ('《迷星叫》EX的难点在哪里', 'peak', (), 'EXPERT', ('迷星叫',)),
+            ('迷星叫 EX有什么难点', 'peak', (), 'EXPERT', ('迷星叫',)),
+            ('歌曲id 100001和《第二首》EX哪首更好打', 'easy', (), 'EXPERT', ('100001', '第二首')),
+        ):
+            with self.subTest(question=question):
+                result = parse_analysis(question, self.repo)
+                self.assertIsNotNone(result)
+                self.assertEqual((result.focus, result.modes, result.difficulty, result.titles),
+                                 (focus, modes, difficulty, titles))
+        for question in ('那激奏呢', 'HARD呢', '定数呢', 'PJSK哪首28最容易FC', '日服和国际服28哪首简单',
+                         '哪首28最简单，限 MyGO', '28首歌里哪首最简单', '哪首28最容易AP', '哪首28最简单？再看看活动',
+                         '迷星叫 EX和HARD哪首好打', '迷星叫 120%活动加成效率', '迷星叫综合力0算分',
+                         '迷星叫 EX技能120/100/130算分', '28级以上哪首效率最高', '激奏活动截止时间',
+                         '迷星叫是谁写的', '乐曲分析页面在哪', '给我推荐配队', '我昨天FC了迷星叫'):
+            self.assertIsNone(parse_analysis(question, self.repo), question)
+        req = parse_analysis('日服 迷星叫 EX 综合力120万 技能100/110/120/130/140 GREAT10% 间隔20秒算分', self.repo)
+        self.assertEqual(req.deck, Deck(1200000, tuple((n, 0, 0) for n in (100, 110, 120, 130, 140)), 10, 20))
+        self.assertEqual(parse_analysis('那激奏呢', self.repo, req).modes, ('gekisou',))
+        self.assertEqual(parse_analysis('换成国际服呢', self.repo, req).resource_server, 'intl')
+        self.assertEqual(parse_analysis('改成综合力123456呢', self.repo, req).deck.power, 123456)
+        self.assertEqual(parse_analysis('换成HARD呢', self.repo, req).deck, req.deck)
+        self.assertIsNone(tool_analysis('别看定数，迷星叫简单吗', 'jp', [100001], 'EXPERT', 'fc'))
+        self.assertIsNone(tool_analysis('迷星叫好打吗', 'jp', [100001], 'EXPERT', 'fc'))
+        self.assertIsNone(tool_analysis('昨天FC了迷星叫，聊聊这歌的难点', 'jp', [100001], 'EXPERT', 'fc'))
+
     def test_meta_ties_unknowns_and_filter_conjunction(self):
         from ournotes_bot.domain.meta_query import MetaSource, MetaSnapshot, MetaSong, MetaQuerySpec, MetaFilter, MetaOrder
         from ournotes_bot.query.song_metrics import select_meta
