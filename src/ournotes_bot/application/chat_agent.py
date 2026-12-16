@@ -924,6 +924,25 @@ class ChatAgent:
             tool_bytes=min(len(json.dumps(tools, ensure_ascii=False, separators=(',', ':')).encode()), 10**6),
             input_images=sum(len(m.get('images', ())) for m in messages))
 
+    @staticmethod
+    def exchange_opener(messages, index):
+        # A speaker can split a question over two posts. Only use the short
+        # lead-in already present in this thread, never a separate exchange.
+        if not index:
+            return None
+        item = messages[index - 1]
+        if item['role'] != 'user' or item.get('images') or len(item['content'].encode()) > 1024:
+            return None
+        before = json.loads(item['content'])
+        question = json.loads(messages[index]['content'])
+        mid = before.get('message_id')
+        if (mid and not before.get('reply_to') and not before.get('derived_summary')
+                and before.get('speaker_id') == question['speaker_id']
+                and 0 <= question['timestamp_ms'] - before['timestamp_ms'] < 60_000
+                and not any(m['role'] == 'assistant' and json.loads(m['content']).get('reply_to') == mid
+                            for m in messages)):
+            return mid
+
     def initial_context(self,work,messages,tools,*,compact_tools=None):
         """Fit mandatory content first. Update optional tool schemas in place before trimming history."""
         protected={work.request.message_id}
@@ -983,6 +1002,7 @@ class ChatAgent:
                 break
         # Reserve recent complete exchanges before trimming distant background.
         paired=set()
+        opener = None
         for message in reversed(messages):
             if message['role']!='assistant':continue
             reply=json.loads(message['content']);source=reply.get('reply_to')
@@ -990,13 +1010,24 @@ class ChatAgent:
             paired.add(source)
             exchange={source,*(json.loads(item['content']).get('message_id') for item in messages
                 if item['role']=='assistant' and json.loads(item['content']).get('reply_to')==source)}
-            if not any(item['role']=='user' and json.loads(item['content']).get('message_id')==source for item in messages):continue
+            index = next((i for i,item in enumerate(messages) if item['role']=='user'
+                          and json.loads(item['content']).get('message_id')==source), None)
+            if index is None:continue
             proposal=[item for item in messages if required(item) or
                 item['role']!='system' and json.loads(item['content']).get('message_id') in exchange]
             bound=self.runtime.input_bound(work,proposal,tools)
             if bound<=maximum:
                 protected.update(exchange);minimum=bound
+                if len(paired) == 1 and len(adjacent) < 3:
+                    opener = self.exchange_opener(messages, index)
             if len(paired)>=2:break
+        if opener and opener not in protected:
+            proposal = [item for item in messages if required(item)
+                        or json.loads(item['content']).get('message_id') == opener]
+            bound = self.runtime.input_bound(work, proposal, tools)
+            if bound <= maximum:
+                protected.add(opener)
+                minimum = bound
         target=max(minimum,maximum-8192)
         while self.runtime.input_bound(work,messages,tools)>target:
             index=next((i for i,message in enumerate(messages) if not required(message)),None)

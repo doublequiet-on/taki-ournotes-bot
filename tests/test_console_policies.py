@@ -10664,7 +10664,11 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         question = '我们网站有哪些功能？'
         guide = site_page_hint(question)
         self.assertTrue(guide)
-        value = self.observation(question)
+        opening = '有新人问咱站是干嘛的'
+        self.observation(opening)
+        self.now += 2
+        self.tick += 2
+        value = self.observation(question, seq=2)
         self.tick += 2
         responses = iter((self.client.request.return_value, self.result('可以查卡、查歌，还能用配队工具')))
         requests = []
@@ -10675,6 +10679,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         plan, attempts, candidate = await self.candidate(value)
         self.assertEqual(candidate[0].evidence_route, 'site_guide')
         self.assertEqual(len(attempts), 2)
+        self.assertIn(opening, str(requests[0]['input']))
         body = requests[-1]
         self.assertIn(guide, body['input'][0]['content'])
         self.assertFalse(body.get('tools'))
@@ -10685,11 +10690,15 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.now += 4
         nav = []
         async def locate(profile, body, **kwargs):
-            nav.append(body['input'][0]['content'])
+            nav.append(body['input'])
             return self.result('在「数据」里点「乐曲分析」')
         self.client.request.side_effect = locate
-        follow, _ = await self.prepare_native('<@!123> 那要去哪里看乐曲分析？', seq=2)
-        self.assertIn('数据 → 乐曲分析', nav[0])
+        follow, _ = await self.prepare_native('<@!123> 那要去哪里看乐曲分析？', seq=3)
+        self.assertIn('数据 → 乐曲分析', nav[0][0]['content'])
+        history = [json.loads(item['content']) for item in nav[0] if item['role'] in ('user','assistant')]
+        self.assertEqual([row['text'] for row in history[:2]], [opening, question])
+        self.assertEqual(history[2]['role'], 'assistant')
+        self.assertIn('可以查卡、查歌', history[2]['text'])
         self.assertIn('乐曲分析', follow['parts'][0]['text'])
 
     async def test_proactive_history_stays_in_group_and_recent_window(self):
