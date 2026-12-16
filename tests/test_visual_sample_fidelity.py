@@ -31,6 +31,26 @@ class SampleFidelityTests(unittest.TestCase):
         with patch.object(Canvas,'text',capture):card_detail_layout.render(card,load=lambda *a:None)
         self.assertIn('延长时间',drawn)
 
+    def test_detail_ids_follow_reordered_member_skill_headings(self):
+        from ournotes_bot.data import Card, Skill
+
+        skills = (Skill("leaderSkill", "A", "带队"), Skill("liveSkill", "B", "演出"),
+                  Skill("gekisouSkill", "C", "激奏"))
+        evidence = [{"kind": s.kind, "id": i} for s, i in zip(skills, (49, 7, 17))]
+        card = Card(51, 51, "测试", "灯", "MyGO!!!!!", 4, 1, 1, 1, 1, "", "", "", "",
+                    skills=skills, catalog={"skill_evidence": evidence})
+        lines = {}
+        original = Canvas.text
+
+        def capture(canvas, x, y, value, *args, **kwargs):
+            lines.setdefault(y, []).append(str(value))
+            return original(canvas, x, y, value, *args, **kwargs)
+
+        with patch.object(Canvas, "text", capture):
+            card_detail_layout.render(card, load=lambda *args: None)
+        for heading, ident in (("演出技能 · B", 7), ("激奏技能 · C", 17), ("队长技能 · A", 49)):
+            self.assertIn([heading, f"ID {ident}"], lines.values())
+
     def test_memory_uses_max_level_percent_and_continuous_white_surface(self):
         card=SupportCard(51,'多人卡','灯',('灯',),4,1,3100,4000,3100,'','','')
         text=[];original=Canvas.text

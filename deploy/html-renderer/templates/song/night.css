@@ -106,6 +106,7 @@ body:has(> #print.detail[data-scene="missing"]){background-color:var(--base)}
 .jacket{height:90px;width:99px;padding:2px 0 0 6px}
 .jacket:before{content:"";position:absolute;inset:1px 6px 1px 0;background:linear-gradient(90deg,#91aed3,#141a30 2px,#56647d 6px,#a9bfdb 7px,#68728b);box-shadow:0 4px 10px #050e1f7a}
 .jacket .cover{position:relative;width:86px;height:86px;box-shadow:none}
+.jacket .cover.unavailable{font-size:20px;line-height:24px;text-align:center;padding:0 0 30px}
 .jacket .attr{width:37px}
 .list .songname{gap:4px;padding-right:14px}
 .list .songtitle{font-weight:730;font-size:32px;line-height:40px;letter-spacing:.006em}
@@ -184,7 +185,8 @@ background:linear-gradient(155deg,color-mix(in srgb,var(--shade),var(--shine) 27
 .list .order .combo,.detail .flow img[alt="COMBO"]{--mission:#cd5498}
 .list .order .luck,.detail .flow img[alt="LUCK"]{--mission:#d39036}
 .list .order .just,.detail .flow img[alt="JUST"]{--mission:#2899ba}
-.list article{grid-template-columns:111px minmax(0,1fr) 182px 264px}
+.list article{grid-template-columns:var(--index-width) 111px minmax(0,1fr) 182px 264px}
+.list .position{padding-right:12px;text-align:right;font-size:29px;font-weight:620;font-variant-numeric:tabular-nums;color:#c4dbf5}
 .detail .credits b{font-size:26px;font-weight:510}
 .detail .missions span{font-weight:480}
 .detail .windows span{font-weight:480}

@@ -5,6 +5,10 @@ function asset(name) {
   return name.startsWith('live-') ? '/live/' + name : 'media/' + name;
 }
 
+function skillId(ident) {
+  return Number.isInteger(ident) && ident > 0 ? `<span class="skill-id">ID ${ident}</span>` : '';
+}
+
 function localizeLabels(content, locale) {
   if (locale !== 'ja' && locale !== 'en') return;
   const labels = {

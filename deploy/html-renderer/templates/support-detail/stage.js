@@ -156,6 +156,7 @@ function normalizeSkill(raw) {
   if (!main && !suffix && !description && !paddedRows.length) return null;
   return {
     role: String(raw.role || '').trim(),
+    skillId: raw.skillId,
     name: String(raw.name || '').trim(),
     nameMain: main,
     nameSuffix: suffix,
@@ -436,6 +437,7 @@ function renderSkillArticle(skill, bandId) {
         ${skill.role ? `<span class="skill-role">${escapeHtml(skill.role)}</span>` : ''}
         ${titleHtml ? `<h3>${titleHtml}</h3>` : ''}
       </div>
+      ${skillId(skill.skillId)}
     </div>
     ${copyHtml ? `<div class="skill-copy">${copyHtml}</div>` : ''}
     ${tableHtml}

@@ -1,5 +1,19 @@
 'use strict';
-const {groups, locale, notice} = window.__TAKI__;
+const {groups, locale, notice, missions = {}} = window.__TAKI__;
+
+function missionMark(mission) {
+  const mark = document.createElement('i');
+  mark.className = 'mission';
+  mark.dataset.kind = mission;
+  mark.setAttribute('aria-label', mission);
+  if (missions[mission]) {
+    mark.style.setProperty('--art', 'url(' + missions[mission] + ')');
+  } else {
+    mark.textContent = mission[0];
+  }
+  return mark;
+}
+
 const sheet = document.querySelector('#sheet');
 document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
 
@@ -41,13 +55,15 @@ function formatReading(raw) {
 function tile(card) {
   const art = el('div','art',picture(card.art,'—','banner'),
     picture(card.rarity && 'media/frame-'+card.rarity+'.png','','frame'),
-    picture(card.attribute && 'media/attr-'+card.attribute+'.png','','attribute'));
+    picture(card.attribute && 'media/attr-'+card.attribute+'.png',card.attributeName,'attribute'));
   art.append(el('span','copy','#',el('strong','id',String(card.id))));
   const node = el('article','tile',art);
   node.dataset.id = card.id;
   const skills = el('div','skills');
   for (const s of card.skills) {
-    skills.append(el('div','skill',picture(s.icon,s.label,'icon'),formatReading(s.reading)));
+    const top = el('div', 'heading', picture(s.icon, s.label, 'icon'), s.heading);
+    if (s.mission) top.append(missionMark(s.mission));
+    skills.append(el('div', 'skill', top, formatReading(s.reading)));
   }
   node.append(skills);
   return node;
@@ -64,8 +80,9 @@ if (notice) sheet.append(el('footer','notice',notice));
 window.takiReady = (async()=>{
   await Promise.all([...document.images].map(i=>i.decode()));
   await document.fonts.ready;
-  for (const value of sheet.querySelectorAll('.value')) {
-    const available = value.parentElement.clientWidth - 24;
-    if (value.scrollWidth > available) value.style.zoom = (available-2)/value.scrollWidth;
+  for (const item of sheet.querySelectorAll('.heading, .value')) {
+    const available = item.parentElement.clientWidth - 6;
+    const width = item.getBoundingClientRect().width;
+    if (width > available) item.style.transform = 'scaleX(' + available/width + ')';
   }
 })();

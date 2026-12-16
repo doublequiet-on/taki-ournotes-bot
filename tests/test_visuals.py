@@ -209,7 +209,11 @@ class VisualTests(unittest.TestCase):
              patch.object(visuals, "_difficulty_badge", wraps=visuals._difficulty_badge) as badges:
             visuals.render_song_list([replace(self.song, charts=(*self.song.charts, normal))], "EX/NM")
         self.assertEqual([(c.args[1], c.args[2]) for c in badges.call_args_list],
-                         [("EASY", "—"), ("NORMAL", "13"), ("HARD", "—"), ("EXPERT", "25.5")])
+                         [("EASY", "—"), ("NORMAL", "13"), ("HARD", "—"), ("EXPERT", "25")])
+        with patch.object(visuals, "_asset", return_value=None), \
+             patch.object(visuals, "_difficulty_badge", wraps=visuals._difficulty_badge) as badges:
+            visuals.render_chart(self.song, self.song.charts)
+        self.assertEqual(badges.call_args.args[1:3], ("EXPERT", "25"))
 
     def test_long_titles_and_full_page_do_not_overlap_badges_or_footer(self):
         songs = [replace(self.song, id=100001 + i, title="很长的标题LongTitle" * 20) for i in range(16)]

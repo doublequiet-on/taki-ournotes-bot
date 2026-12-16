@@ -15,7 +15,8 @@ from PIL import Image
 from ..data import localized_text
 from ..domain.query_policy import CURRENT_POLICY
 from .html_sheet import HtmlSheet
-from .song_art import BANDS, COLORS, DIFFICULTIES, bpm_label, score_present
+from .labels import label as ui_label
+from .song_art import BANDS, COLORS, DIFFICULTIES, bpm_label, chart_slots, score_present
 from .song_detail_layout import fever_spans, judged_times, timeline
 
 _RANK = {3: "C", 4: "B", 5: "A", 6: "S", 7: "SS"}
@@ -77,12 +78,12 @@ def _row(song, locale):
     tasks = list(traits.missions or ()) if traits else []
     if not set(tasks) <= _TASKS:
         tasks = []
-    charts = [{"name": c.difficulty, "level": c.level, "notes": c.notes}
-              for c in song.charts if c.difficulty in DIFFICULTIES]
+    charts = [{"name": name, "level": c.level if c else None, "notes": c.notes if c else None}
+              for name, c in chart_slots(song)]
     return {
         "id": str(int(song.id)), "title": localized_text(song, "title", locale),
         "band": localized_text(song, "band", locale), "attr": attr if attr in COLORS else None,
-        "color": COLORS.get(attr, ""), "tasks": tasks, "charts": charts,
+        "color": ui_label(COLORS.get(attr, ""), locale), "tasks": tasks, "charts": charts,
     }
 
 
@@ -120,6 +121,7 @@ def build_song_list(songs, query, locale="zh", *, load, notice="", load_scope=nu
     rows, assets, urls = [], {}, []
     for song in songs:
         row = _row(song, locale)
+        row["number"] = len(rows) + 1
         urls.append(song.jacket_url)
         rows.append(row)
     if not rows:
@@ -131,7 +133,7 @@ def build_song_list(songs, query, locale="zh", *, load, notice="", load_scope=nu
             path = "/live/cover-" + row["id"] + ".png"
             assets[path] = covers[url]
             row["cover"] = path
-    return HtmlSheet("song", {"rows": rows, "notice": notice}, assets, 1024, 2)
+    return HtmlSheet("song", {"rows": rows, "notice": notice, "locale": locale}, assets, 1024, 2)
 
 
 def _related(song, locale, assets, load):
@@ -171,10 +173,11 @@ def _rewards(song, locale, assets, load):
     combo = []
     table = song.catalog.get("combo_rewards", {})
     if table:
-        for chart in song.charts:
-            rewards = {r["tier"]: r for r in table.get(chart.difficulty.lower(), ())}
+        for name, chart in chart_slots(song):
+            rewards = {r["tier"]: r for r in table.get(name.lower(), ())}
+            notes = chart.notes if chart else None
             combo.append([
-                {**item(rewards[t]), "target": math.ceil(chart.notes * (t + 1) / 4) if chart.notes is not None else None}
+                {**item(rewards[t]), "target": math.ceil(notes * (t + 1) / 4) if notes is not None else None}
                 if t in rewards else None for t in range(4)
             ])
     return score, combo
@@ -185,7 +188,8 @@ def build_song_detail(song, score, locale="zh", *, load, band_logos=(), notice="
         return None
     row = _row(song, locale)
     data = timeline(score)
-    if not data or not data["density"] or not data["windows"] or not data["last"] or not row["charts"]:
+    if not data or not data["density"] or not data["windows"] or not data["last"] or not any(
+            chart["level"] is not None for chart in row["charts"]):
         return None
     assets = {}
     cover = _asset(assets, load, song.jacket_url, "cover-" + row["id"], (513, 513))
@@ -199,7 +203,8 @@ def build_song_detail(song, score, locale="zh", *, load, band_logos=(), notice="
         windows=data["windows"], density=data["density"], fever=data["fever"],
     )
     row["score"], row["combo"] = _rewards(song, locale, assets, load)
-    return HtmlSheet("song", {"detail": row, "notice": notice}, assets, 720, 2)
+    names = {str(key): ui_label(name, locale) for key, name in COLORS.items()}
+    return HtmlSheet("song", {"detail": row, "notice": notice, "attributes": names}, assets, 720, 2)
 
 
 def build_chart(song, charts, score, preview, locale="zh", *, load, notice="", mirror=False, skill_durations=()):

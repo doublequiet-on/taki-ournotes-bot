@@ -10,12 +10,13 @@ from datetime import datetime
 from PIL import ImageOps
 from ..data import SupportCard, localized_text
 from ..domain.regions import CURRENT_REGION
+from ..domain.skill_facts import skill_ids
 from .haneoka_theme import Canvas, MUTED, ACCENT, SOFT, SURFACE, frame, lines, font, prepared_render_assets
 from .readable_pages import render_parts
 from .image_output import _release_image_memory
 
 NAMES={'leaderSkill':'队长技能','liveSkill':'演出技能','gekisouSkill':'激奏技能',
-       'supportSkill':'支援技能','gekisouSupportSkill':'激奏支援技能'}
+       'supportSkill':'支援技能','gekisouSupportSkill':'激奏支援'}
 
 
 def table_rows(descriptions):
@@ -87,6 +88,7 @@ def _render(card,locale,load,shared,game_names,fitted_logo,notice=''):
     identity_lines=lines(identity,identity_width,30)
     header_h=40+len(titlelines)*56+max(44,len(identity_lines)*42)
     blocks.append(('stats',256 if support else 318,stats))
+    ids=skill_ids(card)
     levels=card.catalog.get('skill_levels',[])
     for index,skill in sorted(enumerate(card.skills),key=lambda pair:{'liveSkill':0,'gekisouSkill':1,'leaderSkill':2}.get(pair[1].kind,0)):
         desc=localized_text(skill,'description',locale)
@@ -141,10 +143,15 @@ def _render(card,locale,load,shared,game_names,fitted_logo,notice=''):
                 desc=last.replace('红属性','绯红成员').replace(params[0]+'+',' +').replace('；','； ')+'。'
                 body=lines(desc,972,38)
         if locale=='zh' and last and skill.kind=='gekisouSkill' and 'COMBO获取' in str(last):name='COMBO'
-        heading=ui_label(NAMES.get(skill.kind,'其他技能').replace('激奏支援技能','激奏支援'),locale)+' · '+name
-        hh=len(lines(heading,890,40,True))*52
+        role=NAMES.get(skill.kind,'其他技能')
+        if locale=='zh' and skill.kind=='supportSkill':
+            role='演出支援'
+        heading=ui_label(role,locale)+' · '+name
+        ident=f'ID {ids[index]}' if ids[index] is not None else ''
+        width=890-(round(font(34,True,True).getlength(ident))+24 if ident else 0)
+        hh=len(lines(heading,width,40,True))*52
         height=hh+len(body)*50+94+(56+sum(r[2] for r in rows) if rows else 0)
-        blocks.append(('skill',height,(index,heading,body,rows,hh)))
+        blocks.append(('skill',height,(index,heading,body,rows,hh,ident,width)))
     if not card.skills:blocks.append(('unknown',100,None))
     for relation in card.catalog.get('relations',[]):
         name=relation.get('name',{}).get(locale) or relation.get('name',{}).get('ja') or ui_label('未知',locale)
@@ -198,10 +205,11 @@ def _render(card,locale,load,shared,game_names,fitted_logo,notice=''):
                         cx=54+(i+.5)*972/len(data);c.paste(art(p.get('face'),(72,72)),round(cx-36),y,72,72,True,radius=36)
                         for n,line in enumerate(wrapped):c.text(cx,y+96+n*40,line,28,align='center')
                 elif kind=='skill':
-                    index,heading,body,rows,hh=data;c.line(54,y,1026)
+                    index,heading,body,rows,hh,ident,width=data;c.line(54,y,1026)
                     icons=card.catalog.get('skill_icons',[])
                     if index<len(icons) and icons[index]:c.paste(art(icons[index],(56,56)),54,y+24,56,56,True,trim=True)
-                    c.paragraph(130 if index<len(icons) and icons[index] else 54,y+22,heading,890,40,52,bold=True)
+                    c.paragraph(130 if index<len(icons) and icons[index] else 54,y+22,heading,width,40,52,bold=True)
+                    if ident:c.text(1026,y+48,ident,34,ACCENT,True,'right')
                     ty=y+hh+36
                     for line in body:c.text(54,ty+25,line,36 if support else 38);ty+=50
                     if rows:

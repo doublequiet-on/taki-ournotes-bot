@@ -3,13 +3,15 @@ from datetime import date, datetime
 import re
 
 from ..data import SupportCard
+from ..domain.attributes import ATTRIBUTE_NAMES
 from ..domain.regions import CURRENT_REGION
+from ..domain.skill_facts import skill_ids
 from .html_sheet import HtmlSheet
 
 _RARITY = {2: 'R', 3: 'SR', 4: 'SSR', 10: 'EX'}
 _CATEGORIES = {'permanent': '常驻', 'limited': '限定', 'event': '活动', 'gift': '赠送', 'pass': '通行证'}
 _BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
-_ATTR = {1: ('红赤', 'Red'), 2: ('绀碧', 'Blue'), 3: ('翡翠', 'Green'), 4: ('琉金', 'Yellow'), 5: ('紫苑', 'Purple')}
+_ATTR = {1: 'Red', 2: 'Blue', 3: 'Green', 4: 'Yellow', 5: 'Purple'}
 # MasterParameter.type_link_base_bonus_rate, before MasterSupportCardRank increments.
 _TYPE_LINK_BASE = 500
 _LAUNCH = date(2026, 9, 24)
@@ -17,8 +19,7 @@ _NUMBER = re.compile(r'(\d+(?:\.\d+)?)(%|次|秒)?')
 
 
 def _attribute(key):
-    name, color = _ATTR[key]
-    return dict(name=name, image=f'attr-{color}.png')
+    return dict(name=ATTRIBUTE_NAMES[key], image=f'attr-{_ATTR[key]}.png')
 
 
 def _band_icon(key):
@@ -209,7 +210,7 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
     icons, levels = meta.get('skill_icons', []), meta.get('skill_levels', [])
     if not card.skills or len(card.skills) != len(icons) or len(icons) != len(levels):
         return None
-    for skill, icon, terms in zip(card.skills, icons, levels):
+    for skill, ident, icon, terms in zip(card.skills, skill_ids(card), icons, levels):
         role = {'supportSkill': '演出支援', 'gekisouSupportSkill': '激奏支援'}.get(skill.kind)
         filename = icon.split('/')[-1].split('?')[0]
         if (not role or not re.fullmatch(r'icon_skill_[a-zA-Z0-9_]+\.png', filename)
@@ -223,7 +224,7 @@ def build_support_detail(card, art, locale='zh', *, activities=()):
             return None
         requests['live-' + filename] = icon
         names = skill.localized.get('name', {})
-        skills.append(dict(role=role, name=names.get(locale) or names.get('ja') or skill.name,
+        skills.append(dict(role=role, skillId=ident, name=names.get(locale) or names.get('ja') or skill.name,
                            icon='live-' + filename, description=terms[-1].get(locale) or terms[-1].get('ja') or text[-1], rows=rows))
     events, pools = [], []
     for rel in meta.get('relations', ()):

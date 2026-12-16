@@ -5,9 +5,10 @@ import re
 from PIL import Image, ImageDraw, ImageOps
 
 from ..data import SupportCard, localized_text
+from ..domain.attributes import ATTRIBUTE_NAMES
 from ..domain.query_images import MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS
-from .card_rows import rows
-from .haneoka_theme import font, lines, prepared_render_assets
+from .card_rows import rows, skill_slots
+from .haneoka_theme import font, icon as game_icon, lines, prepared_render_assets
 from .image_output import canvas_budget, encode_image, reclaim_after_render
 from .labels import label as ui_label
 from .night_assets import icon
@@ -21,8 +22,8 @@ _MARKS = {1: "Red", 2: "Blue", 3: "Green", 4: "Yellow", 5: "Purple"}
 _ART = {"member-list": (498, 663), "support-list": (660, 372)}
 _FACE = (234, 234)
 _ICON = (60, 60)
-_LABELS = {"zh": ("队", "演", "激", "支"), "ja": ("リ", "演", "撃", "サ"),
-           "en": ("L", "S", "G", "A")}
+_MISSION_COLORS = {"JUST": "#62cde2", "COMBO": "#e480b3", "LUCK": "#f3be6e"}
+_STRIP_H = 171
 
 
 def _text(draw, x, y, value, size, color=_INK, *, bold=True, left=False):
@@ -31,27 +32,26 @@ def _text(draw, x, y, value, size, color=_INK, *, bold=True, left=False):
     draw.text((round(x-(a if left else (a+c)/2)), round(y-(b+d)/2)), value, font=f, fill=color)
 
 
-def _reading(canvas, x, y, value, width, *, support=False):
+def _reading(canvas, x, y, value, width):
     # Center the ink including the smaller unit. Very wide readings shrink
     # together, so fractions, signs and units never run into the divider.
     parts = re.fullmatch(r"(上限|最多|最大|Cap |Max )?([+-]?\d+(?:\.\d+)?)(%|pt|秒|次|回|×|s| LIFE)?", value)
     run = parts.groups() if parts else ("", value, "")
-    size = 54 if support else 57
-    fonts = [font(44 if i != 1 else size, True, (v or "").isascii()) for i, v in enumerate(run)]
+    fonts = [font(54 if i == 1 else 39, True, (v or "").isascii()) for i, v in enumerate(run)]
     w = sum(round(f.getlength(v)) + 2 for f, v in zip(fonts, run) if v)
     with Image.new("RGBA", (w+18, 90)) as layer:
         d = ImageDraw.Draw(layer)
         pos = 9
         for i, (f, v) in enumerate(zip(fonts, run)):
             if v:
-                d.text((pos, 66), v, font=f, fill=_INK if i == 1 else _MUTED, anchor="ls")
+                d.text((pos, 66), v, font=f, fill="white", anchor="ls")
                 pos += round(f.getlength(v)) + 2
         box = layer.getbbox()
         if not box:
             return 0
         with layer.crop(box) as ink:
             w = min(ink.width, width)
-            target = (round(x-w/2), round(y-ink.height/2))
+            target = (round(x-w/2), y-66+box[1])
             if w == ink.width:
                 canvas.paste(ink, target, None if canvas.mode == "RGBA" else ink)
             else:
@@ -154,72 +154,65 @@ def _paint_tile(image, card, assets, x, top, locale, details):
     if mark is not None:
         with mark:
             image.paste(mark, (x+inset, top+inset), mark)
+    elif card.card_type in ATTRIBUTE_NAMES:
+        name = ui_label(ATTRIBUTE_NAMES[card.card_type], locale)
+        tw = int(font(32, True, name.isascii()).getlength(name))
+        draw.rectangle((x+inset, top+inset, x+inset+tw+18, top+inset+45), fill=_BASE)
+        _text(draw, x+inset+9, top+inset+23, name, 32, left=True)
     _number(image, x+11, bottom-11, card.id, support and card.id in (65, 68, 75))
     _skills(image, card, assets, x+6, bottom, support, locale)
     for i, line in enumerate(details):
-        _text(draw, x+w//2, bottom+213+i*66, line, 46, _MUTED)
+        _text(draw, x+w//2, bottom+_STRIP_H+51+i*66, line, 46, _MUTED)
 
 
-def _localized_reading(value, locale):
-    if not value:
-        return "—"
-    if locale == "ja":
-        return value.replace("最多", "最大").replace("次", "回")
-    if locale == "en":
-        return value.replace("最多", "Max ").replace("上限", "Cap ").replace("次", "×").replace("秒", "s")
-    return value
-
-
-def _slots(card, support, locale):
-    labels = _LABELS.get(locale, _LABELS["zh"])
-    values = card.catalog.get("tile_readings", ())
-    icons = card.catalog.get("skill_icons", ())
-    slots = []
-    for i, skill in enumerate(card.skills):
-        label = {"leaderSkill":0, "liveSkill":1, "gekisouSkill":2,
-                 "gekisouSupportSkill":2, "supportSkill":3}.get(skill.kind, 3)
-        value = values[i] if i < len(values) else None
-        slots.append((labels[label], icons[i] if i < len(icons) else "", _localized_reading(value, locale)))
-    if support:
-        return slots or [(labels[3], "", "—")]
-    by_kind = {s.kind: slot for s, slot in zip(card.skills, slots)}
-    return [by_kind.get(kind, (labels[i], "", "—")) for i, kind in
-            enumerate(("leaderSkill", "liveSkill", "gekisouSkill"))]
+def _heading(image, slot, assets, mid, top, width):
+    d = ImageDraw.Draw(image)
+    names = slot.heading.splitlines()
+    size = 36 if len(names) > 1 else 45
+    reserved = (81 if slot.mission else 0) + (9 if names else 0) + 60
+    def measure():
+        return max((font(size, True, name.isascii()).getlength(name) for name in names), default=0)
+    text_width = measure()
+    if names and text_width > width-reserved:
+        size = max(1, int(size*(width-reserved)/text_width))
+        text_width = measure()
+    pos = round(mid-(reserved+text_width)/2)
+    cy = top+51
+    mark = assets.get((slot.icon, _ICON))
+    if mark is None:
+        _text(d, pos+30, cy, slot.label, 40, _MUTED)
+    else:
+        image.paste(mark, (pos+(60-mark.width)//2, cy-mark.height//2), mark if mark.mode == "RGBA" else None)
+    for i, name in enumerate(names):
+        _text(d, pos+69+text_width/2, cy+(i*2-len(names)+1)*17, name, size, "white")
+    if slot.mission:
+        color = _MISSION_COLORS[slot.mission]
+        mark = game_icon(f"gekisou-{slot.mission.lower()}.png", 78, 78)
+        end = round(mid+(reserved+text_width)/2)
+        if mark is None:
+            _text(d, end-39, cy, slot.mission[0], 48, color)
+        else:
+            with Image.new("RGBA", mark.size, color) as tint:
+                tint.putalpha(mark.getchannel("A").point(lambda a: a*1.75))
+                image.paste(tint, (end-39-mark.width//2, cy-mark.height//2), tint)
 
 
 def _skills(image, card, assets, left, top, support, locale):
-    slots = _slots(card, support, locale)
+    slots = skill_slots(card, locale)
     w = 648 if support else 486
-    height = 108 if support else 162
     d = ImageDraw.Draw(image)
-    for i in range(height):
-        t = i / (height-1)
+    for i in range(_STRIP_H):
+        t = i / (_STRIP_H-1)
         rgb = tuple(round(a+(b-a)*t) for a,b in ((33,20), (44,24), (80,46)))
         d.line((left,top+i,left+w-1,top+i), fill=rgb)
     col = w // len(slots)
-    for i, (label, url, value) in enumerate(slots):
+    for i, slot in enumerate(slots):
         x = left + i*col
         if i:
-            d.line((x,top+18,x,top+height-19), fill="#66759d")
-        mark = assets.get((url, _ICON))
+            d.line((x,top+18,x,top+_STRIP_H-16), fill="#59668f")
         mid = x+col//2
-        if support:
-            # Measure on a transparent layer to align each icon/value pair.
-            with Image.new("RGBA", (col, height)) as run:
-                _reading(run, col//2, height//2, value, max(1, col-88), support=True)
-                bounds = run.getbbox()
-                width = bounds[2]-bounds[0] if bounds else 0
-                pos = mid-(width+72)//2
-                if bounds:
-                    image.paste(run, (pos+72-bounds[0], top), run)
-            cy = top+height//2
-        else:
-            pos, cy = mid-30, top+48
-            _reading(image, mid, top+111, value, col-12)
-        if mark is not None:
-            image.paste(mark, (pos+(60-mark.width)//2, cy-mark.height//2), mark if mark.mode == "RGBA" else None)
-        else:
-            _text(d, pos+30, cy, label, 40, _MUTED)
+        _heading(image, slot, assets, mid, top, col-6)
+        _reading(image, mid, top+141, slot.reading, col-(27 if i == 0 and not support else 15))
 
 
 def _details(card, locale, live_details):
@@ -264,7 +257,7 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
         identity = _identity(g.people, rail, locale)
         detail = [_details(c, locale, live_details and not support) for c in g.cards]
         captions = 66*max(map(len, detail)) + (48 if any(detail) else 0)
-        height = max(identity[3], size[1]+(108 if support else 162)+captions)
+        height = max(identity[3], size[1]+_STRIP_H+captions)
         measured.append((g, identity, y, height, detail))
         y += height
     # Keep actionable warnings. Normal catalogue age is already in the text fallback.
@@ -286,7 +279,9 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
             for start in range(0, len(measured), 6):
                 block = measured[start:start+6]
                 requests = [r for g,*_ in block for r in _assets(g, size)]
-                with prepared_render_assets(requests, load) as assets:
+                names = {f"gekisou-{s.mission.lower()}.png" for g,*_ in block
+                         for c in g.cards for s in skill_slots(c, locale) if s.mission}
+                with prepared_render_assets(requests, load, names) as assets:
                     for g, identity, y, h, detail in block:
                         top, bottom = int(y*scale), int((y+h)*scale)
                         if y > 48:
@@ -298,7 +293,7 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
                             _draw_people(sidebar, identity, rail, (h-identity[3])//2, assets)
                             _put(canvas, sidebar, int(48*scale), top, int((48+rail)*scale), bottom)
                         for i, (card, extra) in enumerate(zip(g.cards, detail)):
-                            tile_h = size[1] + (108 if support else 162) + (66*len(extra)+48 if extra else 0)
+                            tile_h = size[1] + _STRIP_H + (66*len(extra)+48 if extra else 0)
                             x = rail+96+i*(size[0]+36)
                             ct = y+(h-tile_h)//2 if support else y
                             with Image.new("RGB", (size[0], tile_h), _BASE) as tile:

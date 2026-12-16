@@ -1,5 +1,19 @@
 'use strict';
-const {groups, locale, notice} = window.__TAKI__;
+const {groups, locale, notice, missions = {}} = window.__TAKI__;
+
+function missionMark(mission) {
+  const mark = document.createElement('i');
+  mark.className = 'mission';
+  mark.dataset.kind = mission;
+  mark.setAttribute('aria-label', mission);
+  if (missions[mission]) {
+    mark.style.setProperty('--art', 'url(' + missions[mission] + ')');
+  } else {
+    mark.textContent = mission[0];
+  }
+  return mark;
+}
+
 const sheet = document.getElementById('sheet');
 const clone = id => document.getElementById(id).content.firstElementChild.cloneNode(true);
 document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
@@ -16,19 +30,26 @@ function picture(node, src, fallback = '') {
   node.replaceWith(span);
 }
 
-function badge({icon, label, reading:raw}) {
+function badge({icon, label, heading, mission, reading:raw}, index) {
   const [,value,unit] = /^([+-]?\d+(?:\.\d+)?)(%|pt)?$/.exec(raw) || [null, raw];
   const skill = clone('reading');
   picture(skill.querySelector('img'), icon, label);
+  const top = skill.querySelector('.label');
+  if (heading) {
+    const tag = document.createElement('span');
+    tag.className = index === 0 ? 'stat' : 'live-tag';
+    if (heading.includes('\n')) tag.classList.add('duo');
+    if (heading === 'All') tag.classList.add('all');
+    if (heading === 'P') tag.classList.add('perfect');
+    if (heading === 'LIFE') tag.classList.add('life');
+    tag.textContent = heading;
+    top.append(tag);
+  }
+  if (mission) top.append(missionMark(mission));
   const reading = skill.querySelector('b');
-  if (unit === '%' && value.length === 3) skill.classList.add('three-digits');
-  if (unit === '%' && value.length > 3) skill.classList.add('wide-value');
-  if (!unit && value.endsWith('1')) {
-    const ink = document.createElement('span');
-    ink.className = 'ends-one';
-    ink.textContent = value;
-    reading.append(ink);
-  } else reading.textContent = value;
+  if (!index && value.length > 3) skill.classList.add('wide-value');
+  if (!unit && value.endsWith('1')) reading.classList.add('ends-one');
+  reading.textContent = value;
   skill.querySelector('.unit').textContent = unit ?? '';
   return skill;
 }
@@ -38,7 +59,7 @@ function card(entry) {
   node.dataset.card = entry.id;
   picture(node.querySelector('.tile__media'), entry.art, '—');
   picture(node.querySelector('.frame'), entry.rarity && 'media/frame-' + entry.rarity + '.png');
-  picture(node.querySelector('.tile__mark'), entry.attribute && 'media/attr-' + entry.attribute + '.png');
+  picture(node.querySelector('.tile__mark'), entry.attribute && 'media/attr-' + entry.attribute + '.png', entry.attributeName);
   node.querySelector('.skill-strip').append(...entry.skills.map(badge));
   const copy = node.querySelector('.copy');
   copy.querySelector('strong').textContent = entry.id;
@@ -71,20 +92,22 @@ function person(group) {
   return row;
 }
 
-sheet.append(...groups.map(person));
-if (notice) {
-  const foot = document.createElement('footer');
-  foot.textContent = notice;
-  sheet.append(foot);
-}
-
-window.takiReady = (async () => {
+async function renderList() {
+  sheet.append(...groups.map(person));
+  if (notice) {
+    const foot = document.createElement('footer');
+    foot.textContent = notice;
+    sheet.append(foot);
+  }
   await Promise.all(Array.from(document.images, img => img.decode()));
   await document.fonts.ready;
-  // Leave the approved tracks untouched unless a longer reading overruns one.
-  for (const node of sheet.querySelectorAll('.number')) {
-    const width = node.parentElement.clientWidth;
-    const ink = Array.from(node.children, el => el.offsetWidth).reduce((a,b) => a+b);
-    if (ink > width) node.style.transform = 'scaleX(' + (width-2)/ink + ')';
+  for (const row of sheet.querySelectorAll('.inkrow')) {
+    const width = row.getBoundingClientRect().width;
+    const limit = row.closest('.skill').matches(':first-child') ? 45 : 49;
+    if (width > limit) row.style.transform = 'scaleX(' + limit/width + ')';
   }
-})();
+}
+
+window.takiReady = window.__TAKI__.view === 'skill-table'
+  ? import('./skill-table.js').then(module => module.render(sheet, window.__TAKI__))
+  : renderList();

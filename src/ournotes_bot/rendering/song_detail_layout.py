@@ -7,7 +7,7 @@ from .labels import label as ui_label
 from ..data import localized_text
 import math
 from .haneoka_theme import lines, prepared_render_assets
-from .song_art import (COLORS, ICE, LINE, SOFT, TEXT, attribute, band_mark, bpm_label,
+from .song_art import (COLORS, DIFFICULTIES, ICE, LINE, SOFT, TEXT, attribute, band_mark, bpm_label, chart_slots,
                        difficulty, fit, mark, mission, score_present, sheet, sleeve, wash)
 from .image_output import encode_image,check_geometry
 
@@ -136,14 +136,14 @@ def _header(c, song, cover, locale):
     band_mark(c,band,720,443,590 if band=='CRYCHIC' else 334,151)
     fit(c,1384,579,f'#{song.id}',360,48,SOFT,False,'right')
     wash(c,(0,666,1440,364),['#182947','#202441','#271e3b'])
-    for i,ch in enumerate(song.charts):
-        w = 1360/len(song.charts)
+    for i,(name,ch) in enumerate(chart_slots(song)):
+        w = 1360/len(DIFFICULTIES)
         x = 40+(i+.5)*w
         if i:
             c.draw.line((x-w/2,680,x-w/2,984),fill=LINE,width=3)
-        difficulty(c,ch.difficulty,x-132,741,264,79)
-        fit(c,x,852,ch.level,w-20,110,TEXT,True,'center')
-        count = ch.notes if ch.notes is not None else '?'
+        difficulty(c,name,x-132,741,264,79)
+        fit(c,x,852,ch.level if ch else '—',w-20,110,TEXT,True,'center')
+        count = ch.notes if ch and ch.notes is not None else '—'
         fit(c,x,956,f'{count} Note',w-25,46,TEXT,False,'center')
     c.line(0,1030,1440,'#4d5173')
 
@@ -263,15 +263,15 @@ def _prizes(c,y,song,art,locale):
         for i,label in enumerate(('25%','50%','75%','FC')):
             fit(c,469+i*266,y,label,230,49,SOFT,False,'center')
         y += 65
-        for ch in song.charts:
+        for name,ch in chart_slots(song):
             c.line(42,y,1398,LINE)
-            difficulty(c,ch.difficulty,56,y+94,265,80)
-            for row in cat['combo_rewards'].get(ch.difficulty.lower(),()):
+            difficulty(c,name,56,y+94,265,80)
+            for row in cat['combo_rewards'].get(name.lower(),()):
                 i = row['tier']
                 if i not in range(4):
                     continue
                 x = 469+266*i
-                value = math.ceil(ch.notes*(i+1)/4) if ch.notes is not None else '?'
+                value = math.ceil(ch.notes*(i+1)/4) if ch and ch.notes is not None else '—'
                 fit(c,x,y+53,value,225,54,TEXT,True,'center')
                 _reward(c,art,row,x-92,y+136)
             y += 190
@@ -339,7 +339,7 @@ def render(song,score,locale='zh',*,load,band_logos=(),notice=''):
     if cat.get('score_rewards'):
         h += 187+114*len(cat['score_rewards'])
     if cat.get('combo_rewards'):
-        h += 262+190*len(song.charts)
+        h += 262+190*len(DIFFICULTIES)
     if related:
         h += 122+sum(595+(139 if e['bands'] and e['colors'] and
                            (len(e['bands'])>1 or len(e['colors'])>1) else 0) for e in related)

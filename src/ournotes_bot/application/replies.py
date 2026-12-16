@@ -943,7 +943,7 @@ def complete_list_reply(result,repository,locale,candidate):
             from ..rendering.card_rows import rows
             from ..rendering.readable_pages import ImagePart
             records = tuple(c for g in rows(cards, characters=characters, bands=bands) for c in g.cards)
-            sheet = build_card_list(cards, locale, load=_art_bytes, full_catalog=not label, **options)
+            sheet = build_card_list(cards, locale, load=_art_bytes, **options)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
@@ -1214,6 +1214,16 @@ def render_prepared(reply, result, repository, locale, candidate=None):
 def render_prepared_inner(reply, result, repository, locale, candidate=None):
     is_info = isinstance(result, CommandResult) and (result.info is not None or result.activity is not None)
     try:
+        if isinstance(result, CommandResult) and result.skill_table is not None:
+            from ..rendering.skill_table import build_sheet, render
+            table = result.skill_table
+            if not table.sections:
+                return PreparedReply(reply)
+            if html_sheet.enabled():
+                image = _capture(build_sheet(table, locale, load=_art_bytes))
+            else:
+                image = render(table, load=visual_asset)
+            return PreparedReply(reply, image, complete_text=True, keep_text_lines=True)
         if isinstance(result, QueryResult) and result.meta is not None:
             from ..rendering.song_metrics_layout import render, LAYOUT_VERSION
             answer = result.meta
@@ -1309,6 +1319,8 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
     except Exception as exc:
         logger.warning("图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         image = None
+        if isinstance(result, CommandResult) and result.skill_table is not None:
+            return PreparedReply(reply, complete_text=True, keep_text_lines=True)
         if _chart_choices(result) and result.songs:
             return _chart_choice_page(result.songs, 0, locale, candidate)
         reply, candidate = complete_fallback(reply, result, locale, candidate, repository)

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 
 from ..domain.attributes import ATTRIBUTE_NAMES, attribute_id
 from ..domain.card_query import CardFilters, CardRequest, CastGroup, SnapshotCast
+from ..domain.skill_facts import skill_ids
 from ..data import SupportCard, localized_text, normalize, character_identity
 from .card_titles import related_titles, title_matches
 from .entity_lexicon import card_alias_spellings, resolve_exact_alias, resolve_character_fragment, CharacterAmbiguity
@@ -700,8 +701,8 @@ def parse_card_request(query, repository, *, support=False, art=False, direct_co
             command = "/查留影卡面" if support else "/查卡面"
             raise ValueError(f"请指定一张卡的完整 ID，例如 {command} 65。")
         if not query:
-            raise ValueError("用 /查留影卡 65 查详情，或用 /查留影卡 灯+爱音 查同框。" if support else
-                             "用 /查卡 65 查详情，或用 /查卡 MyGO SSR 150% 筛选。")
+            raise ValueError("/查留影卡 65 查详情，/查留影卡 灯+爱音 查同框，/查留影卡 id 看技能表。" if support else
+                             "/查卡 65 查详情，/查卡 MyGO SSR 150% 筛选，/查卡 id 看技能表。")
         return _parse_direct_filters(query, repository, support=support)
     query, page = _split_page(query)
     if page < 1:
@@ -971,9 +972,11 @@ def detail_text(card, locale="zh"):
                                     " / ".join(n.get(locale) or n.get("ja") or k for k, n in tags.items()) if tags else "标签未获取"))
     names = {"leaderSkill": "队长技能", "liveSkill": "LIVE技能", "gekisouSkill": "击奏技能",
              "supportSkill": "LIVE支援", "gekisouSupportSkill": "击奏支援"}
+    ids = skill_ids(card)
     for index, skill in enumerate(card.skills):
         lang = card.catalog.get("skill_languages", {}).get(skill.kind, "未知")
-        lines += [f"{names.get(skill.kind, skill.kind)} · {localized_text(skill, 'name', locale)}",
+        ident = f" ID {ids[index]}" if ids[index] is not None else ""
+        lines += [f"{names.get(skill.kind, skill.kind)}{ident} · {localized_text(skill, 'name', locale)}",
                   "效果（Lv.5；来源语言 " + lang + "）：" + (localized_text(skill, "description", locale) or "详情未获取")]
         levels = card.catalog.get("skill_levels", [])
         if index < len(levels):

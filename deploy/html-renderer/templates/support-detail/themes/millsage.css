@@ -437,6 +437,7 @@ main[data-band-id="4"] .skill-role {
 
 main[data-band-id="4"] .skill-title-wrap h3 {
   font-family: var(--m-serif);
+  line-height: 1.5;
   color: #211a28;
 }
 

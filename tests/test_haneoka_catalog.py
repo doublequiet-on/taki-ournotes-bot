@@ -368,6 +368,11 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(resolve_command("/查卡 51", selected.for_query_access(False)).catalog.cards)
         self.assertEqual([card.id for card in resolve_command("/查卡 51", selected).catalog.cards], [51])
         self.assertEqual([card.id for card in resolve_command("/查留影卡 51", selected).catalog.cards], [51])
+        for command, kind, ident in (("/查卡 id", "leaderSkill", 49), ("/查留影卡 id", "supportSkill", 11)):
+            for allowed in (False, True, False):
+                table = resolve_command(command, selected.for_query_access(allowed)).skill_table
+                ids = {n for s in table.sections if s.kind == kind for col in s.columns for row in col for n in row.ids}
+                self.assertEqual(ident in ids, allowed)
         art = resolve_command("/查卡面 51", selected).catalog
         self.assertEqual(art.request.mode, "art")
         self.assertEqual([card.id for card in art.cards], [51])
@@ -1166,6 +1171,98 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(snap.catalog["skill_slots"]["gekisouSupportSkill"], [0, 0])
         self.assertEqual(snap.catalog["categories"]["gekisou"], ["not_applicable"])
         self.assertEqual(len(snap.characters), 5)
+
+    def test_detail_ids_preserve_skill_kinds_and_ex_slot_order(self):
+        from ournotes_bot.domain.skill_facts import skill_ids
+        from ournotes_bot.rendering.support_detail_html import build_support_detail
+
+        _, cards, snaps = self.records()
+        member = next(c for c in cards if c.id == 62)
+        self.assertEqual(skill_ids(member), (54, 3, 3))
+        for title in ("队长技能 ID 54", "LIVE技能 ID 3", "击奏技能 ID 3"):
+            self.assertIn(title, detail_text(member))
+
+        snap = next(c for c in snaps if c.id == 61)
+        evidence = snap.catalog["skill_evidence"]
+        # The reduced fixture stores only the last skill level and the first rank.
+        levels = [[{"zh": s.description.replace(value, str(n))} for n in range(1, 5)]
+                  + [{"zh": s.description}] for s, value in zip(snap.skills, ("3.00", "550"))]
+        limits = [dict(snap.catalog["level_limits"][0], _rank=i) for i in range(1, 6)]
+        snap = replace(snap, catalog={**snap.catalog, "acquisition": "gift", "skill_levels": levels,
+                                      "level_limits": limits})
+        for locale in ("zh", "ja", "en"):
+            sheet = build_support_detail(snap, lambda _: b"art", locale)
+            self.assertEqual([s["skillId"] for s in sheet.model["skills"]], [71, 73])
+        text = detail_text(snap)
+        self.assertIn("留影卡详情 · ID 61", text)
+        self.assertIn("LIVE支援 ID 71 · 演出技能延长", text)
+        self.assertIn("LIVE支援 ID 73 · LIFE回复", text)
+        partial = replace(snap, catalog={**snap.catalog, "skill_evidence": evidence[1:]})
+        self.assertEqual(skill_ids(partial), (None, None))
+        self.assertNotIn("LIVE支援 ID", detail_text(partial))
+
+    def test_skill_table_commands_and_text_fallback_keep_visible_ids(self):
+        from ournotes_bot.application import replies
+        from ournotes_bot.commands import resolve_command
+
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        for q in ("/查卡 id51", "/查留影卡 技能id1", "/查卡面 id", "/查留影卡面 id"):
+            self.assertIsNone(resolve_command(q, bot).skill_table)
+        for q, title, cards in (("/查卡 ＩＤ", "成员卡技能 ID 表", bot.cards),
+                                ("/查SNAP Id", "留影卡技能 ID 表", bot.support_cards)):
+            table = resolve_command(q, bot).skill_table
+            self.assertEqual(table.title, title)
+            expected = {(e["kind"], e["id"]) for c in cards for e in c.catalog["skill_evidence"]}
+            self.assertCountEqual(((s.kind, n) for s in table.sections for col in s.columns
+                                   for row in col for n in row.ids), expected)
+            with patch.object(replies.html_sheet, "enabled", return_value=True), \
+                 patch.object(replies, "_art_bytes", return_value=None), \
+                 patch("ournotes_bot.sources.haneoka.game_assets.asset_bytes", return_value=None), \
+                 patch.object(replies, "_capture", side_effect=[b"image", ValueError("offline")]) as capture:
+                image = replies.prepare_reply(q, bot, None)
+                self.assertEqual(image.image, b"image")
+                self.assertIsNone(image.context)
+                model = capture.call_args.args[0].model
+                self.assertEqual(model["view"], "skill-table")
+                self.assertEqual(model["title"], title)
+                self.assertCountEqual(((s["kind"], n) for s in model["sections"] for col in s["columns"]
+                                       for row in col["rows"] for n in row["ids"]), expected)
+                failed = replies.prepare_reply(q, bot, None)
+                self.assertIsNone(failed.image)
+                self.assertTrue(failed.complete_text)
+                self.assertEqual(image.text, failed.text)
+                self.assertEqual(failed.text, table.text())
+
+    def test_skill_table_merges_only_equal_readings_across_visible_editions(self):
+        from ournotes_bot.query.skill_table import skill_table
+        from ournotes_bot.rendering.skill_table import build_sheet
+
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        catalog = bot.capture_catalog()
+        card = next(c for c in catalog.cards if c.id == 1)
+        index = next(i for i, s in enumerate(card.skills) if s.kind == "liveSkill")
+        skill = card.skills[index]
+        entry = card.catalog["skill_evidence"][index]
+        icon = card.catalog["skill_icons"][index]
+
+        def example(server, ident, maximum):
+            fact = replace(entry["fact"], id=ident, maximum=maximum) if maximum else None
+            return replace(card, skills=(skill,), catalog={
+                "server": server, "skill_icons": [icon.replace("/jp/", f"/{server}/")],
+                "skill_evidence": [dict(entry, id=ident, fact=fact)],
+            })
+
+        cards = [example("intl", 1, None), example("jp", 1, 70), example("intl", 2, 70),
+                 example("intl", 3, 90), example("intl", 3, None)]
+        for order in (cards, cards[::-1]):
+            table = skill_table(replace(catalog, cards=order), support=False, locale="zh")
+            rows = table.sections[0].columns[0]
+            self.assertEqual([(r.ids, r.value) for r in rows], [((1, 2), "70%"), ((3,), "90%")])
+            loader = Mock(return_value=None)
+            build_sheet(table, "zh", load=loader)
+            loader.assert_called_once_with(icon, (54, 54))
 
     def install_parameterized_leader(self, card_key, sample_key):
         sample = json.loads((FIXTURE.parent / "haneoka_leader_parameters.json").read_text(encoding="utf8"))

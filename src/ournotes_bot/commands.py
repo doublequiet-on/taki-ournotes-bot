@@ -22,6 +22,7 @@ from .query.song_query import SongAnswer, parse_filter, execute as execute_song_
 from .query.song_identity import direct_song_names, exact_songs, song_suggestions, song_suggestion_text
 from .sources.haneoka.song_traits import describe as describe_song
 from .query.card_catalog import CardAnswer, query_cards
+from .query.skill_table import SkillTable, skill_table
 from .query.event_cutoff_query import CutoffAnswer, parse_cutoff, execute_cutoff
 from .query.contracts.info import InfoAnswer
 from .bot_info import INTRO
@@ -42,6 +43,7 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 /查角色 [姓名/昵称/ID/乐队]：人物档案和关联卡；无参数查看目录，可用 乐队=MyGO 担当=吉他
 榜线按位置查分，实际名次可能并列。已保存观测不代表终榜。
 四服：日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。仅数值只回文字。
+/查卡 id、/查留影卡 id 查看各自的技能 ID 表
 /查卡 [卡名或ID] [乐队或角色] [稀有度] [属性] [获取分类] [技能]，如 /查卡 梦限大 SSR 155P
 /查留影卡 灯+爱音、/查留影卡 EX 延时、/查留影卡 黄 扩判，兼容 /查支援卡、/查SNAP
 /查卡面 #65、/查留影卡面 #51 只输出卡面
@@ -92,22 +94,22 @@ HELP_TEXTS['zh'] = HELP_TEXT + '\n/语言：查看英文和日文指令'
 COMMAND_HELP = {
     "songs": "/查曲 迷 叫、/查曲 MyGO 绀碧 EX25、/查曲 100001\n按歌名、完整 ID 或条件查歌。详见 /帮助 查曲。",
     "chart": "/查谱面 迷星叫 EX 5\n可用完整歌曲 ID，默认 EX。镜像和时长可选。",
-    "cards": "/查卡 灯 SSR、/查卡 155P、/查卡 #65\n数字查卡号，150% 查满级最高加分。/查卡面 65 只发卡面。",
-    "support_cards": "/查留影卡 灯+爱音、/查留影卡 EX 延长、/查留影卡 #51\n/查留影卡面 51 只发卡面。",
+    "cards": "/查卡 灯 SSR、/查卡 155P、/查卡 #65\n数字查卡号，150% 查满级最高加分。/查卡 id 看技能表。/查卡面 65 只发卡面。",
+    "support_cards": "/查留影卡 灯+爱音、/查留影卡 EX 延长、/查留影卡 #51\n/查留影卡 id 看技能表。/查留影卡面 51 只发卡面。",
 }
 COMMAND_HELPS = {
     "zh": COMMAND_HELP,
     "en": {
         "songs": "Use a title, a full song ID, or filters such as /song MyGO Azure EX25. Levels must be integers.",
         "chart": "/chart 100001 EX mirror 5. Use EZ, NM, HD or EX. One duration sets all five skills.",
-        "cards": "/card tomori SSR or /card #65. Use 150% for maximum score gain.",
-        "support_cards": "/support EX or /support #51. Use + to require both characters.",
+        "cards": "/card tomori SSR or /card #65. Use 150% for maximum score gain. /card id lists skill IDs.",
+        "support_cards": "/support EX or /support #51. Use + to require both characters. /support id lists skill IDs.",
     },
     "ja": {
         "songs": "曲名、曲ID、または条件で検索できます。例 /曲 MyGO 紺碧 EX25。レベルは整数で指定してください。",
         "chart": "/譜面 100001 EX mirror 5。難易度は EZ、NM、HD、EX。秒数を1つ指定すると5回すべてに適用します。",
-        "cards": "/カード 祥子 SSR、/カード #65。最大スコア上昇率は 150% のように指定します。",
-        "support_cards": "/サポート EX、/サポート #51。2人を + でつなぐと両方が登場するカードを検索します。",
+        "cards": "/カード 祥子 SSR、/カード #65。最大スコア上昇率は 150% のように指定します。/カード id でスキルID表を表示します。",
+        "support_cards": "/サポート EX、/サポート #51。2人を + でつなぐと両方が登場するカードを検索します。/サポート id でスキルID表を表示します。",
     },
 }
 QUERY_GUIDES = {
@@ -128,13 +130,13 @@ QUERY_GUIDES = {
         "成员可多选。稀有度有 R、SR、SSR、BD。限定包含生日，也可单查普通限定。\n"
         "150 查卡号，150% 查满级最高加分。可组合基础145% 155P、150血 血量900、130分。\n"
         "队长可写同团、同色红、同技P、同激J、异色黄、Tec150。血J4 指血量型 JUST，血 J4 分别限定演出与激奏。\n"
-        "演出id7、激奏id17、队长id49 可按技能编号查卡。"
+        "/查卡 id 看技能表。演出id7、激奏id17、队长id49 可按技能编号查卡。"
     ),
     "support_cards": (
         "/查留影卡 灯 爱音 匹配其中一人，灯+爱音 要求两人同框。仅MyGO 排除其他乐队。支持多人、同团、跨团。\n"
         "属性和获取分类与成员卡相同，稀有度为 R、SR、SSR、EX。\n"
         "可查延长、回血、转P、转GOOD、叠分、转J、扩判、保连、加分、保底、回槽。\n"
-        "叠分J 限定 JUST 本身叠分，J 叠分 可跨技能满足。演出id1,6 可按编号查支援。"
+        "叠分J 限定 JUST 本身叠分，J 叠分 可跨技能满足。/查留影卡 id 看技能表。演出id1,6 可按编号查支援。"
     ),
 }
 
@@ -555,9 +557,10 @@ class CommandResult:
     info: InfoAnswer | None = None
     chart_mirror: bool = False
     chart_coverage: tuple[float, ...] = ()
+    skill_table: SkillTable | None = None
 
     def __post_init__(self):
-        for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info):
+        for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info, self.skill_table):
             if answer is not None:
                 object.__setattr__(self, "status", answer.status)
                 return
@@ -604,6 +607,9 @@ def resolve_command(content: str, repository: SongRepository, *,
         support = kind == "support_cards" or head in {"查snap", "snap", "查支援卡面", "查snap卡面"}
         query = parts[1] if len(parts) > 1 else ""
         art = head in {"查留影卡面", "查卡面", "查支援卡面", "查snap卡面"}
+        if not art and unicodedata.normalize("NFKC", query).strip().casefold() == "id":
+            table = skill_table(repository.capture_catalog(), support=support, locale=locale_for(content))
+            return CommandResult(("skill_table", "id", None), skill_table=table)
         answer = query_cards(query, repository, support=support, art=art, direct_command=True)
         kind = "support_cards" if support else "cards"
         return CommandResult((kind, answer.request.query, answer.request.page),
@@ -819,6 +825,8 @@ def handle_command(content: str, repository: SongRepository,
 
     selection = resolved if resolved is not None else resolve_command(content, repository)
     parsed = selection.parsed if selection else None
+    if selection and selection.skill_table is not None:
+        return selection.skill_table.text()
     if selection and selection.info is not None:
         return selection.info.public_text
     if selection and selection.activity is not None:
