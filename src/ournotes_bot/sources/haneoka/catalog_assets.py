@@ -2,7 +2,7 @@
 # Input: Catalog/static UI paths and a verified JP/intl release identity, or a pinned image URL.
 # Output: Allowlisted pinned image URLs and bounded, release-checked image bytes.
 # Pos: Sources / Haneoka Catalog assets; see ../L2-2.md.
-# Effects/Dependencies: Same-origin Haneoka GET; anonymous revalidation of prepared public art;
+# Effects/Dependencies: Release-pinned Haneoka GET; anonymous revalidation of prepared public art;
 # optional resource token only for separate uncached reads. Verify release before return.
 
 from urllib.parse import parse_qs, urlsplit

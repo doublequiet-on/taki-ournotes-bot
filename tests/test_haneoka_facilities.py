@@ -119,6 +119,99 @@ class Session(Response):
 
 
 class HaneokaFacilityTests(unittest.TestCase):
+    def test_direct_chart_routes_keep_server_and_release_on_connection_fallback(self):
+        version = "?release=r-" + "a" * 20
+        for server in ("jp", "intl"):
+            base = f"/api/v1/servers/{server}/"
+            assets = f"/assets/{server}/Assets/AddressableResources/"
+            for path in (base + "release?projection=identity", base + "songs/100121" + version,
+                         assets + "Live/MusicScore/0121/0121_03.bytes" + version,
+                         assets + "Image/Jacket/jkt_002_100121.png" + version):
+                session = Session()
+                with self.subTest(path=path), patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": ""}), \
+                        patch("aiohttp.ClientSession", return_value=session), \
+                        patch.object(session, "get", side_effect=[ConnectionResetError(), session]) as get:
+                    raw, _ = transport.public_get(transport.ORIGIN + path, 4, 2)
+                    self.assertEqual(raw, b"1234")
+                    self.assertEqual([c.args[0] for c in get.call_args_list],
+                                     ["https://haneoka.com" + path, transport.ORIGIN + path])
+                    for call in get.call_args_list:
+                        self.assertFalse(call.kwargs["allow_redirects"])
+                        self.assertNotIn("Authorization", call.kwargs["headers"])
+                        self.assertNotIn("proxy", call.kwargs)
+
+    def test_direct_route_is_limited_to_public_reads_and_preserves_image_validator(self):
+        session = Session()
+        tag = '"' + "a" * 32 + '"'
+        url = transport.ORIGIN + "/assets/intl/Assets/AddressableResources/Image/Jacket/jkt.png?release=r-" + "a" * 20
+        token = "hnk_" + "x" * 43
+        with patch("aiohttp.ClientSession", return_value=session), transport.public_http_scope(), \
+                patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": ""}):
+            transport.public_response(url, 4, 2, header_retry=False)
+            self.assertEqual(session.url, url)
+            transport.authorized_get(url, 4, 2, token, header_retry=True)
+            self.assertEqual(session.url, url)
+            self.assertEqual(session.options["headers"]["Authorization"], "Bearer " + token)
+            with patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": "http://localhost:1234"}):
+                transport.public_get(url, 4, 2)
+                self.assertEqual(session.url, url)
+                self.assertEqual(session.options["proxy"], "http://localhost:1234")
+            for other in (url.split("?")[0], url + "&other=1", url.replace("/intl/", "/tw/"),
+                          url.replace("Image/Jacket/jkt", "MemberCard/1/member_full"),
+                          transport.ORIGIN + "/api/v1/servers/jp/release",
+                          transport.ORIGIN + "/api/v1/game/records/jp/events/current"):
+                transport.public_get(other, 4, 2)
+                self.assertEqual(session.url, other)
+            session.status = 304
+            session.headers = {"ETag": tag}
+            with patch.object(session, "get", side_effect=[asyncio.TimeoutError(), session]) as get:
+                self.assertEqual(transport.public_response(url, 4, 2, if_none_match=tag), (304, b"", {"etag": tag}))
+                self.assertEqual([c.args[0] for c in get.call_args_list], [url.replace(".org/", ".com/"), url])
+                for call in get.call_args_list:
+                    self.assertEqual(call.kwargs["headers"]["If-None-Match"], tag)
+                    self.assertNotIn("Authorization", call.kwargs["headers"])
+
+    def test_stalled_public_download_discards_partial_data_and_still_has_only_one_retry(self):
+        class Stalled(Response):
+            async def iter_chunked(self, size):
+                yield b"ab"
+                raise asyncio.TimeoutError()
+
+        url = transport.ORIGIN + ASSET_PREFIX + "0001/0001_03.bytes?release=r-" + "a" * 20
+        session = Session()
+        with patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": ""}), \
+                patch("aiohttp.ClientSession", return_value=session):
+            with patch.object(session, "get", side_effect=[Stalled(), session]) as get:
+                self.assertEqual(transport.public_get(url, 4, 12)[0], b"1234")
+                first, second = get.call_args_list
+                self.assertEqual(first.args[0], url.replace(".org/", ".com/"))
+                self.assertEqual(first.kwargs["timeout"].total, 6)
+                self.assertEqual(second.args[0], url)
+            with patch.object(session, "get", return_value=Stalled()) as get:
+                with self.assertRaises(ChartDataError):
+                    transport.public_get(url, 4, 12)
+                self.assertEqual(get.call_count, 2)
+
+    def test_public_chart_route_does_not_retry_rejections_or_tls_failures(self):
+        url = transport.ORIGIN + "/api/v1/servers/jp/release?projection=identity"
+        session = Session()
+        with patch("aiohttp.ClientSession", return_value=session), \
+                patch.dict(os.environ, {"OURNOTES_PUBLIC_HTTP_PROXY": ""}):
+            for status in (301, 401, 403, 404, 429, 500, 503):
+                session.status = status
+                with self.subTest(status=status), patch.object(session, "get", return_value=session) as get:
+                    with self.assertRaisesRegex(ChartDataError, f"HTTP {status}"):
+                        transport.public_get(url, 4, 2)
+                    get.assert_called_once()
+            session.status = 500
+            with patch.object(session, "get", side_effect=[session, Response()]) as get:
+                self.assertEqual(transport.public_get(url, 4, 2, retry_http_500=True)[0], b"1234")
+                self.assertEqual([c.args[0] for c in get.call_args_list], [url.replace(".org/", ".com/"), url])
+            with patch.object(session, "get", side_effect=aiohttp.ClientSSLError(None, OSError("TLS"))) as get:
+                with self.assertRaises(ChartDataError):
+                    transport.public_get(url, 4, 2)
+                get.assert_called_once()
+
     def test_public_image_condition_is_request_local_and_304_has_no_body(self):
         session = Session()
         session.status = 304
@@ -388,7 +481,7 @@ class HaneokaFacilityTests(unittest.TestCase):
             thread.join()
 
     def test_url_permissions_are_checked_before_any_http(self):
-        for url in ("http://haneoka.org/api/test", "https://haneoka.org.evil/test",
+        for url in ("https://haneoka.com/api/test", "http://haneoka.org/api/test", "https://haneoka.org.evil/test",
                     "https://haneoka.org:443/test", "https://user@haneoka.org/test",
                     "https://haneoka.org/test#fragment", "https://Haneoka.org/test"):
             with self.subTest(url=url), patch("aiohttp.ClientSession", side_effect=AssertionError("HTTP attempted")):
@@ -396,7 +489,7 @@ class HaneokaFacilityTests(unittest.TestCase):
                     transport.public_get(url, 10, 1)
 
     def test_header_retry_and_body_share_one_real_http_deadline(self):
-        scenario, calls = ["headers_once"], []
+        scenario, calls, hosts = ["headers_once"], [], []
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -413,7 +506,12 @@ class HaneokaFacilityTests(unittest.TestCase):
                 if mode in ("slow_body", "stalled_body"):
                     time.sleep(.4 if mode == "slow_body" else .8)
                 try:
-                    self.wfile.write(b"ok")
+                    if mode == "partial_once" and number == 1:
+                        self.wfile.write(b"x")
+                        time.sleep(.42)
+                        self.wfile.write(b"x")
+                    else:
+                        self.wfile.write(b"ok")
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -428,8 +526,10 @@ class HaneokaFacilityTests(unittest.TestCase):
         def local_session(**kwargs):
             session = real_session(**kwargs)
             real_get = session.get
-            session.get = lambda url, **options: real_get(
-                f"http://127.0.0.1:{server.server_port}/", **options)
+            def local_get(url, **options):
+                hosts.append(url)
+                return real_get(f"http://127.0.0.1:{server.server_port}/", **options)
+            session.get = local_get
             return session
 
         try:
@@ -450,6 +550,10 @@ class HaneokaFacilityTests(unittest.TestCase):
                                 transport.public_get(transport.ORIGIN + "/test", 2, .6)
                         self.assertLess(time.monotonic() - started, .85)
                         self.assertEqual(len(calls), expected_calls)
+                scenario[0], calls[:], hosts[:] = "partial_once", [], []
+                path = ASSET_PREFIX + "0001/0001_03.bytes?release=r-" + "a" * 20
+                self.assertEqual(transport.public_get(transport.ORIGIN + path, 2, .6)[0], b"ok")
+                self.assertEqual(hosts, ["https://haneoka.com" + path, transport.ORIGIN + path])
         finally:
             server.shutdown()
             server.server_close()

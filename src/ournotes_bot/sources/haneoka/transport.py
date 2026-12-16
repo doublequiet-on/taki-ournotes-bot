@@ -3,7 +3,7 @@
 # Output: public_get bytes/headers; public_response status/bytes/headers, or ChartDataError.
 # Pos: Data / Sources Haneoka public HTTP facility; see ../L2-2.md.
 # Effects/Dependencies: Scoped connections; HTTPS only, no redirects; only public requests may use a proxy.
-"""Same-origin transport for public requests and authenticated resource reads."""
+"""Use a fixed public download host without changing cache URLs or credential scope."""
 from __future__ import annotations
 
 import asyncio
@@ -17,6 +17,19 @@ from ..errors import ChartDataError
 
 ORIGIN = "https://haneoka.org"
 _connections = local()
+
+
+def _prefer_com(parts):
+    """Only route the verified public JP/intl identity, song, chart and jacket requests."""
+    if parts.query == "projection=identity":
+        return bool(re.fullmatch(r"/api/v1/servers/(?:jp|intl)/release", parts.path))
+    if not re.fullmatch(r"release=r-[a-f0-9]{20}", parts.query):
+        return False
+    return bool(re.fullmatch(
+        r"/api/v1/servers/(?:jp|intl)/songs/[0-9]+"
+        r"|/assets/(?:jp|intl)/Assets/AddressableResources/"
+        r"(?:Live/MusicScore/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.bytes"
+        r"|Image/Jacket/(?:small/)?[A-Za-z0-9_-]+\.(?:png|webp))", parts.path))
 
 
 @contextmanager
@@ -101,6 +114,12 @@ def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, 
             raise ChartDataError("Invalid public artwork validator")
         request_headers["If-None-Match"] = if_none_match
 
+    # Keep the canonical .org URL for cache keys and the existing single retry.
+    proxy = public_proxy_options() if token is None else {}
+    first_url = url
+    if token is None and not proxy and header_retry and _prefer_com(parts):
+        first_url = parts._replace(netloc="haneoka.com").geturl()
+
     async def read():
         import aiohttp
         async def request():
@@ -111,17 +130,20 @@ def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, 
                     cookie_jar=aiohttp.DummyCookieJar()))
             session = state['session']
             for attempt in range(2 if header_retry or retry_http_500 else 1):
-                received_headers = False
+                primary = attempt == 0 and first_url != url
+                can_retry = header_retry and attempt == 0
                 try:
                     async with AsyncExitStack() as stack:
-                        # Reserve half the total budget for one new connection.
+                        # Slow bodies can exhaust the budget even after a fast 200.
+                        # Keep the first download, including its body, within half the deadline.
+                        budget = (aiohttp.ClientTimeout(total=timeout / 2, ceil_threshold=timeout)
+                                  if primary else aiohttp.ClientTimeout(total=timeout))
                         response = await asyncio.wait_for(stack.enter_async_context(session.get(
-                            url, allow_redirects=False,
-                            timeout=aiohttp.ClientTimeout(total=timeout),
+                            first_url if primary else url, allow_redirects=False, timeout=budget,
                             headers=request_headers,
-                            **(public_proxy_options() if token is None else {}),
-                        )), timeout / 2 if header_retry and attempt == 0 else None)
-                        received_headers = True
+                            **proxy,
+                        )), timeout / 2 if can_retry else None)
+                        can_retry = primary and response.status == 200
                         if retry_http_500 and attempt == 0 and response.status == 500:
                             # Give a transient upstream failure one retry under the same deadline.
                             response.release()
@@ -141,7 +163,7 @@ def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, 
                         return response.status, b"".join(chunks), {
                             key.lower(): value for key, value in response.headers.items()}
                 except (aiohttp.ClientConnectionError, asyncio.TimeoutError, ConnectionResetError) as exc:
-                    if not header_retry or attempt or received_headers or isinstance(exc, aiohttp.ClientSSLError):
+                    if not can_retry or isinstance(exc, aiohttp.ClientSSLError):
                         raise
         try:
             # Both attempts, response bodies and cleanup share the caller's deadline.

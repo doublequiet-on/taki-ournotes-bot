@@ -131,6 +131,21 @@ class InfographicPipelineTests(unittest.TestCase):
             finally:
                 CURRENT_REGION.reset(token)
 
+    def test_infographic_chart_failure_never_drops_release(self):
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicSource
+
+        path = "/assets/intl/Assets/AddressableResources/Live/MusicScore/0121/0121_03.bytes"
+        expert = dict(difficulty=3, difficultyName="expert", scoreId=10012103, file=path)
+        master = {"songs": {"100121": dict(musicId=100121, difficulty=[expert])}}
+        identity = dict(server="intl", releaseId="r-" + "a" * 20)
+        fetch = Mock(side_effect=ChartDataError("offline"))
+        source = InfographicSource(".", judged_times=Mock(), fetch=fetch)
+        with self.assertRaisesRegex(ChartDataError, "offline"):
+            source._chart(master, 100121, identity)
+        fetch.assert_called_once_with("https://haneoka.org" + path + "?release=" + identity["releaseId"],
+                                      2_000_000, 12)
+
     def test_international_guide_rejects_foreign_data_and_uses_the_local_notice_time(self):
         from ournotes_bot.domain.activity_guide import Window
         from ournotes_bot.domain.regions import REGIONS
