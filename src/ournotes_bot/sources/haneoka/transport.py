@@ -162,6 +162,11 @@ def _response(url, limit, timeout, *, header_retry, error_body, retry_http_500, 
                             chunks.append(chunk)
                         return response.status, b"".join(chunks), {
                             key.lower(): value for key, value in response.headers.items()}
+                except aiohttp.ClientPayloadError as exc:
+                    # aiohttp reports premature EOF as a payload error. Never retry bad compression.
+                    from aiohttp.http_exceptions import ContentLengthError, TransferEncodingError
+                    if not (primary and can_retry and isinstance(exc.__cause__, (ContentLengthError, TransferEncodingError))):
+                        raise
                 except (aiohttp.ClientConnectionError, asyncio.TimeoutError, ConnectionResetError) as exc:
                     if not can_retry or isinstance(exc, aiohttp.ClientSSLError):
                         raise

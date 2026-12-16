@@ -501,12 +501,21 @@ class HaneokaFacilityTests(unittest.TestCase):
                     self.close_connection = True
                     return
                 self.send_response(503 if mode == "http_error" else 200)
-                self.send_header("Content-Length", "2")
+                if mode == "short_chunked" and number == 1:
+                    self.send_header("Transfer-Encoding", "chunked")
+                else:
+                    self.send_header("Content-Length", "2")
+                if mode == "broken_gzip" and number == 1:
+                    self.send_header("Content-Encoding", "gzip")
                 self.end_headers()
                 if mode in ("slow_body", "stalled_body"):
                     time.sleep(.4 if mode == "slow_body" else .8)
                 try:
-                    if mode == "partial_once" and number == 1:
+                    if mode == "short_chunked" and number == 1:
+                        self.wfile.write(b"1\r\nx\r\n")
+                    elif mode == "short_body" and number == 1:
+                        self.wfile.write(b"x")
+                    elif mode == "partial_once" and number == 1:
                         self.wfile.write(b"x")
                         time.sleep(.42)
                         self.wfile.write(b"x")
@@ -538,7 +547,7 @@ class HaneokaFacilityTests(unittest.TestCase):
                 for mode, expected_calls, success in (
                     ("headers_once", 2, True), ("disconnect_once", 2, True),
                     ("headers_always", 2, False), ("slow_body", 1, True),
-                    ("stalled_body", 1, False), ("http_error", 1, False),
+                    ("stalled_body", 1, False), ("http_error", 1, False), ("short_body", 1, False),
                 ):
                     with self.subTest(mode=mode):
                         scenario[0], calls[:] = mode, []
@@ -550,10 +559,16 @@ class HaneokaFacilityTests(unittest.TestCase):
                                 transport.public_get(transport.ORIGIN + "/test", 2, .6)
                         self.assertLess(time.monotonic() - started, .85)
                         self.assertEqual(len(calls), expected_calls)
-                scenario[0], calls[:], hosts[:] = "partial_once", [], []
                 path = ASSET_PREFIX + "0001/0001_03.bytes?release=r-" + "a" * 20
-                self.assertEqual(transport.public_get(transport.ORIGIN + path, 2, .6)[0], b"ok")
-                self.assertEqual(hosts, ["https://haneoka.com" + path, transport.ORIGIN + path])
+                for mode in ("partial_once", "short_body", "short_chunked"):
+                    with self.subTest(mode=mode, route="public chart"):
+                        scenario[0], calls[:], hosts[:] = mode, [], []
+                        self.assertEqual(transport.public_get(transport.ORIGIN + path, 2, .6)[0], b"ok")
+                        self.assertEqual(hosts, ["https://haneoka.com" + path, transport.ORIGIN + path])
+                scenario[0], calls[:], hosts[:] = "broken_gzip", [], []
+                with self.assertRaises(ChartDataError):
+                    transport.public_get(transport.ORIGIN + path, 2, .6)
+                self.assertEqual(hosts, ["https://haneoka.com" + path])
         finally:
             server.shutdown()
             server.server_close()
