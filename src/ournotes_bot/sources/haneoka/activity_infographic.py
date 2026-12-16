@@ -342,11 +342,8 @@ class InfographicSource:
             raise ChartDataError('mismatched EXPERT chart')
         url = chart_asset_url(expert[0]['file'], identity['releaseId'], identity['server'])
         check_cancelled()
-        try:
-            raw, headers = self.fetch(url, 2_000_000, 12)
-        except ChartDataError:
-            check_cancelled()
-            raw, headers = self.fetch(url.split('?', 1)[0], 2_000_000, 12)
+        # Transport retries already preserve the release used to score this activity.
+        raw, headers = self.fetch(url, 2_000_000, 12)
         check_headers(headers, identity)
         if raw.startswith(b'\x1f\x8b'):
             try:
