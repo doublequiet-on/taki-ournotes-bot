@@ -39,7 +39,7 @@ class ChartData:
         if self.source != "haneoka":
             return ""
         suffix = {"zh": "（旧缓存）", "ja": "（旧キャッシュ）", "en": " (stale cache)"}
-        return "Haneoka " + self.server.upper() + (suffix.get(locale, suffix["zh"]) if self.cache_state == "stale" else "")
+        return "Haneoka" + (suffix.get(locale, suffix["zh"]) if self.cache_state == "stale" else "")
 
 
 def load_chart_data(song: Song, chart: Chart, cache_dir: Path | None = None, *, source="moenotes") -> ChartData:

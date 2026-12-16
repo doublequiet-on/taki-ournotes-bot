@@ -6,7 +6,6 @@ from html import escape
 from urllib.parse import quote
 import re
 
-from ...domain.regions import CURRENT_REGION
 from .event_calendar import event_window
 from .seats import compact_bonus_items, cultivation_breakdown, ruler_row
 from .skills import gekisou_duration, original_effects, relation_name, sections, skill_effects, skill_name, title_text
@@ -205,7 +204,7 @@ def debut_calendar_head(debut):
         cells.append(f'<span class="{css}"{start}>{day}</span>')
     return (f'<div class="calendar-head"><time class="cal-date" datetime="{issued.isoformat()}">'
             f'<span class="cal-month">{issued.year} 年 {issued.month} 月</span>'
-            f'<b class="cal-number">{issued.day}</b><span class="cal-label">{CURRENT_REGION.get().label}实装</span></time>'
+            f'<b class="cal-number">{issued.day}</b><span class="cal-label">实装日期</span></time>'
             f'<div class="cal-grid" aria-hidden="true">{weekdays}{"".join(cells)}</div></div>')
 
 

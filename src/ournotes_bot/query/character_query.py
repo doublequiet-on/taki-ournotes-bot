@@ -8,7 +8,6 @@ import unicodedata
 
 from ..data import CHARACTER_GROUPS, character_identity, normalize, resolve_character_alias
 from ..domain.info_catalog import character_options
-from ..domain.regions import CURRENT_REGION
 from .contracts.info import InfoAnswer, InfoRow, InfoView
 from .entity_lexicon import (information_alias_targets, information_character_aliases,
                              character_name_variants, band_name_variants)
@@ -78,7 +77,7 @@ def _directory(people, catalog, *, candidate=False, compact=False, notes=()):
                     f'/查角色 {p.id}', label=' · '.join(v for v in (p.band if candidate else '',text_value(p.fields.get('bandPart', {}))) if v),
                     group='' if candidate else p.band,
                     image_kind='square' if p.face_url else 'portrait') for p in people)
-    return answer((InfoView(title, f'按乐队排列 · 共 {len(people)} 位', rows=tuple(rows), footer=(*footer(catalog), *notes),
+    return answer((InfoView(title, f'按乐队排列 · 共 {len(people)} 位', rows=tuple(rows), footer=(*footer(catalog, shared=True), *notes),
                             layout='list' if candidate or compact else 'directory',
                             presentation='character', characters=people, visual_footer=notes),))
 
@@ -110,8 +109,8 @@ def _detail(person, catalog, people):
     rows.extend((InfoRow('成员卡', (_card_count(catalog.cards, person.id),), command=f'/查卡 角色ID={person.id}',kind='links'),
                  InfoRow('留影卡', (_card_count(catalog.support_cards, person.id), '含多人留影卡；每张卡只计一次。'),
                           command=f'/查留影卡 角色ID={person.id}',kind='links')))
-    return answer((InfoView(display, f'{CURRENT_REGION.get().label} · {person.band}', person.image_url or person.face_url,
-                            tuple(rows), footer(catalog), 'character', presentation='character', characters=(person,)),))
+    return answer((InfoView(display, person.band, person.image_url or person.face_url,
+                            tuple(rows), footer(catalog, shared=True), 'character', presentation='character', characters=(person,)),))
 
 
 def _character_target(person, target):
@@ -170,7 +169,7 @@ def _common_aliases(person, people):
 
 
 def _no_results(catalog, message, *, notes=()):
-    return answer((InfoView('角色目录', message, footer=(*footer(catalog), *notes, HELP)),), 'no_results')
+    return answer((InfoView('角色目录', message, footer=(*footer(catalog, shared=True), *notes, HELP)),), 'no_results')
 
 
 def _part(term):
@@ -221,7 +220,7 @@ def execute_character(query, repository):
         return unavailable('角色')
     people = character_options(catalog.characters)
     if not people:
-        return answer((InfoView('角色目录', '当前资料没有角色记录。', footer=footer(catalog)),), 'no_results')
+        return answer((InfoView('角色目录', '当前资料没有角色记录。', footer=footer(catalog, shared=True)),), 'no_results')
     if not query:
         return _directory(people, catalog)
     if FILTER_FIELD.match(query):

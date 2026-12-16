@@ -10,7 +10,7 @@ from dataclasses import replace
 from decimal import Decimal
 from itertools import groupby
 
-from ..data import normalize
+from ..data import normalize, regional_catalog
 from ..domain.info_catalog import CardRef
 from ..domain.regions import CURRENT_REGION, REGION_ALIASES
 from .contracts.info import CardFace, GachaSheet, InfoAnswer, InfoRow, InfoView
@@ -327,7 +327,7 @@ def execute_gacha(query, repository, *, now=None):
     if term and not normalize(term):
         return InfoAnswer(HELP, 'invalid_arguments')
 
-    catalog = repository.capture_catalog()
+    catalog = regional_catalog(repository.capture_catalog())
     if not available(catalog, 'gachas'):
         return unavailable('卡池')
     now = time.time() if now is None else now

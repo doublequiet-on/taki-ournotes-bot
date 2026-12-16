@@ -5,6 +5,7 @@ from io import BytesIO
 from PIL import Image
 
 from ..data import Card, localized_text
+from ..domain.regions import CURRENT_REGION
 from ..sources.haneoka.catalog_assets import asset_url
 from ..sources.haneoka.catalog_records import skill_record
 from ..sources.haneoka.catalog_text import references
@@ -63,8 +64,11 @@ def _member(card, snapshot, locale, asset):
     stats, cultivation, curve = growth(row, document["progression"])
     refs = [references(doc["skill-reference"]) for doc in (document, intl)]
     skills = [_skill(kind, role, row, peer, refs, locale, band, asset) for kind, role in _ROLES]
-    relations = relates(key, row, band, document, intl, document.get("gacha-details", {}), asset, locale,
-                        snapshot["identities"][server])
+    relations = {"events": [], "gachas": []}
+    local = server == CURRENT_REGION.get().catalog
+    if local:
+        relations = relates(key, row, band, document, intl, document.get("gacha-details", {}), asset, locale,
+                            snapshot["identities"][server])
     debut = max("2026-09-24", day(row["releasedAt"][0]).date().isoformat())
     category = _CATEGORY[row["type"]]
     if band == 5 and row["type"] == "permanent" and debut == "2026-09-24":
@@ -73,7 +77,7 @@ def _member(card, snapshot, locale, asset):
         "id": card.id, "characterId": character, "bandId": band, "language": locale,
         "title": localized_text(card, "title", locale), "jpTitle": row["prefix"][0],
         "character": localized_text(card, "character", locale), "band": localized_text(card, "band", locale),
-        "bandColor": document["bands"][str(band)]["color"], "category": category, "jpDebutDate": debut,
+        "bandColor": document["bands"][str(band)]["color"], "category": category, "jpDebutDate": debut if local else "",
         "stats": stats, "cultivation": cultivation, "maxLevel": cultivation["maxLevel"],
         "portrait": asset("portrait-" + key + ".png", row["images"]["full"]),
         "attributeName": attributes[card.card_type], "attributeIcon": attr(card.card_type),

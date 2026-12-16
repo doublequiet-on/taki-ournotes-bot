@@ -30,7 +30,7 @@ from ...data import DataError, SongNameIndex
 from .catalog_access import check_access
 from .catalog_records import convert, integer, song_reference_metrics
 from .gacha_details import compact_pool
-from .info_catalog import character_flags, convert_info
+from .info_catalog import character_flags, convert_characters, convert_info
 from .song_release import availability
 from ..json_validation import decode_json
 from .transport import ORIGIN, public_get, public_http_scope
@@ -375,7 +375,7 @@ def _visible_snapshot(snapshot):
     return {**snapshot, "documents": {key: _visible_relations(doc) for key, doc in snapshot["documents"].items()}}
 
 
-def validate(saved, now, *, stale=False):
+def validate(saved, now, *, stale=False, public_snapshot=None):
     if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("source") != SOURCE:
         raise ValueError("foreign Catalog cache")
     fetched = validate_timestamp(saved, now)
@@ -392,17 +392,58 @@ def validate(saved, now, *, stale=False):
             for k, row in rows.items():
                 if k != str(integer(row[key], 1)):
                     raise ValueError("Catalog row identity mismatch")
-    return _convert_publication(saved, fetched, stale=stale)
+    return _convert_publication(saved, fetched, stale=stale, public_snapshot=public_snapshot)
 
 
-def _convert_publication(saved, fetched, *, stale, region=None):
-    """Project one already validated, visibility-filtered publication onto the requested server."""
+_RECORD_RESOURCES = ("songs", "cards", "support-cards")
+_GUIDE_RESOURCES = (*_RECORD_RESOURCES, "characters")
+
+
+def _shared_guide(saved, server, stamp, info, *, stale, zone):
+    """Join only entities visible in this publication, keeping each source's own references."""
+    documents, identities = saved["documents"], saved["identities"]
+    records = convert(documents, identities[server], stamp, stale=stale, activities=info.activities, zone=zone)
+    peer = "intl" if server == "jp" else "jp"
+    local, other = documents[server], documents[peer]
+    missing = {name: {k: row for k, row in other[name].items() if k not in local[name]}
+               for name in _GUIDE_RESOURCES}
+    if missing["characters"]:
+        people = convert_characters(documents, identities[peer], stamp, missing["characters"])
+        info = replace(info, characters=tuple(sorted((*info.characters, *people),
+                                                     key=lambda c: (c.band_id or 0, c.order, c.id))))
+    if any(missing[name] for name in _RECORD_RESOURCES):
+        # Keep the full roster and skill tables for foreign cards, but never import
+        # their event schedule or recruitment links into another server's guide.
+        supplement = {**other, **{name: missing[name] for name in _RECORD_RESOURCES},
+                      "events": {}, "gacha": {}}
+        songs, cards, supports = convert({**documents, peer: supplement}, identities[peer], stamp,
+                                        stale=stale, zone=zone)
+        # A title in the other edition does not establish a local launch date.
+        extra = ([replace(s, start_at="", catalog={**s.catalog, "available_at": ""}) for s in songs],
+                 cards, supports)
+        records = tuple(sorted((*rows, *more), key=lambda item: item.id)
+                        for rows, more in zip(records, extra, strict=True))
+    return records, info
+
+
+def _convert_publication(saved, fetched, *, stale, region=None, public_snapshot=None):
+    """Build a shared guide alongside the requested server's operations."""
     server = region.catalog if region else 'jp'
     ident = saved["identities"][server]
     stamp = datetime.fromtimestamp(fetched, timezone.utc).isoformat()
     info = convert_info(saved["documents"], ident, stamp, saved["identities"]["intl"])
-    records = CatalogRecords(convert(saved["documents"], ident, stamp, stale=stale,
-                                     activities=info.activities, zone=region.tz if region else None))
+    records, info = _shared_guide(saved, server, stamp, info, stale=stale, zone=region.tz if region else None)
+    if public_snapshot is not None:
+        # A publicly downloadable score can still carry a restricted title in
+        # its cache envelope. Only persist rows verified in the public release.
+        same_release = public_snapshot.get("identities") == saved["identities"]
+        for song in records[0]:
+            source = song.catalog["chart_source"]
+            edition, key = source["identity"]["server"], str(song.id)
+            if (not same_release or public_snapshot["documents"][edition]["songs"].get(key)
+                    != saved["documents"][edition]["songs"][key]):
+                source["memory_only"] = True
+    records = CatalogRecords(records)
     return CatalogResult(records, {"source": f"{ORIGIN}/api/v1/servers/{server}/", "data_source": "haneoka",
                      "data_version": ident["releaseId"], "catalog_server": server,
                      "text_version": saved["identities"]["intl"]["releaseId"], "cached_at": stamp,
@@ -414,16 +455,22 @@ def _convert_publication(saved, fetched, *, stale, region=None):
                      "change_summary": saved.get("change_summary")}, info)
 
 
-CHANGE_RESOURCES = ("songs", "cards", "support-cards", "characters", "gacha", "events")
+CHANGE_RESOURCES = (*_GUIDE_RESOURCES, "gacha", "events")
+
+
+def _catalog_ids(snapshot, name):
+    docs = snapshot["documents"]
+    keys = docs["jp"].get(name, {}).keys()
+    return keys | docs["intl"][name].keys() if name in _GUIDE_RESOURCES else set(keys)
 
 
 def added_since(previous, candidate):
     """Keep the latest observed additions across refreshes with unchanged IDs."""
     if previous is None:
         return None
-    before, after = previous["documents"]["jp"], candidate["documents"]["jp"]
-    additions = {name: sorted(int(key) for key in after[name].keys() - before[name].keys())
-                 if name in before and name in after else []
+
+    additions = {name: sorted(int(key) for key in _catalog_ids(candidate, name) - _catalog_ids(previous, name))
+                 if name in previous["documents"]["jp"] and name in candidate["documents"]["jp"] else []
                  for name in CHANGE_RESOURCES}
     if any(additions.values()):
         return {"at": candidate["fetched_at"], "ids": additions}
@@ -662,7 +709,8 @@ class CatalogRepository:
 
     def _new_publication(self, snapshot, *, stale=False, authorized=False):
         snapshot = _visible_snapshot(snapshot)
-        result = validate(snapshot, self.clock(), stale=stale)
+        result = validate(snapshot, self.clock(), stale=stale,
+                          public_snapshot=(self.saved or {}) if authorized else None)
         self._derived_builds += 1
         publication = CatalogPublication(snapshot, hashlib.sha256(encoded(snapshot)).hexdigest(),
                                          {} if authorized else {stale: result}, authorized)
@@ -685,10 +733,13 @@ class CatalogRepository:
     def _retime_songs(snapshot, region, sibling):
         # TW, KR and EN share the international catalog. Only song publication
         # dates are preformatted. Keep all other record graphs shared.
-        doc = snapshot['documents'][region.catalog]
         records, metadata = sibling
+        doc = snapshot['documents'][region.catalog]
         songs = []
         for song in records[0]:
+            if str(song.id) not in doc['songs']:
+                songs.append(song)
+                continue
             dates = availability(doc['songs'][str(song.id)], song.charts, doc.get('events', {}),
                                  sibling.info.activities, zone=region.tz, server=region.catalog)
             songs.append(replace(song, catalog={**song.catalog, **dates}))
@@ -704,7 +755,8 @@ class CatalogRepository:
         sibling = publication.variants.get((region.catalog, stale))
         try:
             if sibling is None:
-                result = _convert_publication(snapshot, snapshot["fetched_at"], stale=stale, region=region)
+                result = _convert_publication(snapshot, snapshot["fetched_at"], stale=stale, region=region,
+                                              public_snapshot=(self.saved or {}) if publication.authorized else None)
             else:
                 result = self._retime_songs(snapshot, region, sibling)
         except (KeyError, ValueError, TypeError, OverflowError) as exc:
@@ -1108,7 +1160,7 @@ class CatalogRepository:
                 except ERRORS:
                     pass
             before = self.saved
-            prior_ids = {name: set(before['documents']['jp'].get(name, {})) for name in CHANGE_RESOURCES} if before else None
+            prior_ids = {name: _catalog_ids(before, name) for name in CHANGE_RESOURCES} if before else None
             previous_version = {s: v['releaseId'] for s,v in before['identities'].items()} if before else None
             result_code = None
             stage = 'identity' if not force else 'catalog'
@@ -1154,7 +1206,7 @@ class CatalogRepository:
             records, metadata = published
             info = published.info
             if prior_ids is not None:
-                summary['added_counts'] = {name:len(set(self.saved['documents']['jp'].get(name, {}))-prior_ids[name]) for name in CHANGE_RESOURCES}
+                summary['added_counts'] = {name: len(_catalog_ids(self.saved, name) - prior_ids[name]) for name in CHANGE_RESOURCES}
             return records, metadata, info, summary
 
     def load(self, refresh=False, *, prefer_public_cache=False):

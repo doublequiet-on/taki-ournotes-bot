@@ -5945,11 +5945,15 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(agent.entity_valid(work))
         self.assertFalse(self.backend.lookup(plan['request_id'],'e1')['send_allowed'])
 
-    async def check_song_field_probes(self, *, replace_notes):
+    async def check_song_field_probes(self, *, replace_notes, intl_only=False):
         from copy import deepcopy
         from ournotes_bot.sources.haneoka.catalog import CatalogRepository
 
         snapshot = json.loads((Path(__file__).parent / 'fixtures/haneoka_catalog.json').read_bytes())['snapshot']
+        if intl_only:
+            jp = snapshot['documents']['jp']
+            del jp['songs']['100014']
+            jp['catalog']['resources']['songs']['count'] -= 1
         checked_at = snapshot['fetched_at']
         self.repo.data_source = 'haneoka'
         del self.repo.current_query_view  # Use the real request-local verification path.
@@ -5970,7 +5974,11 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
             outputs = [json.loads(row['content']) for row in body['messages'] if row['role'] == 'tool']
             if not outputs:
                 return read('level')
-            fields.append(outputs[-1]['data']['items'][0]['fields'])
+            item = outputs[-1]['data']['items'][0]
+            server = 'intl' if intl_only else 'jp'
+            self.assertEqual(item['server'], server)
+            self.assertEqual(item['release'], snapshot['identities'][server]['releaseId'])
+            fields.append(item['fields'])
             if len(fields) == 1:
                 if replace_notes:
                     chart = next(c for c in snapshot['documents']['jp']['songs']['100014']['difficulty']
@@ -5990,6 +5998,13 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         part, fields = await self.check_song_field_probes(replace_notes=False)
         self.assertEqual(part['business_status'], 'success')
         self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}, {'notes': {'EXPERT': 725}}])
+
+    async def test_shared_song_fields_cite_the_edition_that_has_the_song(self):
+        part, fields = await self.check_song_field_probes(replace_notes=False, intl_only=True)
+        self.assertEqual(part['business_status'], 'success')
+        self.assertEqual(fields[-1], {'notes': {'EXPERT': 725}})
+        self.assertIn('Haneoka / 国际服 / 版本', part['text'])
+        self.assertNotIn('Haneoka / 日服', part['text'])
 
     async def test_song_field_probes_reject_same_release_replacement(self):
         part, fields = await self.check_song_field_probes(replace_notes=True)

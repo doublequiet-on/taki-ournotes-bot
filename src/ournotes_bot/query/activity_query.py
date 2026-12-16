@@ -10,7 +10,7 @@ import unicodedata
 from datetime import datetime
 from dataclasses import replace
 
-from ..data import normalize
+from ..data import normalize, regional_catalog
 from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
 from ..domain.regions import CURRENT_REGION, REGION_ALIASES, REGIONS
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
@@ -489,7 +489,7 @@ def _static(query, repository, now):
         return InfoAnswer('活动 ID 请使用完整正整数，例如 /查活动 2。', 'invalid_arguments')
     if term and not normalize(term):
         return InfoAnswer(HELP, 'invalid_arguments')
-    catalog = repository.capture_catalog()
+    catalog = regional_catalog(repository.capture_catalog())
     if not available(catalog, 'activities'):
         return unavailable('活动')
     try:
@@ -640,7 +640,7 @@ def _current(server, repository, now):
     hero = event.banner
     match = None
     if hasattr(repository, 'capture_catalog'):
-        catalog = repository.capture_catalog()
+        catalog = regional_catalog(repository.capture_catalog())
         calendar = getattr(catalog, 'activity_calendars', {}).get('jp' if server == 'jp' else 'intl')
         records = catalog.activities if server == 'jp' else calendar.records if calendar else ()
         if records:

@@ -2,7 +2,7 @@
 
 ## Core Flow
 
-主资料由 `OURNOTES_DATA_SOURCE` 独立选择，默认 `yume`。`haneoka` 分支委托 Sources 的 CatalogRepository，完整验证后替换歌曲／成员／SNAP 与元数据；属性、摘要和详情来自捕获的 JP 快照，中文仅补核对一致的文本。新缓存独立，详情不跨源补全，失败只回退 Haneoka 快照。下述兼容主缓存及详情补全流程仍属于 Yume 分支。详见 [主资料说明](../../docs/HANEOKA_CATALOG.md)。
+主资料由 `OURNOTES_DATA_SOURCE` 独立选择，默认 `haneoka`。`haneoka` 分支委托 Sources 的 CatalogRepository，完整验证后替换歌曲／成员／SNAP 与元数据。图鉴合并同次发布中 JP 与 intl 的可见记录。同类同 ID 优先使用所选版的完整记录，属性、摘要和详情沿用各条目的来源。活动和卡池通过 `regional_catalog()` 从本次查询中提取所选版的记录，避免跨服关联。新缓存独立，详情不跨源补全，失败只回退 Haneoka 快照。下述兼容主缓存及详情补全流程仍属于 Yume 分支。详见 [主资料说明](../../docs/HANEOKA_UNIFIED.md)。
 
 
 `load` 检查主缓存有效性和扩展完整度，必要时 `refresh` 调 Sources 获取基础表及并发详情；仓库组合记录、附加已持有 traits，再保存兼容格式。
