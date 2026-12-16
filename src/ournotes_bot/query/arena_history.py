@@ -118,7 +118,6 @@ def read_arena_page(source, region, band, season, first) -> _Observation:
 
 def _merge(pages, seasons, positions, race):
     timelines = {s["seasonId"]: {} for s in seasons}
-    seen_ids = {}
     for page in pages:
         first, stamp = page.first, page.observed_ms
         timeline = timelines[page.season_id]
@@ -127,16 +126,17 @@ def _merge(pages, seasons, positions, race):
         if not race:
             slots = {p: slots.get(p, ArenaSlot(ArenaRow(p, observed_ms=stamp, state="absent"), None))
                      for p in positions if _page(p) == first}
-        if page.snapshot_id:
-            key = (page.season_id, first, page.snapshot_id)
-            earlier = seen_ids.setdefault(key, stamp)
-            if earlier != stamp:
-                for p in slots.keys() | {p for p in timeline[earlier] if _page(p) == first}:
-                    timeline[earlier][p] = _conflict(p, earlier)
-                    frame[p] = _conflict(p, stamp)
-                continue
+        # Haneoka can refresh the observation time without changing its composite
+        # snapshot ID, or rotate the ID when only the surrounding data changes.
         for p, slot in slots.items():
-            frame[p] = slot if frame.get(p, slot) == slot else _conflict(p, stamp)
+            prior = frame.get(p)
+            if prior is None:
+                frame[p] = slot
+            elif ((prior.row.rank, prior.row.ap, prior.row.state) != (slot.row.rank, slot.row.ap, slot.row.state)
+                  or prior.profile and slot.profile and prior.profile != slot.profile):
+                frame[p] = _conflict(p, stamp)
+            elif not prior.profile or slot.profile:
+                frame[p] = slot
     return {sid: dict(sorted(timeline.items())) for sid, timeline in timelines.items()}
 
 

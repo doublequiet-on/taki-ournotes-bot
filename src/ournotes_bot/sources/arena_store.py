@@ -126,6 +126,13 @@ def _text(value):
     return unenvelope(value).decode() if isinstance(value, bytes) else value
 
 
+def _snapshot(page):
+    # Keep a digest for v1 readers. On rollback they treat a repeated digest
+    # at another observation time as a contradiction, even for unchanged AP.
+    if page.snapshot_id:
+        return hashlib.sha256(_encode((page.observed_ms, page.snapshot_id)).encode()).hexdigest()
+
+
 def _fields(key, page, sampled=False):
     scores, players = [], []
     for slot in page.slots:
@@ -134,23 +141,31 @@ def _fields(key, page, sampled=False):
         if page.first == 1:
             token = _token(key, slot.profile) if slot.profile else None
             players.append((token, row.name if not sampled and row.position <= 10 else None))
-    snapshot = hashlib.sha256(page.snapshot_id.encode()).hexdigest() if page.snapshot_id else None
-    return snapshot, _encode(scores), _encode(players) if players else None
+    return _snapshot(page), _encode(scores), _encode(players) if players else None
 
 
-def _record(db, board, key, page, now):
-    snapshot, scores, players = _fields(key, page)
-    db.execute("""INSERT INTO observations (board, first_pos, observed, received, snapshot, scores, players)
-                  VALUES (?, ?, ?, ?, ?, ?, ?)
-                  ON CONFLICT(board,first_pos,observed) DO UPDATE SET conflict=1
-                  WHERE scores <> excluded.scores
-                     OR (players IS NOT NULL AND players IS NOT excluded.players)""",
-               (board, page.first, page.observed_ms, now, snapshot, scores, players))
-    if snapshot:
-        db.execute("""UPDATE observations SET conflict=1
-                      WHERE board=? AND first_pos=? AND snapshot=? AND EXISTS (
-                          SELECT 1 FROM observations WHERE board=? AND first_pos=? AND snapshot=? AND observed<>?
-                      )""", (board, page.first, snapshot, board, page.first, snapshot, page.observed_ms))
+def _record(db, board, key, page, now, *, sampled=False):
+    where = board, page.first, page.observed_ms
+    row = db.execute("""SELECT scores,players,conflict FROM observations
+                        WHERE board=? AND first_pos=? AND observed=?""", where).fetchone()
+    if sampled and not row:
+        tokens = [_token(key, s.profile) if s.profile else None for s in page.slots] if page.first == 1 else []
+        return arena_blocks.record(db, board, page, now, _snapshot(page), tokens)
+
+    # Both direct queries and an earlier sampler used individual v1 rows.
+    snapshot, scores, players = _fields(key, page, sampled)
+    if not row:
+        db.execute("""INSERT INTO observations (board, first_pos, observed, received, snapshot, scores, players)
+                      VALUES (?, ?, ?, ?, ?, ?, ?)""", (*where, now, snapshot, scores, players))
+        return "stored"
+    if row[2]:
+        return "conflict"
+    if _text(row[0]) != scores or (row[1] is not None and arena_blocks.tokens_disagree(
+            (token for token, _ in json.loads(_text(row[1]))),
+            (token for token, _ in json.loads(players or "[]")))):
+        db.execute("UPDATE observations SET conflict=1 WHERE board=? AND first_pos=? AND observed=?", where)
+        return "conflict"
+    return "duplicate"
 
 
 def record_arena_sample(path, instance, app, region, band, page, now):
@@ -160,20 +175,7 @@ def record_arena_sample(path, instance, app, region, band, page, now):
         raise PublicQueryError("low_disk", "激奏历史剩余空间不足 4 GiB，暂停采样。")
     with _transaction(path, now, timeout=2) as (db, secret):
         board, key = _board(secret, _samples(instance, app), region, band, page.season_id)
-        # A previous draft wrote individual compressed public pages at positive positions.
-        where = (board, page.first, page.observed_ms)
-        legacy = db.execute("""SELECT snapshot,scores,players,conflict FROM observations
-                               WHERE board=? AND first_pos=? AND observed=?""", where).fetchone()
-        if legacy:
-            snapshot, scores, players = _fields(key, page, sampled=True)
-            if legacy[3] or legacy[0] != snapshot or _text(legacy[1]) != scores or (
-                    legacy[2] is not None and _text(legacy[2]) != players):
-                db.execute("UPDATE observations SET conflict=1 WHERE board=? AND first_pos=? AND observed=?", where)
-                return "conflict"
-            return "duplicate"
-        snapshot = hashlib.sha256(page.snapshot_id.encode()).hexdigest() if page.snapshot_id else None
-        tokens = [_token(key, s.profile) if s.profile else None for s in page.slots] if page.first == 1 else []
-        return arena_blocks.record(db, board, page, now, snapshot, tokens)
+        return _record(db, board, key, page, now, sampled=True)
 
 
 def _race_conflicts(rows, shared, aliases):
@@ -323,9 +325,9 @@ class ArenaHistory:
                     sampled = row[5] == shared
                     other = local.get(row[0])
                     scores = _text(row[2])
-                    if sampled and other and row[1] == other[1] and not row[4]:
+                    if sampled and other and not row[4] and not other[4]:
                         comparable = _encode(list(scores)) if isinstance(scores, arena_blocks.Scores) else scores
-                        if comparable == other[2]:
+                        if comparable == _text(other[2]):
                             continue
                     record = (row[0], row[1], scores, row[3], row[4])
                     match = None

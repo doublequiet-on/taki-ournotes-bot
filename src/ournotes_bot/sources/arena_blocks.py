@@ -135,29 +135,17 @@ def prune(db, cutoff):
                            (board, anchor))
 
 
-def _provenance(db, board, first, stamp, snapshot):
+def _ensure_windows(db):
     # Keep score blocks in a rowid table. The v1 WITHOUT ROWID table sends
     # most compressed 100-position blocks to separate overflow pages.
     db.execute("""CREATE TABLE IF NOT EXISTS arena_windows (
         board BLOB, first_pos INTEGER, observed INTEGER, scores BLOB NOT NULL,
         PRIMARY KEY(board,first_pos,observed))""")
-    # One digest per source snapshot. -1 marks a conflict across arbitrary query windows.
-    db.execute("""CREATE TABLE IF NOT EXISTS arena_origins (
-        board BLOB, first_pos INTEGER, digest BLOB, stamp INTEGER NOT NULL,
-        PRIMARY KEY(board,first_pos,digest)) WITHOUT ROWID""")
-    db.execute("""CREATE INDEX IF NOT EXISTS arena_conflicts ON arena_origins(board,first_pos)
-                  WHERE stamp=-1""")
-    if not snapshot:
-        return False
-    old = db.execute("""UPDATE observations SET conflict=1
-                        WHERE board=? AND first_pos=? AND snapshot=? AND observed<>?""",
-                     (board, first, snapshot, stamp)).rowcount
-    key = bytes.fromhex(board), first, bytes.fromhex(snapshot)
-    db.execute("""INSERT INTO arena_origins (board,first_pos,digest,stamp) VALUES(?,?,?,?)
-                  ON CONFLICT(board,first_pos,digest) DO UPDATE SET stamp=-1
-                  WHERE stamp<>excluded.stamp""", (*key, -1 if old else stamp))
-    return db.execute("SELECT stamp FROM arena_origins WHERE board=? AND first_pos=? AND digest=?",
-                      key).fetchone()[0] == -1
+
+
+def tokens_disagree(left, right):
+    # An unavailable profile is not evidence of a different player.
+    return any(a and b and a != b for a, b in zip(left, right, strict=True))
 
 
 def _windows(db, board, first, lower, upper, race):
@@ -170,7 +158,7 @@ def _windows(db, board, first, lower, upper, race):
 def record(db, board, page, now, snapshot, tokens):
     first, stamp = page.first, page.observed_ms
     hour = stamp // HOUR * HOUR
-    conflict = _provenance(db, board, first, stamp, snapshot)
+    _ensure_windows(db)
     scores = _scores(page)
     anchor, frames, players = stamp, {}, {}
     for start, body, roster in _windows(db, board, first, hour, hour + HOUR - 1, True):
@@ -180,15 +168,15 @@ def record(db, board, page, now, snapshot, tokens):
         if stamp in chunk:
             received, previous, saved, bad = chunk[stamp]
             known = _rosters(roster).get(stamp)
-            if saved != scores or (known and known[1] != tokens) or previous != snapshot:
+            if saved != scores or (known and tokens_disagree(known[1], tokens)):
                 chunk[stamp] = received, previous, saved, True
                 db.execute("UPDATE arena_windows SET scores=? WHERE board=? AND first_pos=? AND observed=?",
                            (_encode_frames(chunk), bytes.fromhex(board), first, start))
                 return "conflict"
-            return "conflict" if conflict or bad else "duplicate"
+            return "conflict" if bad else "duplicate"
         if len(chunk) < _LIMIT:
             anchor, frames, players = start, chunk, _rosters(roster)
-    frames[stamp] = now, snapshot, scores, conflict
+    frames[stamp] = now, snapshot, scores, False
     db.execute("""INSERT INTO arena_windows (board,first_pos,observed,scores) VALUES(?,?,?,?)
                   ON CONFLICT(board,first_pos,observed) DO UPDATE SET scores=excluded.scores""",
                (bytes.fromhex(board), first, anchor, _encode_frames(frames)))
@@ -198,23 +186,16 @@ def record(db, board, page, now, snapshot, tokens):
                       VALUES(?,-1,?,?,'[]',?) ON CONFLICT(board,first_pos,observed) DO UPDATE SET
                       received=excluded.received,players=excluded.players""",
                    (board, anchor, min(r for r, _ in players.values()), _encode_rosters(players)))
-    return "conflict" if conflict else "stored"
+    return "stored"
 
 
 def fetch(db, board, first, lower, upper, race):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='arena_windows'").fetchone():
-        return (), set()
-    blocks = _windows(db, board, first, lower // HOUR * HOUR, upper // HOUR * HOUR + HOUR - 1, race)
-    conflicts = set()
-    if blocks:
-        conflicts = {r[0].hex() for r in db.execute(
-            "SELECT digest FROM arena_origins INDEXED BY arena_conflicts WHERE board=? AND first_pos=? AND stamp=-1",
-            (bytes.fromhex(board), first))}
-    return blocks, conflicts
+        return ()
+    return _windows(db, board, first, lower // HOUR * HOUR, upper // HOUR * HOUR + HOUR - 1, race)
 
 
-def observations(batch, board, first, lower, upper, now, ttl):
-    blocks, conflicts = batch
+def observations(blocks, board, first, lower, upper, now, ttl):
     for anchor, body, roster in blocks:
         players = _rosters(roster)
         frames = _frames(body, first, anchor // HOUR * HOUR)
@@ -227,4 +208,4 @@ def observations(batch, board, first, lower, upper, now, ttl):
                     if players[stamp][0] != received:
                         raise ValueError("inconsistent Arena receipt")
                     identities = [(token, None) for token in players[stamp][1]]
-                yield stamp, snapshot, scores, identities, conflict or snapshot in conflicts, board
+                yield stamp, snapshot, scores, identities, conflict, board

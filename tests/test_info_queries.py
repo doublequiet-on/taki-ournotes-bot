@@ -1291,6 +1291,45 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(sampler.sample_arena()['pages'], {'stored': 5, 'duplicate': 1})
             self.assertEqual(starts[-6:], rounds[0][2:] + rounds[1][:2])
 
+    def test_arena_observation_time_and_contents_take_precedence_over_snapshot_ids(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.query.arena_history import _merge
+        from ournotes_bot.sources import arena_store as store
+
+        start = 1_800_000_000_000
+        end = start + 3600_000
+        seasons = [dict(seasonId=1, startAt=start, endAt=end)]
+
+        def page(stamp, snapshot, name='first', ap=100, player='111'):
+            slot = ArenaSlot(ArenaRow(1, 1, name, ap, stamp, 'value'), player)
+            return ArenaPage(1, 1, stamp, snapshot, (slot,))
+
+        direct = [page(start, 'A'), page(end, 'A')]
+        self.assertEqual([frame[1].score for frame in _merge(direct, seasons, (1,), True)[1].values()], [100, 100])
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, 'arena_free_bytes', return_value=6*1024**3):
+            path = Path(folder)/'history.sqlite3'
+            history = store.ArenaHistory(path, enabled=True, clock=lambda: end/1000,
+                                         scope=('bot', 'app', 'qq', 'group', 'one'), access='public')
+
+            def race(current):
+                frames = history.exchange('jp', 1, seasons, (1,), [current], race=True, start_ms=start, end_ms=end)
+                return _merge(frames, seasons, (1,), True)[1]
+
+            race(direct[0])
+            race(page(start, 'B', name='renamed'))
+            for stamp, snapshot in ((start, None), (end, 'C')):
+                state = store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(stamp, snapshot), stamp)
+                self.assertEqual(state, 'stored')
+            result = race(direct[1])
+            self.assertEqual([frame[1].score for frame in result.values()], [100, 100])
+            self.assertEqual(result[start][1].profile, result[end][1].profile)
+            self.assertIsNotNone(result[end][1].profile)
+            self.assertEqual(race(page(end, 'D', player='222'))[end][1].row.state, 'conflict')
+            self.assertEqual(race(page(start, 'A', ap=101))[start][1].row.state, 'conflict')
+
     def test_arena_race_does_not_reuse_a_disputed_start(self):
         import tempfile
         from pathlib import Path
@@ -1377,10 +1416,14 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(pages[0].slots[0].score, 2**53-1)
             self.assertIsNone(pages[0].slots[0].row.name)
             self.assertEqual(len(pages[0].slots[0].profile), 64)
-            self.assertEqual(write(61, snap='1'), 'conflict')
+            # A composite ID can rotate without a new observation, or span multiple timestamps.
+            self.assertEqual(write(1, snap='rotated'), 'duplicate')
+            self.assertEqual(write(61, snap='1'), 'stored')
+            for i in (1, 61):
+                self.assertEqual(read(i, i)[0].slots[0].score, 2**53-1)
             self.assertEqual(write(13, ap=9), 'conflict')
-            for i in (1, 13, 61):
-                self.assertEqual(read(i, i)[0].slots[0].row.state, 'conflict')
+            self.assertEqual(write(13, snap='rotated'), 'conflict')
+            self.assertEqual(read(13, 13)[0].slots[0].row.state, 'conflict')
             now = start + ttl + 1000
             old, _, fresh = read(0, 2)
             self.assertIsNone(old.slots[0].profile)
