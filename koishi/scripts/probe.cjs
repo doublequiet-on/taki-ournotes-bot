@@ -1030,6 +1030,9 @@ async function main() {
   })
   await run('Material PUT validates host, ETag transport is unsigned and redirects fail closed',async()=>{
     const {putMaterial}=require('../lib/materials')
+    const timeout=AbortSignal.timeout
+    let budget
+    AbortSignal.timeout=ms=>{budget=ms;return timeout.call(AbortSignal,ms)}
     const prior=globalThis.fetch;let calls=0
     globalThis.fetch=async(url,options)=>{
       calls++;assert.deepEqual(options.headers,{'Content-Type':'image/png'});assert.equal(options.redirect,'error')
@@ -1042,7 +1045,8 @@ async function main() {
       assert.equal(calls,0)
       assert.equal(await putMaterial('https://fixture.cos.ap-guangzhou.myqcloud.com/x',picture,'image/png'),'abc')
       assert.equal(calls,1)
-    }finally{globalThis.fetch=prior}
+      assert.equal(budget,45000)
+    }finally{globalThis.fetch=prior;AbortSignal.timeout=timeout}
   })
   await run('Material ETag mismatch never completes; image send uncertainty never resends',async()=>{
     const {MaterialStore}=require('../lib/materials')
