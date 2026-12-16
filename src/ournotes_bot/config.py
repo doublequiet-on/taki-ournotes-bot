@@ -137,6 +137,8 @@ class Settings:
     hermes_compact_standby: bool = False
     haneoka_token_file: Path | None = None
     arena_history_enabled: bool = False
+    knowledge_chat_version_jp: str | None = None
+    knowledge_chat_version_intl: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -195,6 +197,8 @@ class Settings:
             app_id=os.getenv("QQ_APP_ID", "").strip(),
             knowledge_dir=(CONFIG_ROOT / configured_knowledge).resolve(),
             knowledge_chat_version=os.getenv('OURNOTES_KNOWLEDGE_CHAT_VERSION', '').strip() or None,
+            knowledge_chat_version_jp=os.getenv('OURNOTES_KNOWLEDGE_CHAT_VERSION_JP', '').strip() or None,
+            knowledge_chat_version_intl=os.getenv('OURNOTES_KNOWLEDGE_CHAT_VERSION_INTL', '').strip() or None,
             knowledge_model_dir=(CONFIG_ROOT / configured_embedding).resolve() if configured_embedding else None,
             ai_profile_file=(CONFIG_ROOT / configured_profile).resolve() if configured_profile else None,
             ai_fallback_profile_file=(CONFIG_ROOT / fallback_profile).resolve() if fallback_profile else None,

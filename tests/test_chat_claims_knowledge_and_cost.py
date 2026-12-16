@@ -53,6 +53,80 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
                      '我今天实打差了一千分', '这张留影必须带上才安心'):
             self.assertEqual(chat_search_terms(text), text)
 
+    def test_chat_prefers_each_requested_subject_before_repeating_a_manual(self):
+        from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, chat_search_terms, rank
+
+        def row(key, name, body, label):
+            chunk = EvidenceChunkV1(key, 'a'*64, 1, name, 'b'*64, body, (),
+                                    Applicability('current', None, None, None, ''), 'official', ())
+            return IndexRow(chunk, body, (label,))
+
+        rows = (row('overview', 'o', '网站的常用功能', '网站介绍'),
+                row('team', 't1', '自己的卡怎么配队', '用自己的卡配队'),
+                row('team', 't2', '自己的卡怎么配队，卡牌范围', '用自己的卡配队'))
+        query = chat_search_terms('taki介绍一下我们网站有哪些功能，再说自己的卡怎么配队')
+        self.assertNotIn('taki', query.lower())
+        self.assertIn('我的卡牌', query)
+        ranked = rank(query, rows, None, distinct_documents=True)
+        self.assertEqual({r.doc_id for r in ranked[:2]}, {'team', 'overview'})
+        self.assertEqual(chat_search_terms('立希和爱音的生日'), '立希和爱音的生日')
+
+        photos = (row('rule', 'r', '国际服快照怎么加乐队评价', '留影计入评价'),
+                  row('other', 'o', '快照 620 的团数', '快照620'),
+                  row('card', 'c', '跨团是谁，关联几个团', '快照62'))
+        ranked = rank('国际服快照62图上有几个团，怎么加乐队评价', photos, None, distinct_documents=True)
+        self.assertEqual({r.doc_id for r in ranked[:2]}, {'card', 'rule'})
+
+        tickets = (row('prior', 'p', 'S1 券能继续使用，S2 开始后仍有效', 'S1券 使用期限'),
+                   row('current', 'c', 'S2 券的日期', 'S2转蛋券 使用期限'),
+                   row('lineup', 'l', 'S2 券新增的名单', 'S2必得券 追加卡池'),
+                   row('pass', 's', 'S2 通行证的日期', '第二赛季通行证'))
+        for question, expected in (
+            ('S2 的券使用期限', 'current'), ('S1 券能用到哪天', 'prior'),
+            ('S2 券新增哪些池', 'lineup'), ('S2 通行证哪天结束', 'pass'),
+        ):
+            with self.subTest(question=question):
+                ranked = rank(chat_search_terms(question), tickets, None, distinct_documents=True)
+                self.assertEqual(ranked[0].doc_id, expected)
+        ranked = rank(chat_search_terms('S2 券新增了哪些池，使用期限到哪天'), tickets,
+                      None, distinct_documents=True)
+        self.assertEqual({r.doc_id for r in ranked[:2]}, {'lineup', 'current'})
+
+        seasons = (row('season', 'a', 'S2 起止日期', '第二赛季通行证'),
+                   row('picks', 'b', '拨片还能继续用，S2 的拨片', '拨片跨季'),
+                   row('noise', 'c', 'S2 排名奖励', '排名'))
+        ranked = rank('S2 从哪天开始，剩下的拨片还能继续用吗', seasons, None, distinct_documents=True)
+        self.assertEqual([c.doc_id for c in ranked], ['picks', 'season'])
+
+    def test_game_shorthand_does_not_pull_in_unrequested_comparisons(self):
+        from ournotes_bot.domain.knowledge import Applicability, EvidenceChunkV1
+        from ournotes_bot.query.knowledge_retrieval import IndexRow, chat_search_terms, rank
+
+        def row(key, label):
+            chunk = EvidenceChunkV1(key, '0'*64, 1, key, '1'*64, label, (),
+                                    Applicability('current', None, None, None, ''), 'official', ())
+            return IndexRow(chunk, label, (label,), (1.0,))
+
+        rows = (row('on', 'ON 的辅助演出和 AP'), row('game-rhythm-maimai', '舞萌 AP+'),
+                row('game-rhythm-arcaea', 'Arcaea 的 FR'), row('slang', '混合声部 混FR'))
+        def ids(query):
+            return [c.doc_id for c in rank(chat_search_terms(query), rows, (1.0,), distinct_documents=True)]
+        for text in ('ON 辅助演出 AP', '只有一个 GOOD 能 FC 吗', '音游里的混 FR 是什么意思'):
+            self.assertTrue({'game-rhythm-maimai', 'game-rhythm-arcaea'}.isdisjoint(ids(text)))
+        self.assertEqual(ids('音游里的混 FR 是什么意思')[0], 'slang')
+        self.assertIn('game-rhythm-arcaea', ids('Arcaea 的 FR'))
+        self.assertIn('game-rhythm-maimai', ids('舞萌的 AP+'))
+        self.assertIn('maimai', chat_search_terms('国际服激奏舞台 AP', question='舞萌人刚来 ON，激奏舞台会掉 AP？'))
+        self.assertEqual(chat_search_terms('激奏舞台 AP', question='别拿舞萌比，只问 ON 激奏的 AP'), '激奏舞台 AP')
+        self.assertEqual(len(rank('AP', rows, (1.0,))), 4)
+        rewritten = 'ON 队长第六次开 LIVE 技'
+        self.assertEqual(chat_search_terms(rewritten, question='玩啤酒烧烤转来ON，队长有第六次吗？'),
+                         rewritten+' PJSK')
+        for question in ('ON 队长第六次开吗？', '不要拿 PJSK 比，只问 ON 的队长', '邦邦 ON 技能机制'):
+            self.assertEqual(chat_search_terms(rewritten, question=question), rewritten)
+        self.assertEqual(chat_search_terms('PJSK 技能', question='从 Garupa 转来 ON'), 'PJSK 技能')
+
     def test_agent_knowledge_gaps_check_actual_passages_and_separate_deadlines(self):
         from types import SimpleNamespace
         from ournotes_bot.query.knowledge_retrieval import chat_evidence_gaps
@@ -70,6 +144,20 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         self.assertEqual(chat_evidence_gaps('S2 券的使用期限？',[listing,SimpleNamespace(text='S2 券月底失效。')]),[])
         self.assertEqual(chat_evidence_gaps('竞技场第3期开始日期？',[listing]), ['S3'])
         self.assertEqual(chat_evidence_gaps('第3期活动的开始日期？',[listing]), [])
+        missed = '國際服第一賽季的通行證期滿，達標忘了領，去哪裡補拿？'
+        unrelated = SimpleNamespace(text='赛季任务通行证 Season 1。S2 未领取的奖励进礼物盒。')
+        matching = SimpleNamespace(text='国际服 S1 没领取的奖励会送到礼物盒。')
+        self.assertEqual(chat_evidence_gaps(missed, [unrelated]), ['S1通行证未领奖励'])
+        self.assertEqual(chat_evidence_gaps(missed, [unrelated, matching]), [])
+        short = '第一季任务通行证漏领的奖励可以去礼物盒拿吗？'
+        for region in ('jp', 'common'):
+            self.assertEqual(chat_evidence_gaps(short, [matching], server=region), ['日服S1通行证未领奖励'])
+        self.assertEqual(chat_evidence_gaps(short, [matching], server='intl'), [])
+        both = SimpleNamespace(text='赛季任务通行证 S2 结束时，未领取的奖励会收到礼物盒。')
+        self.assertEqual(chat_evidence_gaps('S2 通行证忘领怎么办？', [both], server='common'), [])
+        for wording in ('首季通行证达标没拿奖励', 'S1 通行证奖励忘了点'):
+            self.assertEqual(chat_evidence_gaps(wording, [matching], server='jp'), ['日服S1通行证未领奖励'])
+        self.assertEqual(chat_evidence_gaps('S2 通行证，不是 S1，忘了领怎么办？', [both], server='jp'), [])
         self.assertEqual(chat_evidence_gaps('跳过是否同步帮我改分？',[listing]), [])
         vague = SimpleNamespace(text='1.2.0 的说明只写着每日次数有限。')
         exact = SimpleNamespace(text='合成数值为每天三次，价格 50 星石，比例 20%。')
@@ -83,7 +171,7 @@ class KnowledgeApplicabilityTests(unittest.TestCase):
         from ournotes_bot.query.knowledge_retrieval import IndexRow, rank
 
         def article(key, title, text, similarity):
-            chunk = SimpleNamespace(key=key, chunk_id=key, text=text)
+            chunk = SimpleNamespace(key=key, doc_id=key, chunk_id=key, text=text)
             return IndexRow(chunk, title+' '+text, (title,), (similarity,))
 
         rows = [article('a', '演出跳过', '演出跳过 跳过 奖励', .95),

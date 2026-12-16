@@ -6,19 +6,20 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
-from ..query.story_retrieval import cast_subject_groups
+from ..query.story_retrieval import avoid_spoilers, cast_subject_groups, cross_reference, unrelated_cast
 from .persona import PUBLIC_IP_NAME, explicit_evidence_route, public_story_subject, team_builder_help_question
+from .site_guide import menu_hint, overview
 
 
 _SITE = re.compile(r'haneoka|羽丘(?:站|网|那个|的|上|怎么|老给我配|配队|[拿用].{0,6}卡)|网站|網[站頁]|网页|配[队隊](?:工具|器|页)|组队器|team[ -]?builder', re.I)
 _TEAM = re.compile(r'配[队隊]|组队器|team[ -]?builder|多曲(?:设置|平均)|各曲分别|老给我配', re.I)
 _HELP = re.compile(r'怎么|怎麼|怎样|如何|哪里|哪裡|哪[个個儿项]|在哪|入口|找不到|看不到|没有的卡|没抽到|想用|想看|想让|想自己|想做|自己的卡跑|共用|最强|一定最优|保证最优|[?？]')
-_OTHER = re.compile(r'原神|崩铁|世界计划|世界計畫|pjsk|プロセカ|ガルパ|gbp|代配|代登|帮我(?:直接)?(?:配|算|登|绑)|替我|密码|登录|账号|帐号', re.I)
+_OTHER = re.compile(r'原神|崩铁|世界计划|世界計畫|pjsk|プロセカ|ガルパ|gbp|代配|代登|帮我(?:直接)?(?:配|算|登|绑)|替我|密码|登录(?!奖励|送的|赠送|送什么)|账号|帐号', re.I)
 _MULTI = re.compile(r'多曲|多首|[几两兩三四五\d]首|共用|同一[支个]?队|一队打')
 _MULTI_STEPS = '「乐曲 → 多曲设置」里，共用一队选「多曲平均最优」，分开算选「各曲分别配队」。'
 _TEAM_LINK = '\nhttps://haneoka.org/zh-CN/team-builder/'
-_OWNED = re.compile(r'(?:自己|我)(?:已有|有|持有)?的卡|自有卡|持有卡|没有的卡|没抽到|录入卡|卡牌范围|卡库')
-_SELECT_CHART = re.compile(r'选[择擇]?(?:乐曲|曲|歌)|挑歌|选谱面|换歌|指定.{0,10}(?:谱面|曲目|歌曲)')
+_OWNED = re.compile(r'(?:自己|我)(?:已有|有|持有|抽到)?的卡|自己(?:录入|抽到)的|自有卡|持有卡|没有的卡|没抽到|录入卡|卡牌范围|卡库')
+_SELECT_CHART = re.compile(r'选[择擇]?(?:乐曲|曲|歌)|挑歌|选谱面|换歌|[高低]难度.{0,4}谱|指定.{0,10}(?:谱面|曲目|歌曲)')
 _OBVIOUS_TOOL = re.compile(r'多曲平均最优|各曲分别配队|多曲设置|配[队隊].{0,8}(?:时间上限|搜.{0,6}秒)|'
                            r'(?:多首|[两兩三四五\d]首).{0,24}各自配一[支个個]?[队隊]|'
                            r'(?:多首|[两三四五\d]首).{0,8}(?:共用|同一[支个]?[队隊]|分[别別开開](?:跑|配|算)(?:[几两兩三四五\d]支?)?[队隊])')
@@ -32,84 +33,25 @@ _TOOLS = (
 )
 
 
-# Match the subject, then show the model the small set of nearby choices.
-# A regional page must not silently open on a different server. Without a
-# specified region the menu path is sufficient, including for follow-ups.
-_PAGES = (
-    (r'台[词詞]|原[话話句]|搜一句|[对對]白', (
-        ('故事 → 台词检索', 'stories/search'),)),
-    (r'故事|同人[对對][话話]|[剧劇]情|小[剧劇][场場]|[剧劇]本|演出[后後]|演出[结結]束[后後]', (
-        ('故事 → 生日故事', 'stories/birthday'), ('故事 → 演出后故事', 'stories/afterlive'),
-        ('故事 → 乐队故事', 'stories/band'), ('故事 → 活动故事', 'stories/event'),
-        ('故事 → 羁绊故事', 'stories/link'), ('故事 → 主页故事', 'stories/home'),
-        ('工具 → 故事制作器（自己创作）', '/story-editor/create'),
-        ('社区 → 社区故事（看玩家创作）', '/community/stories'))),
-    (r'[谱譜]面|[写寫做制製](?:一[张張份个個面])?[谱譜]|[发發]的[谱譜]', (
-        ('数据 → 谱面预览', 'chart-previews'), ('工具 → 谱面编辑器（自己做谱）', '/chart-editor/create'),
-        ('社区 → 社区谱面（看玩家自制谱）', '/community/charts'))),
-    (r'表情|[贴貼][图圖]|stamp', (
-        ('图鉴 → 表情', 'stamps'), ('工具 → 表情制作（可「导出PNG」或「发布到社区」）', '/stamp-maker'))),
-    (r'[华華]容道|封面|滑[块塊]|小[游遊][戏戲]|猜歌|猜角色|[听聽]歌[识識]曲', (
-        ('游戏 → 乐曲封面华容道', '/song-puzzle'), ('游戏 → 猜歌', '/song-guess'),
-        ('游戏 → 听歌识曲', '/music-quiz'), ('游戏 → 猜角色', '/character-guess'))),
-    (r'卡池|招募|抽[卡过過]|[转轉]蛋', (
-        ('活动 → 招募', 'gacha'), ('工具 → 招募记录（自己的抽卡记录）', '/gacha-history'))),
-    (r'[图圖][鉴鑑]|角色.{0,3}[档檔]案|留影|成[员員]卡|漫画', (
-        ('图鉴 → 角色', 'characters'), ('图鉴 → 成员', 'member-cards'),
-        ('图鉴 → 留影', 'support-cards'), ('图鉴 → 技能', 'skills'), ('图鉴 → 漫画', 'comics'))),
-    (r'榜[单單]|排行榜|[乐樂歌]曲.{0,5}(?:[数數][据據]|分析|比[较較])|歌[单單]', (
-        ('数据 → 歌曲排行榜', 'song-rankings'), ('数据 → 乐曲分析', 'song-meta'),
-        ('社区 → 歌单', '/community/playlists'))),
-    (r'演出[奖獎][励勵]|玩家等[级級]|羁绊等[级級]|[乐樂][队隊][评評]分|最高分[评評][级級]', (
-        ('数据 → 演出奖励', 'live-rewards'), ('数据 → 玩家等级', 'player-ranks'),
-        ('数据 → 角色羁绊等级', 'friendship-ranks'), ('数据 → 乐队评分', 'band-rating'),
-        ('数据 → 最高分评级', 'high-score-rating'))),
-)
-_PAGE_SITE = re.compile(r'haneoka|[网網][站頁页]|羽丘(?:[网網站上]|社区|社區|在哪|要怎|怎么|怎麼|.{0,24}(?:工具|[谱譜]面|小[游遊][戏戲]|入口))', re.I)
-_PAGE_REQUEST = re.compile(r'入口|哪里|哪[裡兒儿]|在哪|怎[么麼]|如何|[页頁]面|[栏欄]目|菜[单單]|'
-                           r'想[看找翻搜做整]|[搜查]一句|新建|预览|預覽|功能|[导導]出|png|[链連][接結]|[?？]', re.I)
+def _site_private(text):
+    # "Tell the group what the site does" names the audience. Keep all other
+    # group/history cues, and don't loosen the web search privacy guard.
+    audience = re.sub(
+        r'(?:[给跟向和为]|面向)(?:群[里裡]的?|咱们群的?)?(?:群友|群[里裡]的?新人|大伙)'
+        r'(?=(?:简单|大致|大概|好好)?(?:介[绍紹]|安利|[讲講说說聊]一?[讲講说說聊下]|科普)(?![了过過]))', '', text)
+    return private_context(audience)
 
 
-def _page_request(text):
-    return (_PAGE_SITE.search(text) and _PAGE_REQUEST.search(text)
-            and not re.search(r'女子[学學]|高中|教室|课桌|課桌', text))
-
-
-def site_page_hint(question, previous=''):
-    """Select related public pages, not proof of account or game behavior."""
+def site_page_hint(question, previous='', *, delivered=''):
+    """Use an overview for discovery, targeted pages for a specific request."""
     text = unicodedata.normalize('NFKC', question).strip()
-    if (len(text)>500 or _OTHER.search(text) or _TEAM.search(text)
-            or re.search(r'已[经經]解[决決]|我会了|不用了|旧版|旧界面', text)):
+    if (len(text) > 500 or _OTHER.search(text) or _OTHER.search(previous)
+            or _site_private(text) or _site_private(previous)):
         return ''
-    if previous:
-        if (len(text)>80 or not _page_request(previous) or _OTHER.search(previous) or _TEAM.search(previous)
-                or _PAGE_SITE.search(text) or not re.search(
-                    r'入口|[前后後]者|另一[个個项項]|反[过過][来來]|[页頁]面|[栏欄]|[链連][接結]|自己[做写編编创]|别人[做写编创]|同人|[图圖][鉴鑑]|[哪怎][里裡么麼]', text)):
-            return ''
-    elif not _page_request(text):
-        return ''
-    region = ''
-    for phrase in (text, previous):
-        jp = re.search(r'日服|\bjp\b', phrase, re.I)
-        intl = re.search(r'[国國][际際]服|[台臺]服|\bintl\b', phrase, re.I)
-        if jp or intl:
-            if not (jp and intl):
-                region = 'jp/' if jp else 'intl/'
-            break
-    pages = []
-    for keywords, entries in _PAGES:
-        if re.search(keywords, text, re.I) or previous and re.search(keywords, previous, re.I):
-            for label, path in entries:
-                if path.startswith('/'):
-                    label += f' https://haneoka.org/zh-CN{path}/'
-                elif region:
-                    label += f' https://haneoka.org/{region}zh-CN/{path}/'
-                pages.append(label)
-    if not pages:
-        return ''
-    return ('\nHaneoka 公开菜单（2026-12-15 核对）：\n' + '\n'.join(pages) +
-            '\n只用命中所问用途的菜单回答入口问题，不必搜索。没指定区服时给菜单路径，不猜链接。'
-            '你不能代用户操作账号，菜单也不能证明个人记录或游戏规则。')
+    guide = menu_hint(text, previous, team=bool(_TEAM.search(text)), delivered=delivered)
+    if guide and not previous and (overview(text) or _TEAM.search(text)) and (steps := site_directions(text)):
+        return guide + '\n涉及操作时按这部分指引：' + steps
+    return guide
 
 
 def site_directions(question, *, continuing=False):
@@ -122,20 +64,25 @@ def site_directions(question, *, continuing=False):
     if not _HELP.search(text) or re.search(r'旧版|旧界面', text):
         return ''
     site = _SITE.search(text) or team_builder_help_question(text)
-    for pattern, path, instruction in _TOOLS:
-        if (site or re.search(r'哪里看|在哪看|自己做谱|想做谱|谱面编辑器', text)) and re.search(pattern, text, re.I):
-            return f'{instruction}\nhttps://haneoka.org/zh-CN/{path}/'
+    tools = []
+    if site or re.search(r'哪里看|在哪看|自己做谱|想做谱|谱面编辑器', text):
+        tools = [f'{instruction}\nhttps://haneoka.org/zh-CN/{path}/' for pattern, path, instruction in _TOOLS
+                 if re.search(pattern, text, re.I)]
     select_chart = _SELECT_CHART.search(text)
     if not ((site and (_TEAM.search(text) or _OWNED.search(text) or select_chart))
             or _OBVIOUS_TOOL.search(text) or continuing):
-        return ''
+        return '\n'.join(tools)
     steps = []
     if _OWNED.search(text) and '自由演出' in text and not re.search(r'活[动動]|挑[战戰]', text):
         steps.append('在配队工具里选「自由演出」。')
     if _OWNED.search(text):
-        steps.append('在「录入卡牌」里填好自己的成员卡和留影，再把「卡牌范围」设成「我的卡牌」。')
+        steps.append('先核对游戏账号，在「我的资料」录入卡牌，填好成员卡和留影。配队时把「卡牌范围」设成「我的卡牌」。')
     if select_chart:
         steps.append('在配队工具里点「选择乐曲」，再选曲目和难度。')
+        if re.search(r'仅|只[想选算要]|一首|指定.{0,6}难度', text):
+            steps.append('只算选中的谱面就选「仅计算已选谱面」。')
+        if re.search(r'低难度|难度以[下內内]', text):
+            steps.append('要带上较低难度，选「同时加入指定难度及以下谱面」。')
     if _MULTI.search(text) and (_TEAM.search(text) or _OBVIOUS_TOOL.search(text) or continuing):
         steps.append(_MULTI_STEPS)
     if re.search(r'时间上限|搜索时限|限时|搜.{0,6}秒|超时', text):
@@ -147,7 +94,9 @@ def site_directions(question, *, continuing=False):
         steps.append('「寻找队伍」用于搜索并显示候选阵容，仅凭结果页无法确认游戏内的队伍有过变动。')
     if not steps and re.search(r'在哪|入口|怎么用|怎么打开', text) and _TEAM.search(text):
         steps.append('打开 Haneoka「配队工具」，先选你要玩的模式。')
-    return ''.join(steps) + _TEAM_LINK if steps else ''
+    if steps:
+        tools.append(''.join(steps) + _TEAM_LINK)
+    return '\n'.join(tools)
 
 
 def multi_song_setup(question):
@@ -200,16 +149,10 @@ _PUBLIC_REPORT = re.compile(r'官方|主办方|官宣|[核求][实证]|公告')
 _NO_WEB = re.compile(r'(?:别|別|不[许許]|禁止|请勿|不准|不要|不用|不需要|无需|不)(?:再|去|给我|帮我)*'
                      r'(?:搜|网搜|联网|聯網|上网|上網|外搜|查网|查资料|(?:在)?(?:互联)?网上(?:搜|查|找)|外面[搜查找])'
                      r'|(?:[别別]|不用|不要)(?:再|去|帮我)?查(?:了|呀|[，,。！!\s]|$)'
-                     r'|只(?:查|用|看|按)(?:本地|你(?:手[里裡]|[现現]有)的?(?:[说說]明|[资資]料))'
+                     r'|(?:只|仅|僅)(?:限|准|能|允[许許])?(?:查[询詢]?|使?用|看|按|依[据據]|根[据據]|[凭憑从從])?\s*'
+                     r'(?:本地|[离離][线線]|你(?:手[里裡]|[现現]有)的?(?:[说說]明|[资資]料))'
                      r'|只(?:查|用|看|按)\s*(?:日服\s*)?(?:(?:ON|游戏|遊戲|站[内內])\s*的?\s*)?角色(?:[资資]料|[档檔]案|表)', re.I)
-_SPOILERS = re.compile(r'(?:别|不要|不想|不许|请勿|求无|无|避免|禁止|不要给我)(?:给我|被|再)?[剧劇]透|'
-                       r'(?:别|別|不要|不想|不许)(?:给我|再)?透(?:后面|後面|后续|後續|结局|結局|剧情|劇情)|'
-                       r'(?:才|刚|只)(?:刚)?(?:看|追)到第?.{1,4}[集话話章]')
 _QUESTION = re.compile(r'[?？]|怎么|如何|哪里|在哪|什么时候|哪天|什么|多少|谁|为何|为什么|几[点号级]|求证|核实|查[查下]|[吗呢嘛]$')
-
-
-def avoid_spoilers(text):
-    return bool(_SPOILERS.search(text))
 
 
 def private_context(text):
@@ -290,7 +233,7 @@ _PART = re.compile(r'鼓手|打鼓|鼓谁打|贝斯|貝斯|主唱|吉他|键盘|
 
 def catalog_profile_question(text):
     """A profile/credit lookup can use ON's public roster. A scene or specific production cannot."""
-    if (_PUBLIC_EVENT.search(text) or private_context(text) or _SITE.search(text)
+    if (_PUBLIC_EVENT.search(text) or private_context(text) or _SITE.search(text) or unrelated_cast(text)
             or re.search(r'接梗|编一句|开玩笑|假如|你觉得|声优梗|官[网網]|上[网網]|[联聯][网網]|[动動][画畫]|'
                          r'[剧劇][场場]|舞台[剧劇]|配音版|中配|英配|国语|粤语|演员表|原文|[现現][场場]|'
                          r'客串|[临臨][时時]|配[队隊]|配[卡装裝]|交往|绯闻|私下|亲戚|同人|官配|恋人|情侣', text)):
@@ -385,7 +328,18 @@ def independent_topics(question):
     parts = [s.strip() for s in re.split(r'(?<=\?)|[;。\n]+|[,，]\s*(?=(?:另外|顺便|还有|再问|Haneoka|羽丘|配队工具|激奏\s*JUST|JUST))', text, flags=re.I) if s.strip()]
     if not 2 <= len(parts) <= 6 or not all(_QUESTION.search(s) for s in parts):
         return ()
-    topics = tuple(Topic(s, explicit_evidence_route(s), site_directions(s)) for s in parts)
+    def directions(part):
+        steps = site_directions(part)
+        if not (_OTHER.search(part) or _site_private(part)) and (summary := overview(part)):
+            return summary + ('\n' + steps if steps else '')
+        return steps
+
+    topics = tuple(Topic(s, explicit_evidence_route(s), directions(s)) for s in parts)
+    # A second question about what the same tie-in proves shares its source.
+    if (len(topics) == 2 and topics[0].route == 'story_fact' and topics[1].needs_tools
+            and cross_reference(topics[0].text) == '作品联动公告'
+            and re.search(r'照搬|一[样樣]|同[款一]|[对對][应應]|[还還]原', topics[1].text)):
+        return ()
     # A dependent follow-up ("那另一个呢？") belongs to the original resolver.
     if any(re.match(r'^(?:那|所以|然后|随后|接着|后来|那之后|当时|之后)?\s*(?:他|她|它|这|那|另一个|第[一二两三\d]+[个张首])', t.text)
            and not (t.route or t.directions or PUBLIC_IP_NAME.search(t.text)) for t in topics):

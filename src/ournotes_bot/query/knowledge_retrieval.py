@@ -39,6 +39,8 @@ _CHAT_TERMS = (
     ('編成シミュレーター|组队器|配隊器|配队器|team builder', '配队工具'),
     ('(?:配[队隊]|[队隊]伍|[阵陣]容).{0,40}(?:全局|理[论論]|[证證]明|保[证證]).{0,6}最[优優佳强強]', '证明最优'),
     ('所持カード|卡牌範圍|持有卡牌', '我的卡牌'), ('衝榜', '冲榜'), ('記錄|紀錄', '纪录'),
+    ('(?:自己|我)(?:有|抽到|持有|已有)?的卡.{0,16}(?:配队|目标|队伍|范围|录入|网站)', '我的卡牌'),
+    ('(?:[上本这当]期|挑战|没打过|没玩过).{0,20}跳(?:了|掉|过|能|给|按|算|有|完|$)', '演出跳过'),
     ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}留影', '必选留影'),
     ('(?:配[队隊]|羽丘|haneoka).{0,40}(?:指定|固定|强制|锁定).{0,8}成[员員]', '必选成员'),
     ('必帶|必带|鎖定', '必选'), ('(?:歌|曲|演出)(?:直接)?跳(?:了|过|過)', '演出跳过'),
@@ -57,15 +59,32 @@ _CHAT_TERMS = (
 )
 
 
-def chat_search_terms(query):
+def chat_search_terms(query, *, question=''):
     """Bounded query expansion for chat, after determining the original scope."""
+    # A bot address in a website request is not a character lookup.
+    if re.search(r'网站|網站|羽丘站|haneoka', query, re.I):
+        query = re.sub(r'^\s*(?:taki|立希)[，,：:\s]*(?=介绍|介紹|[请請]问|帮我|[我咱]们|网站|網站|[说說][说說])',
+                       '', query, flags=re.I)
     folded = normalized(query)
     extra = [term for pattern, term in _CHAT_TERMS if term not in folded and re.search(pattern, folded)]
+    # Tool rewrites can accidentally drop the game in a comparison.
+    # Restore only an explicitly named title, never the rest of the message.
+    if question and not OTHER_RHYTHM_GAME.search(folded):
+        original = normalized(question)
+        if (re.search(r'(?<![a-z])on(?![a-z])|our\s*notes', original)
+                and not re.search(r'不[要用问問是看]|[别別](?:拿|[说說]|[提比])|排除|只[问問看]', original)):
+            extra.extend(label for pattern, label in _COMPARISONS if pattern.search(original))
+    if re.search(r'混\s*fr(?![a-z])|混フレ', folded) and 'arcaea' not in folded:
+        extra.append('混合声部')
     if '照片' in folded and '留影' not in folded and re.search('乐队|评价|成员卡|育成', folded):
         extra.append('留影')
     if ('拨片' not in folded and re.search(r'(?<![a-z])picks?(?![a-z]|[\s-]+up|\s*[谁誰])', folded)
             and re.search(r'[赛賽]季|[竞競]技[场場]|激奏|[余餘][额額]|[兑兌][换換]|arena|season|(?<![a-z])s\d', folded)):
         extra.append('拨片')
+    if seasons := _unclaimed_seasons(folded):
+        extra.extend(number for number in sorted(seasons) if number.lower() not in folded)
+        if '未领取' not in folded:
+            extra.append('未领取')
     # A more specific match already includes e.g. 成员 inside 必选成员.
     terms = dict.fromkeys(extra)
     specific = [term for term in terms if not any(term != other and term in other for other in terms)]
@@ -157,10 +176,40 @@ _AMOUNTS = (
 )
 
 
-def chat_evidence_gaps(question, chunks):
+_UNCLAIMED = re.compile(r'(?:未|[没沒]|漏|忘[记記了]?).{0,5}(?:[领領]|拿|[点點])|[补補][领領拿]|[礼禮]物盒|受け取[りっ]')
+_REJECTED_SEASON = re.compile(r'(?:不是|不[问問]|不看|排除|[别別]算|不用[查看])\s*(?:s(?:eason)?\s*\d{1,3}|'
+                              r'第[一二三四五六七八九十\d]{1,3}[赛賽]?季|首[赛賽]?季)')
+_PASS = re.compile(r'通行[证證]|(?<![a-z])pass(?![a-z])|ミッションパス')
+
+
+def _unclaimed_seasons(text):
+    if not (_PASS.search(text) and _UNCLAIMED.search(text)):
+        return set()
+    text = _REJECTED_SEASON.sub('', text)
+    # Only infer that 第一季 is a game season in a pass question.
+    return _seasons(re.sub(r'首[赛賽]?季', '第一赛季', re.sub(r'第([一二三四五六七八九十\d])季', r'第\1赛季', text)))
+
+
+def _reward_seasons(text, server=None):
+    # Bind the reward to its own sentence. A heading or a different region's
+    # announcement cannot prove where this season's rewards will go.
+    result = set()
+    for statement in re.split(r'[。!?;\n]|[,，](?=(?:日|[国國][际際])服)', text):
+        if not (_UNCLAIMED.search(statement) and re.search(r'獎勵|奖励|報酬|[礼禮]物盒', statement)):
+            continue
+        jp = '日服' in statement
+        intl = bool(re.search(r'[国國][际際]服|[台臺]服', statement))
+        if server and jp != intl and server != ('jp' if jp else 'intl'):
+            continue
+        result.update(_seasons(statement))
+    return result
+
+
+def chat_evidence_gaps(question, chunks, *, server=None):
     """Compare the original terms to read passages, never the document labels."""
     asked = normalized(question)
-    wanted = _seasons(asked)
+    rewards = _unclaimed_seasons(asked)
+    wanted = _seasons(_REJECTED_SEASON.sub('', asked)) | rewards
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
     if re.search(r'留影|照片|スナップ|snap', asked) and re.search(_MISSING_MEMBER, asked):
         fields.append(('未持有成员', _MISSING_MEMBER))
@@ -179,6 +228,11 @@ def chat_evidence_gaps(question, chunks):
             if re.search(_USE_WINDOW, statement):
                 seasons.difference_update(_TICKET_SEASON.findall(statement))
         gaps.extend('S'+s+'券使用期限' for s in sorted(seasons) if 'S'+s in found)
+    if rewards:
+        targets = ('jp', 'intl') if server == 'common' else (server,)
+        for target in targets:
+            label = {'jp': '日服', 'intl': '国际服'}.get(target, '')
+            gaps.extend(label+s+'通行证未领奖励' for s in sorted((rewards & found) - _reward_seasons(body, target)))
     gaps.extend(name for name in controls if name not in body)
     # Ignore Markdown emphasis and spaces. Keep line boundaries between passages.
     if amounts:
@@ -344,7 +398,91 @@ def add_vectors(rows, encoder: SemanticEncoder, cached):
     return index, {key: available[key] for key in keys}, len(missing)
 
 
-def _distinct_documents(query_terms, rows, ranked, semantic):
+# Match the subject of a request to article labels, not merely a number or a
+# repeated acronym in another article. Multiple intents may share one turn.
+# These anchors change ordering only inside the already approved scope.
+_CHAT_TOPICS = (
+    (r'挑[战戰].{0,22}跳|跳(?:过|過|了|掉|歌|一下|一首)|扫荡|スキップ|live\s*skip', ('演出跳过', '跳过奖励')),
+    (r'平均分|单次最高分|[时時]限.{0,12}最优|保证最优|证明最优|(?:配队|队伍|阵容).{0,20}(?:差|不同|不一样|结果|限时)|'
+     r'卡牌范围|录入卡牌|我的卡牌|自己抽到的卡|必选成员|必选留影', ('配队工具怎么用', '配队器', '编成模拟器')),
+    (r'(?:[网網][页頁站]|haneoka|羽丘|队伍|配队).{0,30}(?:[填选叠摆练]|录入|目标|范围|全[部员])|'
+     r'(?:抽到|自有|录入|卡库|自己的卡).{0,20}(?:队|阵容|谱面|目标)', ('我的卡牌', '配队器', '卡库', '自己的卡配队')),
+    (r'(?:自己的卡|自己有的卡).{0,12}配队', ('自己的卡配队',)),
+    (r'招募记录|抽卡(?:记录|历史)|抽[过到].{0,5}[啥什]', ('抽卡记录', '招募记录')),
+    (r'多曲|分别配队|选择乐曲|配队选曲|指定谱面', ('配队选曲', '多曲设置', '配队工具')),
+    (r'(?:[赛賽]季|通行[证證]).{0,18}(?:忘|没领|漏领|没拿|领奖)', ('赛季任务通行证', '通行证期间')),
+    (r'(?:段位[奖獎]|[赛賽]季[奖獎]|[上本下]季.{0,6}[奖獎]).{0,20}(?:登[录錄入]|登不[上了]|[发發]放|[补補][领領发發])|'
+     r'(?:[没沒未]登|[补補][领領]).{0,12}(?:段位|[赛賽]季[奖獎])', ('段位奖补领', '赛季奖励发放期间')),
+    (r'(?:[击撃激]奏|[竞競]技[场場]|舞台|段位|arena).{0,25}(?<![a-z])ap(?![a-z])|'
+     r'(?<![a-z])ap(?![a-z]).{0,25}(?:[击撃激]奏|[竞競]技[场場]|舞台|段位|arena)', ('舞台点数 ap', 'ap变化')),
+    (r'(?:舞萌|maimai).{0,45}(?<![a-z])ap(?![a-z])|(?<![a-z])ap(?![a-z]).{0,45}(?:舞萌|maimai)', ('舞萌的 ap',)),
+    (r'混合声部|混フレ', ('混合声部',)),
+    (r'第?[六6]次.{0,10}(?:[开開发發]动?|安可|技能|live)|(?:[队隊][长長]|live|技能).{0,14}第[六6]次',
+     ('第六次技能', '队长安可', '技能发动次数')),
+    (r'(?:[赛賽]季|[上首旧舊]季|[竞競]技[场場]|激奏|通行[证證]|(?<![a-z])s\s*\d).{0,20}(?:延[长長到]|[顺順]延|[维維][护護])|'
+     r'[维維][护護].{0,18}(?:[赛賽]季|[竞競]技[场場]|舞台|pass|通行[证證]|(?<![a-z])s\s*\d)|'
+     r'(?:首[赛賽]?季|第[1一][赛賽]?季|(?<![a-z])s\s*1(?!\d)).{0,15}(?:[结結]束|截止|通行[证證]|pass|延[至到])',
+     ('赛季切换', '赛季延长')),
+    (r'(?:第[2二][赛賽]?季|(?<![a-z])s\s*2(?!\d)|season\s*2(?!\d)).{0,16}(?:通行[证證]|pass|开[始场]|[领領]取|[结結]束)|'
+     r'(?:通行[证證]|pass).{0,15}(?:第[2二][赛賽]?季|(?<![a-z])s\s*2(?!\d))',
+     ('第二赛季通行证', '通行证 season 2', '第二季通行证')),
+    (r'[拨撥]片|ピック|[赛賽]季.{0,12}匹克', ('拨片',)),
+    (r'(?:[拨撥]片|匹克|ピック).{0,20}(?:保留|[继繼]承|[赛賽]季|会[被清]|回收|计数|不[够夠]|[过過]期|[吞清]|清零)|'
+     r'(?:[剩餘余]|[上首旧舊下]季|[没沒]花|[赛賽]季).{0,15}(?:[拨撥]片|匹克)', ('拨片合并', '上季拨片', '拨片跨季')),
+    (r'[兑兌][换換]所.{0,12}(?:关[门閉]|[关關]|限[制购購]|次数)', ('拨片兑换所', '跨季限购')),
+    (r'通行[证證].{0,20}(?:[结結]束|到[几哪])', ('赛季任务通行证', '结束时间')),
+    # A ticket can designate a new lineup, an exchange window or the
+    # deadline to use an item the player already received.
+    (r'(?:新增|追加|增加|多了|新[加增]|初登[场場]).{0,12}(?:池|名[单單]|成[员員]|留影|快照|照片)|'
+     r'(?:券|票).{0,10}(?:新增|追加|多了|加了|哪.{0,4}池)|[兑兌][换換]所[换換]券|开始换|[换換]成.{0,8}[券票]',
+     ('追加卡池', '新增名单', '兑换所换券', '新加的两池')),
+    (r'[券票].{0,20}(?:作废|使用期限|失效|过期|烂手|到期|能用|用到|能换|截止|下架|能兑|再兑|停止|能留|保质期)|'
+     r'(?:已[经經]?[兑兌]?[换換]|还[能可]以?[兑兌换換用]|截止|有效期).{0,15}[券票]', ('使用期限', '抽卡券', '券兑换')),
+    (r'(?:留影|照片|スナップ|快照|snap).{0,30}(?:[评評][价價]|评级|band rank)|'
+     r'(?:[评評][价價]|band rank).{0,30}(?:留影|照片|スナップ|快照|snap)',
+     ('留影计入', '留影评价', '乐队评价值')),
+    (r'流速|落速|下落速度|判定(?:提前|时机)|往[正负]调', ('流速', '判定时机')),
+    (r'(?:判定|great|perfect).{0,15}(?:显示|在哪开|哪里开)|(?:实时|演出中|打[着著]歌).{0,15}(?:判定|great|perfect)', ('判定细项', '判定详情')),
+    (r'试炼(?:活动|演出|次数|任务|关卡)|トライイベント', ('试炼',)),
+    (r'网站.{0,6}(?:功能|导航|介绍|有啥)|(?:介绍|说说).{0,10}(?:haneoka|网站|羽丘站)', ('网站功能', '网站介绍')),
+    (r'报错|报.{0,4}bug|反馈.{0,6}(?:错误|问题)|提建议', ('错误报告', '意见反馈', '功能建议')),
+)
+_CHAT_TOPICS = tuple((re.compile(trigger), labels) for trigger, labels in _CHAT_TOPICS)
+
+
+_SNAPSHOT_ID = re.compile(r'(?:留影|快照|スナップ|(?<![a-z])snap(?:shot)?)\s*(?:#|编号|id)?\s*(\d{1,6})(?![\d.])')
+
+
+def _topic_hits(text, rows):
+    subjects = [labels for trigger, labels in _CHAT_TOPICS if trigger.search(text)]
+    # Match a season and its ticket together. Loose S1 and S2 mentions
+    # also occur in transition notices and do not identify a voucher.
+    if re.search(r'[券票]|チケット', text):
+        seasons = _seasons(text.replace('首赛季', '第一赛季').replace('首賽季', '第一赛季').replace('首季', '第一赛季'))
+        seasons.update('S'+str('一二三四五六七八九十'.index(n)+1)
+                       for n in re.findall(r'第([一二三四五六七八九十])季', text))
+        for number in sorted(seasons):
+            token = number.lower()
+            subjects.append((token+'券', token+'转蛋券', token+'的券'))
+        if re.search(r'(?:上[赛賽]?季|[旧舊]的?|前一季).{0,10}[券票]', text):
+            subjects.append(('上季券', '上季换好的券'))
+    numbers = set(_SNAPSHOT_ID.findall(text))
+    if not (subjects or numbers):
+        return {}
+    hits = {}
+    for row in rows:
+        key = row.chunk.key
+        if key not in hits:
+            labels = ' '.join(row.lexical[2])
+            matches = {i for i, topic in enumerate(subjects) if any(label in labels for label in topic)}
+            if numbers:
+                # A specific card and a general rule are independent sources.
+                matches.update(numbers.intersection(_SNAPSHOT_ID.findall(labels)))
+            hits[key] = frozenset(matches)
+    return hits
+
+
+def _distinct_documents(query_terms, rows, ranked, semantic, *, topic_leaders=()):
     """Omit redundant documents only after a positive title or keyword match.
 
     All scores come from the current scope. Keep the strongest semantic match,
@@ -367,6 +505,9 @@ def _distinct_documents(query_terms, rows, ranked, semantic):
         overlaps[key].update(terms & row.lexical[0].keys())
     if first not in labelled:
         return ranked
+    # A season such as S2 tokenizes to two single characters. A passage
+    # already selected for a distinct subject must survive the overlap filter.
+    labelled.update(chunk.key for chunk in topic_leaders)
     if semantic:
         best = max(semantic.values())
         labelled.update(rows[i].chunk.key for i,value in semantic.items() if value == best)
@@ -376,7 +517,41 @@ def _distinct_documents(query_terms, rows, ranked, semantic):
                  or not overlaps[c.key] <= overlaps[first])
 
 
+# This opt-in namespace is for cross-game comparisons and glossary notes.
+# AP, FC, JUST, FR and other shared abbreviations alone don't identify a game.
+_GBP_TITLE = r'(?<![a-z])(?:gbp|garupa)(?![a-z])|ガルパ|少女[乐樂][团團]派[对對]'
+_SEKAI = r'(?<![a-z])(?:pjsk|pro(?:ject)?\s*sekai)(?![a-z])|世界[计計][划畫]|プロセカ|啤酒[烧燒]'
+_ARCAEA = r'(?<![a-z])arcaea(?![a-z])|[韵韻]律源[点點]'
+_MAIMAI = r'(?<![a-z])maimai(?![a-z])|舞萌|でらっくす'
+_CHUNITHM = r'(?<![a-z])chunithm(?![a-z])|中二[节節]奏|打中二|中二.{0,12}(?<![a-z])aj(?![a-z])'
+# A franchise nickname alone is insufficient to override an explicit ON
+# question. Named games share the same recognition at routing and retrieval.
+OTHER_RHYTHM_GAME = re.compile('|'.join((_GBP_TITLE, _SEKAI, _ARCAEA, _MAIMAI, _CHUNITHM,
+                                         r'(?<![a-z])phigros(?![a-z])|音[击擊]')), re.I)
+_COMPARISONS = tuple((re.compile(rx), title) for rx, title in (
+    (_GBP_TITLE + r'|老邦邦', 'Garupa'), (_SEKAI, 'PJSK'), (_ARCAEA, 'Arcaea'),
+    (_MAIMAI, 'maimai'), (_CHUNITHM, 'CHUNITHM')))
+_GBP = r'邦邦|' + _GBP_TITLE
+_RHYTHM = {
+    'arcaea': _ARCAEA + r'|pure (?:late|early)|full recall',
+    'maimai': _MAIMAI + r'|dx[ 分谱譜]',
+    'chunithm': _CHUNITHM + r'|(?<![a-z])ajc(?![a-z])',
+    'good-combo': _GBP + '|' + _SEKAI,
+    'offset-sign': _GBP,
+    'trace-slide': _GBP + r'|trace|slide|跟随节奏图示',
+    'flick-direction': _SEKAI,
+    'rank-match': _SEKAI,
+    'skill-encore': _GBP + '|' + _SEKAI + r'|第[六6]次安可',
+    'auto-skip': _SEKAI + r'|[辅輔]助.{0,8}(?:自[动動]|auto)',
+}
+_RHYTHM = {'game-rhythm-' + key: re.compile(pattern) for key, pattern in _RHYTHM.items()}
+
+
 def rank(query, rows, query_vector, *, distinct_documents=False):
+    if distinct_documents:
+        text = normalized(query)
+        rows = tuple(row for row in rows if row.chunk.doc_id not in _RHYTHM
+                     or _RHYTHM[row.chunk.doc_id].search(text))
     if not rows:
         return ()
     query_terms = tokens(query)
@@ -404,6 +579,7 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
             similarity = sum(a*b for a, b in zip(row.vector, query_vector))
             if similarity >= SEMANTIC_FLOOR:
                 semantic[i] = similarity
+    topics = _topic_hits(query_text, rows) if distinct_documents else {}
     fused = {}
     for scores in (lexical, semantic):
         ordered = sorted(scores, key=lambda i: (-scores[i], rows[i].chunk.chunk_id))
@@ -411,10 +587,28 @@ def rank(query, rows, query_vector, *, distinct_documents=False):
             fused[i] = fused.get(i, 0)+1/(60+position)
     ranked = tuple(rows[i].chunk for i in sorted(fused, key=lambda i: (
         bool(re.search(r'^## 依据与边界', rows[i].chunk.text, re.M)),
+        -len(topics[rows[i].chunk.key]) if topics else 0,
         -len(entities & rows[i].passage_terms) if entities else 0,
         -sum(name in rows[i].chunk.text for name in controls) if controls else 0,
         -fused[i], rows[i].chunk.chunk_id)))
-    return _distinct_documents(query_terms, rows, ranked, semantic) if distinct_documents else ranked
+    if not distinct_documents:
+        return ranked
+    first = []
+    if topics:
+        # Give each requested subject a first passage before repeating one
+        # article. Never insert an unranked document just for its label.
+        seen = set()
+        rest = []
+        for chunk in ranked:
+            matches = topics[chunk.key]
+            (rest if matches <= seen else first).append(chunk)
+            seen.update(matches)
+        ranked = tuple(first + rest)
+    if seasons := _unclaimed_seasons(query_text):
+        # Prefer a passage that binds the named season to the unclaimed
+        # reward itself over one that only matches the pass title.
+        ranked = tuple(sorted(ranked, key=lambda c: -len(seasons & _reward_seasons(normalized(c.text)))))
+    return _distinct_documents(query_terms, rows, ranked, semantic, topic_leaders=first)
 
 
 def complete_sections(ranked, rows):
