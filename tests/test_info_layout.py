@@ -241,5 +241,68 @@ class InformationLayoutTests(unittest.TestCase):
                     for value in row.body:self.assertIn(value,text)
 
 
+class ArenaPanelTests(unittest.TestCase):
+    def panel(self, result, *, bands=()):
+        from ournotes_bot.query.contracts.info import ArenaView
+        sheet = ArenaView('jp', 2, 1795957200000, 1798437540000, '进行中', False, (), result, all_bands=bands)
+        view = InfoView('激奏榜线', arena=sheet, presentation='arena')
+        captured = []
+        pages = info_layout.render_info(InfoAnswer('激奏榜线', views=(view,)),
+                                        capture=lambda s: captured.append(s) or b'image')
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(captured[0].template, 'arena-rank')
+        return captured[0].model
+
+    def test_five_bands_keep_missing_first_team_zero_flat_and_negative_hours_distinct(self):
+        from ournotes_bot.domain.arena_history import ArenaResult, ArenaRow, Point, Trend
+        now = 1796770740138  # JP 12/09 07:59
+        def board(band, end, state='value'):
+            if end is None:
+                return ArenaResult('overview', 'jp', band, 2, 'not_found')
+            points = tuple(Point(now - age, ap, False, 0) for age, ap in (
+                (28_800_000, 120), (10_808_000, 130), (7_189_000, 121), (3_571_000, 121), (0, end)))
+            trend = Trend('day', 10, 2, points[0].observed_ms, now, points)
+            return ArenaResult('overview', 'jp', band, 2, 'success',
+                               (ArenaRow(10, ap=end, state=state, observed_ms=now),), (trend,))
+
+        bands = (board(1, None), board(2, 131), board(3, 141), board(4, 0, 'source_zero'), board(5, 121))
+        data = self.panel(bands[0], bands=bands)
+        self.assertIn(('AP 对比', '12/08 23:59'), data['times'])
+        missing, first, second, zero, flat = data['rows'][0]['cells']
+        self.assertEqual((missing['text'], zero['text'], flat['change']['text']), ('—', '0', '+1'))
+        self.assertNotIn('meter', zero)
+        self.assertEqual(len(first['meter']), 12)
+        self.assertIsNone(first['meter'][-4])
+        fall, still, gain = first['meter'][-3:]
+        self.assertEqual(fall[0], gain[0] + gain[1])
+        self.assertLess(still[1], fall[1])
+        self.assertAlmostEqual(gain[1] * 2, second['meter'][-1][1], delta=1)  # Rounded pixels.
+        self.assertEqual(still, flat['meter'][-1])
+
+    def test_race_keeps_tied_net_ranks_and_never_computes_a_missing_start(self):
+        from ournotes_bot.domain.arena_history import ArenaResult, ArenaRow
+        rows = tuple(ArenaRow(p, p, f'玩家 {p}', 120 - p, 2000, 'value', start_ap=110 - p,
+                              net=10, net_rank=1, gap=0) for p in (1, 2))
+        rows += (ArenaRow(3, 3, '玩家 3', 100, 2000, 'value', entry='missing_start'),)
+        result = ArenaResult('race', 'jp', 1, 2, 'success', rows, start_ms=1000, end_ms=2000, target=2)
+        panel = self.panel(result)
+        rendered = [[c['text'] for c in row['cells']] for row in panel['rows']]
+        self.assertEqual(rendered[0][-3:], ['+10', '并列 1', '0'])
+        self.assertEqual(rendered[1][-1], '')
+        self.assertEqual(rendered[2][2:6], ['缺起点', '100', '', ''])
+
+    def test_season_chart_uses_elapsed_time_and_preserves_missing_same_time_score(self):
+        from ournotes_bot.domain.arena_history import ArenaResult, ArenaRow, Point, SeasonComparison, Trend
+        day = 86_400_000
+        comparisons = (SeasonComparison(2, 2 * day, 4 * day, 3 * day, 70, None, 3 * day, 70),
+                       SeasonComparison(1, 0, 2 * day, None, None, None, day // 2, 45))
+        trends = tuple(Trend('comparison', 100, s.season_id, s.start_ms, s.end_ms,
+                             (Point(s.start_ms + day // 2, 40, False, day // 2),)) for s in comparisons)
+        data = self.panel(ArenaResult('seasons', 'jp', 1, 2, 'success', (ArenaRow(100),), trends, comparisons))
+        self.assertEqual([c['text'] for c in data['rows'][1]['cells'][2:]], ['缺测', '45'])
+        a, b = data['plot']['lines']
+        self.assertEqual(a['points'], b['points'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -340,6 +340,7 @@ function race(d){
 window.takiReady=(async()=>{
   await Promise.all([document.fonts.load('620 16.5px Roboto'),document.fonts.load('620 16.5px Noto')])
   const d=window.__TAKI__, main=document.querySelector('main')
+  if (d.panel) return drawArenaPanel(d, main)
   main.innerHTML=draw(d)
   for (const text of d.notes){
     const note=document.createElement('p')

@@ -12,6 +12,8 @@ from PIL import Image
 
 from ..domain.regions import REGIONS
 from .arena_stage import stage, logo
+from .arena_panels import arena_panel
+from .arena_panels_pillow import render_panel
 from .haneoka_theme import frame, prepared_render_assets
 from .night_board import CYAN, DIM, INK, LINE, MUTED, PALETTE, RAIL, ROW, Sheet, number, stamp, tones, wrap
 from .night_plot import Chart, DAY
@@ -299,6 +301,9 @@ def render_arena(view, load, load_profile):
     r = sheet.standings
     if r is None:
         return stage(sheet)
+    panel = arena_panel(sheet)
+    if panel is not None:
+        return render_panel(sheet, panel, load, _portrait)
     players = dict(sheet.players)
     race = r.view == 'race'
     instant = race and r.start_ms is None and not any(t.has_history for t in r.trends)
