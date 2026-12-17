@@ -3643,7 +3643,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('777',plan['parts'][0]['text'])
         self.assertIn('日服抽卡保底',plan['parts'][0]['text'])
 
-    async def test_on_mechanic_uses_a_matching_approved_passage(self):
+    def approved_mechanic(self):
         from types import SimpleNamespace
         from ournotes_bot.domain.knowledge import Applicability,EvidenceChunkV1,EvidenceLease,KnowledgeScope
         from ournotes_bot.domain.model_calls import ToolCall
@@ -3657,7 +3657,10 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         knowledge.prepare_evidence.return_value={'passages':[{'text':passage}]}
         knowledge.validate_current.return_value=True
         args=json.dumps(dict(server='intl',date=None,version=None))
-        self.client.request.return_value=self.result(calls=(ToolCall('approved','knowledge_search',args),))
+        return knowledge, self.result(calls=(ToolCall('approved','knowledge_search',args),))
+
+    async def test_on_mechanic_uses_a_matching_approved_passage(self):
+        knowledge, self.client.request.return_value = self.approved_mechanic()
         plan,attempts=await self.prepare_native('/聊 Our Notes 国际服抽卡保底多少抽？')
         self.assertEqual(len(attempts),1)
         self.assertEqual(knowledge.retrieve.call_args.args[1].server,'intl')
@@ -3931,6 +3934,13 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(site_page_hint('我跟群友昨天聊的网站有哪些功能？'))
         self.assertNotIn('配队', site_page_hint('我们网站能做什么？别提配队。'))
         self.assertNotIn('猜角色', site_page_hint('别介绍整个网站，只想看看活动日历'))
+        for question, destination in (
+                ('那要去哪里看乐曲分析？', '数据 → 乐曲分析'),
+                ('谱面预览入口呢', '数据 → 谱面预览'),
+                ('日服乐曲分析网址发我', '/jp/zh-CN/song-meta/')):
+            self.assertIn(destination, site_page_hint(question))
+        self.assertFalse(site_page_hint('学校网站的乐曲分析在哪'))
+        self.assertFalse(site_page_hint('乐曲分析难不难'))
         for text in ('学校网站能干嘛？', '我们群里昨天提到的网站有什么功能？',
                      '你有哪些功能？', '羽丘女子学园的社团有哪些？', '网站又打不开了'):
             self.assertEqual(site_page_hint(text), '', text)
@@ -5774,6 +5784,29 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         _, attempts = await self.prepare_native('/聊 那定数呢', seq=3)
         self.assertTrue(attempts)
         self.repo.song_metrics.current.assert_not_called()
+
+    async def test_efficiency_followup_keeps_selected_chart_and_omits_previous_score_sheet(self):
+        self.analysis_catalog()
+        for seq, question in enumerate(('日服28哪首最简单', '那第二首的普通和激奏参考分数呢',
+                                        '那这首的效率呢', '那这首的分数和效率呢'), 1):
+            plan, calls = await self.prepare_native('/聊 ' + question, seq=seq)
+            self.assertFalse(calls)
+            text = plan['parts'][0]['text']
+            if seq == 3:
+                self.assertIn('合成星河', text)
+                self.assertIn('普通效率 400%', text)
+                self.assertIn('激奏效率 500%', text)
+                self.assertIn('参考', text)
+                self.assertNotIn('平均约', text)
+                self.assertNotIn('SS', text)
+                self.assertNotIn('定数', text)
+                self.assertFalse(self.repo.song_metrics.analysis.call_args.kwargs['rates'])
+            elif seq in (2, 4):
+                self.assertIn('平均约 6,250,000 分', text)
+                self.assertIn('激奏倍率 1300%', text)
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
+        self.assertEqual(self.repo.song_metrics.current.call_count, 4)
 
     async def test_song_analysis_tool_uses_only_issued_songs_and_user_opted_in_estimates(self):
         self.analysis_catalog()
@@ -8463,6 +8496,8 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
     request=ChatAgentTests.request
     result=ChatAgentTests.result
     prepare_native=NativeRuntimeTests.prepare_native
+    catalog = ChatResearchTaskTests.catalog
+    analysis_catalog = ChatResearchTaskTests.analysis_catalog
     def event(self,plan,kind):
         if kind!='ack':return NativeRuntimeTests.event(self,plan,kind)
         from ournotes_bot.application.backend_protocol import PROTOCOL
@@ -10403,6 +10438,269 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(current['text'],'id不正确');self.assertEqual(current['quoted_text'],'6273939')
         self.assertIn('未经核验',current['quote_status'])
 
+    def shared_chat_fixture(self):
+        self.agent.store.clock = lambda: self.now
+        self.snapshot = replace(self.snapshot, profile=replace(self.snapshot.profile,
+            provider='openai', wire_profile='openai-responses-v1', max_input_tokens=32768))
+        self.approved_voice_fixture()
+        self.client.request.side_effect = None
+        self.client.request.return_value = self.result('{"participation":"reply","text":"","delay_seconds":null}')
+
+    async def shared_chart_start(self):
+        from ournotes_bot.query.song_analysis import AnalysisAnswer
+        answer = AnalysisAnswer('日服 28 级，甲的平均密度最低，乙的总音符数最少。密度只能作参考。', 'ok',
+                                picks=(('100001','EXPERT'), ('100002','EXPERT')))
+        with patch('ournotes_bot.application.chat_agent.execute_chat_ranking', return_value=answer) as read:
+            plan, attempts = await self.prepare_native('<@!123> 你评估下哪首28最简单')
+            self.assertEqual(attempts, [])
+            self.assertEqual(read.call_count, 1)
+        request = self.backend.works[plan['delivery_id']].request
+        self.assertIsNone(self.agent.tasks.group_analysis(request))
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.assertIsNotNone(self.agent.tasks.group_analysis(request))
+        return request
+
+    async def test_shared_chat_cross_speaker_requeries_and_can_return_to_named(self):
+        from ournotes_bot.query.song_analysis import AnalysisAnswer
+        self.shared_chat_fixture()
+        first = await self.shared_chart_start()
+        self.now += 95
+        self.tick += 95
+        self.current_user = 'u2'
+        value = self.observation('那最难的呢', 2)
+        self.tick += 2
+        answer = AnalysisAnswer('日服 28 级，丙的密度最高，丁的总音符数最多。', 'ok',
+                                picks=(('100003','EXPERT'), ('100004','EXPERT')))
+        with patch('ournotes_bot.application.chat_agent.execute_chat_ranking', return_value=answer) as read:
+            plan, attempts, candidate = await self.candidate(value)
+            self.assertEqual(candidate[0].evidence_route, 'song_ranking')
+            self.assertEqual(len(attempts), 1)
+            self.assertEqual(read.call_count, 1)
+            fact = read.call_args.args[0]
+            self.assertEqual((fact.resource_server, fact.level, fact.focus), ('jp','28','hard'))
+            self.assertEqual(plan['parts'][0]['text'], answer.text.rstrip('。'))
+            self.assertEqual(self.agent.tasks.group_analysis(first).analysis.focus, 'easy')
+            self.event(plan, 'intent')
+            self.event(plan, 'ack')
+            self.assertEqual(self.agent.tasks.group_analysis(first).analysis.focus, 'hard')
+            self.current_user = 'u3'
+            self.now += 3
+            next_plan, calls = await self.prepare_native('/聊 那第二首的激奏效率呢', seq=3)
+            self.assertEqual(calls, [])
+            self.assertEqual(read.call_count, 2)
+            follow = read.call_args.args[0]
+            self.assertEqual((follow.titles, follow.difficulty, follow.modes, follow.focus),
+                             (('100004',),'EXPERT',('gekisou',),'efficiency'))
+            self.assertTrue(next_plan['parts'])
+
+    async def test_shared_chat_lightweight_to_named_uses_real_chart_comparison(self):
+        self.analysis_catalog()
+        self.shared_chat_fixture()
+        self.enable_lightweight_fact_fixture()
+        self.agent.proactive.one_pass_groups = frozenset({'g1'})
+        value = self.observation('日服 EX 28 哪首密度最低？')
+        self.tick += 2
+        plan, attempts, candidate = await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route, 'song_ranking')
+        self.assertEqual(len(attempts), 1)
+        self.assertIn('合成晴空', plan['parts'][0]['text'])
+        self.assertIn('密度最低', plan['parts'][0]['text'])
+        self.assertNotIn('可信度', plan['parts'][0]['text'])
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.current_user = 'u2'
+        self.now += 5
+        named, calls = await self.prepare_native('<@!123> 那最难的呢？', seq=2)
+        self.assertFalse(calls)
+        self.assertIn('合成星河', named['parts'][0]['text'])
+        self.assertIn('密度最高', named['parts'][0]['text'])
+        self.assertEqual(self.repo.song_metrics.current.call_count, 2)
+        self.assertNotIn('可信度', named['parts'][0]['text'])
+        self.agent.forget(self.backend.works[named['delivery_id']].request.scope, [value['message_id']])
+        self.assertFalse(self.backend.lookup(named['request_id'], 'e1')['send_allowed'])
+
+    async def test_shared_chat_calendar_matches_named_with_one_vote(self):
+        from ournotes_bot.domain.info_catalog import ActivityCalendar, ActivityInfo
+        self.shared_chat_fixture()
+        self.repo.activity_announcements = Mock()
+        self.repo.activity_announcements.next.return_value = (None, '', False)
+        self.repo.activity_calendars = {'jp': ActivityCalendar((
+            ActivityInfo(11, '测试活动', {}, start_at=self.now - 3600, end_at=self.now + 3600),),
+            'jp-r1', 'jp-fixture', 'observation-jp')}
+        question = '日服这期活动什么时候结束？'
+        value = self.observation(question)
+        self.tick += 2
+        self.agent.budget = replace(self.agent.budget, model_calls=1)
+        plan, attempts, candidate = await self.candidate(value)
+        self.assertEqual((len(attempts), candidate[0].evidence_route), (1, 'activity_time'))
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.current_user = 'u2'
+        named, calls = await self.prepare_native('/聊 ' + question, seq=2)
+        self.assertFalse(calls)
+        self.assertIn('测试活动', plan['parts'][0]['text'])
+        self.assertEqual(plan['parts'][0]['text'], named['parts'][0]['text'])
+
+    async def test_shared_chat_game_rule_votes_then_checks_the_approved_region(self):
+        self.shared_chat_fixture()
+        knowledge, result = ChatAgentTests.approved_mechanic(self)
+        question = 'Our Notes 国际服抽卡保底多少抽？'
+        self.client.request.side_effect = [self.client.request.return_value, result]
+        value = self.observation(question)
+        self.tick += 2
+        plan, attempts, candidate = await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route, 'mechanic')
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(knowledge.retrieve.call_args.args[1].server, 'intl')
+        self.assertIn('200 抽', plan['parts'][0]['text'])
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    async def test_shared_chat_continuation_still_votes_before_fetch(self):
+        self.shared_chat_fixture()
+        await self.shared_chart_start()
+        self.now += 3
+        self.tick += 3
+        value = self.observation('那全连呢？', 2)
+        self.tick += 2
+        self.client.request.return_value = self.result('{"participation":"skip","text":"","delay_seconds":null}')
+        with patch('ournotes_bot.application.chat_agent.execute_chat_ranking') as read:
+            plan, attempts, candidate = await self.candidate(value)
+            self.assertTrue(candidate[0].continuation)
+            self.assertEqual(candidate[0].evidence_route, 'song_ranking')
+            self.assertEqual(len(attempts), 1)
+            self.assertFalse(plan['parts'])
+            read.assert_not_called()
+
+    async def test_shared_chat_preserves_disagreement_and_blocks_unperformed_search(self):
+        self.shared_chat_fixture()
+        await self.shared_chart_start()
+        self.now += 445
+        self.tick += 445
+        self.current_user = 'u2'
+        self.observation('还是别给我推荐了', 2)
+        self.now += 5
+        self.tick += 5
+        self.current_user = 'u1'
+        self.observation('我倒觉得没说错', 3)
+        self.now += 3
+        self.tick += 3
+        self.current_user = 'u2'
+        value = self.observation('居然还推荐最难的', 4)
+        self.tick += 2
+        original = self.agent.initial_context
+        def tight(work, messages, tools, **kwargs):
+            messages[0] = dict(messages[0], content=messages[0]['content'] + '占'*1100)
+            return original(work, messages, tools, **kwargs)
+        self.agent.initial_context = tight
+        transcripts = []
+        replies = iter((self.client.request.return_value, self.result('日服 28 级里，我还没查到完整的谱面数据')))
+        async def reply(profile, body, **kwargs):
+            transcripts.append(str(body['input']))
+            return next(replies)
+        self.client.request.side_effect = reply
+        with patch('ournotes_bot.application.chat_agent.execute_chat_ranking') as read:
+            plan, attempts, candidate = await self.candidate(value)
+            read.assert_not_called()
+        self.assertEqual(len(transcripts), 2)
+        for view in transcripts:
+            for phrase in ('哪首28最简单', '甲的平均密度最低', '还是别给我推荐了', '我倒觉得没说错', '居然还推荐最难的'):
+                self.assertIn(phrase, view)
+        self.assertFalse(plan['parts'])
+
+    async def test_shared_chat_no_search_is_distinct_from_a_failed_search(self):
+        self.shared_chat_fixture()
+        self.client.request.side_effect = [
+            self.result('日服这 7 张谱的全连定数没查到'), self.result('我还没查过这条消息')]
+        plan, _ = await self.prepare_native('/聊 你刚才的依据呢')
+        self.assertIn('还不能确认', plan['parts'][0]['text'])
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        plan, _ = await self.prepare_native('/聊 这件事你查过没有', seq=2)
+        self.assertIn('我还没查过这条消息', plan['parts'][0]['text'])
+
+    async def test_shared_chat_withdrawn_or_personal_analysis_is_not_a_group_reference(self):
+        from ournotes_bot.query.song_analysis_intent import Deck
+        self.shared_chat_fixture()
+        request = await self.shared_chart_start()
+        tasks = self.agent.tasks
+        ref = tasks.group_analysis(request)
+        self.assertIsNone(tasks.group_analysis(replace(request, conversation_id='another')))
+        self.assertIsNone(tasks.last_analysis(replace(request,user_id='another'), lambda *args: True))
+        tasks.delivered_analysis(request, ref.delivery, replace(ref.analysis, deck=Deck(power=1250000)))
+        self.assertIsNone(tasks.group_analysis(request))
+        tasks.delivered_analysis(request, ref.delivery, ref.analysis)
+        with patch.object(tasks, 'clock', return_value=ref.updated + 301):
+            self.assertIsNone(tasks.group_analysis(request))
+        self.agent.forget(request.scope, [request.message_id])
+        self.assertIsNone(tasks.group_analysis(request))
+
+    async def test_shared_chat_explicit_topic_change_drops_old_comparison(self):
+        self.shared_chat_fixture()
+        request = await self.shared_chart_start()
+        self.now += 95
+        self.tick += 95
+        self.current_user = 'u3'
+        self.observation('换个话题，明天的数学卷子怎么安排？', 2)
+        self.assertIsNone(self.agent.tasks.group_analysis(request))
+        self.now += 3
+        self.tick += 3
+        self.current_user = 'u2'
+        value = self.observation('那最难的呢？', 3)
+        self.tick += 2
+        bodies = ChatAgentTests.capture_native_bodies(self)
+        self.client.request.return_value = self.result('{"participation":"skip","text":"","delay_seconds":null}')
+        plan, attempts, candidate = await self.candidate(value)
+        self.assertFalse(plan['parts'])
+        self.assertNotEqual(candidate[0].evidence_route, 'song_ranking')
+        self.assertEqual(len(attempts), 1)
+        self.assertNotIn('甲的平均密度最低', str(bodies[0]['input']))
+        self.assertIn('数学卷子', str(bodies[0]['input']))
+
+    async def test_shared_chat_active_site_answer_uses_same_public_navigation(self):
+        self.shared_chat_fixture()
+        from ournotes_bot.application.chat_topics import site_page_hint
+        question = '我们网站有哪些功能？'
+        guide = site_page_hint(question)
+        self.assertTrue(guide)
+        opening = '有新人问咱站是干嘛的'
+        self.observation(opening)
+        self.now += 2
+        self.tick += 2
+        value = self.observation(question, seq=2)
+        self.tick += 2
+        responses = iter((self.client.request.return_value, self.result('可以查卡、查歌，还能用配队工具')))
+        requests = []
+        async def capture(profile, body, **kwargs):
+            requests.append(json.loads(json.dumps(body)))
+            return next(responses)
+        self.client.request.side_effect = capture
+        plan, attempts, candidate = await self.candidate(value)
+        self.assertEqual(candidate[0].evidence_route, 'site_guide')
+        self.assertEqual(len(attempts), 2)
+        self.assertIn(opening, str(requests[0]['input']))
+        body = requests[-1]
+        self.assertIn(guide, body['input'][0]['content'])
+        self.assertFalse(body.get('tools'))
+        self.assertIn('配队', plan['parts'][0]['text'])
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.current_user = 'u3'
+        self.now += 4
+        nav = []
+        async def locate(profile, body, **kwargs):
+            nav.append(body['input'])
+            return self.result('在「数据」里点「乐曲分析」')
+        self.client.request.side_effect = locate
+        follow, _ = await self.prepare_native('<@!123> 那要去哪里看乐曲分析？', seq=3)
+        self.assertIn('数据 → 乐曲分析', nav[0][0]['content'])
+        history = [json.loads(item['content']) for item in nav[0] if item['role'] in ('user','assistant')]
+        self.assertEqual([row['text'] for row in history[:2]], [opening, question])
+        self.assertEqual(history[2]['role'], 'assistant')
+        self.assertIn('可以查卡、查歌', history[2]['text'])
+        self.assertIn('乐曲分析', follow['parts'][0]['text'])
+
     async def test_proactive_history_stays_in_group_and_recent_window(self):
         self.client.request.return_value=self.result('这是其他话题已经送达的回答')
         prior,_=await self.prepare_native('/聊 其他话题',seq=1)
@@ -12317,11 +12615,12 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         value=self.observation('有人知道羽丘网站的台词检索在哪个菜单里？')
         self.tick+=1.6
         plan,attempts,candidate=await self.candidate(value)
-        self.assertEqual(candidate[0].evidence_route,'')
+        self.assertEqual(candidate[0].evidence_route,'site_guide')
         self.assertTrue(plan['send_allowed'],plan)
         self.assertEqual(len(attempts),2)
         for body in bodies:
             self.assertIn('故事 → 台词检索',str(body['input']))
+            self.assertFalse(body.get('tools'))
         self.event(plan,'intent');self.event(plan,'ack')
 
     async def test_group_mechanic_request_can_choose_skip_without_reading_or_generating(self):
