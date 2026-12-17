@@ -1303,6 +1303,7 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             from ..rendering.event_cutoff_visuals import load_artwork
             from ..rendering.ranking_layout import render, captured_text
             from ..sources.haneoka.ranking_art import cards_for, bands_for
+            from ..sources.haneoka.arena_profiles import profile_thumbnail
             answer=result.cutoff
             reply=captured_text(answer)
             if answer.message or answer.request.numeric_only or not answer.event:
@@ -1315,13 +1316,18 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             catalogs=tuple({key:cls(**value) for key,value in rows.items()} for cls,rows in zip((Card,SupportCard),records))
             assets=load_artwork(repository.event_cutoffs,answer.event,(answer.event.banner,*(b.song.jacket for b in answer.boards)))
             try:
-                options = dict(assets=assets, catalogs=catalogs, song_bands=bands_for(saved, answer.event.server),
+                options = dict(assets=assets, catalogs=catalogs, load_profile=profile_thumbnail,
+                               song_bands=bands_for(saved, answer.event.server),
                                display_time=display_time, server_label=answer.total_region_label,
                                timezone_label=zone_label(answer.event.server))
                 if html_sheet.enabled():
-                    from ..rendering.cutoff_html import build_cutoff
-                    sheet = build_cutoff(answer, load=_art_bytes, **options)
-                    return PreparedReply(reply, _capture(sheet) if sheet else None, complete_text=True)
+                    from ..rendering.cutoff_html import cutoff_sheets
+                    images = tuple(_capture(sheet) for sheet in cutoff_sheets(answer, load=_art_bytes, **options))
+                    if not images or not all(images):
+                        return PreparedReply(reply, complete_text=True)
+                    if len(images) == 1:
+                        return PreparedReply(reply, images[0], complete_text=True)
+                    return PreparedReply(reply, pages=tuple(PreparedReply(reply, image) for image in images))
                 pages = render(answer, load=visual_asset, **options)
             finally:
                 for asset in assets.values():

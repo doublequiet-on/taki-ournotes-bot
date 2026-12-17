@@ -10,7 +10,7 @@ import time
 import unicodedata
 from dataclasses import replace
 
-from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES
+from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES, ranking_tokens
 from ..domain.public_queries import ArenaRequest, PublicQueryError
 from .contracts.info import ArenaView, InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot, StageBand, StageRound
 from .info_query import answer
@@ -115,7 +115,7 @@ def _rank_request(request, words, mode, now):
 
 def parse_arena(query, *, command=None, now=None):
     query = unicodedata.normalize('NFKC', query).strip()
-    region, tokens = region_tokens(query.split())
+    region, tokens = region_tokens(ranking_tokens(query).split())
     stage = command == STAGE_COMMAND
     legacy = command is None
     help_text = ARENA_HELP if legacy else STAGE_HELP if stage else RANK_HELP
@@ -421,7 +421,7 @@ def execute_arena(query, repository, *, now=None, command=None):
         bands = []
         players = {}
         records = None
-        all_bands, player_frames = (), ()
+        all_bands, player_frames, card_catalogs = (), (), ()
         if live and request.band is None:
             all_bands, table, status = five_bands(request, repository, season)
             records = all_bands[0]
@@ -440,6 +440,13 @@ def execute_arena(query, repository, *, now=None, command=None):
                 if (not snapshot.release or identity.get('releaseId') != snapshot.release
                         or snapshot.source_id and identity.get('sourceId') != snapshot.source_id):
                     saved = None
+
+            doc = (saved or {}).get('documents', {}).get(region.catalog, {})
+            cards_for = getattr(source, 'ranking_cards', None)
+            if cards_for and request.view != 'race' and doc.get('cards') and doc.get('support-cards'):
+                from ..data import Card, SupportCard
+                card_catalogs = tuple({key: cls(**item) for key, item in group.items()}
+                                      for cls, group in zip((Card, SupportCard), cards_for(saved, request.region)))
 
             def capture(page, positions):
                 players.update(project(page, positions, saved, True))
@@ -497,7 +504,9 @@ def execute_arena(query, repository, *, now=None, command=None):
         view = InfoView(title, subtitle, rows=tuple(rows), layout='facts',
                         arena=ArenaView(request.region, season['seasonId'], season['startAt'], season['endAt'],
                                         season_status, bool(request.band), tuple(bands), records, tuple(players.items()),
-                                        all_bands=all_bands, player_frames=player_frames),
+                                        all_bands=all_bands, player_frames=player_frames,
+                                        date_label=request.dates.label if request.dates else '',
+                                        card_catalogs=card_catalogs),
                         presentation='arena', footer=(f'Haneoka {snapshot.resource} · {snapshot.release}',))
         if live:
             view = replace(view, footer=(*view.footer, '实际名次采用来源显示名次，可能并列或跳号。'))

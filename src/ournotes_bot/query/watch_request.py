@@ -8,10 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 import re
-import unicodedata
 
 from ..domain.query_dates import DateFilter, extract_dates
-from ..domain.regions import REGION_ALIASES, REGIONS
+from ..domain.regions import REGION_ALIASES, REGIONS, ranking_tokens
 from .entity_lexicon import band_id
 from .ranking_periods import SONG_SCOPES, extract_period_ids
 
@@ -47,7 +46,7 @@ def _one(values, message):
 
 
 def parse_watch(arguments, *, arena=False, default='jp', now=None):
-    text = unicodedata.normalize('NFKC', arguments).strip()
+    text = ranking_tokens(arguments)
     regions, parts = [], []
     for token in text.split():
         alias = re.sub(r'^(?:server|服务器|伺服器)[=:]', '', token.casefold())
@@ -71,8 +70,12 @@ def parse_watch(arguments, *, arena=False, default='jp', now=None):
     after, ranges = extract_period_ids(after, arena=arena, adjacent=has_target)
     rest = ' '.join((before, after))
     reserved = ()
-    if arena and re.fullmatch(r'\s*\d{6}(?:\d{2})?\s*', rest):
-        reserved = (int(rest),)
+    if arena:
+        # A bare target remains a rank even beside a band. Once another
+        # target is explicit, abbreviated dates can still filter its history.
+        values = re.findall(r'(?<!\S)[tT]?\d+(?!\S)', rest)
+        if len(values) == 1 and re.fullmatch(r'\d{6}(?:\d{2})?', values[0]):
+            reserved = (int(values[0]),)
     anchor_dates = None
     if mode == 'history' and re.search(r'(?<![0-9])[1-9][0-9]{9,19}(?![0-9])', rest):
         # Looking up a public ID has no seasonal qualification requirement.

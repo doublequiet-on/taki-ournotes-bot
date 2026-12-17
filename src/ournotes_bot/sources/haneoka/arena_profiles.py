@@ -89,8 +89,10 @@ def arena_players(page, positions, saved, include_card):
                 rarity = card['rarity']
                 attribute = attribute_url(catalog.get('ui-marks', {}), card['cardType'], release, server)
         images = profile_pages(region, row.get('profileCard')) if include_card else ()
+        detail = player_detail(row)
+        slots = tuple(detail.pop('cards'))
         yield row['position'], ArenaPlayer(key, _positive(level), _positive(row.get('totalPower')),
-                                          avatar, rarity, attribute, images, tuple(player_detail(row)['cards']))
+                                          avatar, rarity, attribute, images, slots, detail)
 
 
 def profile_thumbnail(region, url, timeout):

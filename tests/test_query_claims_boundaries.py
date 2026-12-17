@@ -36,7 +36,7 @@ class QueryClaimsTests(unittest.TestCase):
     def test_rank_errors_explain_how_to_keep_the_requested_selection(self):
         for query, hint in (
             ("40-20", "较小排名写在前面"),
-            ("1,10,37", "T1 T10 T37"),
+            ("1,10,37,51,52,53,54", "六个"),
             ("20-40 T10", "冲突"),
         ):
             with self.subTest(query=query):
@@ -45,6 +45,7 @@ class QueryClaimsTests(unittest.TestCase):
                 self.assertEqual(request.ranks, ())
 
         for query, ranks in (
+            ("1,10,37", (1, 10, 37)),
             ("T37 T1 T10 T1", (1, 10, 37)),
             ("1-100", tuple(range(1, 101))),
         ):

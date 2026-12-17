@@ -190,7 +190,7 @@ class CutoffTests(unittest.TestCase):
             self.assertIn("日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）", message)
 
     def test_invalid_conditions_and_removed_song_selection(self):
-        for token in ("0", "-1", "1.5", "T0", "T101", "123", "cn", "美服",
+        for token in ("0", "-1", "T1.5", "T0", "T101", "123", "cn", "美服",
                       "server=us", "非本期歌曲", "歌曲1", "歌曲ID=101", '歌名="123"'):
             self.assertEqual(self.ask("/查榜线 " + token).status, "invalid_arguments", token)
         self.assertFalse(self.http.calls)

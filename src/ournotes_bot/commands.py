@@ -41,14 +41,15 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 /查谱面 迷星叫 [EX] [镜像] [5 或 5/6.5/8/5/5]
 /主服务器 [日服/港澳台服/韩服/英服/重置]：查看或设置当前群或私聊的个人主服，未设置时跟随群默认服。
 歌曲、谱面、角色、卡牌和卡面共用图鉴。活动、卡池和榜线按服查询，例如 /查卡池 港服 30。
-/查榜线 [jp/hk/kr/en] [id7或活动="完整名称"] [总榜或单曲 [曲名或曲ID=100071]] [排名] [仅数值]。默认综合榜及各曲六档走势，id7 查该期已保存观测。
-单曲不写曲名时查本期全部课题曲。总榜独立取分。
+/查榜线 [服] [id7、第7期或日期] [总榜或单曲] [排名] 默认综合榜和所有课题曲，每榜六档。单曲会同时列出全部课题曲。
+/查榜线 查岗 T10 id7 记录 查看第 7 期玩家的涨分和编队变更
+/查榜线 查岗 55094686404 历史 id1,3,5-7 按玩家 ID 查历届战绩
 /查活动 [区服] [列表/all/历史/ID/名称/加成/类型/日期] 默认查看当前活动
 /一图流 [区服] 查看主服当前或最近一期活动攻略，例如 /一图流 韩服
 /查卡池 [区服] [列表/all/历史/ID/名称/分类/日期] 默认查看开放卡池，可查 灯+爱音、留影卡89
 /查角色 [姓名/昵称/ID/乐队/担当] 默认查看角色目录，可用 MyGO 吉他
 榜线按位置查分，实际名次可能并列。已保存观测不代表终榜。
-四服：日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。仅数值只回文字。
+四服：日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。
 /查卡 id、/查留影卡 id 查看各自的技能 ID 表
 /查卡 [卡名或ID] [乐队或角色] [稀有度] [属性] [获取分类] [技能]，如 /查卡 梦限大 SSR 155P
 /查留影卡 灯+爱音、/查留影卡 EX 延时、/查留影卡 黄 扩判，兼容 /查支援卡、/查SNAP
@@ -92,8 +93,9 @@ Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
 例：/曲 mygo 27、/譜面 100001 EXPERT、/カード ともり""",
 }
 HELP_TEXT += ('\n/查激奏舞台 [服] [乐队] [赛季=N] 查看五队或单队概览，兼容 /查竞技场'
-              '\n/查激奏榜线 [服] 乐队 [赛季=N] [排名] [仅数值]。可用 单档 100 历史 或 前十竞速 30分 对比 T3'
-              '\n两种榜线都可用 50 或 T50 查附近，单档 50 看走势，榜单 查前20，20-40 查区间，T1 T10 T50 自选五档以内。国际服或 intl 指港澳台服。'
+              '\n/查激奏榜线 [服] [乐队] [赛季=N 或日期] [排名] 默认查看五团。指定一团可用 单档 100 历史 或 前十竞速 30分 对比 T3'
+              '\n两种榜线都可用 T50 查前后各十位，单档 50 只看一档，榜单 查前20，20-40 查区间，T1 T10 T50 最多自选六档。国际服或 intl 指港澳台服。'
+              '\n两种榜线均支持查岗，须紧跟主命令。例如 /查激奏榜线 查岗 MyGO T10 历史 11月'
               '\n/查活动 ID 2到5 MyGO 红,蓝 挑战演出：筛选活动')
 HELP_TEXTS['zh'] = HELP_TEXT + '\n/语言：查看英文和日文指令'
 
@@ -474,11 +476,20 @@ def split_joined_info_head(head: str) -> tuple[str, str] | None:
     return None
 
 
+_JOINED_RANKING = re.compile(
+    r'^(查激奏榜线|查榜线|查榜線|榜线|榜線)(?=\S)'
+    r'(?=[tT]?\d|id\d|查[岗崗]|第\d+[期季]|总榜|總榜|单曲|單曲|榜单|单档|赛季|'
+    r'(?:上|本|这|下|今|去|昨|明|前|后)(?:个)?[年天月日周季]|[qQ][1-4]|'
+    + '|'.join(sorted(REGION_ALIASES, key=len, reverse=True)) + r')', re.I)
+
+
 def _split_info_input(text: str) -> str:
     parts = text.split(None, 1)
     if not parts:
         return text
     first = parts[0]
+    if match := _JOINED_RANKING.match(unicodedata.normalize('NFKC', first)):
+        return text[:match.end()] + ' ' + text[match.end():]
     if joined := split_joined_info_head(first):
         return ' '.join((*joined, *parts[1:]))
     if len(parts) > 1 and first.casefold() in _INFO_HEADS and first != '查角色':
@@ -651,6 +662,8 @@ def resolve_command(content: str, repository: SongRepository, *,
             arguments = ranking_arguments(arguments, CURRENT_REGION.get().code)
         if head in {"查榜线", "榜线", "查榜線", "榜線"}:
             answer = execute_cutoff(parse_cutoff(f"{head} {arguments}"), repository)
+            if answer.choices:
+                return CommandResult(("event_cutoff", "", None), info=answer.choices)
             return CommandResult(("event_cutoff", "", answer.request.rank), cutoff=answer)
         from .query.public_queries import execute_arena
         answer = (execute_arena(arguments, repository) if head == "查竞技场"

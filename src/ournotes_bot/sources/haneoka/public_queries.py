@@ -22,6 +22,7 @@ from .identity import release_identity, GAME_REGIONS
 from .transport import ORIGIN, public_http_scope, public_response, response_failure
 from .catalog_assets import asset_url
 from .arena_profiles import arena_entry, arena_players
+from .ranking_art import cards_for
 
 
 def integer(value, *, minimum=0):
@@ -274,6 +275,7 @@ class PublicQueries:
                               provider='haneoka', game_region=region, resource_server=server,
                               source_id=identity['sourceId'], freshness='fresh')
 
+    ranking_cards = staticmethod(cards_for)
     arena_players = staticmethod(arena_players)
     arena_entry = staticmethod(arena_entry)
 

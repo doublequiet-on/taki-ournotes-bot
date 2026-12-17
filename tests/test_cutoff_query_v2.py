@@ -256,8 +256,8 @@ class CutoffQueryV2Tests(unittest.TestCase):
         self.assertEqual(len(self.ask('1').boards), 3)
 
     def test_conflicting_and_invalid_slots_never_guess(self):  # A17/A18
-        for text in ('jp hk 歌曲1','歌曲1 歌曲2','50 60','2 50','50 40-60',
-                     '40-20','0-110','-1','1.5','101','T1 T2 T3 T4 T5 T6','T1 2',
+        for text in ('jp hk 歌曲1','歌曲1 歌曲2','50 40-60',
+                     '40-20','0-110','-1','T1.5','101','T1 T2 T3 T4 T5 T6 T7',
                      '歌曲1 50 server=us','歌曲1 50 美服'):
             self.assertEqual(self.ask(text).status,'invalid_arguments',text)
 
@@ -500,7 +500,7 @@ class TotalRankingOfflineTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM samples').fetchone()[0],0)
             self.assertEqual(db.execute('SELECT count(*) FROM current_totals').fetchone()[0],1)
         with patch.object(self.history,'read',side_effect=AssertionError('numeric history read')):
-            self.assertFalse(render_cutoff(self.ask('总榜 100 仅数值')))
+            self.assertTrue(render_cutoff(self.ask('总榜 100 仅数值')))
         self.assertEqual(self.calls,1)
         import json
         self.assertEqual(self.totals.sample(self.event, 0), 'valid')

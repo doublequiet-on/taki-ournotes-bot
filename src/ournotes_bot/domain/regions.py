@@ -115,8 +115,24 @@ _ARGUMENT = re.compile(r'(?:活动ID|活动名称|活动名稱|活动|活動ID|�
                        r'(?:"(?:\\.|[^"\\])*"|[^\s]+)|\S+', re.I)
 
 
+# Adjacent selectors are valid in a ranking command. Do not break English band
+# names or split a title such as 活动="日服 11月" into another region and date.
+_RANK_REGION = re.compile(
+    r'(?<![a-z])(?:' + '|'.join(sorted(REGION_ALIASES, key=len, reverse=True)) +
+    r')(?=$|[^a-z]|t\d|id\d)', re.I)
+
+
+def ranking_tokens(arguments: str) -> str:
+    parts = []
+    for token in _ARGUMENT.findall(unicodedata.normalize("NFKC", arguments)):
+        if '=' not in token and ':' not in token and '"' not in token:
+            token = _RANK_REGION.sub(r' \g<0> ', token)
+        parts.append(token.strip())
+    return ' '.join(parts)
+
+
 def ranking_arguments(arguments: str, default: str) -> str:
-    arguments = unicodedata.normalize('NFKC', arguments).strip()
+    arguments = ranking_tokens(arguments)
     if arguments == '用法':
         return arguments
     regions, rest = [], []

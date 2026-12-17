@@ -9,17 +9,18 @@ import logging
 from dataclasses import replace
 
 from ..domain.player_watch import Frame, project
+from ..domain.total_rankings import TotalRankingSnapshot
 from ..domain.query_cancellation import thread_cancel_event
 from .cutoff_history import ARCHIVE_IDENTITY_CONFLICT, merge_archive_events
 from .haneoka.arena_profiles import profile_pages
 from .haneoka.event_cutoffs import decode_board
 from .moenotes_events import BoardSnapshot, SourceError
-from .total_rankings import decode_haneoka_total, event_window
+from .total_rankings import decode_haneoka_total, event_key, event_window
 
 _LOG = logging.getLogger(__name__)
 
 
-def _public_frame(event, song, payload, players, details):
+def _public_frame(event, song, payload, players, details, profile_stamp=None):
     data, headers, received = payload
     if song:
         item = decode_board(data, event, song, include_details=details)
@@ -37,7 +38,7 @@ def _public_frame(event, song, payload, players, details):
     if not start or stamp < start or not any(v is not None for v in board.scores):
         raise SourceError('invalid_player_observation')
     result = project(stamp, board, players=players, details=details)
-    if details:
+    if details or profile_stamp == stamp:
         for key, entry in result.rows.items():
             pages = profile_pages(event.server, data['rows'][entry.position - 1].get('profileCard'))
             if pages:
@@ -94,14 +95,35 @@ class PlayerObservations:
                             key=lambda e: (e.start_ms or 0, e.event_id), reverse=True))
 
     def read(self, event, song=None, *, players: set[str] | None = None, deadline: float | None = None,
-             details=False) -> tuple[Frame, ...]:
+             details=False, profile_stamp=None) -> tuple[Frame, ...]:
         """Ascending verified frames for one board. None as deadline confines reads to local history.
 
         The player's absence is meaningful only in a complete frame. A deadline, invalid upstream
         row or unavailable store may leave a partial result, or () if there is no verified evidence.
         Programming errors propagate. No extrapolation, rank inference or write-back.
         """
-        return self._read(event, song, players, deadline, details, False)
+        return self._read(event, song, players, deadline, details, False, profile_stamp)
+
+    def latest_board(self, event, song, deadline):
+        """Reconstruct one official observation. Never sum songs or mix timestamps to fill holes."""
+        frame = self.latest(event, song, deadline=deadline)
+        if not frame or not frame.rows:
+            return None
+        n = max(r.position for r in frame.rows.values())
+        ids, names, scores, details, ranks = ([None] * n for _ in range(5))
+        for profile, row in frame.rows.items():
+            i = row.position - 1
+            ids[i], names[i], scores[i] = profile, row.name, row.score
+            details[i], ranks[i] = row.detail, row.rank
+        fields = dict(scores=tuple(scores), player_ids=tuple(ids), player_names=tuple(names),
+                      player_details=tuple(details), display_ranks=tuple(ranks), fetched_ms=frame.stamp,
+                      source='haneoka_archive', status='Haneoka 历史观测')
+        if song is None:
+            return TotalRankingSnapshot(event_key(event), server_ms=frame.stamp, **fields)
+        states = tuple('source_zero' if score == 0 else 'value' if score is not None else 'missing'
+                       for score in scores)
+        return BoardSnapshot(song, observed_ms=frame.stamp, provider='official', game_region=event.server,
+                             value_states=states, **fields)
 
     def latest(self, event, song=None, *, deadline: float | None = None) -> Frame | None:
         """Newest available whole observation with details, or None if absent or timed out before one.
@@ -145,7 +167,7 @@ class PlayerObservations:
             store = chosen
         return store.player_frames(event, song, **options)
 
-    def _read(self, event, song, players, deadline, details, latest):
+    def _read(self, event, song, players, deadline, details, latest, profile_stamp=None):
         if (self._stop(deadline) or song and not any(
                 s.challenge_id == song.challenge_id and s.music_id == song.music_id for s in event.songs)):
             return ()
@@ -167,7 +189,7 @@ class PlayerObservations:
                 if self._stop(deadline):
                     raise SourceError('player_history_incomplete')
                 try:
-                    current = _public_frame(event, song, payload, players, details)
+                    current = _public_frame(event, song, payload, players, details, profile_stamp)
                 except SourceError as exc:
                     _LOG.info('skipped invalid player observation: %s', exc.code)
                     continue

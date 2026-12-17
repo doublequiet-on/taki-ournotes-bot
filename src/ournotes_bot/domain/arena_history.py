@@ -17,6 +17,7 @@ class ArenaPlayer:
     attribute: str
     thumbnails: tuple[str, ...]
     cards: tuple[dict, ...] = ()
+    favorite: dict | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
