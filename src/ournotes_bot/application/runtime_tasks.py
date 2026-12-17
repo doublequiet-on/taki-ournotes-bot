@@ -3,6 +3,8 @@ import asyncio
 import logging
 import time
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from ..domain.query_cancellation import thread_cancel_event
 from ..sources.cutoff_sampler import HistorySampler
 
@@ -31,12 +33,16 @@ async def drain_task(task, *, on_cancel=None):
     return result
 
 
-async def finish_thread(function, *args):
+async def finish_thread(function, *args, executor=None):
     # The awaiting owner stays registered even after repeated cancellation.
     stop = threading.Event()
     token = thread_cancel_event.set(stop)
     try:
-        task = asyncio.create_task(asyncio.to_thread(function, *args))
+        if executor is None:
+            task = asyncio.create_task(asyncio.to_thread(function, *args))
+        else:
+            task = asyncio.get_running_loop().run_in_executor(
+                executor, copy_context().run, function, *args)
     finally:
         thread_cancel_event.reset(token)
     return await drain_task(task, on_cancel=stop.set)
@@ -50,6 +56,9 @@ class RuntimeTasks:
         self.knowledge = knowledge
         self.infographic = infographic
         self.refresh_catalog_on_start = refresh_catalog_on_start
+        # Large Haneoka rebuilds must reuse the same worker's allocator arenas.
+        self._catalog_pool = (ThreadPoolExecutor(max_workers=1, thread_name_prefix='taki-catalog')
+                              if getattr(repository, 'data_source', None) == 'haneoka' else None)
         self.tasks = []
         self.named_tasks = {}
         self.closing = False
@@ -99,7 +108,10 @@ class RuntimeTasks:
                     self.observations.setdefault(name,{})['next_run_at']=time.time()+delay
                 if delay:await asyncio.sleep(delay)
                 try:
-                    await finish_thread(lambda:self.execute(function))
+                    if function == self.refresh_catalog and self._catalog_pool is not None:
+                        await finish_thread(self.execute, function, executor=self._catalog_pool)
+                    else:
+                        await finish_thread(lambda:self.execute(function))
                 except Exception as exc:
                     logger.error('Background refresh failed type=%s',type(exc).__name__)
                 if not aligned and not fixed_rate:
@@ -111,7 +123,12 @@ class RuntimeTasks:
                 self.observations.setdefault(name,{}).update(running=False,next_run_at=None)
 
     def synchronize_catalog(self,force,expected):
-        return self.execute(lambda:self.repository.synchronize_catalog(force,expected),'refresh_catalog')
+        def sync():
+            return self.repository.synchronize_catalog(force, expected)
+        if self._catalog_pool is None:
+            return self.execute(sync, 'refresh_catalog')
+        # The console invokes this synchronous entry on its own operation worker.
+        return self._catalog_pool.submit(copy_context().run, self.execute, sync, 'refresh_catalog').result()
 
     def observation_snapshot(self):
         with self.observation_lock:
@@ -123,7 +140,10 @@ class RuntimeTasks:
             'observation':self.sampler.observation_snapshot() if self.sampler else None}}
 
     def refresh_catalog(self):
-        self.repository.refresh()
+        if self._catalog_pool is not None:
+            self.repository.refresh(scheduled=True)
+        else:
+            self.repository.refresh()
         snapshot = self.repository.capture_catalog()
         log = logger.info if snapshot.cache_state in ('fresh','cached') else logger.warning
         log('Catalog refresh state=%s songs=%d jp_release=%s intl_release=%s saved_at=%s',
@@ -186,3 +206,6 @@ class RuntimeTasks:
         finally:
             self.tasks.clear()
             self.named_tasks.clear()
+            if self._catalog_pool is not None:
+                # Operations.quiesce owns any in-flight manual sync. Keep the event loop free.
+                self._catalog_pool.shutdown(wait=False)

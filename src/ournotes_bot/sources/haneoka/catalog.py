@@ -251,6 +251,9 @@ class CatalogPublication:
     fingerprint: str
     variants: dict
     authorized: bool
+    # In-memory proof only. A restart must establish the guest view again.
+    guest_version: int | None = None
+    disk_digest: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -862,8 +865,22 @@ class CatalogRepository:
                 stream.write(body)
                 stream.write(b"}")
             os.replace(temporary, self.path)
+            digest = hashlib.sha256(prefix)
+            digest.update(body)
+            digest.update(b"}")
+            return digest.digest()
         finally:
             temporary.unlink(missing_ok=True)
+
+    def _disk_matches(self, expected):
+        # Verify the exact public envelope without reconstructing the document tree.
+        if expected is None or not self.path.is_file() or self.path.stat().st_size > MAX_BYTES:
+            return False
+        digest = hashlib.sha256()
+        with self.path.open("rb") as stream:
+            for block in iter(lambda: stream.read(256 * 1024), b""):
+                digest.update(block)
+        return digest.digest() == expected
 
     def _access(self):
         if self.token_file is None:
@@ -877,8 +894,10 @@ class CatalogRepository:
     def authorized_catalog(self):
         """Borrow the last verified in-memory view, never stale or from disk."""
         catalog = self._authorized
-        if (catalog is not None and self.token_file == catalog.token_file
-                and 0 <= self.clock() - catalog.publication.snapshot["fetched_at"] < self.ttl):
+        if catalog is None or self.token_file != catalog.token_file:
+            return None
+        checked_at = catalog.result[1].get("identity_checked_at", catalog.publication.snapshot["fetched_at"])
+        if 0 <= self.clock() - checked_at < self.ttl:
             return catalog
         return None
 
@@ -886,7 +905,7 @@ class CatalogRepository:
         if self._authorized is not None and self._authorized.publication.snapshot["identities"] != identities:
             self._authorized = None
 
-    def refresh_authorized(self, *, current=None):
+    def refresh_authorized(self, *, current=None, renew=False):
         """Refresh independently of public storage; reuse only after a fresh access and release check."""
         with self.lock:
             access = self._access()
@@ -898,6 +917,13 @@ class CatalogRepository:
                 self._authorized = prior = None
             if (current is not None and prior is not None and prior.publication.snapshot["identities"] == current
                     and not _needs_intl_upgrade(prior.publication.snapshot["documents"]["intl"])):
+                if renew:
+                    # Only the scheduled owner renews, after a new access check.
+                    # Never change the snapshot or its original fetch timestamp.
+                    records, metadata = prior.result
+                    refreshed = CatalogResult(records, {**metadata, "identity_checked_at": self.clock()},
+                                              prior.result.info)
+                    self._authorized = prior = replace(prior, result=refreshed)
                 return prior
             try:
                 candidate = self._collect(access.fetcher())
@@ -1077,10 +1103,52 @@ class CatalogRepository:
                 logger.warning("%s 角色可用标志未获取；reason=%s", server, _failure_reason(exc))
         return snapshot
 
-    def load_with_info(self, refresh=False, *, prefer_public_cache=False):
+    def _can_reuse_scheduled(self, guest_version):
+        publication = self.saved_publication
+        if (guest_version is None or publication is None or publication.authorized
+                or self.saved is not publication.snapshot or publication.guest_version != guest_version
+                or self.state not in ("fresh", "cached") or self.ttl <= 0):
+            return False
+        if not 0 <= self.clock() - self.saved["fetched_at"] <= min(self.ttl, 1800):
+            return False
+        docs = self.saved["documents"]
+        if (_needs_awake_upgrade(docs["jp"]) or _needs_gacha_upgrade(docs["jp"])
+                or _needs_intl_upgrade(docs["intl"])):
+            return False
+        return (self._disk_matches(publication.disk_digest)
+                and self.probe_identities() == self.saved["identities"])
+
+    @public_http_scope()
+    def _scheduled_load(self):
+        """Reuse at most the next half-hour slot. Full fetch times stay truthful."""
+        guest_version = None
+        try:
+            raw, _ = self.fetch(f"{ORIGIN}/api/v1/content-visibility", 131_072, 12)
+            view = decode_json(raw)
+            if (isinstance(view, dict) and view.get("group") == "guest"
+                    and type(view.get("version")) is int):
+                guest_version = view["version"]
+            reusable = self._can_reuse_scheduled(guest_version)
+        except ERRORS as exc:
+            reusable = False
+            logger.warning("Catalog revalidation failed; fetching full release reason=%s", _failure_reason(exc))
+        if reusable:
+            result = self._publication(self._saved_result())
+            result[1]["identity_checked_at"] = self.clock()
+            self.state = "cached"
+            return result
+        result = self.load(refresh=True)
+        if self.state == "fresh":
+            self.saved_publication.guest_version = guest_version
+        return result
+
+    def load_with_info(self, refresh=False, *, prefer_public_cache=False, scheduled=False):
         """Capture converted facts from the same committed source snapshot as cards."""
         with self.lock:
-            result = self.load(prefer_public_cache=True) if prefer_public_cache and not refresh else self.load(refresh)
+            if scheduled:
+                result = self._scheduled_load()
+            else:
+                result = self.load(prefer_public_cache=True) if prefer_public_cache and not refresh else self.load(refresh)
             return result[0], result[1], result.info
 
     @public_http_scope()
@@ -1176,12 +1244,13 @@ class CatalogRepository:
                             and not _needs_intl_upgrade(before["documents"]["intl"])):
                         self._saved_result()
                         try:
-                            disk_valid = self._read() == persistent_snapshot(before)
+                            disk_valid = (self._disk_matches(self.saved_publication.disk_digest)
+                                          or self._read() == persistent_snapshot(before))
                         except ERRORS:
                             disk_valid = False
                         if not disk_valid:
                             stage = 'persistence'
-                            self._write(before)
+                            self.saved_publication.disk_digest = self._write(before)
                         self._durable_fetched_at = before['fetched_at']
                         self._durable_summary = before.get('change_summary')
                         self.state, result_code = 'cached', 'upstream_unchanged'
@@ -1243,6 +1312,12 @@ class CatalogRepository:
                 publication, result = self._new_publication(candidate)
                 candidate = publication.snapshot
                 self._invalidate_other_release(candidate["identities"])
+                # A query may have borrowed the outgoing graph or fetched this
+                # release first. Active readers already own their references.
+                query = self._query_publication
+                if query is self.saved_publication or (
+                        query is not None and query.snapshot["identities"] == candidate["identities"]):
+                    self._query_publication = None
                 self.saved, self.saved_publication = candidate, publication
                 self._limit_derived(publication)
             except ERRORS as exc:
@@ -1255,7 +1330,7 @@ class CatalogRepository:
                 return self._publication(self._saved_result(stale=True))
             self.state = "fresh"
             try:
-                self._write(candidate)
+                publication.disk_digest = self._write(candidate)
             except ERRORS as exc:
                 logger.warning("Haneoka 公开目录保存失败；reason=%s", _failure_reason(exc))
                 self.state = "unsaved"
