@@ -209,6 +209,23 @@ class PersonalStandingTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_watch(value)
 
+    def test_watch_unavailable_boards_return_empty_before_reading_players(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from ournotes_bot.commands import resolve_command
+
+        events = (replace(event(ident='8'), songs=(), total_ranking_enabled=False),
+                  replace(event(ident='3'), total_ranking_enabled=False))
+        observations = SimpleNamespace(events=lambda region, deadline: events)
+        source = SimpleNamespace(foreground=nullcontext, deadline=lambda: 10, player_observations=observations)
+        repository = SimpleNamespace(event_cutoffs=source)
+        for selection, message in (('id8', '本期没有歌榜。'), ('id3 总榜', '本期没有开放所选榜单。')):
+            for suffix in ('', ' 记录', ' 历史'):
+                command = f'/查榜线 查岗 T10 {selection}{suffix}'
+                with self.subTest(command=command):
+                    answer = resolve_command(command, repository).watch
+                    self.assertEqual((answer.status, answer.message), ('empty', message))
+
     def test_history_separates_adjacent_period_ids_from_abbreviated_dates(self):
         from ournotes_bot.query.watch_request import parse_watch
         for arena in (False, True):

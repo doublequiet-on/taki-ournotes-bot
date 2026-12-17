@@ -214,8 +214,6 @@ class _Reader:
         if not boards:
             if r.arena:
                 raise PublicQueryError('empty', '该赛季没有对应的乐队联赛。')
-            if r.song_id or r.song_name:
-                raise PublicQueryError('not_found', '本期没有匹配的课题曲。')
             raise PublicQueryError('empty', '本期没有开放所选榜单。' if data.songs else '本期没有歌榜。')
         self.preload(data, boards, anchor=True)
         latest = [(board, target, self.latest(data, target, anchor=True, profile=r.profile))
