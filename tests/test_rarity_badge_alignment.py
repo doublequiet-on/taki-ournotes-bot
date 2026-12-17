@@ -181,7 +181,7 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
             rows.append(dict(position=position, rank=position, score=100, cards=[],
                              favorite=dict(art=asset, rarity='SSR', icon=None)))
         model = dict(arena=True, band=1, server='jp', region='日服', zone=9, mode='list',
-                     event=dict(id=2), dense=False, columns=1, positions=[1, 2],
+                     title='T1–T2', labels=[], event=dict(id=2), dense=False, columns=1, positions=[1, 2],
                      boards=[dict(title='MyGO!!!!!', rows=rows)])
         seen = []
         paste = Canvas.paste

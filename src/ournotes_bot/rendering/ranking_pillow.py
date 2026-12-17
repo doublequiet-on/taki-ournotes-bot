@@ -6,12 +6,13 @@
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
-from PIL import Image
+from PIL import Image, ImageColor
 
 from .arena_stage import logo
 from .haneoka_theme import prepared_render_assets
 from .image_output import canvas_budget, encode_image, reclaim_after_render
 from .night_board import DIM, INK, MUTED, Sheet, measure, number, wrap
+from .night_plot import _ticks
 
 _UP, _DOWN, _GRAY = '#83e7cd', '#ff9eaf', '#aebbd4'
 _BASE, _STRIPE = '#1c1b33', '#252541'
@@ -130,7 +131,7 @@ def _period(page, board):
     if step == _DAY:
         label = '每日涨分'
     elif step == _HOUR:
-        label = '每小时涨跌' if page['arena'] else '每小时涨分'
+        label = '每小时涨分'
     elif step == _HOUR // 2:
         label = '每半小时涨分'
     else:
@@ -157,40 +158,58 @@ def _timings(c, x, y, width, fields, size=31):
 def _arena_head(c, page, board, art):
     c.rig(220)
     event = page['event']
-    if not art.paste(c, page.get('logo'), 42, 23, 206, 104):
-        logo(c, page['server'], page['band'], 145, 75, 206, 104, board['title'])
-    title = _extent(page) or '激奏榜线'
-    if page['mode'] == 'detail' and len(page['positions']) == 1:
-        title += ' 榜线'
-    c.text(284, 76, title, 70, INK, True, width=584)
-    left = 322 + min(584, measure(title, 70, True))
-    c.text(left, 80, f"第 {event['id']} 赛季", 47, _UP, True, width=242)
+    if not art.paste(c, page.get('logo'), 38, 28, 228, 96):
+        logo(c, page['server'], page['band'], 152, 76, 228, 96, board['title'])
+    title = page['title']
+    c.text(298, 76, title, 69, INK, True, width=584)
+    left = 330 + min(584, measure(title, 69, True))
+    c.text(left, 80, f"第 {event['id']} 赛季", 46, _UP, True, width=242)
     c.text(c.width - 42, 80, _scope(page), 41, MUTED, align='right', width=c.width - left - 314)
-    fields = []
-    if page['mode'] == 'overview':
-        if event.get('end'):
-            fields.append(('赛季截止', _date(page, event['end'])))
-        if board.get('priorStamp') and any(r.get('previous') for r in board['rows']):
-            fields.append(('名次对比', _date(page, board['priorStamp'])))
-        fields.append(('分差基准', '上一档'))
-    else:
-        period = _period(page, board)
-        if period:
-            fields.append(period)
-        elif board.get('priorStamp') and any(r.get('previous') for r in board['rows']):
-            fields.append(('名次对比', _date(page, board['priorStamp'])))
-        if len(page['positions']) > 1:
-            base = '上一名' if page['mode'] == 'list' else '上一档'
-            if page.get('selection') is not None:
-                base = 'T' + str(page['selection'])
-            fields.append(('分差基准', base))
-    if board.get('observed'):
-        last = _date(page, board['observed'])
-        first = _date(page, board.get('observedFrom'))
-        if first and first != last:
-            last = first + '–' + (last[6:] if first[:5] == last[:5] else last)
-        fields.append(('观测', last))
-    _timings(c, 44, 171, c.width - 88, fields, 35)
+    _timings(c, 42, 166, c.width - 84, page['labels'], 35)
+
+
+def _arena_plot(c, page, plot, y):
+    samples = [(t, int(v)) for t, v in plot['points'] if v is not None]
+    color = plot['color']
+    left, right, top, bottom = 187, c.width - 118, y + 132, y + 516
+    c.text(45, y + 57, plot['title'], 43, INK, True, width=480)
+    c.text(c.width - 45, y + 60, plot['range'], 34, MUTED, align='right', width=c.width - 600)
+    first, last = samples[0][0], samples[-1][0]
+    low, high, step = _ticks([v for _, v in samples], 1)
+    span = last - first
+
+    def coord(t):
+        return left + (right - left) * ((t - first) / span if span else .5)
+
+    def ordinate(ap):
+        return bottom - (bottom - top) * (ap - low) / (high - low)
+
+    # Use timestamps for horizontal distance. A missing observation opens no
+    # new segment and is never drawn as a zero score.
+    points = [c.xy(coord(t), ordinate(ap)) for t, ap in samples]
+    if len(points) > 1:
+        shade = tuple(round(a * .925 + b * .075)
+                      for a, b in zip(ImageColor.getrgb(_BASE), ImageColor.getrgb(color)))
+        c.draw.polygon([(points[0][0], c.px(bottom)), *points, (points[-1][0], c.px(bottom))], shade)
+    for ap in range(low, high + 1, step):
+        py = ordinate(ap)
+        c.line(left, py, right, '#414762', 2)
+        c.text(left - 22, py, number(ap), 33, MUTED, align='right', width=left - 40)
+    fmt = ('%m/%d' if span >= 6 * _DAY else '%m/%d %H:%M' if span >= _DAY
+           else '%H:%M' if span >= 360_000 else '%H:%M:%S')
+    count = min(6, span // 1000)
+    for i in range(count + 1):
+        t = first + span * i // max(count, 1)
+        c.text(coord(t), bottom + 54, _date(page, t, fmt), 33, MUTED, align='center', width=204)
+    if len(points) > 1:
+        c.draw.line(points, color, c.px(7), joint='curve')
+    if len(points) < 42:
+        r = c.px(4)
+        for x, py in points[:-1]:
+            c.draw.ellipse((x - r, py - r, x + r, py + r), color)
+    x, py = points[-1]
+    r = c.px(11)
+    c.draw.ellipse((x - r, py - r, x + r, py + r), color, _BASE, c.px(3))
 
 
 def _board_head(c, page, board, art, x, y, width):
@@ -290,10 +309,41 @@ def _player(c, row, x, y, width, dense, compact):
                width=(width / len(visible)) - delta - 4)
 
 
-def _bars(c, values, x, y, width, height, limits):
+def _arena_profile(c, row, x, cy, width, dense):
+    avatar = row.get('favorite') or {}
+    face = (80 if dense else 92) if avatar.get('art') or avatar.get('id') else 0
+    ident, level = row.get('profileId'), row.get('playerLevel')
+    center = cy - (20 if level is not None else 0)
+    left = x + face + (14 if face else 0)
+    available = width - (left - x)
+    size = 33 if dense else 37
+    parts = wrap(row.get('name'), available, size, True)
+    if len(parts) > 2:
+        # Preserve every character while keeping the name in two lines.
+        name = row['name']
+        split = (len(name) + 1) // 2
+        parts = name[:split], name[split:]
+    step = size + 7
+    height = len(parts) * step + (34 if ident else 0)
+    if parts:
+        c.paragraph(left, center - (17 if ident else 0), parts, size, step, INK, True, width=available)
+    if ident:
+        c.text(left, center + (height - 34) / 2, f'ID {ident}', 27, MUTED, width=available)
+    if level is not None:
+        c.text(x, center + max(height, face) / 2 + 24, f'等级 {level}', 30, MUTED, width=width)
+    return face, center - face / 2
+
+
+def _bars(c, values, x, y, width, height, limits, arena):
+    if arena:
+        # AP magnitudes differ greatly by tier. Each strip uses its own 12-hour range.
+        ap = [int(n) for n in values if n is not None]
+        limits = min(0, min(ap)), max(0, max(ap))
     low, high = limits
     scale = (height - 12) / max(high - low, 1)
     axis = y + 6 + high * scale if high or low else y + height - 6
+    if arena and low < 0:
+        c.line(x, axis, x + width, '#697593', 2)
     step = width / 12
     for i, raw in enumerate(reversed(values)):
         if raw is None:
@@ -304,27 +354,36 @@ def _bars(c, values, x, y, width, height, limits):
         if v == 0:
             c.rect(left, axis - 2, left + step - 5, axis + 2, '#737c9b')
         elif v > 0:
-            c.rect(left, axis - h, left + step - 5, axis, _UP)
+            c.rect(left, axis - h, left + step - 5, axis, '#68caf2' if arena else _UP)
         else:
             c.rect(left, axis, left + step - 5, axis + h, _DOWN)
 
 
-def _score(c, row, right, y, width, height, limits, dense):
+def _score(c, page, row, right, y, width, height, limits):
+    dense, arena = page['dense'], page['arena']
     score, gap = row.get('score'), row.get('gap')
     gains = row.get('gains') or ()
     change = any(v is not None for v in gains)
     top = y - height / 2 + (38 if dense else 48) if change else y - (24 if gap is not None else 0)
+    if arena:
+        size, shift, gap_size = (48, 44, 33) if dense else (56, 52, 39)
+    else:
+        size, shift, gap_size = (45, 40, 33) if dense else (49, 45, 35)
     if score is not None:
         prefix = '异常 ' if row.get('abnormal') else ''
-        c.text(right, top, prefix + number(int(score)), 45 if dense else 49, INK, True, 'right', width)
+        c.text(right, top, prefix + number(int(score)), size, INK, True, 'right', width)
     if gap is not None:
         value = int(gap)
-        text = ('+' if value > 0 else '−') + number(abs(value)) if value else '同分'
+        if value:
+            text = ('+' if value > 0 else '−') + number(abs(value))
+        else:
+            daily = page['mode'] == 'overview' or (page['mode'] == 'detail' and len(page['positions']) == 1)
+            text = '持平' if arena and daily else '同分'
         color = _UP if value > 0 else _DOWN if value < 0 else _GRAY
-        c.text(right, top + (40 if dense else 45), text, 33 if dense else 35, color, True, 'right', width)
+        c.text(right, top + shift, text, gap_size, color, True, 'right', width)
     if change:
         size = 54 if dense else 67
-        _bars(c, gains, right - width, y + height / 2 - size - 17, width, size, limits)
+        _bars(c, gains, right - width, y + height / 2 - size - 17, width, size, limits, arena)
 
 
 def _row(c, page, board, art, card_face, x, y, width, height, index, limits, deck_enabled, photo):
@@ -335,30 +394,42 @@ def _row(c, page, board, art, card_face, x, y, width, height, index, limits, dec
     color = '#1f4050' if selected else _STRIPE if index % 2 else _BASE
     c.rect(x, y, x + width - 1, y + height - 1, color, '#62babf' if selected else None)
     cy = y + height / 2
-    change = row.get('entry') or rank is not None and row.get('previous') is not None
-    c.place(x + 61, cy - (26 if change else 0), position, rank, INK, width=106,
-            size=37 if dense else 40, medal=70 if dense or height < 156 else 78)
-    _movement(c, row, x + 61, cy + (40 if dense else 45))
+    arena = page['arena']
+    change = not arena and (row.get('entry') or rank is not None and row.get('previous') is not None)
+    c.place(x + (76 if arena else 61), cy - (26 if change else 0), position, rank, INK, width=106,
+            size=37 if dense else 40, medal=70 if dense or height < 156 else 84 if arena else 78)
+    if not arena:
+        _movement(c, row, x + 61, cy + (40 if dense else 45))
 
     # Reserve the same columns across a board. Missing portraits or slots never
     # shift a player's score or another member's deck into a different position.
-    left = x + 125
+    left = x + (142 if arena else 125)
     span = 105 if dense else 114
     deck = x + width - 20 - (5 * span if deck_enabled else 0)
     right = deck - 20
-    compact = not deck_enabled and not photo
-    score_width = (245 if dense else 252) if photo and deck_enabled else 316
+    if arena:
+        # An absent calling card gives its space to long player names.
+        photo = bool(row.get('thumbnail'))
+        score_width = 220 if deck_enabled else 316
+    else:
+        score_width = (245 if dense else 252) if photo and deck_enabled else 316
     picture_width = (269 if dense else 306) if photo else 0
     picture_x = right - score_width - picture_width - 20
-    _player(c, row, left, cy, picture_x - left - 16, dense, compact)
+    if arena:
+        avatar, avatar_y = _arena_profile(c, row, left, cy, picture_x - left - 18, dense)
+    else:
+        compact = not deck_enabled and not photo
+        _player(c, row, left, cy, picture_x - left - 16, dense, compact)
+        avatar = 75 if dense else 84
+        avatar_y = cy - avatar / 2 if compact else cy - avatar + 1
     if photo:
         picture_height = round(picture_width * 688 / 1224)
         art.paste(c, row.get('thumbnail'), picture_x, cy - picture_height / 2, picture_width, picture_height)
-    _score(c, row, right, cy, score_width, height, limits, dense)
+    _score(c, page, row, right, cy, score_width, height, limits)
     for kind, slot, card in _cards(row):
         if kind == 'avatar':
-            w = h = 75 if dense else 84
-            xx, yy = left, cy - h / 2 if compact else cy - h + 1
+            w = h = avatar
+            xx, yy = left, avatar_y
         else:
             if kind == 'member':
                 w, h = (68, 91) if dense else (80, 106)
@@ -377,17 +448,11 @@ def _board(c, page, board, art, card_face, x, y, width, row_height):
         y += 141
     deck_enabled = any(row.get('cards') for row in board['rows'])
     photo = any(row.get('thumbnail') for row in board['rows'])
-    gains = [int(v) for row in board['rows'] for v in row.get('gains') or () if v is not None]
-    limits = min(0, min(gains, default=0)), max(0, max(gains, default=0))
-    rows = board['rows']
-    for i in range(len(rows)):
-        if page['dense'] and i and i % 20 == 0:
-            c.rect(x, y, x + width - 1, y + 51, '#303453')
-            c.text(x + 28, y + 25, board['title'], 28, '#cae4f0', True, width=width - 466)
-            end = rows[min(i + 19, len(rows) - 1)]['position']
-            label = f"T{rows[i]['position']}–T{end}"
-            c.text(x + width - 30, y + 25, label, 28, MUTED, True, 'right', 380)
-            y += 51
+    limits = None
+    if not page['arena']:
+        gains = [int(v) for row in board['rows'] for v in row.get('gains') or () if v is not None]
+        limits = min(0, min(gains, default=0)), max(0, max(gains, default=0))
+    for i in range(len(board['rows'])):
         _row(c, page, board, art, card_face, x, y, width, row_height, i, limits, deck_enabled, photo)
         y += row_height
 
@@ -397,25 +462,30 @@ def paint(sheet, card_face):
     page = sheet.model
     columns = page['columns']
     width = (sheet.width - 32 * (columns - 1)) // columns
-    header = 218 if page['arena'] else 528 if columns == 3 else 421 if columns == 2 else (
-        406 if page['event'].get('banner') in sheet.assets else 244)
+    if page['arena']:
+        header = 218 if page['labels'] else 146
+    else:
+        header = 528 if columns == 3 else 421 if columns == 2 else (
+            406 if page['event'].get('banner') in sheet.assets else 244)
     row_height = 174 if page['dense'] else 220
     groups = []
     y = header
     boards = page['boards']
     if not any(row.get('cards') or row.get('thumbnail') or any(v is not None for v in row.get('gains') or ())
                for board in boards for row in board['rows']):
-        row_height = 128
+        row_height = 174 if page['arena'] else 128
     for index in range(0, len(boards), columns):
         group = boards[index:index + columns]
         if index:
             y += 38 if columns > 1 else 24
         groups.append((y, group))
         count = max(len(board['rows']) for board in group)
-        repeat = max(0, (count - 1) // 20) if page['dense'] else 0
-        y += (0 if page['arena'] else 141) + row_height * count + repeat * 51
+        y += (0 if page['arena'] else 141) + row_height * count
     notes = [line for note in page.get('notes', ()) for line in wrap(note, sheet.width - 94, 31)]
-    height = y + len(notes) * 45 + 22
+    plots = ()
+    if page['arena']:
+        plots = [chart for chart in page.get('plots', ()) if any(v is not None for _, v in chart['points'])]
+    height = y + len(plots) * 605 + len(notes) * 45 + 22
     with prepared_render_assets((), None, set(_badges(page))) as tiles, canvas_budget(sheet.width, height):
         art = _Artwork(sheet.assets, tiles)
         c = Sheet(height, width=sheet.width)
@@ -427,6 +497,9 @@ def paint(sheet, card_face):
             for top, group in groups:
                 for j, board in enumerate(group):
                     _board(c, page, board, art, card_face, j * (width + 32), top, width, row_height)
+            for plot in plots:
+                _arena_plot(c, page, plot, y)
+                y += 605
             for i, note in enumerate(notes):
                 c.text(47, y + i * 45 + 26, note, 31, DIM, width=sheet.width - 94)
             # Release per-card tiles before the encoder allocates its working buffers.
