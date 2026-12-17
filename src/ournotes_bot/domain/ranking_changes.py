@@ -78,9 +78,7 @@ def board_changes(frames: tuple[Frame, ...], current: Frame, region, *, end=None
 
     def score(frame, player):
         row = frame.rows.get(player) if frame else None
-        if row and (score_limit is None or row.score <= score_limit):
-            return row.score
-        return None
+        return row.comparison_score(score_limit) if row else None
 
     peaks, earlier = {}, set()
     for frame in (*older, final):
@@ -107,9 +105,13 @@ def hourly_gains(points, observed, score):
     if observed is None or score is None:
         return ()
     values = [None] * COLUMNS + [score]
+    stamps = [-1] * COLUMNS
+    # Each game time zone has a whole-hour offset. An observation a few seconds
+    # early or late relative to the current poll still belongs to its clock hour.
     for stamp, ap in points:
-        age = observed - stamp
-        if HOUR <= age < (COLUMNS + 1) * HOUR:
-            values[COLUMNS - age // HOUR] = ap
+        age = observed // HOUR - stamp // HOUR
+        if 1 <= age <= COLUMNS and ap is not None and stamp >= stamps[-age]:
+            stamps[-age] = stamp
+            values[COLUMNS - age] = ap
     return tuple(b - a if a is not None and b is not None else None
                  for a, b in zip(values, values[1:]))
