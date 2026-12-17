@@ -1219,6 +1219,17 @@ def render_prepared(reply, result, repository, locale, candidate=None):
 def render_prepared_inner(reply, result, repository, locale, candidate=None):
     is_info = isinstance(result, CommandResult) and (result.info is not None or result.activity is not None)
     try:
+        if isinstance(result, CommandResult) and result.watch is not None:
+            from .watch_reply import render_watch
+            if result.watch.message:
+                return PreparedReply(reply, complete_text=True)
+            rendered = render_watch(result.watch, repository, load=_art_bytes,
+                                    capture=_capture if html_sheet.enabled() else None)
+            pages = tuple(PreparedReply(text, image, complete_text=True, keep_text_lines=True)
+                          for text, image in rendered)
+            if len(pages) == 1:
+                return pages[0]
+            return PreparedReply(reply, pages=pages, complete_text=True)
         if isinstance(result, CommandResult) and result.skill_table is not None:
             from ..rendering.skill_table import build_sheet, render
             table = result.skill_table
@@ -1324,7 +1335,7 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
     except Exception as exc:
         logger.warning("图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         image = None
-        if isinstance(result, CommandResult) and result.skill_table is not None:
+        if isinstance(result, CommandResult) and (result.skill_table is not None or result.watch is not None):
             return PreparedReply(reply, complete_text=True, keep_text_lines=True)
         if _chart_choices(result) and result.songs:
             return _chart_choice_page(result.songs, 0, locale, candidate)

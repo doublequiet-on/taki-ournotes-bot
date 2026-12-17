@@ -9,6 +9,7 @@ import re
 from typing import Iterable
 
 from ..domain.arena_history import ArenaPage, ArenaResult, ArenaRow, ArenaSlot, Point, SeasonComparison, Trend
+from ..domain.player_watch import player_detail
 from ..domain.public_queries import ArenaRequest, PublicQueryError, PublicSnapshot
 
 
@@ -71,7 +72,9 @@ def _slots(data, stamp, issue):
             key = None
         row = ArenaRow(p, item.get("rank"), item.get("name") or None, item.get("point"),
                        stamp, issue or item["pointState"])
-        slots[p] = ArenaSlot(row, key)
+        cards = tuple((c['slot'], c['memberCardId'], c['supportCardId'])
+                      for c in player_detail(item)['cards']) if key and p <= 100 and not issue else ()
+        slots[p] = ArenaSlot(row, key, cards)
     return slots
 
 

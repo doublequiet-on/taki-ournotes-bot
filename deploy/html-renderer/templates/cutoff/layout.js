@@ -203,6 +203,9 @@ function board(b){
 }
 
 const main=document.querySelector('main')
+if(page.mode==='watch'){
+  window.takiReady=renderWatch(main)
+}else{
 main.className=page.mode+(page.positions.length===1?' one':'')+' broad'
 if(page.mode==='list'&&page.positions.length>=40)main.classList.add('dense')
 main.innerHTML=header()+page.boards.map(board).join('')
@@ -218,3 +221,4 @@ window.takiReady=(async()=>{
   const factors=nodes.map(n=>Math.min(1,(n.parentElement.getBoundingClientRect().right-parseFloat(getComputedStyle(n.parentElement).paddingRight)-n.parentElement.querySelector('.name').getBoundingClientRect().right-8)/n.getBoundingClientRect().width))
   for(const [i,n] of nodes.entries())if(factors[i]<1)n.style.transform='scaleX('+Math.max(.1,factors[i])+')'
 })()
+}

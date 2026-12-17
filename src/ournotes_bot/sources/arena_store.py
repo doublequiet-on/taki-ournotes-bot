@@ -15,6 +15,7 @@ import sqlite3
 import time
 
 from ..domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+from ..domain.player_watch import Entry, Frame, player_detail
 from ..domain.public_queries import PublicQueryError
 
 
@@ -88,6 +89,22 @@ def _record(db, board, key, page, now):
                      OR (players IS NOT NULL AND players IS NOT excluded.players)""",
                (board, page.first, page.observed_ms, now, snapshot, _encode(scores),
                 _encode(players) if players else None))
+    if players and any(slot.cards and slot.profile for slot in page.slots):
+        # Keep v1 players as (HMAC, top-ten name). A previous version pruning those rows
+        # must also erase the corresponding compact deck identities.
+        db.execute("""CREATE TABLE IF NOT EXISTS arena_decks (
+            board TEXT, observed INTEGER, cards TEXT, PRIMARY KEY(board,observed)) WITHOUT ROWID""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS expire_arena_decks AFTER UPDATE OF players ON observations
+            WHEN NEW.first_pos=1 AND NEW.players IS NULL BEGIN
+            DELETE FROM arena_decks WHERE board=OLD.board AND observed=OLD.observed; END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS delete_arena_decks AFTER DELETE ON observations
+            WHEN OLD.first_pos=1 BEGIN
+            DELETE FROM arena_decks WHERE board=OLD.board AND observed=OLD.observed; END""")
+        decks = _encode([slot.cards if slot.profile else () for slot in page.slots])
+        db.execute("""INSERT INTO arena_decks SELECT board, observed, ? FROM observations
+            WHERE board=? AND first_pos=1 AND observed=? AND players IS NOT NULL AND conflict=0
+            ON CONFLICT(board,observed) DO UPDATE SET cards=NULL WHERE cards<>excluded.cards""",
+                   (decks, board, page.observed_ms))
     if snapshot:
         db.execute("""UPDATE observations SET conflict=1
                       WHERE board=? AND first_pos=? AND snapshot=? AND EXISTS (
@@ -128,6 +145,32 @@ def _decode(sid, first, record, positions, race):
     return ArenaPage(sid, first, observed, snapshot, tuple(slots))
 
 
+def _player_frame(page, matches, encoded):
+    rows, seen = {}, set()
+    decks = json.loads(encoded) if encoded is not None else []
+    if not isinstance(decks, list) or decks and len(decks) != len(page.slots):
+        raise ValueError("invalid stored Arena decks")
+    for index, slot in enumerate(page.slots):
+        if slot.profile is None or slot.score is None:
+            continue
+        if slot.profile in seen:
+            raise ValueError("duplicate stored Arena player")
+        seen.add(slot.profile)
+        profile = matches.get(slot.profile)
+        if profile is None:
+            continue
+        detail = None
+        if decks and decks[index]:
+            if not isinstance(decks[index], list) or len(decks[index]) > 5:
+                raise ValueError("invalid stored Arena deck")
+            detail = player_detail({"cards": [
+                {"slot": pos, "memberCardId": member, "supportCardId": support}
+                for pos, member, support in decks[index]]})
+        row = slot.row
+        rows[profile] = Entry(row.position, row.rank, slot.score, row.name, detail)
+    return Frame(page.observed_ms, rows, len(seen) == 100)
+
+
 class ArenaHistory:
     def __init__(self, path, *, scope, access, enabled=False, min_free_mb=512, clock=time.time):
         if (not isinstance(scope, tuple) or len(scope) != 5
@@ -139,6 +182,32 @@ class ArenaHistory:
         self._scope = (*scope, access)
         self._min_bytes = max(0, min_free_mb) * 1024 * 1024
         self._clock = clock
+
+    def _key(self, secret, region, band, sid):
+        scope = _encode((*self._scope, region, band, sid)).encode()
+        key = hmac.digest(secret, scope, "sha256")
+        return key, hashlib.sha256(key).hexdigest()
+
+    def player_frames(self, region, band, season, players):
+        """Resolve only requested public IDs against the scoped first-page tokens still in retention."""
+        if not self.enabled or not players or not self.path.is_file() or self.path.is_symlink():
+            return ()
+        sid = season["seasonId"]
+        try:
+            with closing(sqlite3.connect(self.path.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.15)) as db:
+                key, board = self._key(_open(db), region, band, sid)
+                matches = {hmac.digest(key, p.encode("ascii"), "sha256").hex(): p for p in players}
+                now = int(self._clock() * 1000)
+                decks = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='arena_decks'").fetchone()
+                extra = "d.cards" if decks else "NULL"
+                join = "LEFT JOIN arena_decks d USING (board,observed)" if decks else ""
+                records = db.execute(f"""SELECT o.observed,o.snapshot,o.scores,o.players,o.conflict,{extra}
+                    FROM observations o {join} WHERE o.board=? AND o.first_pos=1 AND o.conflict=0
+                    AND o.observed BETWEEN ? AND ? AND o.players IS NOT NULL AND o.received>? AND o.received<=?
+                    ORDER BY o.observed""", (board, season["startAt"], season["endAt"], now - _IDENTITY_MS, now))
+                return tuple(_player_frame(_decode(sid, 1, rec[:5], (), True), matches, rec[5]) for rec in records)
+        except (sqlite3.Error, OSError, ValueError, TypeError, RecursionError) as exc:
+            raise PublicQueryError("storage_error", "本地激奏历史暂不可用。") from exc
 
     def exchange(self, region, band, seasons, positions, pages, *, race, start_ms, end_ms):
         if not self.enabled:
@@ -157,9 +226,7 @@ class ArenaHistory:
                 result = []
                 for season in seasons:
                     sid = season["seasonId"]
-                    scope = _encode((*self._scope, region, band, sid)).encode()
-                    key = hmac.digest(secret, scope, "sha256")
-                    board = hashlib.sha256(key).hexdigest()
+                    key, board = self._key(secret, region, band, sid)
                     for page in pages:
                         if page.season_id == sid:
                             _record(db, board, key, page, now)

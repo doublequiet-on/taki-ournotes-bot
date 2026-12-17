@@ -14,6 +14,7 @@ from dataclasses import replace
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
+from ...domain.player_watch import player_detail
 from .transport import public_response, response_failure
 from .identity import matches_game_region
 from ..json_validation import decode_json as strict_json
@@ -103,42 +104,7 @@ def provider(data):
     return value
 
 
-def player_detail(row):
-    """Optional public roster fields; never expose opaque IDs or arbitrary URLs."""
-    def value(v):
-        return v if type(v) is int and 0 <= v <= MAX_SCORE else None
-    fields = ('rankExp', 'favoriteMemberCardId', 'totalPower')
-    detail = {k: value(row.get(k)) for k in fields}
-    if detail['favoriteMemberCardId']==0:detail['favoriteMemberCardId']=None
-    for key in ('favoriteMemberExp', 'favoriteMemberAwakeCount', 'favoriteMemberRank'):
-        if key in row:
-            number = value(row[key])
-            if key != 'favoriteMemberExp' and number is not None and number > 5:
-                number = None
-            detail[key] = number
-    cards = row.get('cards')
-    detail['cards'] = []
-    if isinstance(cards, list) and len(cards) <= 5:
-        seen = set()
-        for card in cards:
-            if (not isinstance(card, dict) or type(card.get('slot')) is not int
-                    or not 0 <= card['slot'] < 5 or card['slot'] in seen):
-                detail['cards'] = []
-                break
-            seen.add(card['slot'])
-            detail['cards'].append({k: value(card.get(k)) for k in
-                ('slot', 'memberCardId', 'memberExp', 'memberAwakeCount', 'memberRank',
-                 'supportCardId', 'supportExp', 'supportRank')})
-        for card in detail['cards']:
-            for key in ('memberAwakeCount','memberRank','supportRank'):
-                if card[key] is not None and card[key]>5:card[key]=None
-            for key in ('memberCardId','supportCardId'):
-                if card[key]==0:card[key]=None
-        detail['cards'].sort(key=lambda c: c['slot'])
-    return detail
-
-
-def decode_board(data, event, song):
+def decode_board(data, event, song, *, include_details=True):
     if (not matches_game_region(data.get("region"), event.server) or data.get("eventId") != event.event_id
             or data.get("challengeId") != song.challenge_id or type(data.get("stale")) is not bool):
         raise SourceError("invalid_identity")
@@ -173,7 +139,7 @@ def decode_board(data, event, song):
         public_id = row.get("profileId")  # Never substitute opaque playerId.
         ids.append(_player_id(public_id) if valid and isinstance(public_id, str) else None)
         names.append(_player_name(row.get("name")) if valid else None)
-        details.append(player_detail(row) if valid else None)
+        details.append(player_detail(row) if valid and include_details else None)
     return {"scores": scores, "player_ids": ids, "player_names": names, "player_details": details,
             "fetched": fetched, "server": server, "stale": data["stale"], "unsafe": unsafe,
             "display_ranks": ranks, "value_states": states, "provider": source,

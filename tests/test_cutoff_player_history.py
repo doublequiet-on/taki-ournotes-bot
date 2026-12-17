@@ -171,3 +171,106 @@ class PlayerHistoryTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'invalid board cache identity'):
                             module.run(invalid_cache, store.path, 'haneoka')
                         path.unlink()
+
+    def test_player_frames_filter_without_reassigning_rank_or_playing_gaps(self):
+        self.store.record(self.event, self.board)
+        records = self.store.player_frames(self.event, self.event.songs[0], players={'12345678901234567890'},
+                                          details=False, latest=False, stop=lambda: False)
+        self.assertEqual(len(records), 1)
+        self.assertFalse(records[0].complete)
+        entry = records[0].rows['12345678901234567890']
+        self.assertEqual((entry.position, entry.rank, entry.score), (1, None, 100))
+        self.assertEqual(self.store.player_frames(self.event, self.event.songs[0], players=None,
+                                                 details=True, latest=False, stop=lambda: True), ())
+
+
+class PersonalStandingTests(unittest.TestCase):
+    def test_mandatory_subcommand_and_disjoint_period_filters(self):
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.query.ranking_periods import period_matches
+        from ournotes_bot.query.watch_request import parse_watch
+
+        self.assertIsNone(resolve_command('/查岗 T10', object()))
+        self.assertEqual(resolve_command('/查榜线 查岗', object()).status, 'invalid_arguments')
+        self.assertEqual(resolve_command('/查激奏榜线 查岗 昵称', object()).status, 'invalid_arguments')
+        r = parse_watch('第7期 日服 T10 历史 id1-3 5，id7 2026年11月')
+        self.assertEqual((r.anchor, r.position, r.profile, r.mode), (7, 10, None, 'history'))
+        self.assertEqual([i for i in range(1, 9) if period_matches(r.ranges, i)], [1, 2, 3, 5, 7])
+        self.assertIsNotNone(r.dates)
+        self.assertIsNone(r.anchor_dates)
+        r = parse_watch('日服 55094686404 单曲 曲ID=100119 记录')
+        self.assertEqual((r.profile, r.song_id, r.mode), ('55094686404', '100119', 'records'))
+        r = parse_watch('赛季=2 Ave Mujica T134 记录', arena=True)
+        self.assertEqual((r.anchor, r.position, r.band), (2, 134, 2))
+        for value in ('T0', 'T101', 'T10 记录 历史', 'T1 T2', 'T10 昵称', 'T10 2026年13月'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse_watch(value)
+
+    def test_player_report_keeps_first_change_and_only_verified_exits(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        key = '55094686404'
+
+        def frame(index, rank=None, score=None, members=(), complete=False):
+            detail = {'cards': [{'slot': i, 'memberCardId': member, 'supportCardId': i+1, 'memberExp': index}
+                               for i, member in enumerate(members)]}
+            rows = {key: Entry(rank, rank, score, '玩家', detail)} if rank else {}
+            return Frame(NOW + index*3600000, rows, complete)
+
+        before = (1, 2, 3, 4, 5)
+        after = (2, 1, 3, 4, 5)
+        frames = (frame(0, 6, 100, before), frame(1), frame(2, 7, 120, before),
+                  frame(3, complete=True), frame(4, 6, 140, after), frame(5, 6, 140, before),
+                  frame(6, 8, 147), frame(7, complete=True))
+        result = summarize(Board('总榜'), frames, key, Period(7, '一期', NOW, NOW+8*3600000),
+                           mode='records', region='jp', arena=False)
+        self.assertEqual((result.state, result.best, result.entry.rank), ('榜外', 6, 8))
+        self.assertEqual([r.delta for r in result.records], [7, 0, 20, 20, None])
+        self.assertIsNone(result.records[0].changes)
+        self.assertEqual(len(result.records[1].changes), 2)
+        self.assertTrue(result.records[2].crossed)
+        self.assertFalse(result.records[3].crossed)
+        self.assertEqual(result.records[3].changes, ())
+        self.assertNotIn((NOW + 3600000, None), result.points)
+
+    def test_complete_board_is_checked_before_filter_and_duplicate_ids_do_not_confirm_exits(self):
+        from ournotes_bot.domain.player_watch import project
+
+        ids = tuple(str(i+1) for i in range(100))
+        sample = board(event(), scores=(100,)*100, player_ids=ids, display_ranks=(1,)*100)
+        result = project(NOW, sample, players={'10'})
+        self.assertTrue(result.complete)
+        self.assertEqual(list(result.rows), ['10'])
+        self.assertEqual((result.rows['10'].rank, result.rows['10'].position), (1, 10))
+        duplicate = project(NOW, replace(sample, player_ids=ids[:-1]+('10',)))
+        self.assertFalse(duplicate.complete)
+        self.assertNotIn('10', duplicate.rows)
+
+    def test_arena_changes_expire_with_scope_tokens_and_preserve_position_scores(self):
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        from ournotes_bot.sources.arena_store import ArenaHistory, expire_arena_players
+
+        key = '90000001010'
+        season = dict(seasonId=2, startAt=NOW-10000, endAt=NOW+10000)
+        pages = []
+        for i, score in enumerate((81, 74)):
+            row = ArenaRow(1, 1, '测试', score, NOW+i, 'value')
+            cards = tuple((slot, 10+slot+i, 20+slot) for slot in range(5))
+            pages.append(ArenaPage(2, 1, NOW+i, str(i), (ArenaSlot(row, key, cards),)))
+        with tempfile.TemporaryDirectory() as root:
+            store = ArenaHistory(Path(root)/'arena.sqlite3', scope=('a', 'b', 'c', 'd', 'e'), access='public',
+                                 enabled=True, min_free_mb=0, clock=lambda: NOW/1000+1)
+            store.exchange('jp', 1, [season], (), pages, race=False, start_ms=None, end_ms=None)
+            self.assertNotIn(key.encode(), store.path.read_bytes())
+            self.assertFalse(store.player_frames('tw', 1, season, {key}))
+            frames = store.player_frames('jp', 1, season, {key})
+            result = summarize(Board('MyGO!!!!!'), frames, key, Period(2, '联赛', NOW-10000, NOW+10000),
+                               mode='records', region='jp', arena=True)
+            self.assertEqual(result.records[0].delta, -7)
+            self.assertEqual(len(result.records[0].changes), 5)
+            expire_arena_players(store.path, NOW/1000 + 31*86400)
+            self.assertFalse(store.player_frames('jp', 1, season, {key}))
+            with closing(sqlite3.connect(store.path)) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM arena_decks').fetchone(), (0,))
+                self.assertEqual(db.execute('SELECT count(*) FROM observations').fetchone(), (2,))

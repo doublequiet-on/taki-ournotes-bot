@@ -483,6 +483,60 @@ class CutoffHistory:
             self.last_error = 'storage_error'
             raise SourceError('history_unavailable') from None
 
+    def player_frames(self, event, song, *, players, details, latest, stop):
+        """Read the same board and identity partition as latest(), without one query per timestamp."""
+        from ..domain.player_watch import project
+        from .moenotes_events import BoardSnapshot, SourceError
+
+        if not self.enabled or not self.path.exists() or stop():
+            return ()
+        result = []
+        try:
+            with closing(self._connect()) as db:
+                tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
+                if 'observation_players' not in tables:
+                    return ()
+                with_decks = details and 'observation_player_details' in tables
+                optional = 'd.details, d.digest' if with_decks else 'NULL, NULL'
+                join = ("LEFT JOIN observation_player_details d ON d.observation_id=o.id AND d.quality='valid'"
+                        if with_decks else '')
+                cursor = db.execute(
+                    f"SELECT o.id, o.source_ms, o.scores, p.players, {optional} FROM observations o "
+                    f"JOIN observation_players p ON p.observation_id=o.id AND p.quality='valid' {join} "
+                    "WHERE o.server=? AND o.event=? AND o.challenge=? AND o.music=? "
+                    "AND o.quality='valid' AND o.source_ms>0 ORDER BY o.source_ms DESC LIMIT 20000",
+                    (*self._key(event, song), song.music_id))
+                for ident, stamp, scores_raw, saved, encoded, digest in cursor:
+                    if stop():
+                        break
+                    try:
+                        scores = json.loads(scores_raw)
+                        if not _valid_stored_scores(scores) or not self._ms(stamp):
+                            continue
+                        pairs = self._read_players(saved, scores)
+                        board = BoardSnapshot(song, scores=tuple(scores), fetched_ms=stamp, source=self.source,
+                                              player_ids=tuple(p[0] for p in pairs),
+                                              player_names=tuple(p[1] for p in pairs))
+                        board = self._restore_provenance(db, ident, board)
+                        if board.game_region not in (None, event.server):
+                            continue
+                    except (ValueError, TypeError):
+                        self.last_error = 'invalid_player_history'
+                        continue
+                    if encoded is not None and (players is None or not players.isdisjoint(board.player_ids)):
+                        try:
+                            data = self._read_details(encoded, digest, scores, event.server)
+                            board = replace(board, player_details=tuple(data[:len(board.scores)]))
+                        except (ValueError, TypeError):
+                            self.last_error = 'invalid_player_details'
+                    result.append(project(stamp, board, players=players, details=details))
+                    if latest:
+                        break
+            return tuple(reversed(result))
+        except (sqlite3.Error, OSError) as exc:
+            self.last_error = 'storage_error'
+            raise SourceError('history_unavailable') from exc
+
     def latest(self, event, song, *, before_ms=None):
         """Newest usable whole observation; excluded attempts remain explicit."""
         from .moenotes_events import BoardSnapshot, SourceError, display_time, zone_label
@@ -987,3 +1041,5 @@ def configure_sources(repository, settings):
         compressed=settings.cutoff_source in {'tracker', 'haneoka'}), fetch=total_fetch,
         archive=TotalArchive(clock=source.clock, monotonic=source.monotonic) if total_adapter else None,
         clock=source.clock if total_fetch is not None else time.time)
+    from .player_observations import PlayerObservations
+    source.player_observations = PlayerObservations(source)

@@ -7,6 +7,7 @@ from collections import OrderedDict
 from dataclasses import replace
 from functools import partial
 import json
+import re
 from threading import RLock
 import time
 from urllib.parse import urlencode, urlsplit
@@ -17,7 +18,7 @@ from ..json_validation import decode_json
 from .identity import release_identity, GAME_REGIONS
 from .transport import ORIGIN, public_response, response_failure
 from .catalog_assets import asset_url
-from .arena_profiles import arena_players
+from .arena_profiles import arena_entry, arena_players
 
 
 def integer(value, *, minimum=0):
@@ -222,6 +223,35 @@ class PublicQueries:
                               source_id=identity['sourceId'], freshness='fresh')
 
     arena_players = staticmethod(arena_players)
+    arena_entry = staticmethod(arena_entry)
+
+    def arena_player(self, region, band, season, profile):
+        """Public exact-ID endpoint only. A miss is not proof for any earlier snapshot."""
+        region = region_value(region)
+        band, season = integer(band, minimum=1), integer(season, minimum=1)
+        if not isinstance(profile, str) or not re.fullmatch(r'[1-9][0-9]{0,18}', profile):
+            raise PublicQueryError('invalid_arguments', '玩家 ID 格式无效。')
+        path = (f'/api/v1/game/records/{region}/arena/seasons/{season}/leagues/{band}/search?'
+                + urlencode({'profileId': profile}))
+
+        def project(snapshot, value):
+            if (value.get('region') != region or str(value.get('seasonId')) != str(season)
+                    or str(value.get('bandId')) != str(band) or value.get('profileId') != profile
+                    or 'row' not in value):
+                raise PublicQueryError('invalid_source', '激奏榜玩家身份不一致。')
+            stamp = integer(value.get('observedAtMs'), minimum=1)
+            timestamp(stamp)
+            limit = integer(value.get('searchedTo'))
+            row = value['row']
+            if row is None:
+                return None
+            if (not isinstance(row, dict) or row.get('profileId') != profile
+                    or integer(row.get('rank'), minimum=1) > limit or not isinstance(row.get('name'), str)):
+                raise PublicQueryError('invalid_source', '激奏榜玩家记录无效。')
+            integer(row.get('point'))
+            return stamp, row
+
+        return self.read(path, project=project)
 
     def board(self, request, season, thresholds=()):
         request = replace(request, region=region_value(request.region))

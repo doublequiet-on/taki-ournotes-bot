@@ -16,6 +16,7 @@ class ArenaPlayer:
     rarity: int | None
     attribute: str
     thumbnails: tuple[str, ...]
+    cards: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,7 @@ class ArenaResult:
 class ArenaSlot:
     row: ArenaRow
     profile: str | None = field(repr=False)
+    cards: tuple[tuple[int, int | None, int | None], ...] = field(default=(), repr=False, compare=False)
 
     @property
     def score(self):

@@ -1,0 +1,183 @@
+# L3
+# Input: Configured song/total repositories, verified event and challenge, optional query deadline.
+# Output: Whole board frames with public profile IDs, exact scores and optional same-row details.
+# Pos: Sources / Player observations for regular and personal standings.
+# Effects: Local history reads and explicitly configured, anonymous archive reads only.
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+
+from ..domain.player_watch import Frame, project
+from ..domain.query_cancellation import thread_cancel_event
+from .cutoff_history import ARCHIVE_IDENTITY_CONFLICT, merge_archive_events
+from .haneoka.arena_profiles import profile_pages
+from .haneoka.event_cutoffs import decode_board
+from .moenotes_events import BoardSnapshot, SourceError
+from .total_rankings import decode_haneoka_total, event_window
+
+_LOG = logging.getLogger(__name__)
+
+
+def _public_frame(event, song, payload, players, details):
+    data, headers, received = payload
+    if song:
+        item = decode_board(data, event, song, include_details=details)
+        stamp = item['observed_ms']
+        if (item['provider'] != 'official' or not stamp or not item['fetched'] or not item['server']
+                or stamp > item['fetched'] + 1000 or item['fetched'] > item['server'] + 1000):
+            raise SourceError('invalid_time')
+        board = BoardSnapshot(song, scores=tuple(item['scores']), player_ids=tuple(item['player_ids']),
+                              player_names=tuple(item['player_names']), source='haneoka',
+                              player_details=tuple(item['player_details']), display_ranks=tuple(item['display_ranks']))
+    else:
+        board = decode_haneoka_total(event, data, headers, received, include_details=details)
+        stamp = board.fetched_ms
+    start = (song and song.effective_start_ms) or event_window(event)[0]
+    if not start or stamp < start or not any(v is not None for v in board.scores):
+        raise SourceError('invalid_player_observation')
+    result = project(stamp, board, players=players, details=details)
+    if details:
+        for key, entry in result.rows.items():
+            pages = profile_pages(event.server, data['rows'][entry.position - 1].get('profileCard'))
+            if pages:
+                card = {'name': None, 'slot': None, 'thumbnailUrls': list(pages)}
+                result.rows[key] = replace(entry, detail={**(entry.detail or {}), 'profileCard': card})
+    return result
+
+
+def _same_observation(a, b):
+    """Do not combine a player's identity with another observation's score or appearance."""
+    # A complete board cannot omit a player from the other frame at that instant.
+    if (a.complete and b.rows.keys() - a.rows.keys()) or (b.complete and a.rows.keys() - b.rows.keys()):
+        return False
+    for key in a.rows.keys() & b.rows.keys():
+        x, y = a.rows[key], b.rows[key]
+        if (x.score != y.score or x.position != y.position
+                or x.rank is not None and y.rank is not None and x.rank != y.rank):
+            return False
+    return True
+
+
+class PlayerObservations:
+    """Scope a query to a single server, board, provider and observation clock."""
+
+    def __init__(self, source):
+        self.source = source
+        self.history = source.history
+        self.totals = source.total_rankings
+        self.archive = self.totals.archive
+
+    def _stop(self, deadline):
+        cancel = thread_cancel_event.get()
+        return (cancel is not None and cancel.is_set()
+                or deadline is not None and self.source.monotonic() >= deadline)
+
+    def events(self, region, deadline=None):
+        """Newest first. Unavailable stores are omitted, conflicting identities are excluded."""
+        grouped = {}
+        readers = [self.history.writer.events, self.totals.history.events]
+        if deadline is not None and self.archive is not None:
+            readers.append(lambda server: self.archive.player_events(server, deadline))
+        for reader in readers:
+            if self._stop(deadline):
+                break
+            try:
+                for event in reader(region):
+                    if event.server != region:
+                        continue
+                    old = grouped.get(event.event_id)
+                    grouped[event.event_id] = merge_archive_events(old, event, prefer_new=True)
+            except SourceError as exc:
+                _LOG.info('player archive index incomplete: %s', exc.code)
+        return tuple(sorted((e for e in grouped.values() if ARCHIVE_IDENTITY_CONFLICT not in e.notes),
+                            key=lambda e: (e.start_ms or 0, e.event_id), reverse=True))
+
+    def read(self, event, song=None, *, players: set[str] | None = None, deadline: float | None = None,
+             details=False) -> tuple[Frame, ...]:
+        """Ascending verified frames for one board. None as deadline confines reads to local history.
+
+        The player's absence is meaningful only in a complete frame. A deadline, invalid upstream
+        row or unavailable store may leave a partial result, or () if there is no verified evidence.
+        Programming errors propagate. No extrapolation, rank inference or write-back.
+        """
+        return self._read(event, song, players, deadline, details, False)
+
+    def latest(self, event, song=None, *, deadline: float | None = None) -> Frame | None:
+        """Newest available whole observation with details, or None if absent or timed out before one.
+
+        A failed archive read leaves valid local evidence available. No deadline means local-only.
+        As in read(), conflicts are skipped and unexpected errors propagate.
+        """
+        result = self._read(event, song, None, deadline, True, True)
+        return result[-1] if result else None
+
+    def current(self, event, song=None, *, deadline):
+        """Read an already resolved live event when no verified archive frame is available."""
+        if self._stop(deadline) or event.stale or event.source != self.history.active:
+            return None
+        try:
+            if song is None:
+                board = self.totals.capture(event, deadline)
+                stamp = board and board.fetched_ms
+            else:
+                board = self.source.board(event, song, deadline)
+                stamp = board.fetched_ms
+            if board and board.quality == 'valid' and stamp and board.scores:
+                return project(stamp, board, details=True)
+        except SourceError as exc:
+            _LOG.info('foreground player observation unavailable: %s', exc.code)
+        return None
+
+    def _local(self, event, song, **options):
+        if song is None:
+            if self.totals.history.source != event.source:
+                return ()
+            return self.totals.history.player_frames(event, **options)
+        store = self.history.stores.get(event.source)
+        if store is None:
+            return ()
+        if event.source == 'haneoka':
+            provider = event.provider or 'official'
+            chosen = next((p for p in store.partitions() if p.key[0] == provider), None)
+            if chosen is None:
+                return ()
+            store = chosen
+        return store.player_frames(event, song, **options)
+
+    def _read(self, event, song, players, deadline, details, latest):
+        if (self._stop(deadline) or song and not any(
+                s.challenge_id == song.challenge_id and s.music_id == song.music_id for s in event.songs)):
+            return ()
+        try:
+            local = self._local(event, song, players=players, details=details, latest=latest,
+                                stop=lambda: self._stop(deadline))
+        except SourceError as exc:
+            _LOG.info('local player observations unavailable: %s', exc.code)
+            local = ()
+        # Never splice a bridge/tracker clock into an official sequence.
+        if (self.archive is None or deadline is None or self._stop(deadline)
+                or event.provider not in (None, 'official') or local and event.source != 'haneoka'):
+            return local
+        frames = {f.stamp: f for f in local}
+        conflicts = set()
+        try:
+            for payload in self.archive.player_snapshots(event, song, deadline=deadline, latest=latest):
+                if self._stop(deadline):
+                    break
+                try:
+                    current = _public_frame(event, song, payload, players, details)
+                except SourceError as exc:
+                    _LOG.info('skipped invalid player observation: %s', exc.code)
+                    continue
+                if current.stamp in conflicts:
+                    continue
+                old = frames.get(current.stamp)
+                if old and not _same_observation(old, current):
+                    conflicts.add(current.stamp)
+                    del frames[current.stamp]
+                elif old is None or (current.complete, len(current.rows)) >= (old.complete, len(old.rows)):
+                    frames[current.stamp] = current
+        except SourceError as exc:
+            _LOG.info('player history incomplete: %s', exc.code)
+        return tuple(frames[k] for k in sorted(frames))

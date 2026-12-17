@@ -3,7 +3,7 @@
 # Output: independent public observations for a query, never a sampler or a history writer.
 # Pos: Sources / Haneoka Game Records; see ../L2-2.md and docs/EVENT_CUTOFFS.md.
 # Effects: bounded anonymous HTTPS reads and a short in-memory response cache.
-"""Read the total board only. Its timeline is indexed by response position, not display rank."""
+"""Read public ranking archives. Total-score timelines are indexed by response position."""
 from __future__ import annotations
 
 import asyncio
@@ -133,7 +133,8 @@ class TotalArchive:
         try:
             try:
                 # Slow first headers must not spend half the budget on a second connection.
-                status, raw, headers = self.fetch(ORIGIN + path, 524_288, min(left, _REQUEST_TIMEOUT),
+                limit = 8_388_608 if path.startswith('/api/v2/') and '/history?' in path else 524_288
+                status, raw, headers = self.fetch(ORIGIN + path, limit, min(left, _REQUEST_TIMEOUT),
                                                   header_retry=False, error_body=True)
             except (OSError, ChartDataError) as exc:
                 # A caller's short deadline is not evidence of an outage for the next user.
@@ -174,7 +175,9 @@ class TotalArchive:
     def _remember(self, path, seconds, result):
         self.cache[path] = self.monotonic() + seconds, result
         self.cache.move_to_end(path)
-        if len(self.cache) > 32:
+        # History pages can include many decks. Retain the previous 16 MiB total cache bound.
+        while len(self.cache) > 32 or sum(len(v[1][0]) for v in self.cache.values()
+                                         if not isinstance(v[1], SourceError)) > 16_777_216:
             self.cache.popitem(last=False)
 
     def event(self, server, event_id, deadline):
@@ -193,6 +196,73 @@ class TotalArchive:
         event = decode_event(matched[0], server)
         event_key(event)
         return event
+
+    def player_events(self, server, deadline):
+        """Event identities from the public, region-bound archive, without reading players."""
+        if server not in SERVERS:
+            raise SourceError('invalid_server')
+        data, _, _ = self._get(f'/api/v1/game/records/{server}/events/archive', deadline)
+        rows = data.get('events')
+        if data.get('region') != server or not isinstance(rows, list):
+            raise SourceError('invalid_total_identity')
+        result = {}
+        for row in rows:
+            try:
+                event = decode_event(row, server, provider_name='official')
+                event_key(event)
+            except SourceError:
+                continue
+            if event.event_id in result:
+                raise SourceError('invalid_total_identity')
+            result[event.event_id] = event
+        return tuple(result.values())
+
+    def player_snapshots(self, event, song, *, deadline, latest):
+        """Yield verified raw official payloads. Never accept the bridge as official history."""
+        key = event_key(event)
+        server, eid = event.server, identifier(event.event_id)
+        archived = self.event(server, eid, deadline)
+        if key != event_key(archived):
+            raise SourceError('invalid_total_identity')
+        cid = identifier(song.challenge_id) if song else ''
+        if song and not any(s.challenge_id == cid and s.music_id == song.music_id for s in archived.songs):
+            raise SourceError('invalid_identity')
+        if not song and archived.total_ranking_enabled is False:
+            return
+        section = f'challenges/{cid}' if cid else 'total'
+        path = f'game/records/{server}/events/{eid}/{section}'
+        if latest:
+            endpoint = 'ranking' if cid else 'latest'
+            data, headers, received = self._get(f'/api/v2/{path}/{endpoint}', deadline)
+            if data.get('provider') == 'official':
+                yield data, headers, received
+            return
+        cursor = 0
+        for _ in range(_MAX_PAGES):
+            data, headers, received = self._get(f'/api/v2/{path}/history?after={cursor}', deadline)
+            rows = data.get('observations')
+            if (data.get('provider') != 'official' or data.get('region') != server
+                    or data.get('eventId') != eid or data.get('challengeId') != cid
+                    or data.get('kind') != ('challenge' if cid else 'total')
+                    or not isinstance(rows, list) or len(rows) > 100
+                    or type(data.get('nextCursor')) is not int):
+                raise SourceError('invalid_total_history')
+            if not rows:
+                return
+            for row in rows:
+                _check_time(deadline, self.monotonic)
+                if (not isinstance(row, dict) or type(row.get('cursor')) is not int
+                        or not cursor < row['cursor'] <= data['nextCursor'] < 2**53):
+                    raise SourceError('invalid_total_history')
+                cursor = row['cursor']
+                item = row.get('ranking')
+                if (isinstance(item, dict) and item.get('provider') == 'official'
+                        and isinstance(row.get('snapshotId'), str) and row['snapshotId']
+                        and row['snapshotId'] == item.get('snapshotId')
+                        and row.get('observedAtMs') == item.get('observedAtMs')):
+                    yield item, headers, received
+            if data['nextCursor'] != cursor:
+                raise SourceError('invalid_total_history')
 
     def latest(self, event, deadline):
         data, headers, received = self._get(

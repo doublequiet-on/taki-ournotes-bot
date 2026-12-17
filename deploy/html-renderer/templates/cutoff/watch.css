@@ -1,0 +1,134 @@
+/* Player history keeps the established leaderboard's card grid and typography. */
+main.broad.watch {
+  --sheet:1680px; --soft:#c6d2eb; --green:#90e9d5; --pink:#ffacbd;
+  --mc:79px; --mh:105px; --sc:104px; --sh:58px; --gm:9px;
+  background:#1c1b33; font-size:35px; font-variant-numeric:tabular-nums; padding:0 0 30px;
+}
+main.broad.watch section {margin:34px 0 0}
+main.broad.watch section:first-of-type {margin-top:0}
+.watch .plus,.watch .w-kind,.watch .w-seq,.watch .w-total {color:var(--green)}
+.watch .minus {color:var(--pink)}
+.watch .flat {color:#dee3f3}
+.watch .w-page {font-size:.66em; margin-left:24px; color:var(--green); white-space:nowrap}
+.watch .w-filter {color:var(--green); overflow-wrap:anywhere}
+.watch .w-hero,.watch .w-profile-head {
+  display:flex; align-items:center; gap:52px; padding:38px 43px;
+  background:linear-gradient(110deg,#293456,#222644);
+}
+.watch .w-banner {width:760px; height:326px; object-fit:contain; flex:none}
+.watch .w-hero>div {flex:1; min-width:0}
+.watch h1 {font:700 60px/1.23 var(--number); color:#fff; overflow-wrap:anywhere}
+.watch .w-spec {display:flex; gap:14px 22px; flex-wrap:wrap; align-items:center; font-size:36px; color:#d0e8fa; margin:13px 0 28px}
+.watch .w-zone {margin-left:auto}
+.watch .w-date {display:flex; justify-content:space-between; gap:15px; color:var(--soft); font-size:36px; padding:7px 0}
+.watch .w-date time {font-size:40px; color:#fff; font-weight:590; white-space:nowrap}
+.watch .w-head {display:flex; align-items:center; justify-content:space-between; gap:34px; padding:14px 32px; min-height:125px; background:#2b314e}
+.watch .w-head>span {flex:none; color:var(--soft); font-size:32px}
+.watch .w-head b {font-weight:535; color:#fff}
+.watch .w-key {display:flex; align-items:center; gap:22px; min-width:0}
+.watch .w-key>div {min-width:0}
+.watch h2 {font:665 45px/1.22 var(--number); overflow-wrap:anywhere}
+.watch .w-key-info {font-size:30px; color:#b9e7f3}
+.watch .w-jacket {width:99px; height:99px; object-fit:contain; border-radius:4px; flex:none}
+.watch .w-player {display:grid; grid-template-columns:112px minmax(365px,1fr) 304px 270px 556px; align-items:center; padding:22px 24px; gap:6px}
+.watch .w-player:not(:has(.w-profile)) {grid-template-columns:115px 1fr 318px 556px}
+.watch .w-player:not(:has(.roster)) {grid-template-columns:142px 1fr 304px 340px}
+.watch .w-player:not(:has(.roster,.w-profile)) {grid-template-columns:142px 1fr 390px}
+.watch .w-place {display:flex; flex-direction:column; align-items:center; gap:6px; font-size:40px; font-weight:630; text-align:center; white-space:nowrap}
+.watch .w-place>.plus,.watch .w-place>.minus {font-size:33px}
+.watch .w-old,.watch .w-unavailable {font-size:25px; color:var(--soft)}
+.watch .slot {display:flex; justify-content:center; align-items:center}
+.watch .slot .medal {width:90px; height:90px; object-fit:contain}
+.watch .w-id {min-width:0; display:flex; align-items:stretch; flex-direction:column; gap:10px}
+.watch .w-account {display:flex; align-items:center; gap:14px}
+.watch .w-account>div {display:grid; gap:4px; min-width:0}
+.watch .w-name {font-size:40px; line-height:1.15; font-weight:680; overflow-wrap:anywhere}
+.watch .w-pid {font-size:29px; color:var(--soft); overflow-wrap:anywhere}
+.watch .face {position:relative; display:block; width:86px; height:86px; flex:none; isolation:isolate}
+.watch .face .growth {inset:auto 1px 1px auto; width:22px; height:22px}
+.watch .face .sigil {width:24px; height:24px}
+.watch .face .cardLv {text-shadow:1px 1px 3px #090b1f,0 1px 4px #090b1f}
+.watch .w-traits,.watch .w-prior {display:flex; gap:8px 18px; flex-wrap:wrap; font-size:29px; color:#d6def1}
+.watch .w-prior {gap:28px; color:#c1cfed}
+.watch .w-profile {display:block; width:304px; height:171px; object-fit:contain}
+.watch .w-grade {display:grid; grid-template-columns:minmax(0,1fr); gap:28px; align-items:center; padding-inline:8px}
+.watch .w-grade strong {font-size:47px; font-weight:660; text-align:center; white-space:nowrap}
+.watch .w-bars {height:71px; display:flex; gap:6px; align-items:flex-end}
+.watch .w-bars i {flex:1; position:relative; min-height:4px; background:currentColor}
+.watch .w-bars i.flat {background:#75809d}
+.watch .w-bars i.unknown {background:none}
+.watch .w-detail {display:grid; grid-template-columns:724px minmax(0,1fr); gap:32px; padding-inline:25px}
+.watch .w-detail.w-wide {grid-template-columns:minmax(0,1fr)}
+.watch .w-trend {display:flex; flex-direction:column; justify-content:space-between}
+.watch .w-trend>span {display:flex; align-items:center; padding-left:18px; height:60px; color:var(--soft); font-size:32px}
+.watch .w-trend svg {width:100%; display:block; overflow:visible}
+.watch .w-trend text {fill:#c3cdea; font-size:30px; text-anchor:middle}
+.watch .w-trend .w-axis {text-anchor:end}
+.watch .w-trend .w-out {font-size:28px; paint-order:stroke; stroke:#1c1b33; stroke-width:10px; fill:#e8edff}
+.watch .w-trend .w-rule {stroke:#414766; stroke-width:1.7}
+.watch .w-trend .w-rank {stroke:#7de4d3; stroke-width:5.5; stroke-linecap:round}
+.watch .w-trend .w-gap {stroke:#c4cfe6; stroke-dasharray:10 12; stroke-width:4}
+.watch .w-trend circle {fill:#8ce8d5; stroke:#1c1b33; stroke-width:3px}
+.watch .w-trend circle:last-of-type {fill:#ffda88}
+.watch .w-table {display:flex; flex-direction:column}
+.watch .w-line {display:grid; grid-template-columns:1.16fr 1fr 1.27fr 1.13fr; gap:10px; min-height:68px; padding:9px 16px; align-items:center; font-size:34px; flex:auto}
+.watch .w-line:nth-child(even) {background:#252644}
+.watch .w-line>* {text-align:right; white-space:nowrap; min-width:0}
+.watch .w-line>time,.watch .w-line>:first-child {text-align:left}
+.watch .w-was,.watch .w-columns {color:var(--soft); font-weight:456}
+.watch .w-after,.watch .w-line .minus,.watch .w-line .plus {font-weight:610}
+.watch.w-records .w-table {margin-inline:25px}
+.watch.w-records .w-line,.watch .w-wide .w-line {font-size:39px; min-height:74px; padding:10px 23px}
+.watch .w-changes .w-line {grid-template-columns:205px 165px 212px 235px minmax(0,1fr); font-size:34px}
+.watch .w-line.w-columns {flex:none; font-size:30px; min-height:60px}
+.watch .w-changes .w-line>:last-child {text-align:center}
+.watch .w-none {font-size:31px; color:var(--soft)}
+.watch .w-swaps,.watch .w-first {display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:18px 16px}
+.watch .w-swaps.four {max-width:510px; justify-self:center}
+.watch .w-slot {display:grid; align-items:center; justify-items:center; font-size:26px; gap:6px; color:#dae3f9}
+.watch .w-pair {display:grid; grid-template-columns:83px 41px 83px; align-items:center; justify-items:center; color:#b0c1e4; font-size:29px}
+.watch .w-pair .pic.s {width:83px; height:47px}
+.watch .w-pair .pic.s .cardLv {font-size:14px}
+.watch .w-pair .pic.s .growth {width:19px; height:19px}
+main.broad.watch.w-history {padding:0}
+.watch .w-profile-head {min-height:242px; padding:30px 38px; gap:40px}
+.watch .w-profile-head .w-id {min-width:410px; max-width:640px; gap:16px}
+.watch .w-profile-head .face {width:112px; height:112px}
+.watch .w-profile-head .w-name {font-size:45px}
+.watch .w-profile-head .w-pid,.watch .w-profile-head .w-traits {font-size:32px}
+.watch .w-profile-head .w-profile {width:322px; height:181px}
+.watch .w-origin {display:grid; flex:1; min-width:0; gap:8px; color:#e7edfd; font-size:31px; overflow-wrap:anywhere}
+.watch .w-who {margin-left:auto; text-align:right; display:grid; gap:9px; color:var(--soft); font-size:34px; max-width:610px}
+.watch .w-who strong {font-size:58px; color:#fff}
+.watch .w-term {display:grid; grid-template-columns:465px minmax(0,1fr); padding:30px 44px; gap:56px; align-items:center}
+.watch .w-term:nth-child(even) {background:#252643}
+.watch .w-poster {width:420px; height:180px; object-fit:contain; display:block; flex:none}
+.watch .w-event-name {display:grid; gap:7px; margin-top:12px; min-width:0}
+.watch .w-event-name>div {display:flex; flex-wrap:wrap; gap:6px 20px; color:var(--soft); font-size:30px; align-items:center}
+.watch .w-seq {font-size:36px; font-weight:660}
+.watch .w-event-name strong {font-size:35px; font-weight:550; overflow-wrap:anywhere}
+.watch .w-scores {display:grid; gap:10px; min-width:0}
+.watch .w-result {display:grid; align-items:center; grid-template-columns:76px minmax(0,1fr) 158px 280px; gap:17px; min-height:66px}
+.watch .w-result .w-jacket,.watch .w-result .medal {width:74px; height:74px}
+.watch .w-track {grid-column:2; font-size:35px; overflow-wrap:anywhere}
+.watch .w-result-rank,.watch .w-result-score {text-align:right; font-size:40px; font-weight:620; white-space:nowrap; min-width:0}
+.watch .w-result-rank .slot {justify-content:flex-end}
+.watch .w-result-missing {grid-column:3/5; text-align:right; color:var(--soft); font-size:32px}
+.watch .w-compact {grid-template-columns:minmax(0,1fr) max-content; padding-block:16px}
+.watch .w-compact .w-event,.watch .w-compact .w-event-name {display:flex; flex-wrap:wrap; align-items:center; gap:24px; margin-top:0}
+.watch .w-compact .w-poster {width:201px; height:86px}
+.watch .w-away {color:var(--soft); font-size:33px}
+.watch.w-dual .w-seasons {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; background:#15162b}
+.watch.w-dual .w-term {display:flex; flex-direction:column; align-items:stretch; padding:24px; gap:18px; background:#1c1b33}
+.watch.w-dual .w-term:nth-child(4n+3),.watch.w-dual .w-term:nth-child(4n+4) {background:#252643}
+.watch.w-dual .w-term:last-child:nth-child(odd) {grid-column:1/-1; display:grid}
+.watch.w-dual .w-event {display:flex; flex-wrap:nowrap; align-items:center; gap:20px}
+.watch.w-dual .w-event-name {display:grid; margin-top:0; gap:7px}
+.watch.w-dual .w-event-name strong,.watch.w-dual .w-track {font-size:30px}
+.watch.w-dual .w-event-name>div {font-size:27px}
+.watch.w-dual .w-seq {font-size:32px}
+.watch.w-dual .w-poster {width:280px; height:120px}
+.watch.w-dual .w-result {grid-template-columns:62px minmax(0,1fr) 111px 212px; gap:11px; min-height:57px}
+.watch.w-dual .w-result .w-jacket,.watch.w-dual .w-result .medal {width:61px; height:61px}
+.watch.w-dual .w-result-rank,.watch.w-dual .w-result-score {font-size:34px}
+.watch.w-dual .w-away {text-align:center; padding-top:12px}

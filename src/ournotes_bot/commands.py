@@ -26,6 +26,7 @@ from .sources.haneoka.song_traits import describe as describe_song
 from .query.card_catalog import CardAnswer, query_cards
 from .query.skill_table import SkillTable, skill_table
 from .query.event_cutoff_query import CutoffAnswer, parse_cutoff, execute_cutoff
+from .domain.watch_records import WatchAnswer
 from .query.contracts.info import InfoAnswer
 from .bot_info import INTRO
 from .domain.regions import CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, ranking_arguments
@@ -612,9 +613,10 @@ class CommandResult:
     chart_coverage: tuple[float, ...] = ()
     skill_table: SkillTable | None = None
     date_label: str = ""
+    watch: WatchAnswer | None = None
 
     def __post_init__(self):
-        for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info, self.skill_table):
+        for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info, self.skill_table, self.watch):
             if answer is not None:
                 object.__setattr__(self, "status", answer.status)
                 return
@@ -631,6 +633,14 @@ def resolve_command(content: str, repository: SongRepository, *,
     head = parts[0].casefold() if parts else ""
     if head in RANKING_HEADS:
         arguments = parts[1] if len(parts) > 1 else ""
+        subcommand = arguments.split(None, 1)
+        if (head in {"查榜线", "榜线", "查榜線", "榜線", "查激奏榜线"}
+                and subcommand and subcommand[0] in {"查岗", "查崗"}):
+            from .query.player_watch import execute_watch
+            answer = execute_watch(subcommand[1] if len(subcommand) > 1 else "", repository,
+                                   arena=head == "查激奏榜线",
+                                   default=CURRENT_REGION.get().code if apply_ranking_region else "jp")
+            return CommandResult(("player_watch", "", None), watch=answer)
         if apply_ranking_region:
             arguments = ranking_arguments(arguments, CURRENT_REGION.get().code)
         if head in {"查榜线", "榜线", "查榜線", "榜線"}:
@@ -909,6 +919,8 @@ def handle_command(content: str, repository: SongRepository,
         return selection.activity.text
     if selection and selection.status in {"ambiguous", "invalid_arguments"} and selection.hint:
         return selection.hint
+    if selection and selection.watch is not None:
+        return selection.watch.text
     if selection and selection.cutoff is not None:
         return selection.cutoff.text
     if selection and selection.catalog is not None:
