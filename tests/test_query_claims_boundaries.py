@@ -62,17 +62,24 @@ class QueryClaimsTests(unittest.TestCase):
         )))
         with patch("ournotes_bot.query.gacha_query.time.time", return_value=NOW):
             for query, expected in (
-                ("", (14, 13, 12, 11, 90)),
+                ("", (13, 12)),
                 ("列表", (14, 13, 12, 11, 90)),
-                # Open pools with the earliest end time come first.
-                ("当前", (12, 13)),
-                ("最近", (12, 13)),
+                ("all", (14, 13, 12, 11, 90)),
+                ("全部", (14, 13, 12, 11, 90)),
+                ("当前", (13, 12)),
+                ("最近", (13, 12)),
                 ("历史", (11,)),
             ):
                 with self.subTest(query=query):
                     answer = resolve_command(("/查卡池 " + query).strip(), repo).info
-                    commands = tuple(row.command for row in answer.views[0].rows)
-                    self.assertEqual(commands, tuple(f"/查卡池 {i}" for i in expected))
+                    view = answer.views[0]
+                    self.assertEqual(tuple(record.id for record in view.gacha_sheet.records), expected)
+                    if len(expected) == 1:
+                        self.assertEqual(view.layout, "detail")
+                    else:
+                        self.assertEqual(view.layout, "list")
+                        commands = tuple(row.command for row in view.rows)
+                        self.assertEqual(commands, tuple(f"/查卡池 {i}" for i in expected))
 
 
 class TrackerRowClaimsTests(unittest.TestCase):
