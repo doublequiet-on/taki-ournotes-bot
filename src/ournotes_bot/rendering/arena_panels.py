@@ -116,13 +116,39 @@ def _five(sheet):
                 colors=BAND_COLORS)
 
 
+def _race_history(sheet):
+    # Without a trusted finish, only compare actual observations of the same player.
+    result = sheet.standings
+    values = {t.position: {p.observed_ms: p.ap for p in t.points} for t in result.trends if t.kind == 'race'}
+    stamps = sorted({t for points in values.values() for t in points})
+    if not stamps:
+        return None
+    shown = stamps if len(stamps) <= 3 else [stamps[0], stamps[len(stamps) // 2], stamps[-1]]
+    names = any(r.name for r in result.rows)
+    columns = [('末次位置', 190)]
+    if names:
+        columns.append(('玩家', 450))
+    day = stamp(shown[0], sheet.region, '%m/%d')
+    fmt = '%H:%M:%S' if stamp(shown[-1], sheet.region, '%m/%d') == day else '%m/%d %H:%M:%S'
+    columns.extend((stamp(t, sheet.region, fmt), 350) for t in shown)
+    rows = []
+    for row in result.rows:
+        cells = [_cell(f'T{row.position}')]
+        if names:
+            cells.append(_cell(row.name or '—'))
+        scores = values.get(row.position, {})
+        cells.extend(_cell(number(scores.get(t), '—')) for t in shown)
+        rows.append(dict(position=row.position, rank=None, cells=cells, new=False, player=names))
+    times = [('已有 AP 观测', _span(shown, sheet.region, seconds=True)), ('', '缺少结束榜')]
+    return dict(panel='race', title='前十竞速', times=times, rows=rows, columns=columns, rowHeight=129)
+
+
 def _race(sheet):
     result = sheet.standings
     people = [row for row in result.rows if result.end_ms is not None
               and row.observed_ms == result.end_ms and row.state in ('value', 'source_zero', 'null', 'missing')]
     if not people:
-        # A past series with no trustworthy finishing positions keeps the legacy plot.
-        return None
+        return _race_history(sheet)
     ranks = Counter(r.net_rank for r in people if r.net_rank is not None)
     gains = [r.net for r in people if r.net is not None]
     timed = result.start_ms is not None

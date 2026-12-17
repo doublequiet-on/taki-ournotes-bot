@@ -455,8 +455,7 @@ def execute_arena(query, repository, *, now=None, command=None):
             status = records.status
             if status == 'no_history' and not (records.rows or records.trends):
                 raise PublicQueryError(status, f'{region.label} · 第{season["seasonId"]}季 · {localized(leagues[0]["name"])} · 所选时段暂无历史。')
-            if (status in {'not_found', 'data_unavailable'} and not records.trends
-                    and not (records.view == 'race' and records.rows)):
+            if status in {'not_found', 'data_unavailable'} and not records.trends:
                 if any(code == 'rate_limited' for _, code in records.errors):
                     raise PublicQueryError('rate_limited', '激奏榜线来源限流，请稍后重试。')
                 raise PublicQueryError(status, '所选激奏榜暂未取得有效观测，请稍后重试。')

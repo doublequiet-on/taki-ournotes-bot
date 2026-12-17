@@ -1281,6 +1281,45 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(query('前十竞速 12月17日 21:54-22:04').status, 'no_history')
             self.assertEqual(len(calls), 3)
 
+    def test_stale_arena_race_shows_only_observed_ap_without_a_finish(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ournotes_bot.query.public_queries import execute_arena
+        from ournotes_bot.rendering.arena_rank_html import build_arena_rank
+        from ournotes_bot.sources.arena_store import ArenaHistory
+
+        clock = [1797512074848, 0]
+        repo, _ = self._arena_source(clock)
+
+        def query(text):
+            return execute_arena('jp MyGO ' + text, repo, command='查激奏榜线', now=clock[0]/1000)
+
+        with TemporaryDirectory() as folder:
+            repo.arena_history = ArenaHistory(Path(folder)/'test.db', scope=('test',)*5, access='public',
+                                              enabled=True, min_free_mb=0, clock=lambda: clock[0]/1000)
+            for _ in range(3):
+                self.assertEqual(query('T10').status, 'success')
+                clock[0] += 600000
+                clock[1] += 2
+            read_page = repo.public_queries.board
+            repo.public_queries.board = lambda *a, **kw: replace(read_page(*a, **kw), freshness='stale')
+            result = query('前十竞速')
+            self.assertEqual(result.status, 'partial')
+            view = result.views[0]
+            self.assertFalse(view.arena.players)
+            self.assertTrue(all(r.net is None and r.ap is None for r in view.arena.standings.rows))
+            sheet = build_arena_rank(view, None, None).model
+            self.assertEqual((sheet['panel'], sheet['title']), ('race', '前十竞速'))
+            self.assertIn(('', '缺少结束榜'), sheet['times'])
+            self.assertEqual([cell['text'] for cell in sheet['rows'][0]['cells'][-3:]],
+                             ['1,999', '2,001', '2,003'])
+            self.assertEqual([cell['text'] for cell in sheet['rows'][2]['cells'][-3:]],
+                             ['—', '—', '2,001'])
+            repo.arena_history = None
+            unavailable = query('前十竞速')
+            self.assertEqual((unavailable.status, unavailable.views), ('data_unavailable', ()))
+
     def test_arena_stage_rules_and_records_project_the_requested_snapshot(self):
         import json
         from types import SimpleNamespace
