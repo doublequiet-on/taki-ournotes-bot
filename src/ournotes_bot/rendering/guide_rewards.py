@@ -34,7 +34,7 @@ def _amount(value):
 def _milestones(c, cards):
     if not cards:
         return
-    count = max(len(levels) for _, levels in cards)
+    count = max(len(levels) for _, levels, _ in cards)
     for start in range(0, count, 5):
         width = 700/min(5, count-start)
         centers = [round(340+(i+.5)*width) for i in range(min(5, count-start))]
@@ -43,7 +43,7 @@ def _milestones(c, cards):
             c.text(x, c.y+27, f'{i} 张', 30, MINT if i == count else SOFT, False, 'center')
         c.y += 58
         c.rule()
-        for item, levels in cards:
+        for item, levels, exchange in cards:
             if start >= len(levels):
                 continue
             member = item['resourceType'] == MEMBER
@@ -55,7 +55,7 @@ def _milestones(c, cards):
                 c.box((RIGHT-round(width), c.y+1, RIGHT, c.y+h-1), PANEL, 0)
             w, height = (86, 116) if member else (134, 75)
             c.draw_card(item, 117-w//2, cy-height//2, w, height, f"#{item['resourceId']}")
-            if member:
+            if not exchange:
                 c.text(206, cy, '累计 PT', 32, TEXT, True)
             else:
                 c.text(206, cy, '消耗', 32, TEXT, True)
@@ -121,7 +121,7 @@ def rewards(c):
     for item, total, levels in awards:
         kind, key = item['resourceType'], item['resourceId']
         if kind in (MEMBER, SUPPORT):
-            cards.append((item, levels))
+            cards.append((item, levels, False))
         elif kind == STAMP or (kind == ITEM and (key in (1, 57) or 22 <= key <= 33)):
             rows.append((item, total, levels))
     if c.data.exchange:
@@ -129,7 +129,7 @@ def rewards(c):
         for target in shop.support_targets:
             card = next(row['reward'] for row in c.data.exchange['products']
                         if row['reward']['resourceType'] == SUPPORT and row['reward']['resourceId'] == target.reward.id)
-            cards.append((card, target.thresholds))
+            cards.append((card, target.thresholds, True))
     ticket = c.data.extras.ticket
     if cards or rows or ticket:
         c.section('活动奖励')

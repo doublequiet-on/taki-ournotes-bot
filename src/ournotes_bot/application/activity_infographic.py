@@ -17,6 +17,7 @@ from ..rendering.song_detail_layout import judged_times
 from ..sources.activity_infographic_store import ActivityInfographicStore, ActivityPeriod
 from ..sources.haneoka.activity_infographic import InfographicSource, ScoreUnavailable, check_cancelled, event_display_period
 from ..sources.haneoka.game_assets import asset_bytes
+from ..sources.haneoka.schedule_notices import event_opening_unconfirmed
 from ..sources.haneoka.transport import public_http_scope
 from ..sources.errors import ChartDataError
 from ..sources.moenotes_events import SourceError
@@ -34,6 +35,7 @@ class ActivityInfographic:
                        for code in REGIONS}
         self.store = self.stores['jp']
         self.retry_after = {}
+        self.openings = {}
         self.source = source or InfographicSource(
             self.store.directory, judged_times=judged_times,
         )
@@ -87,8 +89,12 @@ class ActivityInfographic:
                     or not start or not end or start >= end):
                 return {'code': 'pending'}
         period = ActivityPeriod(event.event_id, event.title, start, end, server)
-        if period.start / 1000 > self.clock():
+        schedule = (period.image_name, event.metadata_version)
+        confirmed, opening = self.openings.get(server, (None, None))
+        if period.start / 1000 > self.clock() or (confirmed == schedule and opening > self.clock()):
             return {'code': 'empty'}
+        wait_for_notice = event_opening_unconfirmed(
+            region.catalog, int(period.event_id), start / 1000, end / 1000, self.clock())
         try:
             last = store.period()
         except (ValueError, TypeError):
@@ -104,7 +110,8 @@ class ActivityInfographic:
         elif (not rebuild and last and last.image_name == period.image_name
                 and self.retry_after.get(server, 0) > self.clock() and store.ready(period, preview=True)):
             return {'code': 'preview', 'event_id': period.event_id}
-        if not needs_confirmation and (last is None or (last.event_id, last.start) != (period.event_id, period.start)):
+        changed = last is None or (last.event_id, last.start) != (period.event_id, period.start)
+        if changed and not needs_confirmation and not wait_for_notice:
             store.observe(period)
         song_ids = tuple(dict.fromkeys(song.music_id for song in event.songs if song.enabled))
         with public_http_scope(), game_assets(partial(asset_bytes, cache_dir=self.data_root / 'game-assets')):
@@ -129,7 +136,11 @@ class ActivityInfographic:
             raw = Window('event', period.event_id, period.start, period.end)
             display = event_display_period(raw, data.event.get('eventType'), title, region.catalog)
             if display.start_ms / 1000 > self.clock():
+                self.openings[server] = schedule, display.start_ms / 1000
                 return {'code': 'empty'}
+            self.openings.pop(server, None)
+            if changed and wait_for_notice and not needs_confirmation:
+                store.observe(period)
             if preview and store.ready(period):
                 return {'code': 'incomplete', 'event_id': period.event_id}
             missing_art = getattr(getattr(data, 'extras', None), 'pending', False) is True

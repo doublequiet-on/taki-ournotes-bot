@@ -136,6 +136,51 @@ class InfographicPipelineTests(unittest.TestCase):
             self.assertEqual(store.image(period), png)
             self.assertEqual(source.capture.call_count, 2)
 
+    def test_rescheduled_event_keeps_last_image_until_confirmed_opening(self):
+        from ournotes_bot.application.activity_infographic import ActivityInfographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData
+
+        with tempfile.TemporaryDirectory() as directory:
+            live = Mock(foreground_active=False)
+            live.event.return_value = SimpleNamespace(
+                event_id='8', server='tw', title='圣夜华灯下，迷途的孩子们', start_ms=1796785200000,
+                end_ms=1797573599000, songs=(), metadata_version='fixture')
+            event = dict(id='8', title=['聖なる灯の下、迷い子たちは'], eventType=2)
+            source = Mock()
+            source.capture.return_value = InfographicData(
+                event, None, (), None, {'server': 'intl', 'releaseId': 'fixture'}, {})
+            now = Mock(return_value=1796790000)
+            worker = ActivityInfographic(SimpleNamespace(event_cutoffs=live), directory=directory,
+                                         source=source, render=Mock(return_value=b'\xff\xd8new\xff\xd9'), clock=now)
+            store = worker.stores['tw']
+            previous = ActivityPeriod('7', '旧活动', 1795932000000, 1796709599000, 'tw')
+            store.publish(previous, b'\xff\xd8old\xff\xd9')
+            store.observe(previous)
+            for _ in range(2):
+                self.assertEqual(worker.refresh(server='tw')['code'], 'empty')
+                self.assertEqual(store.period(), previous)
+                self.assertEqual(store.lookup(now=now())[1], b'\xff\xd8old\xff\xd9')
+            source.capture.assert_called_once()
+            now.return_value = 1796796000
+            self.assertEqual(worker.refresh(server='tw')['code'], 'ready')
+            self.assertEqual(store.period().event_id, '8')
+            self.assertEqual(worker.render.call_args.args[0].start, 1796796000000)
+
+    def test_support_card_can_be_a_pt_milestone_without_an_exchange(self):
+        from ournotes_bot.domain.activity_guide import FIXED, SUPPORT
+        from ournotes_bot.rendering.guide_rewards import rewards
+
+        item = dict(resourceType=SUPPORT, resourceId=77, count=1, rarity=3)
+        event = dict(id='8', rewards=[dict(sourceTable=FIXED, raw={'_eventId': 8, '_eventPoint': 50000},
+                                          reward=item)])
+        canvas = Mock(y=0)
+        canvas.data = SimpleNamespace(event=event, exchange=None, extras=SimpleNamespace(ticket=None))
+        with patch('ournotes_bot.rendering.guide_rewards.wash'), patch('ournotes_bot.rendering.guide_rewards.fit'):
+            rewards(canvas)
+        self.assertIn('累计 PT', [call.args[2] for call in canvas.text.call_args_list])
+        canvas.art.assert_not_called()
+
     def test_guide_render_keeps_public_rewards_when_illustration_and_scoring_are_pending(self):
         from io import BytesIO
         from PIL import Image
