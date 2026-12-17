@@ -15,6 +15,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import partial
 from urllib.parse import urlsplit
 
 from botpy.http import BotHttp, Route
@@ -346,7 +347,10 @@ async def _refresh_catalog(repository: SongRepository, *, executor=None) -> None
     from ...application.runtime_tasks import finish_thread
     failure = False
     try:
-        await finish_thread(lambda: repository.refresh(scheduled=True), executor=executor)
+        refresh = repository.refresh
+        if getattr(repository, "data_source", None) == "haneoka":
+            refresh = partial(refresh, scheduled=True)
+        await finish_thread(refresh, executor=executor)
     except Exception:
         failure = True
         logger.exception("主资料刷新抛出异常，检查当前已发布缓存状态")

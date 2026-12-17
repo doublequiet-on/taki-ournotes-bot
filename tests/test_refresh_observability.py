@@ -25,6 +25,11 @@ class RefreshObservabilityTests(unittest.IsolatedAsyncioTestCase):
         self.repo._catalog_repository = self.source
         self.repo.load()
 
+    async def test_haneoka_uses_scheduled_revalidation(self):
+        with patch.object(self.repo, 'refresh') as refresh:
+            await _refresh_catalog(self.repo)
+        refresh.assert_called_once_with(scheduled=True)
+
     async def test_real_source_states_match_status_command(self):
         for mode, expected, log_text, status_text in (
             ('fresh', 'fresh', '已取得并保存', '本次运行同步成功'),
