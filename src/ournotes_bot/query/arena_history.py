@@ -4,6 +4,7 @@
 # Pos: Query / Arena history. No command parsing, rendering or platform dependencies.
 # Effects: Foreground board reads and optional scoped local storage. No sampling.
 from dataclasses import replace
+from datetime import datetime, timedelta
 import json
 import re
 from typing import Iterable
@@ -11,9 +12,12 @@ from typing import Iterable
 from ..domain.arena_history import ArenaPage, ArenaResult, ArenaRow, ArenaSlot, Point, SeasonComparison, Trend
 from ..domain.player_watch import player_detail
 from ..domain.public_queries import ArenaRequest, PublicQueryError, PublicSnapshot
+from ..domain.query_cancellation import thread_cancel_event
+from ..domain.regions import REGIONS
+from .ranking_positions import ARENA_POSITIONS
 
 
-OVERVIEW = (1, 2, 3, 10, 50, 100, 200, 500, 1000)
+OVERVIEW = ARENA_POSITIONS
 _HOUR = 3_600_000
 _DAY = 24 * _HOUR
 
@@ -38,7 +42,7 @@ def _selection(view, positions, target):
     elif view in ("near", "board") and 1 <= len(ordered) <= 100:
         if ordered[-1] - ordered[0] + 1 != len(ordered):
             raise PublicQueryError("invalid_arguments", "附近与榜单需要连续位置。")
-    elif not (view == "lines" and 1 <= len(ordered) <= 5 or view == "seasons" and len(ordered) == 1):
+    elif not (view == "lines" and 1 <= len(ordered) <= 6 or view == "seasons" and len(ordered) == 1):
         raise PublicQueryError("invalid_arguments", "榜单模式或指定位置数量无效。")
     if (target is None and view == "near") or target is not None and (
             type(target) is not int or target not in ordered or view not in ("near", "race")):
@@ -122,7 +126,15 @@ def _merge(pages, seasons, positions, race):
     return {sid: dict(sorted(timeline.items())) for sid, timeline in timelines.items()}
 
 
-def _collect(source, region, band, seasons, positions, history, view, start_ms, end_ms, duration_ms, store, capture):
+def _day_start(stamp, region):
+    """Cover the previous local calendar day as well as rolling AP changes."""
+    local = datetime.fromtimestamp(stamp/1000, REGIONS[region].tz)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    return int((midnight-timedelta(days=1)).timestamp())*1000
+
+
+def _collect(source, region, band, seasons, positions, history, view, start_ms, end_ms, duration_ms,
+             store, capture, prefetched):
     race = view == "race"
     current = seasons[0]["seasonId"]
     catalog = {str(s["seasonId"]): s for s in seasons}
@@ -136,10 +148,22 @@ def _collect(source, region, band, seasons, positions, history, view, start_ms, 
             if stamp is not None and issue is None:
                 pages.append(ArenaPage(sid, first, stamp, snapshot.snapshot_id, tuple(slots.values())))
     if end_ms is None:
-        for first in sorted({_page(p) for p in positions}):
-            request = ArenaRequest(region=region, band=band, mode="榜单", first=first, last=first + 99)
+        starts = sorted({_page(p) for p in positions})
+        requests = [ArenaRequest(region=region, band=band, mode="榜单", first=p, last=p+99) for p in starts]
+        batch = getattr(source, 'board_pages', None)
+        if prefetched is None and batch is not None and len(requests) > 1:
+            prefetched = batch(requests, current)
+        for request in requests:
+            first = request.first
+            stop = thread_cancel_event.get()
+            if stop is not None and stop.is_set():
+                raise PublicQueryError("data_unavailable", "本次查询已取消。")
             try:
-                snapshot = source.board(request, current)
+                snapshot = source.board(request, current) if prefetched is None else prefetched.get((band, first))
+                if snapshot is None:
+                    raise PublicQueryError("data_unavailable", "未取得请求的榜页。")
+                if isinstance(snapshot, PublicQueryError):
+                    raise snapshot
                 _, _, stamp, issue, slots = _capture(snapshot, region, band, catalog, (first, current))
             except PublicQueryError as exc:
                 errors.append((first, exc.status))
@@ -151,14 +175,17 @@ def _collect(source, region, band, seasons, positions, history, view, start_ms, 
                     live[p] = slots.get(p, ArenaSlot(ArenaRow(p, observed_ms=stamp, state="absent"), None))
             if issue is None:
                 pages.append(ArenaPage(current, first, stamp, snapshot.snapshot_id, tuple(slots.values())))
+    stop = thread_cancel_event.get()
+    if stop is not None and stop.is_set():
+        raise PublicQueryError("data_unavailable", "本次查询已取消。")
     if race and live and live[1].row.state == "stale":
         end_ms = live[1].row.observed_ms
         start_ms = max(seasons[0]["startAt"], end_ms - duration_ms)
     if store is not None and (pages or end_ms is not None):
         if end_ms is None and view in ("overview", "race", "near", "board"):
             end_ms = max(page.observed_ms for page in pages)
-            span = duration_ms if race else _DAY if view == "overview" else 0
-            start_ms = max(seasons[0]["startAt"], min(page.observed_ms for page in pages) - span)
+            first_ms = min(page.observed_ms for page in pages)
+            start_ms = max(seasons[0]["startAt"], first_ms-duration_ms if race else _day_start(first_ms, region))
         try:
             pages = store.exchange(region, band, seasons, positions, pages, race=race,
                                    start_ms=start_ms, end_ms=end_ms)
@@ -177,7 +204,7 @@ def _difference(value, reference):
 
 
 def _gap(slot, reference):
-    if reference is None or slot.row.observed_ms != reference.row.observed_ms:
+    if reference is None or slot.row.position == reference.row.position or slot.row.observed_ms != reference.row.observed_ms:
         return None
     return _difference(slot.score, reference.score)
 
@@ -203,17 +230,14 @@ def _scores(timeline: _Timeline, position):
             yield stamp, frame[position].score
 
 
-def _fixed(positions, live, season, timeline, view, target, max_gap):
+def _fixed(positions, live, season, timeline, view, target, max_gap, region):
     rows, trends = [], []
-    for p in positions:
+    for i, p in enumerate(positions):
         slot = live.get(p)
         if slot is None:
             rows.append(ArenaRow(p))
             continue
-        if view in ("near", "board"):
-            ref = live.get(target if target is not None else p - 1)
-            rows.append(replace(slot.row, gap=_gap(slot, ref)))
-            continue
+        ref = live.get(target) if target is not None else live.get(positions[i-1]) if i else None
         end = slot.row.observed_ms
         old = {}
         if end is not None and slot.score is not None:
@@ -221,16 +245,14 @@ def _fixed(positions, live, season, timeline, view, target, max_gap):
                 prev = timeline.get(end - span, {}).get(p)
                 if prev is not None:
                     old[span] = _difference(slot.score, prev.score)
-        rows.append(replace(slot.row, delta_1h=old.get(_HOUR), delta_24h=old.get(_DAY)))
+        rows.append(replace(slot.row, gap=_gap(slot, ref), delta_1h=old.get(_HOUR), delta_24h=old.get(_DAY)))
 
-    if view in ("overview", "lines"):
+    if view != "seasons":
         start = season["startAt"]
-        end = max((r.observed_ms for r in rows if r.observed_ms is not None), default=None)
-        ranges = [("season", start)] if view == "lines" else []
-        if view == "overview" or end is not None and end - start > _DAY:
-            ranges.append(("day", max(start, end - _DAY) if end is not None else start))
-        for kind, begin in ranges:
+        for kind in (("season", "day") if view == "lines" else ("day",)):
             for row in rows:
+                begin = (max(start, _day_start(row.observed_ms, region))
+                         if kind == "day" and row.observed_ms is not None else start)
                 samples = _scores(timeline, row.position)
                 trends.append(_series(kind, season, row.position, begin, row.observed_ms, samples, max_gap))
     return tuple(rows), tuple(trends)
@@ -324,9 +346,16 @@ def _race(result, season, timeline, live, begin, end, duration, target, max_gap)
                    end_ms=end)
 
 
+def _in_minute(timeline, minute):
+    """A clock argument selects one minute. Preserve the actual observation time."""
+    return next((t for t in reversed(timeline) if minute <= t < minute + 60_000
+                 and any(p <= 10 and slot.score is not None for p, slot in timeline[t].items())), minute)
+
+
 def read_arena(source, *, region, band, season, view="overview", positions=(), target=None,
                seasons=(), history: Iterable[PublicSnapshot] = (), duration_ms=_HOUR,
-               start_ms=None, end_ms=None, max_gap_ms=None, store=None, capture=None) -> ArenaResult:
+               start_ms=None, end_ms=None, max_gap_ms=None, store=None, capture=None, prefetched=None,
+               minute_window=False) -> ArenaResult:
     selected = _selection(view, positions, target)
     explicit = start_ms is not None or end_ms is not None
     if (region not in ("jp", "tw", "kr", "en") or type(band) is not int
@@ -343,16 +372,20 @@ def read_arena(source, *, region, band, season, view="overview", positions=(), t
         previous = {s["seasonId"]: s for s in seasons if s["seasonId"] != sid
                     and s["endAt"] < season["startAt"] and any(l["bandId"] == band for l in s["leagues"])}
         scoped += tuple(sorted(previous.values(), key=lambda s: s["startAt"], reverse=True)[:2])
+    through = min(season["endAt"], end_ms + 59_999) if explicit and minute_window else end_ms
     live, timelines, errors = _collect(source, region, band, scoped, selected, history, view,
-                                       start_ms, end_ms, duration_ms, store, capture)
+                                       start_ms, through, duration_ms, store, capture, prefetched)
     timeline = timelines[sid]
     result = ArenaResult(view, region, band, sid, "success", target=target, errors=errors)
     if errors and not live:
         status = "not_found" if all(code == "not_found" for _, code in errors) else "data_unavailable"
         return replace(result, status=status)
     if view == "race":
+        if explicit and minute_window:
+            start_ms = _in_minute(timeline, start_ms)
+            end_ms = _in_minute(timeline, end_ms)
         return _race(result, season, timeline, live, start_ms, end_ms, duration_ms, target, max_gap_ms)
-    rows, trends = _fixed(selected, live, season, timeline, view, target, max_gap_ms)
+    rows, trends = _fixed(selected, live, season, timeline, view, target, max_gap_ms, region)
     if view == "seasons":
         comparisons, trends = _cross_season(scoped, timelines, rows[0], max_gap_ms)
         result = replace(result, comparisons=comparisons)
@@ -361,6 +394,6 @@ def read_arena(source, *, region, band, season, view="overview", positions=(), t
     status = "success"
     if errors or any(row.state not in ("value", "source_zero") for row in rows):
         status = "partial"
-    elif trends and len(result.comparisons) < 2 and not any(t.has_history for t in trends):
+    elif view not in ("near", "board") and trends and len(result.comparisons) < 2 and not any(t.has_history for t in trends):
         status = "no_history"
     return replace(result, status=status, rows=rows, trends=trends, end_ms=end)

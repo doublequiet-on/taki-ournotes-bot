@@ -4,6 +4,10 @@
 # Pos: Domain / public Arena queries.
 # Effects: None.
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .query_dates import DateFilter
 
 
 class PublicQueryError(ValueError):
@@ -26,6 +30,8 @@ class ArenaRequest:
     target: int | None = None
     duration_ms: int = 3_600_000
     period: tuple[int, ...] = ()
+    season_ranges: tuple[tuple[int, int], ...] = ()
+    dates: 'DateFilter | None' = None
 
 
 @dataclass(frozen=True)

@@ -38,6 +38,8 @@ class ArenaView:
     bands: tuple[StageBand, ...]
     standings: ArenaResult | None
     players: tuple[tuple[int, ArenaPlayer], ...] = ()
+    all_bands: tuple[ArenaResult, ...] = ()
+    player_frames: tuple = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)

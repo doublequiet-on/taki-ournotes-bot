@@ -1146,21 +1146,138 @@ class PublicQueryContractTests(unittest.TestCase):
             ('MyGO 50', (40, 60, ())),
             ('MyGO 20 - 40', (20, 40, ())),
             ('T100 T10 Ｔ１ MyGO 仅数值', (1, 100, (1, 10, 100))),
+            ('MyGO 50 T100', (50, 100, (50, 100))),
+            ('1，2、3, T10 50 T100', (1, 100, (1, 2, 3, 10, 50, 100))),
+            ('MyGO T1 T2 T3 T4 T5 T6', (1, 6, (1, 2, 3, 4, 5, 6))),
         ]:
             with self.subTest(text=text):
                 request = parse_arena(text, command='查激奏榜线')
                 self.assertEqual((request.first, request.last, request.positions), expected)
-        for text in ('MyGO 2-1', 'MyGO 1-101', 'MyGO T1 T2 T3 T4 T5 T6', 'MyGO 人数 T1', 'MyGO 50 T100'):
+        for text in ('MyGO 2-1', 'MyGO 1-101', 'MyGO T1 T2 T3 T4 T5 T6 T7', 'MyGO 人数 T1',
+                     'MyGO 1-3 T100', 'MyGO id3-1', 'MyGO 2026年13月', 'MyGO 赛季=0'):
             with self.subTest(text=text), self.assertRaises(PublicQueryError):
                 parse_arena(text, command='查激奏榜线')
 
-        # A repository without a source also proves these errors never get to I/O.
+        combined = parse_arena('hk 赛季=7 T100 仅数值', command='查激奏榜线')
+        self.assertEqual((combined.region, combined.season, combined.band, combined.target), ('tw', 7, None, 100))
+        self.assertFalse(combined.numeric_only)
+        self.assertEqual(parse_arena('MyGO 202612', command='查激奏榜线').target, 202612)
+        self.assertIsNotNone(parse_arena('MyGO 日期=202612', command='查激奏榜线').dates)
+        # A repository without a source proves errors never get to I/O.
         repo = SimpleNamespace()
-        missing = execute_arena('hk 赛季=7 T100 仅数值', repo, command='查激奏榜线')
+        missing = execute_arena('hk 赛季=7 前十竞速', repo, command='查激奏榜线')
         self.assertEqual(missing.status, 'invalid_arguments')
-        self.assertIn('/查激奏榜线 hk MyGO!!!!! 赛季=7 T100 仅数值', missing.text)
+        self.assertIn('指定一个乐队', missing.text)
         self.assertIn('/查激奏榜线', execute_arena('MyGO 人数', repo, command='查激奏舞台').text)
         self.assertIn('/查激奏舞台', execute_arena('MyGO 排期', repo, command='查激奏榜线').text)
+
+    def _arena_source(self, clock, fail=()):
+        import json
+        import re
+        from types import SimpleNamespace
+        from ournotes_bot.domain.public_queries import PublicSnapshot
+        from ournotes_bot.sources.haneoka.public_queries import PublicQueries
+
+        leagues = [dict(id=n, bandId=n, name=f'B{n}') for n in range(1, 6)]
+        seasons = [dict(seasonId=1, startAt=1793113200000, endAt=1795877999000),
+                   dict(seasonId=2, startAt=1795932000000, endAt=1798437598000)]
+        entries = {str(s['seasonId']): dict(s, title='fixture', leagues=leagues) for s in seasons}
+        calls = []
+
+        def fetch(url, limit, timeout):
+            calls.append(url)
+            season, band, first = map(int, re.search(r'seasons/(\d+)/leagues/(\d+)/ranking\?start=(\d+)', url).groups())
+            if band in fail:
+                return 502, b'', {}
+            stamp = clock[0] + first-1
+            rows = [dict(rank=p, name='fixture', point=2000-p+clock[1], profileId=str(10000000000+p))
+                    for p in range(first, first+100)]
+            # Hidden identity must not be recovered by matching a name or a position.
+            rows[2].pop('profileId')
+            rows[0]['profileCard'] = {'thumbnailUrls': ['/api/v1/game/records/jp/cards/1_test.png']}
+            rows[0]['cards'] = [dict(slot=0, memberCardId=1, supportCardId=2)]
+            data = dict(region='jp', seasonId=season, bandId=band, start=first, end=first+99,
+                        rows=rows, observedAtMs=stamp, serverTimeMs=stamp, provider='official')
+            return 200, json.dumps(data).encode(), {}
+
+        source = PublicQueries(fetch=fetch, clock=lambda: clock[0]/1000)
+        source.arena = lambda region: PublicSnapshot(json.dumps(dict(entries=entries)).encode(), 0, 'arena')
+        return SimpleNamespace(public_queries=source), calls
+
+    def test_arena_five_bands_reuse_pages_and_keep_partial_rows(self):
+        from ournotes_bot.query.public_queries import execute_arena
+        repo, calls = self._arena_source([1797512074848, 0], fail=(5,))
+
+        def query(text):
+            result = execute_arena('jp ' + text, repo, command='查激奏榜线', now=1797512075)
+            self.assertEqual((result.status, len(result.views)), ('partial', 1))
+            return result.views[0].arena
+
+        overview = query('')
+        self.assertEqual(len(calls), 20)
+        self.assertEqual([r.band for r in overview.all_bands], [1, 2, 3, 4, 5])
+        self.assertEqual(overview.standings, overview.all_bands[0])
+        self.assertEqual(overview.all_bands[-1].status, 'data_unavailable')
+        self.assertEqual([r.position for r in overview.standings.rows], [1, 2, 3, 10, 50, 100, 200, 500, 1000])
+        self.assertEqual([r.gap for r in overview.standings.rows], [None, -1, -1, -7, -40, -50, None, None, None])
+        self.assertEqual(len(overview.standings.trends), 9)
+        nearby = query('T10')
+        self.assertEqual(len(calls), 21)  # Retry only the failed band's first page.
+        self.assertEqual([r.gap for r in nearby.standings.rows][8:11], [1, None, -1])
+        self.assertEqual([r.gap for r in query('1 3 10').standings.rows], [None, -2, -7])
+        self.assertEqual([r.gap for r in query('99-102').standings.rows], [None, -1, None, -1])
+        failed, _ = self._arena_source([1797512074848, 0], fail=range(1, 6))
+        result = execute_arena('jp', failed, command='查激奏榜线', now=1797512075)
+        self.assertEqual((result.status, result.views), ('data_unavailable', ()))
+
+    def test_arena_season_ranges_use_opening_day_and_preserve_ranking_query(self):
+        from ournotes_bot.query.public_queries import execute_arena, parse_arena
+        repo, calls = self._arena_source([1797512074848, 0])
+
+        def query(text):
+            return execute_arena('jp MyGO T10 ' + text, repo, command='查激奏榜线', now=1797512075)
+
+        choices = query('id1-2、7 2026年10月 2026年11月')
+        requests = [parse_arena(r.command.split(' ', 1)[1], command='查激奏榜线') for r in choices.views[0].rows]
+        self.assertEqual([(r.season, r.band, r.target) for r in requests], [(2, 1, 10), (1, 1, 10)])
+        self.assertEqual(query('id1 2026年11月').status, 'not_found')
+        self.assertEqual(query('id2 2026年12月').status, 'not_found')
+        self.assertFalse(calls)
+        self.assertEqual(query('id1-2 2026年11月').views[0].arena.season, 2)
+        self.assertEqual(len(calls), 1)
+
+    def test_arena_minute_race_and_players_use_selected_measured_history(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from ournotes_bot.query.public_queries import execute_arena
+        from ournotes_bot.sources.arena_store import ArenaHistory
+
+        clock = [1797512074848, 0]
+        repo, calls = self._arena_source(clock)
+
+        def query(text):
+            return execute_arena('jp MyGO ' + text, repo, command='查激奏榜线', now=clock[0]/1000)
+
+        with TemporaryDirectory() as folder:
+            repo.arena_history = ArenaHistory(Path(folder)/'test.db', scope=('test',)*5, access='public',
+                                              enabled=True, min_free_mb=0, clock=lambda: clock[0]/1000)
+            clock[0] -= 36*3_600_000
+            query('T10')
+            clock[0] += 36*3_600_000
+            query('T10')
+            clock[:] = [1797512715767, -1]
+            current = query('T10').views[0].arena
+            self.assertEqual(len(current.player_frames), 3)
+            self.assertEqual(len(current.standings.trends[0].points), 3)
+            player = dict(current.players)[1]
+            self.assertEqual(len(player.thumbnails), 1)
+            self.assertEqual(player.cards[0]['supportCardId'], 2)
+            race = query('前十竞速 12月17日 21:54-22:05 对比 T3').views[0].arena.standings
+            self.assertEqual((race.start_ms, race.end_ms), (1797512074848, 1797512715767))
+            self.assertEqual((race.rows[0].net, race.rows[0].gap, race.rows[1].net_rank), (-1, 2, 1))
+            self.assertEqual((race.rows[2].net, race.rows[2].gap, race.rows[2].entry), (None, None, 'missing_start'))
+            self.assertEqual(query('前十竞速 12月17日 21:54-22:04').status, 'no_history')
+            self.assertEqual(len(calls), 3)
 
     def test_arena_stage_rules_and_records_project_the_requested_snapshot(self):
         import json
@@ -1218,9 +1335,10 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertEqual(json.loads(source.arena('tw').body)['entries']['7']['leagues'][0]['ranks'][0]['points'], 0)
         values = execute_arena('hk MyGO 单档 100 仅数值', repo, now=1.5, command='查激奏榜线')
         self.assertEqual(values.status, 'no_history')
-        self.assertFalse(values.views)
+        self.assertEqual(len(values.views), 1)
         self.assertIn('当前AP 0', values.text)
-        self.assertNotIn('隐藏昵称', values.text)
+        self.assertIn('隐藏昵称', values.text)
+        self.assertEqual(values, execute_arena('hk MyGO 单档 100', repo, now=1.5, command='查激奏榜线'))
         self.assertEqual(len(calls), 3)
         also_first = execute_arena('hk MyGO T1 T100', repo, now=1.5, command='查激奏榜线')
         self.assertIn('实际名次 99', also_first.text)

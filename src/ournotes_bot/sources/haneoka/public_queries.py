@@ -3,20 +3,23 @@
 # Output: Identity-checked immutable Arena snapshots and typed failures.
 # Pos: Sources / Haneoka public query reads, independent of catalog publication.
 # Effects: Anonymous HTTPS reads; bounded memory cache, no collection or credentials.
-from collections import OrderedDict
+from collections import OrderedDict, deque
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from dataclasses import replace
 from functools import partial
 import json
 import re
-from threading import RLock
+from threading import BoundedSemaphore, Event, RLock
 import time
 from urllib.parse import urlencode, urlsplit
 
 from ...domain.public_queries import PublicQueryError, PublicSnapshot
+from ...domain.query_cancellation import thread_cancel_event
 from ..errors import ChartDataError
 from ..json_validation import decode_json
 from .identity import release_identity, GAME_REGIONS
-from .transport import ORIGIN, public_response, response_failure
+from .transport import ORIGIN, public_http_scope, public_response, response_failure
 from .catalog_assets import asset_url
 from .arena_profiles import arena_entry, arena_players
 
@@ -130,13 +133,18 @@ def arena_document(value):
                     integer(rank.get(key))
 
 
+_CONCURRENCY = 3
+_TIMEOUT = 25
+
+
 def _remaining(deadline):
-    if deadline is None:
-        return 25
-    seconds = deadline - time.monotonic()
-    if seconds <= 0:
-        raise PublicQueryError('data_unavailable', '激奏查询已超时，请稍后再试。')
-    return min(25, seconds)
+    stopped = thread_cancel_event.get()
+    if stopped is not None and stopped.is_set():
+        raise PublicQueryError('data_unavailable', '本次查询已取消。')
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise PublicQueryError('data_unavailable', '读取榜单超时，请稍后重试。')
+    return remaining
 
 
 class PublicQueries:
@@ -144,24 +152,52 @@ class PublicQueries:
         self.fetch, self.clock = fetch if fetch is not None else partial(public_response, header_retry=False, error_body=True), clock
         self.cache, self.lock = OrderedDict(), RLock()
         self.cooldowns = OrderedDict()
+        self.pending = {}
+        self.network = BoundedSemaphore(_CONCURRENCY)
 
-    def read(self, path, *, ttl=60, project=None, deadline=None):
-        if not self.lock.acquire(timeout=_remaining(deadline)):
-            raise PublicQueryError('data_unavailable', '激奏查询已超时，请稍后再试。')
-        try:
+    def read(self, path, *, ttl=60, project=None, deadline=None, limited=None):
+        deadline = time.monotonic()+_TIMEOUT if deadline is None else deadline
+        _remaining(deadline)
+        with self.lock:
             cached = self.cache.get(path)
-            if cached is None or not 0 <= self.clock() - cached.fetched_at < ttl:
-                return self._fetch_checked(path, project, deadline)
-            self.cache.move_to_end(path)
-        finally:
-            self.lock.release()
-        # Recompute the age and region-specific projection from immutable, validated bytes.
+            if cached is not None and 0 <= self.clock() - cached.fetched_at < ttl:
+                self.cache.move_to_end(path)
+            else:
+                cached = None
+                failure = self.cooldowns.get(path)
+                if failure and failure[0] > self.clock():
+                    raise PublicQueryError(failure[1], failure[2], max(1, int(failure[0] - self.clock())))
+                owner = path not in self.pending
+                future = self.pending.setdefault(path, Future())
+        if cached is None:
+            if owner:
+                try:
+                    while not self.network.acquire(timeout=min(.1, _remaining(deadline))):
+                        pass
+                    try:
+                        if limited is not None and limited.is_set():
+                            raise PublicQueryError('rate_limited', '来源限流，请稍后重新查询。')
+                        cached, result = self._fetch_checked(path, project, deadline)
+                    finally:
+                        self.network.release()
+                except BaseException as exc:
+                    # Unblock all callers on the same transfer, including cancellation.
+                    future.set_exception(exc)
+                    raise
+                else:
+                    future.set_result(cached)
+                    return result
+                finally:
+                    with self.lock:
+                        del self.pending[path]
+            while not future.done():
+                wait((future,), timeout=min(.1, _remaining(deadline)))
+            cached = future.result()
+        # Only raw, validated bytes are shared. Each caller recomputes its own
+        # age, game region and presentation, even on simultaneous intl reads.
         return project(cached, decode_json(cached.body)) if project is not None else cached
 
     def _fetch_checked(self, path, project, deadline):
-        failure = self.cooldowns.get(path)
-        if failure and failure[0] > self.clock():
-            raise PublicQueryError(failure[1], failure[2], max(1, int(failure[0] - self.clock())))
         try:
             status, body, headers = self.fetch(ORIGIN + path, 4_000_000, _remaining(deadline))
         except (ChartDataError, OSError) as exc:
@@ -172,10 +208,11 @@ class PublicQueries:
                        'not_found': '该服没有找到对应的公开资料。',
                        'rate_limited': '来源限流，请稍后重新查询。'}.get(code, '来源暂不可用，请稍后重试。')
             if retry is not None and code in ('pending', 'rate_limited'):
-                self.cooldowns[path] = (self.clock() + retry, code, message)
-                self.cooldowns.move_to_end(path)
-                while len(self.cooldowns) > 128:
-                    self.cooldowns.popitem(last=False)
+                with self.lock:
+                    self.cooldowns[path] = (self.clock() + retry, code, message)
+                    self.cooldowns.move_to_end(path)
+                    while len(self.cooldowns) > 128:
+                        self.cooldowns.popitem(last=False)
             raise PublicQueryError(code, message, retry)
         try:
             value = decode_json(body)
@@ -186,12 +223,13 @@ class PublicQueries:
         snapshot = PublicSnapshot(body, self.clock(), path)
         # Validate the resource before replacing the last successful snapshot.
         result = project(snapshot, value) if project is not None else snapshot
-        self.cache[path] = snapshot
-        self.cooldowns.pop(path, None)
-        self.cache.move_to_end(path)
-        while len(self.cache) > 128 or sum(len(s.body) for s in self.cache.values()) > 16_000_000:
-            self.cache.popitem(last=False)
-        return result
+        with self.lock:
+            self.cache[path] = snapshot
+            self.cooldowns.pop(path, None)
+            self.cache.move_to_end(path)
+            while len(self.cache) > 128 or sum(len(s.body) for s in self.cache.values()) > 16_000_000:
+                self.cache.popitem(last=False)
+        return snapshot, result
 
     def arena(self, region, *, deadline=None):
         region = region_value(region)
@@ -267,7 +305,7 @@ class PublicQueries:
 
         return self.read(path, project=project, deadline=deadline)
 
-    def board(self, request, season, thresholds=(), *, deadline=None):
+    def board(self, request, season, thresholds=(), *, deadline=None, limited=None):
         request = replace(request, region=region_value(request.region))
         if (type(request.first) is not int or type(request.last) is not int or request.first < 1
                 or not request.first <= request.last < request.first + 100):
@@ -284,7 +322,36 @@ class PublicQueries:
         path = (f'/api/v1/game/records/{request.region}/arena/seasons/{season}/leagues/{request.band}/'
                 + operation + '?' + urlencode(query))
         project = partial(self._board_view, request=request, season=season, thresholds=thresholds, source_first=source_first)
-        return self.read(path, ttl=1800 if population else 60, project=project, deadline=deadline)
+        return self.read(path, ttl=1800 if population else 60, project=project, deadline=deadline, limited=limited)
+
+    def board_pages(self, requests, season, *, deadline=None):
+        """Read all selected Arena pages within one HTTP budget. Keep partial results."""
+        limit = time.monotonic() + _TIMEOUT
+        deadline = min(deadline, limit) if deadline is not None else limit
+        limited = Event()
+        queue = deque(requests)
+
+        def worker():
+            pages = {}
+            # Keep one anonymous connection per worker for the whole batch.
+            # After a 429 remaining jobs may still use valid cached pages.
+            with public_http_scope():
+                while True:
+                    try:
+                        request = queue.popleft()
+                    except IndexError:
+                        return pages
+                    key = (request.band, request.first)
+                    try:
+                        pages[key] = self.board(request, season, deadline=deadline, limited=limited)
+                    except PublicQueryError as exc:
+                        if exc.status == 'rate_limited':
+                            limited.set()
+                        pages[key] = exc
+
+        with ThreadPoolExecutor(max_workers=_CONCURRENCY, thread_name_prefix='arena-page') as pool:
+            jobs = [pool.submit(copy_context().run, worker) for _ in range(min(len(queue), _CONCURRENCY))]
+            return {key: value for job in jobs for key, value in job.result().items()}
 
     def _board_view(self, snapshot, value, *, request, season, thresholds, source_first):
         population = request.mode == '人数'
