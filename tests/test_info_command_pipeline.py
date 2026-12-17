@@ -621,6 +621,71 @@ class InfoCommandPipelineTests(unittest.TestCase):
                 execute.assert_called_once()
                 self.assertIs(render.call_args.args[0], self.answer)
 
+    def test_local_ranking_commands_keep_region_and_joined_arguments(self):
+        from contextlib import nullcontext
+        from ournotes_bot.config import Settings
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+        from ournotes_bot.natural_query.parser import LocalQueryParser
+        from ournotes_bot.query.event_cutoff_query import CutoffAnswer, SourceError, parse_cutoff
+
+        parser = LocalQueryParser(Settings('', '', '', self.repo.cache_file, 6, ''))
+        self.repo.event_cutoffs = SimpleNamespace(
+            foreground=nullcontext, deadline=lambda: time.monotonic() + 1,
+            player_observations=SimpleNamespace(events=lambda region, deadline: ()),
+            event=Mock(side_effect=SourceError('not_found')))
+        self.repo.public_queries = SimpleNamespace(
+            arena=Mock(side_effect=PublicQueryError('not_found', '没有赛季资料')))
+        self.addCleanup(CURRENT_REGION.reset, CURRENT_REGION.set(REGIONS['kr']))
+        for question, region, arena, mode in (
+                ('/问 查榜线 查岗 T10', 'kr', False, 'main'),
+                ('/问 /查榜线查岗T10 记录', 'kr', False, 'records'),
+                ('/查 榜線 查崗T10 id7 历史', 'kr', False, 'history'),
+                ('/问 查激奏榜线 查岗 MyGO T10', 'kr', True, 'main'),
+                ('/ask 查激奏榜线查岗T10 国际服', 'tw', True, 'main')):
+            with self.subTest(question=question):
+                result = parser.prepare_local(question, self.repo).result
+                self.assertEqual((result.watch.region, result.watch.arena, result.watch.mode),
+                                 (region, arena, mode))
+        with patch('ournotes_bot.structured_query.execute_cutoff',
+                   side_effect=lambda request, repo: CutoffAnswer(request, message='无观测')):
+            for text in ('查榜线11月', '查榜線T10', '榜线英服T10'):
+                with self.subTest(text=text):
+                    result = parser.prepare_local('/问 ' + text, self.repo).result
+                    self.assertEqual(result.cutoff.request, parse_cutoff(text))
+        result = parser.prepare_local('/问 查激奏榜线MyGOT10', self.repo).result
+        self.assertEqual(result.info.text, '没有赛季资料')
+        self.repo.public_queries.arena.assert_called_with('kr')
+
+    def test_local_ranking_statuses_preserve_available_standings(self):
+        from ournotes_bot.config import Settings
+        from ournotes_bot.natural_query.parser import LocalQueryParser
+        from ournotes_bot.query.event_cutoff_query import CutoffAnswer
+
+        parser = LocalQueryParser(Settings('', '', '', self.repo.cache_file, 6, ''))
+        for status, views, expected in (('partial', self.views, 'success'),
+                                        ('no_history', self.views, 'success'),
+                                        ('no_history', (), 'empty')):
+            answer = InfoAnswer('部分档位已有数据' if views else '暂无历史', status, views)
+            with self.subTest(status=status, expected=expected), \
+                 patch('ournotes_bot.query.public_queries.execute_arena', return_value=answer):
+                outcome = parser.prepare_local('/问 查激奏榜线MyGO', self.repo)
+                self.assertEqual(outcome.code.value, expected)
+                self.assertIs(outcome.result.info, answer)
+        with patch('ournotes_bot.structured_query.execute_cutoff',
+                   side_effect=lambda request, repo: CutoffAnswer(request, message='无匹配记录', status='not_found')):
+            outcome = parser.prepare_local('/问 查榜线11月', self.repo)
+            self.assertEqual(outcome.code.value, 'unknown_entity')
+            self.assertEqual(outcome.text, '无匹配记录')
+
+    def test_help_for_watch_uses_the_parent_guide(self):
+        for head in ('查榜线', '查激奏榜线'):
+            with self.subTest(head=head):
+                guide = handle_command('/帮助 ' + head, self.repo)
+                self.assertIn('/' + head + ' 查岗', guide)
+                self.assertEqual(handle_command('/帮助 ' + head + ' 查岗', self.repo), guide)
+        self.assertEqual(handle_command('/帮助 无此指令', self.repo), handle_command('/帮助', self.repo))
+
     def test_current_activity_time_is_one_text_reply_on_local_and_cached_paths(self):
         from ournotes_bot.ai_query import AIQueryParser
         from ournotes_bot.config import Settings

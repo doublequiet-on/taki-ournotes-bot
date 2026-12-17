@@ -687,6 +687,10 @@ class CommandResult:
                 object.__setattr__(self, "status", "empty")
 
 
+def is_watch_command(head: str, subcommand: str) -> bool:
+    return (head == "查激奏榜线" or ALIASES.get(head) == "event_cutoff") and subcommand in {"查岗", "查崗"}
+
+
 def resolve_command(content: str, repository: SongRepository, *,
                     direct_song_keywords=True, apply_ranking_region=True, calendar_lookup=False, date_region=None) -> CommandResult | None:
     """Select records once so text and image use the same request result."""
@@ -696,12 +700,11 @@ def resolve_command(content: str, repository: SongRepository, *,
     if head in RANKING_HEADS:
         arguments = parts[1] if len(parts) > 1 else ""
         subcommand = arguments.split(None, 1)
-        if (head in {"查榜线", "榜线", "查榜線", "榜線", "查激奏榜线"}
-                and subcommand and subcommand[0] in {"查岗", "查崗"}):
+        if subcommand and is_watch_command(head, subcommand[0]):
             from .query.player_watch import execute_watch
             answer = execute_watch(subcommand[1] if len(subcommand) > 1 else "", repository,
                                    arena=head == "查激奏榜线",
-                                   default=CURRENT_REGION.get().code if apply_ranking_region else "jp")
+                                   default=CURRENT_REGION.get().code)
             return CommandResult(("player_watch", "", None), watch=answer)
         if apply_ranking_region:
             arguments = ranking_arguments(arguments, CURRENT_REGION.get().code)
@@ -918,10 +921,12 @@ def handle_command(content: str, repository: SongRepository,
     if parse_operation(text) is not None:
         return MISSING
     if text.startswith("帮助 "):
-        topic = text.split(None, 1)[1].strip().lstrip("/").casefold()
+        topic = text.split(None, 1)[1].strip().lstrip("/／").casefold()
+        words = topic.split()
+        if len(words) == 2 and is_watch_command(*words):
+            topic = words[0]
         key = "查活动" if topic in {"event", "イベント"} else ALIASES.get(topic, topic)
-        if key in QUERY_GUIDES:
-            return QUERY_GUIDES[key]
+        return QUERY_GUIDES.get(key, HELP_TEXTS[locale])
     if text.casefold() in {"帮助", "help", "菜单", "指令", "ヘルプ"}:
         return HELP_TEXTS[locale]
     if text.casefold() in {"语言", "language", "言語"}:

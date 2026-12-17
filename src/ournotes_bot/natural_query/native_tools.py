@@ -9,6 +9,7 @@ import re
 from ..domain.model_calls import ModelError, require
 from ..domain.meta_query import MetaError, MetaQuerySpec
 from ..domain.knowledge import KnowledgeScope
+from ..domain.regions import REGION_ALIASES
 from ..sources.json_validation import decode_json
 from ..structured_query import QuerySpec, QueryResult, answer_for, resolve_query
 from ..commands import resolve_command, handle_command
@@ -16,7 +17,7 @@ from ..query.card_catalog import LIVE, MEMBER_LIVE
 from ..query.song_metrics import parse_meta_question, execute_many
 from ..query.field_query import parse_field_question
 from ..query.song_conditions import extract_song_conditions
-from ..query.event_cutoff_query import parse_natural_cutoff, SERVER_ALIASES
+from ..query.event_cutoff_query import parse_natural_cutoff
 from .on_query import information_command
 from .query_capabilities import CAPABILITIES
 from .query_validation import EntityEvidence, validate_capability_action, OutcomeCode, message_for
@@ -378,7 +379,7 @@ def execute(tool,args,question,repository,*,entity_evidence:tuple[EntityEvidence
                 'query_entity_mismatch')
         if len(tokens)>1:
             from ..query.activity_query import CALENDAR_SERVERS
-            aliases = CALENDAR_SERVERS if expected_mode in {'日程','日程开始','下期'} else SERVER_ALIASES
+            aliases = CALENDAR_SERVERS if expected_mode in {'日程','日程开始','下期'} else REGION_ALIASES
             require(len(tokens)==2 and tokens[0].casefold() in aliases,'query_entity_mismatch')
             expected_server=aliases.get(expected[0].casefold(),'jp') if len(expected)>1 else 'jp'
             require(aliases[tokens[0].casefold()]==expected_server,'query_entity_mismatch')
