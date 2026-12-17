@@ -30,7 +30,7 @@ def _period(data, arena):
                   data.server, data.source, data.metadata_version, data.asset_version)
 
 
-def _boards(data, request, *, history=False):
+def _boards(data, request):
     if request.arena:
         return [(Board(BANDS[l['bandId']], band=l['bandId']), l['bandId'])
                 for l in data['leagues'] if l['bandId'] in BANDS and request.band in (None, l['bandId'])]
@@ -43,15 +43,7 @@ def _boards(data, request, *, history=False):
         for song in data.songs:
             if not song.enabled:
                 continue
-            if not history:
-                if request.song_id and request.song_id != song.music_id:
-                    continue
-                if request.song_name and not any(request.song_name.casefold() == s.casefold()
-                                                 for s in (song.title, *song.names) if s):
-                    continue
             result.append((Board(song.title, song.music_id, song.jacket), song))
-    if not history and (request.song_id or request.song_name) and len(result) > 1:
-        raise PublicQueryError('ambiguous', '有多首同名课题曲，请用单曲 曲ID=歌曲编号指定。')
     return result
 
 
@@ -124,7 +116,7 @@ class _Reader:
             sid = data['seasonId']
             position = r.position if anchor else None
             bands = tuple(target for _, target in boards)
-            self.preloaded = (sid, arena_pages(self.repository, r.region, data, bands, position))
+            self.preloaded = (sid, arena_pages(self.repository, r.region, data, bands, position, self.deadline))
 
     def latest(self, data, target, *, anchor=False, profile=None):
         r = self.request
@@ -139,7 +131,7 @@ class _Reader:
             if r.arena:
                 sid, pages = self.preloaded
                 frame = arena_latest(self.repository, r.region, data, target, position=position, profile=profile,
-                                     pages=pages if sid == period.identity else None)
+                                     pages=pages if sid == period.identity else None, deadline=self.deadline)
                 if frame is None and profile:
                     old = arena_frames(self.repository, r.region, data, target, {profile})
                     frame = old[-1] if old else None
@@ -172,7 +164,7 @@ class _Reader:
         periods = []
         for data in self.available():
             period = _period(data, r.arena)
-            if _matches(period, r.ranges, r.dates, r.region) and _boards(data, r, history=True):
+            if _matches(period, r.ranges, r.dates, r.region) and _boards(data, r):
                 periods.append((period, data))
         if not periods:
             raise PublicQueryError('not_found', '筛选范围内没有可查的榜单。')
@@ -182,7 +174,7 @@ class _Reader:
         for period, data in periods:
             data = self.decorated(data)
             period = _period(data, r.arena)
-            boards = _boards(data, r, history=True)
+            boards = _boards(data, r)
             self.preload(data, boards)
             for key in subjects:
                 current = []
@@ -205,7 +197,7 @@ class _Reader:
         dates = r.dates if r.mode == 'history' else r.anchor_dates
         answer = WatchAnswer(r.region, r.arena, r.mode, filter_label=dates.label if dates else '')
         if r.arena:
-            snapshot = self.repository.public_queries.arena(r.region)
+            snapshot = self.repository.public_queries.arena(r.region, deadline=self.deadline)
             if snapshot.game_region != r.region:
                 raise PublicQueryError('invalid_source', '赛季区服不一致。')
             self.catalog = json.loads(snapshot.body)
@@ -239,16 +231,21 @@ class _Reader:
                 raise PublicQueryError('not_found', '未能在指定名次确认玩家 ID。')
             return self.history(answer, players, origins)
         sections = []
+        incomplete = False
         for board, target, frame in latest:
             key = _identity(frame, r)
             series = self.series(data, target, key, frame)
+            incomplete |= any(f.truncated for f in series)
             if not key and series:
                 key = _identity(series[-1], r)
-            sections.append(summarize(board, series, key, period, mode=r.mode, region=r.region, arena=r.arena))
+            sections.append(summarize(board, series, key, period, mode=r.mode, region=r.region, arena=r.arena,
+                                      score_limit=getattr(self.source, 'score_display_limit', 30_000_000)))
         if not any(s.entry for s in sections):
             if r.profile:
                 raise PublicQueryError('not_found', f'本期没有查到该玩家的上榜记录，可用 {r.command} {r.region} {r.profile} 历史。')
             raise PublicQueryError('data_unavailable', '暂无该名次可核对的玩家记录。')
+        if incomplete:
+            answer = replace(answer, filter_label=(answer.filter_label + '  部分记录').strip())
         return replace(answer, period=period, sections=tuple(sections))
 
 

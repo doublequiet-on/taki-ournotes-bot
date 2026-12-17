@@ -198,13 +198,73 @@ class PersonalStandingTests(unittest.TestCase):
         self.assertEqual([i for i in range(1, 9) if period_matches(r.ranges, i)], [1, 2, 3, 5, 7])
         self.assertIsNotNone(r.dates)
         self.assertIsNone(r.anchor_dates)
-        r = parse_watch('日服 55094686404 单曲 曲ID=100119 记录')
-        self.assertEqual((r.profile, r.song_id, r.mode), ('55094686404', '100119', 'records'))
+        r = parse_watch('日服 55094686404 单曲 记录')
+        self.assertEqual((r.profile, r.scope, r.mode), ('55094686404', 'song', 'records'))
+        for extra in ('曲ID=100119', '歌名="总榜"', '迷星叫'):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, '全部课题曲'):
+                parse_watch('T10 单曲 ' + extra)
         r = parse_watch('赛季=2 Ave Mujica T134 记录', arena=True)
         self.assertEqual((r.anchor, r.position, r.band), (2, 134, 2))
         for value in ('T0', 'T101', 'T10 记录 历史', 'T1 T2', 'T10 昵称', 'T10 2026年13月'):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_watch(value)
+
+    def test_history_separates_adjacent_period_ids_from_abbreviated_dates(self):
+        from ournotes_bot.query.watch_request import parse_watch
+        for arena in (False, True):
+            for sep in ('~', '至', '-', '到', '～'):
+                months = f'10{sep}12月'
+                for order in (f'id1-3 5-6 {months}', f'{months} id1-3 5-6'):
+                    with self.subTest(arena=arena, order=order):
+                        parsed = parse_watch('T10 历史 ' + order, arena=arena)
+                        self.assertEqual(parsed.ranges, ((1, 3), (5, 6)))
+                        self.assertEqual(parsed.dates.ranges[0][0].month, 10)
+                        self.assertEqual(parsed.dates.ranges[0][1].month, 12)
+        self.assertEqual(parse_watch('总排名 T10').scope, 'total')
+        self.assertEqual(parse_watch('歌曲榜 T10').scope, 'song')
+
+    def test_watch_caps_transport_and_never_restarts_after_deadline(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ournotes_bot.query.watch_arena import arena_latest
+        from ournotes_bot.sources.haneoka.public_queries import PublicQueries, PublicQueryError
+
+        client = PublicQueries(fetch=Mock(side_effect=OSError('timeout')))
+        with patch('time.monotonic', return_value=40.0):
+            with self.assertRaises(PublicQueryError):
+                client.read('/probe', deadline=42.5)
+            self.assertEqual(client.fetch.call_args.args[-1], 2.5)
+        client.arena_player = Mock()
+        with patch('time.monotonic', return_value=43.0):
+            frame = arena_latest(SimpleNamespace(public_queries=client), 'jp', {'seasonId': 1}, 1,
+                                 deadline=42.5, profile='90000000101')
+            self.assertIsNone(frame)
+            client.arena_player.assert_not_called()
+            client.fetch.assert_called_once()
+
+    def test_optional_media_obeys_content_deadline_and_cancellation(self):
+        from threading import Event
+        from unittest.mock import Mock, patch
+        from ournotes_bot.domain.query_cancellation import thread_cancel_event
+        from ournotes_bot.domain.query_policy import CURRENT_CONTENT_DEADLINE
+        from ournotes_bot.rendering.ranking_html_assets import artwork_time, resolve
+
+        stop = Event()
+        cancel = thread_cancel_event.set(stop)
+        due = CURRENT_CONTENT_DEADLINE.set(55)
+        try:
+            with patch('time.monotonic', return_value=52):
+                self.assertEqual(artwork_time(6), 1)
+                stop.set()
+                load = Mock()
+                resolve({}, {'portrait': (80, 80)}, load)
+                load.assert_not_called()
+            stop.clear()
+            with patch('time.monotonic', return_value=55):
+                self.assertEqual(artwork_time(6), 0)
+        finally:
+            CURRENT_CONTENT_DEADLINE.reset(due)
+            thread_cancel_event.reset(cancel)
 
     def test_player_report_keeps_first_change_and_only_verified_exits(self):
         from ournotes_bot.domain.player_watch import Entry, Frame
@@ -232,6 +292,79 @@ class PersonalStandingTests(unittest.TestCase):
         self.assertFalse(result.records[3].crossed)
         self.assertEqual(result.records[3].changes, ())
         self.assertNotIn((NOW + 3600000, None), result.points)
+        for field, value in (('memberCardId', None), ('supportCardId', 'invalid')):
+            incomplete = frame(1, 6, 100, before)
+            incomplete.rows[key].detail['cards'][2][field] = value
+            history = [frames[0], incomplete, frames[2]]
+            row = summarize(Board('总榜'), history, key, Period(7, '一期', NOW, NOW+8*3600000),
+                            mode='records', region='jp', arena=False)
+            self.assertEqual([r.delta for r in row.records], [20, None])
+            self.assertFalse(row.deck_changed)
+            self.assertIsNone(row.records[0].changes)
+
+    def test_missing_tracker_history_never_splices_another_observation_clock(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        archive = Mock()
+        reader = PlayerObservations(SimpleNamespace(monotonic=lambda: 0, history=SimpleNamespace(stores={}),
+                                                   total_rankings=SimpleNamespace(archive=archive)))
+        for source in ('tracker', 'moenotes_open'):
+            sample = replace(event(), source=source)
+            self.assertEqual(reader.read(sample, sample.songs[0], deadline=10), ())
+            self.assertIsNone(reader.latest(sample, sample.songs[0], deadline=10))
+        archive.player_snapshots.assert_not_called()
+
+    def test_history_cursor_continues_past_twelve_pages_and_marks_real_interruptions(self):
+        from unittest.mock import Mock
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        from ournotes_bot.sources.haneoka.total_history import TotalArchive
+
+        sample = replace(event(), event_id='7', songs=(), start_ms=NOW, end_ms=NOW + 1000, total_ranking_enabled=True)
+        archive = TotalArchive(monotonic=lambda: 0)
+        archive.event = Mock(return_value=sample)
+
+        def page(path, deadline):
+            start = int(path.split('after=')[1])
+            end = min(start + 10, 130)
+            rows = [dict(cursor=i, snapshotId=str(i), observedAtMs=NOW+i,
+                         ranking=dict(snapshotId=str(i), observedAtMs=NOW+i, provider="official"))
+                    for i in range(start+1, end+1)]
+            return dict(provider='official', region=sample.server, eventId='7', challengeId='',
+                        kind='total', observations=rows, nextCursor=end), {}, NOW
+
+        archive._get = Mock(side_effect=page)
+        records = tuple(archive.player_snapshots(sample, None, deadline=12, latest=False))
+        self.assertEqual((len(records), archive._get.call_count), (130, 14))
+        key = '90000000001'
+        frames = tuple(Frame(NOW+i, {key: Entry(1, 1, i, 'A')}, True, truncated=i == 120)
+                       for i in (119, 120, 130))
+        result = summarize(Board('总榜'), frames, key, Period(7, '一期', NOW, NOW+1000),
+                           mode='records', region='jp', arena=False)
+        self.assertEqual(result.entry.score, 130)
+        self.assertEqual([item.delta for item in result.records], [1, None])
+
+    def test_player_deltas_skip_source_zeros_and_outliers_without_hiding_rows(self):
+        from ournotes_bot.domain.player_watch import project
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        from ournotes_bot.rendering.watch_pillow import _section_height
+
+        key = '55094686404'
+        period = Period(7, '一期', NOW, NOW + 3600000)
+        for ident, missing in (('', 0), ('5', 0), ('5', 30000001)):
+            frames = tuple(project(NOW + i * 60000, replace(
+                board(event(), scores=(score,), player_ids=(key,)), source='haneoka'))
+                for i, score in enumerate((100, missing, 120)))
+            partial = summarize(Board('榜', ident), frames[:2], key, period, mode='main', region='jp', arena=False)
+            self.assertEqual(partial.entry.score, missing)
+            self.assertFalse(partial.records)
+            row = summarize(Board('榜', ident), frames, key, period, mode='main', region='jp', arena=False)
+            self.assertEqual([r.delta for r in row.records], [20])
+            self.assertEqual(row.points, ())
+            self.assertGreater(_section_height({'points': (), 'player': True, 'records': row.records}, False),
+                               _section_height({'points': (), 'player': True, 'records': ()}, False))
 
     def test_complete_board_is_checked_before_filter_and_duplicate_ids_do_not_confirm_exits(self):
         from ournotes_bot.domain.player_watch import project

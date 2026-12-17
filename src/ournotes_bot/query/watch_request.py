@@ -7,14 +7,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-import json
 import re
 import unicodedata
 
 from ..domain.query_dates import DateFilter, extract_dates
 from ..domain.regions import REGION_ALIASES, REGIONS
 from .entity_lexicon import band_id
-from .ranking_periods import extract_period_ids
+from .ranking_periods import SONG_SCOPES, extract_period_ids
 
 
 @dataclass(frozen=True, repr=False)
@@ -29,8 +28,6 @@ class WatchRequest:
     dates: DateFilter | None
     anchor_dates: DateFilter | None
     scope: str = 'all'
-    song_id: str = ''
-    song_name: str = ''
     band: int | None = None
 
     @property
@@ -51,19 +48,6 @@ def _one(values, message):
 
 def parse_watch(arguments, *, arena=False, default='jp', now=None):
     text = unicodedata.normalize('NFKC', arguments).strip()
-    # Protect an explicitly named song, including titles containing dates, ranks or "历史".
-    song_names = []
-
-    def capture(match):
-        value = match[1]
-        try:
-            song_names.append(json.loads(value) if value.startswith('"') else value)
-        except ValueError as exc:
-            raise ValueError('请检查歌名引号。') from exc
-        return ' '
-
-    if not arena:
-        text = re.sub(r'歌名\s*=\s*("(?:\\.|[^"\\])*"|[^\s"]+)', capture, text)
     regions, parts = [], []
     for token in text.split():
         alias = re.sub(r'^(?:server|服务器|伺服器)[=:]', '', token.casefold())
@@ -97,12 +81,10 @@ def parse_watch(arguments, *, arena=False, default='jp', now=None):
         before, anchor_dates = extract_dates(before, today, reserved_ids=reserved)
         after, dates = extract_dates(after, today, reserved_ids=reserved)
         rest = ' '.join((before, after))
-    targets, scopes, song_ids, terms = [], [], [], []
+    targets, scopes, terms = [], [], []
     for token in rest.split():
-        if not arena and token in {'总榜', '總榜', '综合榜', '綜合榜', '单曲', '單曲'}:
-            scopes.append('song' if token in {'单曲', '單曲'} else 'total')
-        elif not arena and (song := re.fullmatch(r'(?:歌曲|曲)ID=([1-9]\d{0,18})', token, re.I)):
-            song_ids.append(song[1])
+        if not arena and token in SONG_SCOPES:
+            scopes.append(SONG_SCOPES[token])
         elif match := re.fullmatch(r'([tT]?)([1-9][0-9]{0,19})', token):
             number = match[2]
             if not match[1] and 10 <= len(number) <= (19 if arena else 20):
@@ -121,13 +103,8 @@ def parse_watch(arguments, *, arena=False, default='jp', now=None):
         band = band_id(' '.join(terms))
         if band is None:
             raise ValueError('请指定一个乐队。' + usage(True))
-    elif not arena and terms:
-        if scope != 'song':
-            raise ValueError(usage())
-        song_names.append(' '.join(terms))
-    if len(song_names) + len(song_ids) > 1 or (song_names or song_ids) and scope == 'total':
-        raise ValueError('请保留一首课题曲或只查总榜。')
-    if song_names or song_ids:
-        scope = 'song'
-    return WatchRequest(arena, region, mode, *targets[0], anchor, ranges, dates, anchor_dates, scope,
-                        next(iter(song_ids), ''), next(iter(song_names), ''), band)
+    elif terms:
+        if scope == 'song' or any(t.startswith(('曲ID', '歌曲ID', '歌名')) for t in terms):
+            raise ValueError('单曲榜会一起展示本期全部课题曲，请去掉歌名或曲 ID。')
+        raise ValueError(usage())
+    return WatchRequest(arena, region, mode, *targets[0], anchor, ranges, dates, anchor_dates, scope, band)

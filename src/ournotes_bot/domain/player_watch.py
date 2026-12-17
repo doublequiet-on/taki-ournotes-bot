@@ -15,6 +15,12 @@ class Entry:
     score: int
     name: str | None
     detail: dict | None = None
+    source_zero: bool = False
+
+    def comparison_score(self, limit=None):
+        if self.source_zero or (limit is not None and self.score > limit):
+            return None
+        return self.score
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -22,6 +28,7 @@ class Frame:
     stamp: int
     rows: dict[str, Entry]
     complete: bool
+    truncated: bool = False  # More archive pages were expected after this frame.
 
 
 def player_detail(row):
@@ -80,5 +87,8 @@ def project(stamp, board, *, players=None, details=False):
         detail = board.player_details[index] if details and index < len(board.player_details) else None
         if detail and detail.get('profileId') not in (None, profile):
             detail = None
-        rows[profile] = Entry(index + 1, rank, score, name, detail)
+        states = getattr(board, 'value_states', ())
+        zero = score == 0 and (board.source in ('haneoka', 'haneoka_archive')
+                               or index < len(states) and states[index] == 'source_zero')
+        rows[profile] = Entry(index + 1, rank, score, name, detail, source_zero=zero)
     return Frame(stamp, rows, len(seen) == 100 and not duplicates)

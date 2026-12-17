@@ -49,6 +49,10 @@ class Change:
     # None means unknown. Each pair is one slot's previous and new deck item.
     changes: tuple[tuple[dict, dict], ...] | None = ()
 
+    @property
+    def initial(self):
+        return self.delta is None and not self.changes
+
 
 @dataclass(frozen=True, repr=False)
 class Standing:
@@ -128,7 +132,7 @@ class WatchAnswer:
                 lines.append(deck)
             for change in row.records:
                 time = datetime.fromtimestamp(change.stamp / 1000, region.tz).strftime('%m/%d %H:%M')
-                delta = ('首次观测' if change.delta is None else f'{change.delta:+,}' if change.delta else '0')
+                delta = ('首次观测' if change.initial else '—' if change.delta is None else f'{change.delta:+,}' if change.delta else '0')
                 rank = rank_text(change.entry.rank)
                 if change.crossed:
                     rank = '榜外 → ' + rank
@@ -167,7 +171,10 @@ def _deck_change(before, after):
     for i, (old, new) in enumerate(zip(*decks)):
         if old.get('slot') != i or new.get('slot') != i:
             return None
-        if any(old.get(key) != new.get(key) for key in ('memberCardId', 'supportCardId')):
+        ids = ('memberCardId', 'supportCardId')
+        if any(type(slot.get(key)) is not int or slot[key] <= 0 for key in ids for slot in (old, new)):
+            return None
+        if any(old[key] != new[key] for key in ids):
             changes.append((old, new))
     return tuple(changes)
 
@@ -193,7 +200,7 @@ def _trend(points, offset, end):
 
 
 def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, period: Period, *,
-              mode: str, region: str, arena: bool) -> Standing:
+              mode: str, region: str, arena: bool, score_limit=30_000_000) -> Standing:
     """Rank-only changes belong on the graph. Unknown samples never establish an exit."""
     last = frames[-1] if frames else None
     if not last or not profile:
@@ -203,9 +210,17 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
     today = (end + offset) // _DAY
     first = (min(period.start or frames[0].stamp, end) + offset) // _DAY
     points, changes, daily = [], [], {}
-    previous = visible = best = None
+    previous = visible = best = previous_score = None
+    limit = score_limit if board.music_id and not arena else None
+    daily_scores = {}
     crossed = False
+    interrupted = False
     for frame in frames:
+        gap, interrupted = interrupted, frame.truncated
+        if gap:
+            # A trailing current snapshot is useful, but a truncated prefix does
+            # not establish the last change immediately before that snapshot.
+            previous_score = None
         item = frame.rows.get(profile)
         if not item and not frame.complete:
             continue
@@ -213,29 +228,37 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
         # The last actual observation of the day is the reference. A missing day remains unknown.
         daily[day] = frame.stamp, item
         if not item:
+            daily_scores.pop(day, None)
             crossed = True
             points.append((frame.stamp, None))
             continue
         if item.rank is not None:
             points.append((frame.stamp, item.rank))
             best = item.rank if best is None else min(best, item.rank)
+        # Preserve identities, ranks and deck changes even on non-comparable scores.
+        comparable = item.comparison_score(limit)
         if previous is None:
             if mode == 'records':
                 changes.append(Change(frame.stamp, item, None))
         else:
-            delta = item.score - previous.score
-            swapped = _deck_change(previous, item) if mode == 'records' else ()
-            if delta > 0 or arena and delta < 0 or swapped:
+            delta = (comparable - previous_score
+                     if comparable is not None and previous_score is not None else None)
+            swapped = _deck_change(previous, item) if mode == 'records' and not gap else ()
+            if swapped or (delta is not None and (delta > 0 or arena and delta < 0)):
                 changes.append(Change(frame.stamp, item, delta, previous.rank, crossed, swapped))
+        if comparable is not None:
+            previous_score = comparable
+            daily_scores[day] = comparable
         previous, visible, crossed = item, frame.stamp, False
     if previous is None:
         return placement(board, last, profile)
     prior_at, prior = daily.get(today - 1, (None, None))
     gains = []
     for day in range(max(first + 1, today - 30), today + 1):
-        _, left = daily.get(day - 1, (None, None))
-        at, right = daily.get(day, (day * _DAY - offset, None))
-        gains.append((min(at, end), right.score - left.score if left and right else None))
+        left, right = daily_scores.get(day - 1), daily_scores.get(day)
+        at = daily[day][0] if day in daily else day * _DAY - offset
+        gain = (right - left if left is not None and right is not None and (arena or right >= left) else None)
+        gains.append((min(at, end), gain))
     state = '榜外' if crossed else '暂无数据' if profile not in last.rows else ''
     marker = ''
     if prior_at and prior is None and not state:

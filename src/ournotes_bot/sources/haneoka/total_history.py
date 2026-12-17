@@ -28,6 +28,9 @@ from .transport import ORIGIN, public_http_scope, public_response, response_fail
 _MILESTONES = (*range(1, 11), *range(20, 101, 10))
 _GAP_MS = 900_000
 _MAX_PAGES = 12
+# Player archives use smaller cursor pages than the sparse tier timeline.
+# The query deadline and cancellation apply to every page and observation.
+_MAX_PLAYER_PAGES = 256
 _REQUEST_TIMEOUT = 4
 
 
@@ -238,7 +241,8 @@ class TotalArchive:
                 yield data, headers, received
             return
         cursor = 0
-        for _ in range(_MAX_PAGES):
+        for _ in range(_MAX_PLAYER_PAGES):
+            _check_time(deadline, self.monotonic)
             data, headers, received = self._get(f'/api/v2/{path}/history?after={cursor}', deadline)
             rows = data.get('observations')
             if (data.get('provider') != 'official' or data.get('region') != server
@@ -263,6 +267,7 @@ class TotalArchive:
                     yield item, headers, received
             if data['nextCursor'] != cursor:
                 raise SourceError('invalid_total_history')
+        raise SourceError('player_history_incomplete')
 
     def latest(self, event, deadline):
         data, headers, received = self._get(

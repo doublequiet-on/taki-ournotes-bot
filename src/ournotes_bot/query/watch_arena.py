@@ -7,16 +7,18 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 from ..domain.arena_history import ArenaPage
 from ..domain.player_watch import Frame
+from ..domain.query_cancellation import thread_cancel_event
 from ..domain.public_queries import ArenaRequest, PublicQueryError
 from .arena_history import _capture, _page
 
 _LOG = logging.getLogger(__name__)
 
 
-def arena_pages(repository, region, season, bands, position):
+def arena_pages(repository, region, season, bands, position, deadline):
     """Preload a five-league window when the public client supports grouped reads."""
     batch = getattr(repository.public_queries, 'board_pages', None)
     if batch is None or len(bands) < 2:
@@ -24,10 +26,10 @@ def arena_pages(repository, region, season, bands, position):
     first = _page(position or 1)
     requests = tuple(ArenaRequest(region=region, band=band, mode='榜单', first=first, last=first+99)
                      for band in bands)
-    return batch(requests, season['seasonId'])
+    return batch(requests, season['seasonId'], deadline=deadline)
 
 
-def _current(repository, region, season, band, first, pages):
+def _current(repository, region, season, band, first, pages, deadline):
     source = repository.public_queries
     sid = season['seasonId']
     snapshot = (pages or {}).get((band, first))
@@ -35,7 +37,7 @@ def _current(repository, region, season, band, first, pages):
         raise snapshot
     if snapshot is None:
         snapshot = source.board(ArenaRequest(region=region, band=band, mode='榜单',
-                                             first=first, last=first + 99), sid)
+                                             first=first, last=first + 99), sid, deadline=deadline)
     _, _, stamp, issue, slots = _capture(snapshot, region, band, {str(sid): season}, (first, sid))
     if (stamp is None or issue not in {None, 'stale'} or snapshot.provider != 'official'
             or snapshot.source != 'haneoka' or snapshot.normalization_version != 'public/2'):
@@ -63,20 +65,21 @@ def _current(repository, region, season, band, first, pages):
     return Frame(stamp, rows, first == 1 and len(rows) == 100)
 
 
-def arena_latest(repository, region, season, band, *, position=None, profile=None, pages=None):
+def arena_latest(repository, region, season, band, *, deadline, position=None, profile=None, pages=None):
     """Never infer a player's identity from a name or a tied display rank."""
     source = repository.public_queries
     current = None
     try:
-        current = _current(repository, region, season, band, _page(position or 1), pages)
+        current = _current(repository, region, season, band, _page(position or 1), pages, deadline)
     except PublicQueryError as exc:
         _LOG.info('Arena player standings unavailable: %s', exc.status)
     if not profile or current and profile in current.rows:
         return current
+    cancel = thread_cancel_event.get()
     search = getattr(source, 'arena_player', None)
-    if search:
+    if search and time.monotonic() < deadline and not (cancel and cancel.is_set()):
         try:
-            found = search(region, band, season['seasonId'], profile)
+            found = search(region, band, season['seasonId'], profile, deadline=deadline)
             if found:
                 stamp, row = found
                 if (season['startAt'] <= stamp <= season['endAt']

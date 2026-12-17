@@ -13,6 +13,12 @@ from ..data import regional_catalog
 from ..domain.regions import REGIONS
 
 
+SONG_SCOPES = {
+    **dict.fromkeys(('总榜', '總榜', '综合', '綜合', '综合榜', '綜合榜', '总排名', '總排名'), 'total'),
+    **dict.fromkeys(('单曲', '單曲', '单曲榜', '單曲榜', '歌曲榜'), 'song'),
+}
+
+
 def extract_period_ids(text: str, *, arena=False, adjacent=False):
     """Return residual arguments and inclusive ranges without expanding large untrusted IDs."""
     text = unicodedata.normalize('NFKC', text)
@@ -53,7 +59,8 @@ def extract_period_ids(text: str, *, arena=False, adjacent=False):
             if target:
                 pos = target.end()
             elif (first.match(text, nxt) and not re.match(
-                    r'(?:\d{10,}|\d{1,4}[年月日号./]|\d{4}[-/]\d{1,2}|\d{6}(?:\d{2})?(?!\d))', text[nxt:])):
+                    r'(?:\d{10,}|\d{1,4}[年月日号./]|\d{4}[-/]\d{1,2}|\d{6}(?:\d{2})?(?!\d)'
+                    r'|\d{1,2}\s*[-~—–至到]\s*\d{1,2}月)', text[nxt:])):
                 pos = nxt
             else:
                 pos = nxt

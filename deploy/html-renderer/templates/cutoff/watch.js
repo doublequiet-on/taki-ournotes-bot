@@ -57,7 +57,7 @@ async function renderWatch(main) {
       label(esc(row.state)))+'</div>'
     if(!row.player)return head
     const old=row.prior,current=row.rank,move=old&&current?old-current:null
-    const change=move?label((move>0?'↑':'↓')+Math.abs(move),move>0?'plus':'minus'):label(esc(row.marker||''),'plus')
+    const change=move===0?label('→','w-was'):move?label((move>0?'↑':'↓')+Math.abs(move),move>0?'plus':'minus'):label(esc(row.marker||''),'plus')
     const position=row.state?(row.state==='榜外'?'榜外':label(esc(row.state),'w-unavailable'))+
       label('末次 '+rank(current),'w-old'):number(current)+change
     const sub=[!row.state&&old?'原 '+rank(old):'',row.best?'最高 '+rank(row.best):''].filter(Boolean)
@@ -90,7 +90,7 @@ async function renderWatch(main) {
       const before=r.crossed?'榜外':r.previous&&r.previous!==r.rank?rank(r.previous):''
       const past=before?label(before+' → ','w-was'):''
       const color=before?(r.crossed||r.previous>r.rank?'plus':'minus'):''
-      const gain=r.delta==null?label('首次观测','w-was'):delta(r.delta)
+      const gain=r.first?label('首次观测','w-was'):r.delta==null?'—':delta(r.delta)
       return '<div class="w-line"><time>'+short(r.stamp)+'</time>'+gain+label(fmt(r.score),'w-after')+
         '<div>'+past+label(rank(r.rank),color)+'</div>'+(wide?swaps(r):'')+'</div>'
     }).join('')+'</div>'
@@ -145,10 +145,11 @@ async function renderWatch(main) {
   function section(row){
     let content=intro(row)
     if(row.player&&full)content+=table(row.records)
-    else if(row.player&&row.points.filter(p=>p[1]!=null).length>1){
-      const wide=row.records.length<2
-      content+='<div class="w-detail'+(wide?' w-wide':'')+'">'+graph(row,wide)+
-        (row.records.length?table(row.records):'')+'</div>'
+    else if(row.player){
+      const trend=row.points.filter(p=>p[1]!=null).length>1
+      const wide=!trend||row.records.length<2
+      if(trend||row.records.length)content+='<div class="w-detail'+(wide?' w-wide':'')+'">'+
+        (trend?graph(row,wide):'')+(row.records.length?table(row.records):'')+'</div>'
     }
     return '<section>'+content+'</section>'
   }

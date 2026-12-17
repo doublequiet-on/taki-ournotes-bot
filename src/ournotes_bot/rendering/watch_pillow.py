@@ -26,7 +26,7 @@ def _single_observation(row):
 
 def _section_height(row, full):
     extra = (65 + sum(map(_change_height, row['records'])) if full
-             else 0 if _single_observation(row) else 388)
+             else 0 if _single_observation(row) and not row['records'] else 388)
     return 124 + (222 + extra if row['player'] else 0)
 
 
@@ -108,7 +108,7 @@ def _draw(c, sheet, dual):
 
     def records(row, x, y, full):
         wide = full and any(r['changes'] is None or r['changes'] or r['initial'] for r in row['records'])
-        width = 895 if not full else 945 if wide else 1625
+        width = 895 if not full and x > 25 else 945 if wide else 1625
         step = width / 4
         for i, label in enumerate(['观测时间', 'AP 变化' if suffix else '涨分', 'AP' if suffix else '成绩', '名次变化']):
             c.text(x + step*(i+.5), y + 27, label, 31, MUTED, align='center')
@@ -123,7 +123,7 @@ def _draw(c, sheet, dual):
             before = '榜外' if rec['crossed'] else rank_text(rec['previous']) if rec['previous'] and rec['previous'] != rec['rank'] else ''
             movement = (before + ' → ' if before else '') + rank_text(rec['rank'])
             diff = None if rec['delta'] is None else int(rec['delta'])
-            delta = '首次观测' if diff is None else f'{diff:+,}' if diff else '0'
+            delta = '首次观测' if rec['first'] else '—' if diff is None else f'{diff:+,}' if diff else '0'
             for col, val in enumerate((at(rec['stamp']), delta, number(int(rec['score'])), movement)):
                 color = (UP if diff > 0 else DOWN) if col == 1 and diff else INK
                 c.text(x + step*(col+.5), cy, val, 34, color, col in (1, 2), 'center', step-11)
@@ -263,13 +263,15 @@ def _draw(c, sheet, dual):
                     movement = row['prior'] - row['rank']
                     c.text(74, y+263, ('↑' if movement > 0 else '↓') + str(abs(movement)), 32,
                            UP if movement > 0 else DOWN, align='center', width=117)
+                elif row['rank'] and row['rank'] == row['prior']:
+                    c.text(74, y+263, '→', 32, MUTED, align='center')
                 elif row['marker']:
                     c.text(74, y+263, row['marker'], 31, UP, align='center')
             grade(row, y+133)
             deck(row['player']['cards'], 1120, y+144)
-            if full or not _single_observation(row):
-                if not full:
-                    trend(row, y+341)
-                if row['records']:
-                    records(row, 25 if full else 755, y+341, full)
+            chart = not full and not _single_observation(row)
+            if chart:
+                trend(row, y+341)
+            if row['records']:
+                records(row, 755 if chart else 25, y+341, full)
         y += _section_height(row, full)

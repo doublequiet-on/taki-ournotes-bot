@@ -157,19 +157,21 @@ class PlayerObservations:
             local = ()
         # Never splice a bridge/tracker clock into an official sequence.
         if (self.archive is None or deadline is None or self._stop(deadline)
-                or event.provider not in (None, 'official') or local and event.source != 'haneoka'):
+                or event.provider not in (None, 'official') or event.source != 'haneoka'):
             return local
         frames = {f.stamp: f for f in local}
         conflicts = set()
+        last_public = None
         try:
             for payload in self.archive.player_snapshots(event, song, deadline=deadline, latest=latest):
                 if self._stop(deadline):
-                    break
+                    raise SourceError('player_history_incomplete')
                 try:
                     current = _public_frame(event, song, payload, players, details)
                 except SourceError as exc:
                     _LOG.info('skipped invalid player observation: %s', exc.code)
                     continue
+                last_public = current.stamp
                 if current.stamp in conflicts:
                     continue
                 old = frames.get(current.stamp)
@@ -180,4 +182,6 @@ class PlayerObservations:
                     frames[current.stamp] = current
         except SourceError as exc:
             _LOG.info('player history incomplete: %s', exc.code)
+            if not latest and last_public in frames and last_public == max(frames):
+                frames[last_public] = replace(frames[last_public], truncated=True)
         return tuple(frames[k] for k in sorted(frames))

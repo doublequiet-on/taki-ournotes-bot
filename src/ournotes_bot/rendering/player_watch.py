@@ -29,7 +29,7 @@ def _chunks(items, height, limit):
 
 
 def _record_height(record):
-    if record.delta is None:
+    if record.initial:
         return 228
     count = len(record.changes or ())
     return 95 if not count else 244 if count <= 3 else 480
@@ -88,7 +88,7 @@ def _decks(answer):
     if answer.mode == 'records':
         for row in answer.sections:
             for record in row.records:
-                if record.delta is None:
+                if record.initial:
                     yield record.entry.detail or {}
                 for before, after in record.changes or ():
                     yield {'cards': [before]}
@@ -136,7 +136,7 @@ def build_watch(answer, *, catalogs, assets, load, thumbnails, page=1, pages=1):
     def record(item, show_initial):
         return {'stamp': item.stamp, 'delta': _exact(item.delta), 'score': _exact(item.entry.score),
                 'rank': item.entry.rank, 'previous': item.previous, 'crossed': item.crossed,
-                'initial': deck(item.entry.detail or {}) if item.delta is None and show_initial else [],
+                'first': item.initial, 'initial': deck(item.entry.detail or {}) if item.initial and show_initial else [],
                 'changes': None if item.changes is None else [
                     {'slot': a['slot'] + 1, 'before': cards(a), 'after': cards(b),
                      'member': a['memberCardId'] != b['memberCardId'],

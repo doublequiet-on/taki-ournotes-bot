@@ -130,27 +130,40 @@ def arena_document(value):
                     integer(rank.get(key))
 
 
+def _remaining(deadline):
+    if deadline is None:
+        return 25
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise PublicQueryError('data_unavailable', '激奏查询已超时，请稍后再试。')
+    return min(25, seconds)
+
+
 class PublicQueries:
     def __init__(self, *, fetch=None, clock=time.time):
         self.fetch, self.clock = fetch if fetch is not None else partial(public_response, header_retry=False, error_body=True), clock
         self.cache, self.lock = OrderedDict(), RLock()
         self.cooldowns = OrderedDict()
 
-    def read(self, path, *, ttl=60, project=None):
-        with self.lock:
+    def read(self, path, *, ttl=60, project=None, deadline=None):
+        if not self.lock.acquire(timeout=_remaining(deadline)):
+            raise PublicQueryError('data_unavailable', '激奏查询已超时，请稍后再试。')
+        try:
             cached = self.cache.get(path)
             if cached is None or not 0 <= self.clock() - cached.fetched_at < ttl:
-                return self._fetch_checked(path, project)
+                return self._fetch_checked(path, project, deadline)
             self.cache.move_to_end(path)
+        finally:
+            self.lock.release()
         # Recompute the age and region-specific projection from immutable, validated bytes.
         return project(cached, decode_json(cached.body)) if project is not None else cached
 
-    def _fetch_checked(self, path, project):
+    def _fetch_checked(self, path, project, deadline):
         failure = self.cooldowns.get(path)
         if failure and failure[0] > self.clock():
             raise PublicQueryError(failure[1], failure[2], max(1, int(failure[0] - self.clock())))
         try:
-            status, body, headers = self.fetch(ORIGIN + path, 4_000_000, 25)
+            status, body, headers = self.fetch(ORIGIN + path, 4_000_000, _remaining(deadline))
         except (ChartDataError, OSError) as exc:
             raise PublicQueryError('data_unavailable', '公开资料读取失败，请稍后重试。') from exc
         if status != 200:
@@ -180,16 +193,17 @@ class PublicQueries:
             self.cache.popitem(last=False)
         return result
 
-    def arena(self, region):
+    def arena(self, region, *, deadline=None):
         region = region_value(region)
         server = 'jp' if region == 'jp' else 'intl'
         try:
             identity = self.read(f'/api/v1/servers/{server}/release?projection=identity',
-                                 project=lambda snapshot, value: release_identity(value, server))
+                                 project=lambda snapshot, value: release_identity(value, server), deadline=deadline)
         except ChartDataError as exc:
             raise PublicQueryError('invalid_source', '竞技场资料版本身份异常。') from exc
         path = f'/api/v1/servers/{server}/arena?' + urlencode({'release': identity['releaseId'], 'projection': 3})
-        return self.read(path, ttl=1800, project=partial(self._arena_view, identity=identity, server=server, region=region))
+        return self.read(path, ttl=1800, deadline=deadline,
+                         project=partial(self._arena_view, identity=identity, server=server, region=region))
 
     @staticmethod
     def _arena_view(snapshot, value, *, identity, server, region):
@@ -225,7 +239,7 @@ class PublicQueries:
     arena_players = staticmethod(arena_players)
     arena_entry = staticmethod(arena_entry)
 
-    def arena_player(self, region, band, season, profile):
+    def arena_player(self, region, band, season, profile, *, deadline=None):
         """Public exact-ID endpoint only. A miss is not proof for any earlier snapshot."""
         region = region_value(region)
         band, season = integer(band, minimum=1), integer(season, minimum=1)
@@ -251,9 +265,9 @@ class PublicQueries:
             integer(row.get('point'))
             return stamp, row
 
-        return self.read(path, project=project)
+        return self.read(path, project=project, deadline=deadline)
 
-    def board(self, request, season, thresholds=()):
+    def board(self, request, season, thresholds=(), *, deadline=None):
         request = replace(request, region=region_value(request.region))
         if (type(request.first) is not int or type(request.last) is not int or request.first < 1
                 or not request.first <= request.last < request.first + 100):
@@ -270,7 +284,7 @@ class PublicQueries:
         path = (f'/api/v1/game/records/{request.region}/arena/seasons/{season}/leagues/{request.band}/'
                 + operation + '?' + urlencode(query))
         project = partial(self._board_view, request=request, season=season, thresholds=thresholds, source_first=source_first)
-        return self.read(path, ttl=1800 if population else 60, project=project)
+        return self.read(path, ttl=1800 if population else 60, project=project, deadline=deadline)
 
     def _board_view(self, snapshot, value, *, request, season, thresholds, source_first):
         population = request.mode == '人数'
