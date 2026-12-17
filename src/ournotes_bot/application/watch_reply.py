@@ -10,6 +10,8 @@ from io import BytesIO
 from PIL import Image
 
 from ..data import Card, SupportCard
+from ..domain.public_queries import arena_catalog
+from ..domain.regions import REGIONS
 from ..rendering.event_cutoff_visuals import load_artwork
 from ..rendering.ranking_html_assets import artwork_time
 from ..rendering.player_watch import build_watch, paginate, periods, profiles
@@ -46,6 +48,8 @@ def render_watch(answer, repository, *, load, capture):
         from ..rendering.watch_pillow import render as capture
     snapshot = getattr(repository, 'capture_catalog', None)
     saved = snapshot().source_snapshot if snapshot else None
+    if answer.arena:
+        saved = arena_catalog(saved, REGIONS[answer.region].catalog, answer.arena_release, answer.arena_source_id)
     records = cards_for(saved, answer.region)
     catalogs = tuple({key: cls(**value) for key, value in values.items()}
                      for cls, values in zip((Card, SupportCard), records))

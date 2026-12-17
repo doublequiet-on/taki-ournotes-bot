@@ -597,24 +597,11 @@ def execute_cutoff(request: CutoffRequest, repository) -> CutoffAnswer:
 
 
 def _archive_join_issue(songs, total):
+    from ..domain.total_rankings import archive_join_issue
+
     if ARCHIVE_WINDOW_UNKNOWN in songs.notes:
         return ARCHIVE_WINDOW_UNKNOWN
-    # Compare like-for-like windows before catalog enrichment can supply missing dates.
-    windows = (((songs.start_ms, songs.end_ms), (total.start_ms, total.end_ms)),
-               ((songs.api_start_ms, songs.api_end_ms), (total.api_start_ms, total.api_end_ms)))
-    verified_window = False
-    for left, right in windows:
-        if any(a != b for a, b in zip(left, right) if a is not None and b is not None):
-            return '单曲榜与综合榜保存的活动时间不同'
-        if None not in left and left == right:
-            verified_window = True
-    if not verified_window:
-        return '已有历史缺少可核对的完整活动时间'
-    # A legacy song archive may have captured only some of the full event's challenges.
-    known = {(song.challenge_id, song.music_id) for song in total.songs}
-    if any((song.challenge_id, song.music_id) not in known for song in songs.songs):
-        return '单曲榜与综合榜保存的挑战曲关联不同'
-    return ''
+    return archive_join_issue(songs, total)
 
 
 def _archive_catalog_record(event, records):

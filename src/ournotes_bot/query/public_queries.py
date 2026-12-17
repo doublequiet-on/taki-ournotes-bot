@@ -11,7 +11,7 @@ import unicodedata
 from dataclasses import replace
 
 from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES, ranking_tokens
-from ..domain.public_queries import ArenaRequest, PublicQueryError
+from ..domain.public_queries import ArenaRequest, PublicQueryError, arena_catalog
 from .contracts.info import ArenaView, InfoAnswer, InfoRow, InfoView, RankingLine, RankingPlot, StageBand, StageRound
 from .info_query import answer
 from .entity_lexicon import band_id
@@ -435,13 +435,8 @@ def execute_arena(query, repository, *, now=None, command=None):
             enrich = project and request.view != 'seasons' and not request.period
             saved = None
             if enrich and hasattr(repository, 'capture_catalog'):
-                saved = repository.capture_catalog().source_snapshot
-                identity = (saved or {}).get('identities', {}).get(region.catalog, {})
-                # The season and the main catalog refresh independently. A
-                # different release cannot supply the level curve or avatar.
-                if (not snapshot.release or identity.get('releaseId') != snapshot.release
-                        or snapshot.source_id and identity.get('sourceId') != snapshot.source_id):
-                    saved = None
+                saved = arena_catalog(repository.capture_catalog().source_snapshot, region.catalog,
+                                      snapshot.release, snapshot.source_id)
 
             doc = (saved or {}).get('documents', {}).get(region.catalog, {})
             cards_for = getattr(source, 'ranking_cards', None)

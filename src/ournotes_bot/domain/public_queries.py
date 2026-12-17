@@ -10,6 +10,14 @@ if TYPE_CHECKING:
     from .query_dates import DateFilter
 
 
+def arena_catalog(saved, server, release, source_id):
+    """A season and its card art and level curves must share the same resource release."""
+    identity = (saved or {}).get('identities', {}).get(server, {})
+    if not release or identity.get('releaseId') != release or source_id and identity.get('sourceId') != source_id:
+        return None
+    return saved
+
+
 class PublicQueryError(ValueError):
     def __init__(self, status, message, retry_after=None):
         super().__init__(message)

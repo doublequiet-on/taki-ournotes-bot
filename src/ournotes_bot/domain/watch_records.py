@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from .player_watch import Entry, Frame
+from .ranking_changes import prior_movement
 from .regions import REGIONS
 
 _DAY = 86_400_000
@@ -109,6 +110,8 @@ class WatchAnswer:
     filter_label: str = ''
     status: str = 'success'
     message: str = ''
+    arena_release: str = ''
+    arena_source_id: str | None = None
 
     @property
     def text(self):
@@ -212,7 +215,7 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
     points, changes, daily = [], [], {}
     previous = visible = best = previous_score = None
     limit = score_limit if board.music_id and not arena else None
-    daily_scores = {}
+    prior = first_seen = None
     crossed = False
     interrupted = False
     for frame in frames:
@@ -222,21 +225,24 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
             # not establish the last change immediately before that snapshot.
             previous_score = None
         item = frame.rows.get(profile)
-        if not item and not frame.complete:
-            continue
         day = (min(frame.stamp, end) + offset) // _DAY
-        # The last actual observation of the day is the reference. A missing day remains unknown.
-        daily[day] = frame.stamp, item
+        # Compare each day at its last board observation, even if the player is
+        # missing. Only a complete board establishes an exit for the record log.
+        if day == today - 1:
+            prior = frame
+        comparable = item.comparison_score(limit) if item else None
+        daily[day] = frame.stamp, comparable
         if not item:
-            daily_scores.pop(day, None)
-            crossed = True
-            points.append((frame.stamp, None))
+            if frame.complete:
+                crossed = True
+                points.append((frame.stamp, None))
             continue
         if item.rank is not None:
             points.append((frame.stamp, item.rank))
             best = item.rank if best is None else min(best, item.rank)
-        # Preserve identities, ranks and deck changes even on non-comparable scores.
-        comparable = item.comparison_score(limit)
+            if first_seen is None and item.position <= 100:
+                first_seen = frame.stamp
+        # Keep the last comparable score across verified exits and collection gaps.
         if previous is None:
             if mode == 'records':
                 changes.append(Change(frame.stamp, item, None))
@@ -248,23 +254,22 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
                 changes.append(Change(frame.stamp, item, delta, previous.rank, crossed, swapped))
         if comparable is not None:
             previous_score = comparable
-            daily_scores[day] = comparable
         previous, visible, crossed = item, frame.stamp, False
     if previous is None:
         return placement(board, last, profile)
-    prior_at, prior = daily.get(today - 1, (None, None))
+    prior_at = prior.stamp if prior else None
+    earlier = first_seen is not None and prior_at is not None and first_seen < prior_at
+    prior_rank, marker = prior_movement(prior, profile, last.rows.get(profile), seen_before=earlier)
     gains = []
     for day in range(max(first + 1, today - 30), today + 1):
-        left, right = daily_scores.get(day - 1), daily_scores.get(day)
-        at = daily[day][0] if day in daily else day * _DAY - offset
+        _, left = daily.get(day - 1, (None, None))
+        at, right = daily.get(day, (day * _DAY - offset, None))
         gain = (right - left if left is not None and right is not None and (arena or right >= left) else None)
         gains.append((min(at, end), gain))
     state = '榜外' if crossed else '暂无数据' if profile not in last.rows else ''
-    marker = ''
-    if prior_at and prior is None and not state:
-        marker = 'RE' if any(d < today-1 and value for d, (_, value) in daily.items()) else 'NEW'
+
     if mode == 'main':
         changes = changes[-5:]
-    return Standing(board, profile, last.stamp, previous, state, visible, best, prior.rank if prior else None,
+    return Standing(board, profile, last.stamp, previous, state, visible, best, prior_rank,
                     prior_at, tuple(gains), _trend(points, offset, end), tuple(reversed(changes)), marker,
                     any(c.changes for c in changes))

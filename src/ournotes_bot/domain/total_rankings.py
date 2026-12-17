@@ -6,6 +6,29 @@
 from dataclasses import dataclass, field
 
 
+def archive_join_issue(songs, total, *, sampled=True):
+    """Song-only storage can cover a subset. Two full indices must have identical events."""
+    if songs.server != total.server or songs.event_id != total.event_id:
+        return '单曲榜与综合榜的区服或活动 ID 不同'
+    # Compare like-for-like windows before catalog enrichment can supply missing dates.
+    windows = (((songs.start_ms, songs.end_ms), (total.start_ms, total.end_ms)),
+               ((songs.api_start_ms, songs.api_end_ms), (total.api_start_ms, total.api_end_ms)))
+    verified_window = False
+    for left, right in windows:
+        if any(a != b for a, b in zip(left, right) if a is not None and b is not None):
+            return '单曲榜与综合榜保存的活动时间不同'
+        if None not in left and left == right and left[0] < left[1]:
+            verified_window = True
+    if not verified_window:
+        return '已有历史缺少可核对的完整活动时间'
+    # A legacy song archive may have captured only some of the full event's challenges.
+    known = {(song.challenge_id, song.music_id) for song in total.songs}
+    recorded = {(song.challenge_id, song.music_id) for song in songs.songs}
+    if not recorded.issubset(known) or not sampled and recorded != known:
+        return '单曲榜与综合榜保存的挑战曲关联不同'
+    return ''
+
+
 @dataclass(frozen=True)
 class TotalHistorySelection:
     """A single timestamp's requested scores only. Never a writable board or player record."""

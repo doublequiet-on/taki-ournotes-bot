@@ -319,6 +319,98 @@ class PersonalStandingTests(unittest.TestCase):
             self.assertFalse(row.deck_changed)
             self.assertIsNone(row.records[0].changes)
 
+    def test_watch_and_leaderboard_share_last_local_frame_and_return_marker(self):
+        from datetime import datetime
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.ranking_changes import board_changes
+        from ournotes_bot.domain.regions import REGIONS
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+
+        key = '55094686404'
+        for region in ('jp', 'tw'):
+            midnight = int(datetime(2026, 12, 17, tzinfo=REGIONS[region].tz).timestamp() * 1000)
+            period = Period(7, '活动', midnight - 86400000, midnight + 86400000)
+            early = Frame(midnight - 60000, {key: Entry(48, 48, 330, '同名')}, False)
+            current = Frame(midnight + 60000, {key: Entry(4, 4, 430, '同名')}, True)
+            other = {'55094686405': Entry(4, 4, 440, '同名')}
+            for complete, present, marker in ((True, True, 'RE'), (False, True, ''), (True, False, 'NEW')):
+                with self.subTest(region=region, complete=complete, present=present):
+                    final = Frame(midnight - 1, other, complete)
+                    frames = (early, final, current) if present else (final, current)
+                    normal = board_changes(frames, current, region)
+                    watch = summarize(Board('总榜'), frames, key, period, mode='main', region=region, arena=False)
+                    self.assertEqual((watch.prior_stamp, normal.prior_stamp), (final.stamp, final.stamp))
+                    self.assertEqual((watch.prior, normal.rows[4].previous), (None, None))
+                    self.assertEqual((watch.marker, normal.rows[4].entry), (marker, marker))
+                    self.assertIsNone(watch.gains[-1][1])
+                    if present:
+                        self.assertEqual((watch.records[0].delta, watch.records[0].crossed), (100, complete))
+                        self.assertEqual((final.stamp, None) in watch.points, complete)
+
+    def test_player_index_accepts_sampled_song_subset_but_not_different_event_keys(self):
+        from types import SimpleNamespace
+        from ournotes_bot.query.event_cutoff_query import _archive_join_issue
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        sample = replace(event(), start_ms=NOW, end_ms=NOW + 10000, source='haneoka')
+        extra = replace(sample.songs[0], challenge_id='2', music_id='102')
+        full = replace(sample, songs=(extra, *sample.songs))
+
+        def index(local, total, public=()):
+            singles = SimpleNamespace(events=lambda region: (local,))
+            archive = SimpleNamespace(player_events=lambda region, deadline: public)
+            totals = SimpleNamespace(history=SimpleNamespace(events=lambda region: (total,)), archive=archive)
+            return PlayerObservations(SimpleNamespace(history=SimpleNamespace(writer=singles),
+                                                      total_rankings=totals, monotonic=lambda: 0)).events('jp', 10)
+
+        self.assertEqual(index(sample, full), (full,))
+        self.assertEqual(index(replace(sample, server='tw'), full), (full,))
+        for bad in (replace(sample, songs=(extra,)), replace(sample, start_ms=NOW+1),
+                    replace(sample, songs=(replace(extra, challenge_id='1'),)),
+                    replace(sample, start_ms=None), replace(sample, end_ms=None)):
+            with self.subTest(bad=bad):
+                self.assertTrue(_archive_join_issue(bad, sample))
+                self.assertFalse(index(bad, sample, (sample,)))
+        # Two complete indices must agree. Additional challenges change the total history key.
+        self.assertFalse(index(sample, sample, (full,)))
+        self.assertFalse(index(replace(sample, api_start_ms=NOW, api_end_ms=NOW+10000),
+                               replace(sample, api_start_ms=NOW+1, api_end_ms=NOW+10000)))
+
+    def test_watch_arena_decorates_only_the_selected_season_catalog(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from ournotes_bot.application.watch_reply import render_watch
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.domain.public_queries import PublicSnapshot
+        from ournotes_bot.sources.haneoka.arena_profiles import arena_entry
+
+        season = dict(seasonId=2, startAt=NOW-1000, endAt=NOW+1000, leagues=[dict(bandId=1)])
+        catalog = PublicSnapshot(json.dumps({'entries': {'2': season}}).encode(), NOW/1000, 'intl',
+                                 release='release-A', game_region='tw', source_id='source-A')
+        player = dict(position=1, rank=1, point=123, pointState='value', profileId='55094686404',
+                      rankExp=60, favoriteMemberCardId=85, name='玩家')
+        data = dict(region='tw', seasonId='2', bandId='1', start=1, end=100, provider='official',
+                    rows=[player], observedAtMs=NOW)
+        page = PublicSnapshot(json.dumps(data).encode(), NOW/1000, 'arena-board', provider='official',
+                              observed_ms=NOW, server_ms=NOW, game_region='tw', time_kind='source_observed',
+                              freshness='fresh')
+        source = SimpleNamespace(arena=lambda region, **kwargs: catalog, board=lambda *a, **kw: page,
+                                 clock=lambda: NOW/1000, arena_entry=arena_entry)
+        repository = SimpleNamespace(public_queries=source)
+        answer = resolve_command('/查激奏榜线 查岗 台服 MyGO T1', repository).watch
+        self.assertEqual(answer.status, 'success')
+        for release, source_id, accepted in (('release-B', 'source-A', False), ('release-A', 'source-B', False),
+                                              ('release-A', 'source-A', True)):
+            identities = {'jp': dict(releaseId='release-A', sourceId='source-A'),
+                          'intl': dict(releaseId=release, sourceId=source_id)}
+            saved = {'identities': identities}
+            repository.capture_catalog = lambda: SimpleNamespace(source_snapshot=saved)
+            with self.subTest(release=release, source_id=source_id), patch(
+                    'ournotes_bot.application.watch_reply.cards_for', return_value=({}, {})) as select:
+                pages = list(render_watch(answer, repository, load=lambda *_: None, capture=lambda sheet: sheet.model))
+                select.assert_called_once_with(saved if accepted else None, 'tw')
+                self.assertEqual(pages[0][1]['sections'][0]['score'], 123)
+
     def test_missing_tracker_history_never_splices_another_observation_clock(self):
         from types import SimpleNamespace
         from unittest.mock import Mock

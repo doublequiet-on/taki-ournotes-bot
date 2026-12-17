@@ -35,7 +35,6 @@ def _boards(data, request):
         return [(Board(BANDS[l['bandId']], band=l['bandId']), l['bandId'])
                 for l in data['leagues'] if l['bandId'] in BANDS and request.band in (None, l['bandId'])]
     result = []
-    # In 历史 a named song selects whose past to inspect. Previous periods have other songs.
     if request.scope != 'song' and event_ranking_format(data).total_enabled is not False:
         if data.songs or data.total_ranking_enabled:
             result.append((Board('总榜'), None))
@@ -201,6 +200,7 @@ class _Reader:
             if snapshot.game_region != r.region:
                 raise PublicQueryError('invalid_source', '赛季区服不一致。')
             self.catalog = json.loads(snapshot.body)
+            answer = replace(answer, arena_release=snapshot.release, arena_source_id=snapshot.source_id)
         elif self.observations is None:
             raise PublicQueryError('data_unavailable', '玩家历史暂不可用。')
         if r.mode == 'history' and r.profile:

@@ -9,9 +9,9 @@ import logging
 from dataclasses import replace
 
 from ..domain.player_watch import Frame, project
-from ..domain.total_rankings import TotalRankingSnapshot
+from ..domain.total_rankings import TotalRankingSnapshot, archive_join_issue
 from ..domain.query_cancellation import thread_cancel_event
-from .cutoff_history import ARCHIVE_IDENTITY_CONFLICT, merge_archive_events
+from .cutoff_history import ARCHIVE_IDENTITY_CONFLICT, ARCHIVE_WINDOW_UNKNOWN
 from .haneoka.arena_profiles import profile_pages
 from .haneoka.event_cutoffs import decode_board
 from .moenotes_events import BoardSnapshot, SourceError
@@ -76,22 +76,31 @@ class PlayerObservations:
 
     def events(self, region, deadline=None):
         """Newest first. Unavailable stores are omitted, conflicting identities are excluded."""
-        grouped = {}
-        readers = [self.history.writer.events, self.totals.history.events]
+        grouped, conflicts = {}, set()
+        # Only the local song archive may describe a subset of the event's challenges.
+        readers = [(self.history.writer.events, True), (self.totals.history.events, False)]
         if deadline is not None and self.archive is not None:
-            readers.append(lambda server: self.archive.player_events(server, deadline))
-        for reader in readers:
+            readers.append((lambda server: self.archive.player_events(server, deadline), False))
+        for reader, sampled in readers:
             if self._stop(deadline):
                 break
             try:
                 for event in reader(region):
-                    if event.server != region:
+                    key = event.event_id
+                    if event.server != region or key in conflicts:
                         continue
-                    old = grouped.get(event.event_id)
-                    grouped[event.event_id] = merge_archive_events(old, event, prefer_new=True)
+                    previous = grouped.get(key)
+                    if ARCHIVE_IDENTITY_CONFLICT in event.notes or previous and (
+                            ARCHIVE_WINDOW_UNKNOWN in previous[0].notes or ARCHIVE_WINDOW_UNKNOWN in event.notes
+                            or archive_join_issue(previous[0], event, sampled=previous[1])):
+                        conflicts.add(key)
+                        grouped.pop(key, None)
+                        continue
+                    # Keep the complete source's order and event key, never a union of unlike boards.
+                    grouped[key] = event, sampled
             except SourceError as exc:
                 _LOG.info('player archive index incomplete: %s', exc.code)
-        return tuple(sorted((e for e in grouped.values() if ARCHIVE_IDENTITY_CONFLICT not in e.notes),
+        return tuple(sorted((event for event, _ in grouped.values()),
                             key=lambda e: (e.start_ms or 0, e.event_id), reverse=True))
 
     def read(self, event, song=None, *, players: set[str] | None = None, deadline: float | None = None,

@@ -63,6 +63,18 @@ def _sample(frames, observed, end):
     return step, edges
 
 
+def prior_movement(prior: Frame | None, player, current, *, seen_before):
+    """A missing ID proves an entry only against a complete previous-day top 100."""
+    if prior is None:
+        return None, ''
+    previous = prior.rows.get(player)
+    if previous:
+        return previous.rank, ''
+    if prior.complete and current and current.position <= 100 and current.rank is not None:
+        return None, 'RE' if seen_before else 'NEW'
+    return None, ''
+
+
 def board_changes(frames: tuple[Frame, ...], current: Frame, region, *, end=None,
                   score_limit=None, arena=False) -> BoardChanges:
     """The last local day stays pinned to the event end, even on later archive reads."""
@@ -88,15 +100,11 @@ def board_changes(frames: tuple[Frame, ...], current: Frame, region, *, end=None
                 if prior and frame.stamp < prior.stamp and item.position <= 100:
                     earlier.add(player)
     for player, row in current.rows.items():
-        previous = prior.rows.get(player) if prior else None
-        entry = ""
-        if (prior and prior.complete and previous is None
-                and row.position <= 100 and row.rank is not None):
-            entry = "RE" if player in earlier else "NEW"
+        previous, entry = prior_movement(prior, player, row, seen_before=player in earlier)
         values = [score(f, player) for f in edges]
         changes = tuple(b - a if a is not None and b is not None and (arena or b >= a) else None
                         for a, b in zip(values, values[1:]))
-        rows[row.position] = Movement(previous.rank if previous else None, peaks.get(player), entry, changes)
+        rows[row.position] = Movement(previous, peaks.get(player), entry, changes)
     return BoardChanges(stop, prior.stamp if prior else None, step, rows)
 
 
