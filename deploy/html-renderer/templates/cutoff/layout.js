@@ -66,7 +66,47 @@ function header(){
    '<span class="'+(e.active?'plus':'')+'">'+esc(e.state)+'</span>'+extra+'</div></div>'+
    '<div class="range">'+mark(page.arena?'赛季开始':'活动开始',e.start)+mark(page.arena?'赛季结束':'活动结束',e.end)+'</div></header>'
 }
+function arenaHeader(){
+ const mark=page.logo?'<img src="'+esc(page.logo)+'" alt="'+esc(e.title)+'">':'<b>'+esc(e.title)+'</b>'
+ const where=[region,page.timezone,page.filter].filter(Boolean).map(esc).join('　')
+ const labels=page.labels.map(([k,v])=>'<span>'+esc(k)+' <b>'+esc(v)+'</b></span>').join('')
+ return '<header class="stage"><div>'+mark+'<h1>'+esc(page.title)+'</h1><strong>第 '+e.id+' 赛季</strong>'+
+    '<span>'+where+'</span></div><div class="labels">'+labels+'</div></header>'
+}
+function apPlot(data){
+ const points=data.points
+ const start=points[0][0], end=points.at(-1)[0]
+ let low=Infinity,high=-Infinity
+ for(const [,v] of points){low=Math.min(low,v);high=Math.max(high,v)}
+ const step=Math.max(1,(high-low)/4), power=10**Math.floor(Math.log10(step))
+ const unit=([1,2,5].find(n=>n*power>=step)||10)*power
+ low=Math.floor(low/unit)*unit; high=Math.ceil(high/unit)*unit
+ if(high===low){high+=unit;low=Math.max(0,low-unit)}
+ const x=t=>Math.round(201+(t-start)*1320/Math.max(1,end-start))
+ const y=v=>Math.round(34+363*(high-v)/(high-low))
+ const axes=[]
+ for(let tick=0;tick<=Math.round((high-low)/unit);tick++){
+   const value=low+tick*unit,py=y(value)
+   axes.push('<path d="M201 '+py+'H1521" stroke="#454963" stroke-width="2"/>'+
+     '<text x="168" y="'+(py+10)+'" text-anchor="end">'+fmt(value)+'</text>')
+ }
+ const elapsed=end-start
+ const intervals=Math.min(5,Math.ceil(elapsed/60000))
+ for(let i=0;i<=intervals;i++){
+   const t=start+Math.round(i*elapsed/Math.max(1,intervals))
+   const label=time(t,elapsed>2*day?'date':'clock')
+   axes.push('<text x="'+x(t)+'" y="464" text-anchor="middle">'+label+'</text>')
+ }
+ const line=points.map(([t,v])=>x(t)+','+y(v)).join(' ')
+ const [t,last]=points.at(-1)
+ return '<div class="ap-plot"><h2>'+esc(data.title)+'<span>'+esc(data.range)+'</span></h2>'+
+   '<svg viewBox="0 0 1620 490">'+axes.join('')+
+   '<polygon points="201,397 '+line+' '+x(t)+',397" fill="'+data.color+'" opacity=".065"/>'+
+   '<polyline points="'+line+'" stroke="'+data.color+'" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'+
+   '<circle cx="'+x(t)+'" cy="'+y(last)+'" r="13" stroke="#1b1a33" stroke-width="4" fill="'+data.color+'"/></svg></div>'
+}
 function boardTitle(b){
+ if(page.arena)return ''
  const song=b.song, positions=page.positions
  const extent=page.mode==='near'?'T'+page.selection+' 附近':page.mode==='list'?'T'+positions[0]+'–T'+positions.at(-1):''
  const jacket=song?.cover?'<img src="'+esc(song.cover)+'" alt="">':''
@@ -106,10 +146,11 @@ function board(b){
  const hasDeck=b.rows.some(r=>r.cards.length)
  const rows=b.rows.map(r=>{
    const chosen=page.mode==='near'&&r.position===page.selection
-   const gap=r.gap===0?'<span class="flat">同分</span>':delta(r.gap)
+   const daily=page.arena&&(page.mode==='overview'||(page.mode==='detail'&&b.rows.length===1))
+   const gap=r.gap===0?'<span class="flat">'+(daily?'持平':'同分')+'</span>':delta(r.gap)
    const val=(r.abnormal?'<small>异常</small> ':'')+fmt(r.score)
    const pid=r.profileId?'<span class="pid">ID '+esc(r.profileId)+'</span>':''
-   const traits=(r.playerLevel?'<span>等级 '+r.playerLevel+'</span>':'')+(r.totalPower?'<span>综合力 '+fmt(r.totalPower)+'</span>':'')
+   const traits=(r.playerLevel?'<span>等级 '+r.playerLevel+'</span>':'')+(!page.arena&&r.totalPower?'<span>综合力 '+fmt(r.totalPower)+'</span>':'')
    const old=r.previous?'<span>原 <b>T'+r.previous+'</b></span>':''
    const best=r.best?'<span>最高 <b class="'+(r.best===r.rank?'plus':'')+'">T'+r.best+'</b></span>':''
    const photo=portrait(r.favorite)||(r.favorite?.id?'<span class="face missing">#'+r.favorite.id+'</span>':'')
@@ -124,7 +165,9 @@ function board(b){
 }
 async function renderRanking(main){
  main.className='broad standings cols-'+page.columns+(page.dense?' dense':'')+(page.arena?' arena':'')
- main.innerHTML=header()+page.boards.map(board).join('')+page.notes.map(t=>'<p class="notice">'+esc(t)+'</p>').join('')
+ if(page.arena)main.style.setProperty('--band',page.color)
+ main.innerHTML=(page.arena?arenaHeader():header())+page.boards.map(board).join('')+
+    (page.plots||[]).map(apPlot).join('')+page.notes.map(t=>'<p class="notice">'+esc(t)+'</p>').join('')
  await document.fonts.ready
  const nodes=[...main.querySelectorAll('.name,.pid,.traits,.local,.score,.gap,h2,.rail .slot,.move')]
  // One read pass followed by one write pass, even for a complete 400-player sheet.

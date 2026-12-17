@@ -43,12 +43,7 @@ def _change(value):
     return _cell(_delta(value), RISE if value and value > 0 else FALL if value else MUTED)
 
 
-def _ap(row, trend, end, region):
-    if row is None or row.ap is None or row.state == 'conflict':
-        return _cell('—', MUTED), None
-    if row.state != 'value' or row.observed_ms is None:
-        label = {'stale': '旧快照', 'source_zero': '来源零值'}.get(row.state, '未确认')
-        return dict(_cell(number(row.ap), MUTED), change=_cell(label, MUTED)), None
+def _position_change(row, trend, end, region):
     # The table compares the same position, irrespective of who occupied it.
     now = min(row.observed_ms, end) if end else row.observed_ms
     zone = REGIONS[region].tz
@@ -57,6 +52,16 @@ def _ap(row, trend, end, region):
     prior = next(((t, v) for t, v in reversed(points)
                   if datetime.fromtimestamp(t / 1000, zone).date() == yesterday), None)
     bars = hourly_gains(points, now, row.ap)
+    return prior, bars
+
+
+def _ap(row, trend, end, region):
+    if row is None or row.ap is None or row.state == 'conflict':
+        return _cell('—', MUTED), None
+    if row.state != 'value' or row.observed_ms is None:
+        label = {'stale': '旧快照', 'source_zero': '来源零值'}.get(row.state, '未确认')
+        return dict(_cell(number(row.ap), MUTED), change=_cell(label, MUTED)), None
+    prior, bars = _position_change(row, trend, end, region)
     return dict(_cell(number(row.ap)), change=_change(row.ap - prior[1]) if prior else None,
                 bars=bars), prior[0] if prior else None
 
@@ -248,3 +253,64 @@ def arena_panel(sheet):
         label, _ = panel['columns'][-1]
         panel['columns'][-1] = label, WIDTH - 40 - sum(n for _, n in panel['columns'][:-1])
     return panel
+
+
+def _single_plots(result, region, prior):
+    out = []
+    for trend in result.trends:
+        if trend.kind not in ('season', 'day') or not trend.points:
+            continue
+        day = trend.kind == 'day'
+        start = prior[0] if day and prior else None
+        if day and not start:
+            local = datetime.fromtimestamp(trend.points[-1].observed_ms / 1000, REGIONS[region].tz)
+            start = int(local.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()) * 1000
+        points = [(p.observed_ms, p.ap) for p in trend.points if not start or p.observed_ms >= start]
+        if not points or out and points == out[0]['points']:
+            continue
+        first, last = points[0][0], points[-1][0]
+        extent = _span((first, last), region) if day else '–'.join(dict.fromkeys(
+            stamp(t, region, '%m/%d') for t in (first, last)))
+        out.append(dict(title='今日 AP' if day else '本季 AP', range=extent,
+                        color=RISE if day else '#80caff', points=points))
+    return out
+
+
+def solo_summary(sheet):
+    """Changes in a fixed AP cutoff are distinct from the history of its current owner."""
+    result, region = sheet.standings, sheet.region
+    singles = result.view == 'lines' and len(result.rows) == 1
+    compare = result.view == 'overview' or singles
+    trends = {t.position: t for t in result.trends if t.kind == 'day'}
+    observed, comparisons, rows = [], [], {}
+    prior = None
+    for row in result.rows:
+        if row.observed_ms and row.ap is not None and row.state != 'conflict':
+            observed.append(row.observed_ms)
+        prior, bars = None, ()
+        if row.state == 'value' and row.observed_ms and row.ap is not None:
+            prior, bars = _position_change(row, trends.get(row.position), sheet.end, region)
+        if prior:
+            comparisons.append(prior[0])
+        gap = (row.ap - prior[1] if prior else None) if compare else row.gap
+        rows[row.position] = (gap, bars or (None,) * 12)
+    labels = []
+    if compare:
+        title = f'T{result.rows[0].position} 榜线' if singles else '激奏榜线'
+        labels.append(('赛季截止', stamp(sheet.end, region)))
+        if comparisons:
+            labels.append(('AP 对比' if singles else '档位 AP 对比', _span(comparisons, region)))
+    else:
+        if result.view == 'near':
+            title, base = f'T{result.target} 附近', f'T{result.target}'
+        elif result.view == 'board':
+            title, base = f'T{result.rows[0].position}–T{result.rows[-1].position}', '上一名'
+        else:
+            title, base = '指定名次', '上一档'
+        if observed and any(v is not None for _, bars in rows.values() for v in bars):
+            labels.append(('每小时涨跌', stamp(max(observed), region, '%m/%d')))
+        labels.append(('分差基准', base))
+    if observed:
+        labels.append(('观测', _span(observed, region)))
+    return dict(title=title, labels=labels, plots=_single_plots(result, region, prior) if singles else [],
+                color=BAND_COLORS[result.band - 1]), rows

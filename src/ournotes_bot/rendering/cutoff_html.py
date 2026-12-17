@@ -10,8 +10,6 @@ from time import monotonic
 
 from PIL import Image
 
-from ..domain.player_watch import Entry, Frame
-from ..domain.ranking_changes import board_changes
 from ..domain.regions import REGIONS
 from .catalog_layout import card_level
 from .html_sheet import HtmlSheet
@@ -64,7 +62,29 @@ def _requests(details, catalogs):
     return requests
 
 
-def _profiles(files, server, groups, load_profile):
+def _roster_art(files, requests, load, compact):
+    if not compact or not load:
+        return resolve(files, requests, load)
+
+    def small(url, size):
+        # The encoded loader returns source bytes. Keep at least twice the
+        # deck cell resolution without decoding full-size cards in Chromium.
+        target = {(384, 512): (168, 224), (512, 288): (208, 117)}.get(size, size)
+        raw = load(url, target)
+        if not isinstance(raw, bytes):
+            return raw
+        with Image.open(BytesIO(raw)) as art:
+            if art.width <= target[0] and art.height <= target[1]:
+                return raw
+            art.thumbnail(target, Image.Resampling.LANCZOS)
+            buffer = BytesIO()
+            art.save(buffer, 'WEBP', quality=92, method=2)
+            return buffer.getvalue()
+
+    return resolve(files, requests, small)
+
+
+def _profiles(files, server, groups, load_profile, compact):
     """Choose one valid page per profile. Never put the original URL in the template."""
     groups = dict.fromkeys(g for g in groups if g)
     if not groups or not load_profile:
@@ -83,7 +103,7 @@ def _profiles(files, server, groups, load_profile):
                 with Image.open(BytesIO(data), formats=("PNG", "JPEG", "WEBP")) as image:
                     if image.width * image.height > 6_000_000 or getattr(image, "is_animated", False):
                         continue
-                    image.thumbnail((612, 344), Image.Resampling.LANCZOS)
+                    image.thumbnail((306, 172) if compact else (612, 344), Image.Resampling.LANCZOS)
                     buffer = BytesIO()
                     image.save(buffer, "WEBP", quality=88, method=2)
                     return buffer.getvalue()
@@ -135,7 +155,13 @@ def _sheet(model, files):
     columns = (3 if count == 3 else min(2, count)) if dense else 1
     model.update(columns=columns, dense=dense)
     width = (1584 if dense else 1680) if columns == 1 else 3200 if columns == 2 else 4816
-    return HtmlSheet("cutoff", model, files, width, 1)
+    # Cap the first browser raster near the area that survives the final
+    # chat byte budget. Match the renderer's 1/64 DPR grid to avoid resampling.
+    rows = len(model["positions"])
+    groups = (count + columns - 1) // columns
+    height = 512 + groups * (180 + rows * (174 if dense else 220))
+    scale = min(1, round(64 * (36_000_000 / (width * height)) ** .5) / 64)
+    return HtmlSheet("cutoff", model, files, width, scale)
 
 
 def _event_page(answer, boards, *, assets, load, server_label, catalogs,
@@ -144,8 +170,10 @@ def _event_page(answer, boards, *, assets, load, server_label, catalogs,
     ranks = answer.ranks
     files = {}
     details = [[b.player_detail(p) or {} for p in ranks] for b in boards]
-    art = resolve(files, _requests((d for group in details for d in group), catalogs), load)
-    profiles = _profiles(files, event.server, (_thumbnails(d) for group in details for d in group), load_profile)
+    compact = len(ranks) * len(boards) >= 96
+    art = _roster_art(files, _requests((d for group in details for d in group), catalogs), load, compact)
+    profiles = _profiles(files, event.server, (_thumbnails(d) for group in details for d in group),
+                         load_profile, compact)
     notes = list(answer.missing)
     if event.stale:
         notes.append("活动资料为旧快照")
@@ -203,24 +231,10 @@ def build_cutoff(answer, **options) -> HtmlSheet | None:
     return next(cutoff_sheets(answer, **options), None)
 
 
-def _arena_stats(sheet, players):
-    # Distinct pagination responses can describe different instants. Compare each
-    # to its own observation window and never join a moving player across pages.
-    grouped = {}
-    for row in sheet.standings.rows:
-        player = players.get(row.position)
-        if row.state == "value" and player and player.profile_id and row.observed_ms and row.ap is not None:
-            entries = grouped.setdefault(row.observed_ms, {})
-            key = player.profile_id
-            entries[key] = Entry(row.position, row.rank, row.ap, row.name) if key not in entries else None
-    result = {}
-    for stamp, entries in grouped.items():
-        current = Frame(stamp, {key: row for key, row in entries.items() if row}, False)
-        result[stamp] = board_changes(sheet.player_frames, current, sheet.region, end=sheet.end, arena=True)
-    return result
-
-
 def build_arena_roster(view, load, load_profile, notes):
+    from .arena_panels import solo_summary
+    from .night_assets import icon
+
     sheet = view.arena
     result = sheet.standings
     region = REGIONS[sheet.region]
@@ -235,12 +249,15 @@ def build_arena_roster(view, load, load_profile, notes):
             requests.setdefault(player.avatar, (260, 260))
         if player.attribute and not catalogs[0]:
             requests[player.attribute] = (68, 68)
-    logo = view.rows[0].image_url if view.rows and view.rows[0].title == "赛季时间" else ""
-    if logo:
-        requests[logo] = (356, 184)
-    art = resolve(files, requests, load)
-    profiles = _profiles(files, sheet.region, (a.thumbnails for a in players.values()), load_profile)
-    stats = _arena_stats(sheet, players)
+    logo = icon("arena/media/" + ("" if sheet.region == "jp" else "intl-") +
+                f"logo-{result.band}.png", (408, 210))
+    logo_path = attach(files, logo)
+    if logo is not None:
+        logo.close()
+    compact = len(result.rows) >= 96
+    art = _roster_art(files, requests, load, compact)
+    profiles = _profiles(files, sheet.region, (a.thumbnails for a in players.values()), load_profile, compact)
+    heading, changes = solo_summary(sheet)
     rows = []
     for row in result.rows:
         p = row.position
@@ -251,22 +268,20 @@ def build_arena_roster(view, load, load_profile, notes):
             if not extra["favorite"] and player.avatar:
                 extra["favorite"] = dict(art=art.get(player.avatar), rarity=RARITY.get(player.rarity),
                                          icon=art.get(player.attribute))
+        gap, gains = changes[p]
         rows.append(dict(position=p, rank=row.rank, profileId=player.profile_id if player else None,
-                         name=row.name or "", score=_exact(row.ap), gap=_exact(row.gap), abnormal=False,
+                         name=row.name or "", score=_exact(row.ap), gap=_exact(gap), abnormal=False,
                          thumbnail=profiles.get(player.thumbnails) if player else None,
-                         **_changes(stats.get(row.observed_ms), p), **extra))
+                         previous=None, best=None, entry="", gains=[_exact(v) for v in gains], **extra))
     stamps = sorted({r.observed_ms for r in result.rows if r.observed_ms})
     observed = stamps[-1] if stamps else None
-    summary = _clock(stats.get(observed), observed)
+    summary = _clock(None, observed)
     if len(stamps) > 1:
         summary["observedFrom"] = stamps[0]
-        if len({s.step for s in stats.values()}) > 1:
-            summary["step"] = None
-        if len({s.prior_stamp for s in stats.values()}) > 1:
-            summary["priorStamp"] = None
     board = dict(title=band, song=None, status="", rows=rows, **summary)
     model = {
-        "arena": True, "band": result.band, "logo": art.get(logo), "pages": "", "filter": sheet.date_label,
+        "arena": True, "band": result.band, "logo": logo_path, "pages": "", "filter": sheet.date_label,
+        **heading,
         "event": {"id": sheet.season, "title": band, "start": sheet.start, "end": sheet.end,
                   "state": sheet.status, "active": sheet.status == "进行中", "banner": None},
         "server": sheet.region, "region": region.label, "zone": region_hours(region), "timezone": region.zone_label,
