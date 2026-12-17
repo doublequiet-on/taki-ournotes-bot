@@ -157,7 +157,7 @@ class Diagnostics:
             offsets={'claim_start_ms','claim_done_ms','permit_wait_ms','permit_granted_ms',
                      'http_start_ms','http_done_ms','attempt_done_ms'}
             if (not {'attempt_id','lane','attempt_done_ms'} <= set(data) <= offsets|{'attempt_id','lane'}
-                    or data['lane'] not in ('ordinary','continuation','evidence')
+                    or data['lane'] not in ('ordinary','continuation','evidence','named')
                     or not isinstance(data['attempt_id'],str) or not re.fullmatch('[0-9a-f]{32}',data['attempt_id'])
                     or any(type(data[key]) is not int or not 0<=data[key]<=3600000 for key in offsets & data.keys())):
                 raise ValueError('chat_attempt_timing_data')

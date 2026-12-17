@@ -15055,7 +15055,8 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['parts'][0]['text'], '这次没有查到出处')
         self.assertEqual(self.backend.model_runtime.usage.get(attempts[1])['charged'], '10014')
 
-    async def replay_addressed_web_timing(self, question, seq, completions, *, old_timing=False):
+    async def prepare_addressed_web_timing(self, question, seq, completions, *, old_timing=False,
+                                           worker_delays=(), revoke_on_timeout=False):
         import time
         from contextlib import ExitStack
         from types import SimpleNamespace
@@ -15066,8 +15067,9 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         runtime = self.backend.model_runtime
         runtime.capabilities.web = Mock(return_value=WebCapability(2, 10000, 'fixture-public-probe'))
         native = self.web_result()
+        query = '轻音少女 升学' if worker_delays else 'BanG Dream 官方乐队'
         results = (
-            self.result(calls=(ToolCall('search', 'web_search', '{"query":"BanG Dream 官方乐队"}'),)),
+            self.result(calls=(ToolCall('search', 'web_search', json.dumps({'query':query})),)),
             native,
             self.result('计时回放完成。'),
         )
@@ -15075,6 +15077,14 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
         elapsed = 0.0
         requests = []
         virtual_time = SimpleNamespace(**{**vars(time), 'monotonic': lambda: started + elapsed})
+
+        async def worker(work, profile, body, deadline, validate, dispatch):
+            nonlocal elapsed
+            work.hermes_claim_started = virtual_time.monotonic()
+            elapsed += worker_delays[len(requests)]
+            work.hermes_claim_finished = virtual_time.monotonic()
+            validate()
+            return await dispatch()
 
         async def provider(profile, body, *, timeout, transport):
             nonlocal elapsed
@@ -15084,6 +15094,8 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             completed = completions[index]
             if completed >= elapsed + timeout:
                 elapsed += timeout + .001
+                if revoke_on_timeout:
+                    runtime.capabilities.web.return_value = None
                 raise asyncio.TimeoutError
             elapsed = completed
             return results[2] if not has_tools else results[index]
@@ -15095,11 +15107,97 @@ class ChatWebTests(Fixture,unittest.IsolatedAsyncioTestCase):
             stack.enter_context(patch.object(self.backend.permissions, 'clock', virtual_time.monotonic))
             if old_timing:
                 stack.enter_context(patch.object(runtime.agent, 'named_group_turn', return_value=False))
+            if worker_delays:
+                stack.enter_context(patch.object(runtime.admin, 'hermes_route', return_value=True))
+                stack.enter_context(patch.object(runtime.hermes, 'pilot_group', 'g1'))
+                stack.enter_context(patch.object(runtime.hermes, 'request', side_effect=worker))
             plan, attempts = await self.prepare_native(question, seq=seq)
         self.assertEqual(len(attempts), len(requests))
+        return plan, attempts, requests
+
+    async def replay_addressed_web_timing(self, question, seq, completions, *, old_timing=False):
+        plan, _, requests = await self.prepare_addressed_web_timing(question, seq, completions, old_timing=old_timing)
         self.event(plan,'intent')
         self.event(plan,'ack')
         return plan['parts'][0]['business_status'], requests
+
+    async def pilot_web_turn(self, finished_at, *, revoke=False):
+        # Reproduce the observed routing, web and pre-dispatch delays. The
+        # final provider completion is synthetic: the original never arrived.
+        plan, attempts, requests = await self.prepare_addressed_web_timing(
+            '<@!123> 讲讲kon里面是怎么面对升学的', 1, (13.48, 52.91, finished_at),
+            worker_delays=(6.2, 13.35, 13.3), revoke_on_timeout=revoke)
+        self.assertEqual([tools for _, tools in requests], [True, True, False])
+        self.assertEqual([round(end, 2) for end, _ in requests], [65, 65, 94])
+        events = self.backend.diagnostics.read(plan['request_id'])['chat_events']
+        timings = [e['data'] for e in events if e['kind']=='attempt_timing']
+        self.assertEqual([t['attempt_id'] for t in timings], attempts)
+        self.assertEqual(timings[-1]['lane'], 'named')
+        self.assertEqual(timings[-1]['http_start_ms'], 13300)
+        return plan, self.backend.model_runtime.usage.get(attempts[-1])
+
+    async def test_named_pilot_fast_search_keeps_the_option_to_check_more_sources(self):
+        plan, _, requests = await self.prepare_addressed_web_timing(
+            '<@!123> 讲讲kon里面是怎么面对升学的', 1, (6, 25, 34), worker_delays=(1, 1, 1))
+        self.assertEqual([(round(end, 2), tools) for end, tools in requests], [(65, True)] * 3)
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    async def test_named_pilot_cited_search_keeps_time_for_one_final_reply(self):
+        # A long result can require dropping the tool definitions even before
+        # the time cutoff. The reserved final answer still gets its setup time.
+        cited = replace(self.web_result(), text='公开资料。'*560)
+        with patch.object(self, 'web_result', return_value=cited):
+            plan, charge = await self.pilot_web_turn(85)
+        part = plan['parts'][0]
+        self.assertEqual(part['business_status'], 'success')
+        self.assertIn('计时回放完成', part['text'])
+        self.assertIn('https://example.org/news', part['text'])
+        self.assertEqual(charge['billing_incomplete'], 0)
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+
+    async def test_named_pilot_final_timeout_only_sends_verified_links(self):
+        plan, charge = await self.pilot_web_turn(100)
+        part = plan['parts'][0]
+        self.assertEqual(part['business_status'], 'execution_timeout')
+        self.assertIn('[来源1](https://example.org/news)', part['text'])
+        self.assertNotIn('Public result', part['text'])
+        self.assertNotIn('Public source', part['text'])
+        self.assertEqual(charge['billing_incomplete'], 1)
+        self.event(plan,'intent')
+        self.event(plan,'ack')
+
+    async def test_named_pilot_timeout_rechecks_web_capability(self):
+        plan, _ = await self.pilot_web_turn(100, revoke=True)
+        detail = self.backend.diagnostics.read(plan['request_id'])
+        self.assertEqual(detail['commands'][0]['outcome'], 'chat_capability_revoked')
+        self.assertFalse(plan['send_allowed'])
+        self.assertNotIn('text', plan['parts'][0])
+        with self.assertRaises(ProtocolError):
+            self.event(plan, 'intent')
+
+    async def test_named_pilot_uncited_search_gets_no_extra_time_or_links(self):
+        uncited = replace(self.web_result(), citations=())
+        with patch.object(self, 'web_result', return_value=uncited):
+            plan, _, requests = await self.prepare_addressed_web_timing(
+                '<@!123> 讲讲kon里面是怎么面对升学的', 1, (13.48, 52.91, 85),
+                worker_delays=(6.2, 13.35, 13.3))
+        self.assertAlmostEqual(requests[-1][0], 80, places=3)
+        self.assertEqual(plan['parts'][0]['business_status'], 'execution_timeout')
+        self.assertNotIn('https://', plan['parts'][0]['text'])
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+
+    def test_web_timeout_does_not_split_long_links_or_repeat_titles(self):
+        from ournotes_bot.application.chat_agent import web_timeout_text
+        refs = [{'url':'https://example.org/'+s, 'title':'ignored'} for s in ('x'*300, 'a(b)', 'c', 'd')]
+        text = web_timeout_text('', refs, 160)
+        self.assertIn('[来源1](https://example.org/a%28b%29)', text)
+        self.assertIn('[来源2](https://example.org/c)', text)
+        self.assertNotIn('/d', text)
+        self.assertIsNone(web_timeout_text('', refs, 20))
 
     ranking_timing = ('taki，邦邦的乐队按你的喜好怎么排', (14, 44, 61.6))
     preference_timing = ('@Taki 比起千早爱音，你更偏爱长崎爽世吗', (11, 38, 61.6))

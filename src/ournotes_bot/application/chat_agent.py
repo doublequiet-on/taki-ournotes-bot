@@ -540,6 +540,21 @@ def append_web_sources(text, references):
     return text+'\n\n来源：\n'+'\n'.join(missing) if missing else text
 
 
+def web_timeout_text(prefix, references, limit):
+    """Keep only typed citations. Search prose and page titles are not an answer."""
+    text = prefix + '查到了相关资料，但没来得及整理出结论。'
+    links = 0
+    for ref in references:
+        url = ref['url'].replace('(', '%28').replace(')', '%29')
+        candidate = text + f'\n[来源{links+1}]({url})'
+        if len(candidate) <= limit:
+            text = candidate
+            links += 1
+            if links == 2:
+                break
+    return text if links else None
+
+
 def role_catalog_available(repository):
     catalog = repository.capture_catalog()
     return bool(catalog.characters and info_available(catalog, 'characters'))
@@ -628,6 +643,12 @@ class ChatAgent:
         if self.named_group_turn(work):
             return self.budget.named_group_execution_seconds, self.budget.named_group_final_seconds
         return self.budget.execution_seconds, self.budget.final_seconds
+
+    def web_setup_allowance(self, work):
+        # A pilot step needs a fresh worker before it can start its HTTP request.
+        if self.named_group_turn(work) and work.hermes_pilot and not work.hermes_native_fallback:
+            return self.budget.named_group_final_seconds
+        return 0
 
     async def maybe_summary(self,work,deadline,*,after_ms=None):
         runtime=self.runtime
@@ -1645,8 +1666,13 @@ class ChatAgent:
         runtime=self.runtime
         work.addressed_context_sources = ()
         require(self.recovery.recover(scope=work.request.scope),'chat_retention_unavailable')
-        deadline=min(deadline,work.content_deadline)
-        _, final_seconds = self.turn_timing(work)
+        deadline = min(deadline, work.content_deadline)
+        execution_seconds, final_seconds = self.turn_timing(work)
+        # The scheduler bounds the entire operation. Hold the extra window back
+        # from tools, ordinary replies, summaries and length correction.
+        web_deadline = deadline
+        if self.web_setup_allowance(work):
+            deadline = min(deadline, work.model_started_at + execution_seconds)
         tool_deadline = deadline - final_seconds
         work.model_attempt_limit=self.budget.model_calls
         request=work.request
@@ -2708,6 +2734,12 @@ class ChatAgent:
                 runtime.check(work,deadline,leases)
                 final=force_final or work.model_attempts>=self.budget.model_calls-1 or index==self.budget.model_calls-1 or operations>=self.budget.tool_calls or time.monotonic()>=tool_deadline
                 if staged and work.model_attempts>=self.budget.model_calls-2:final=True
+                # A late tool round can use up a whole worker just waiting to start.
+                # Spend the extra time once, on synthesis only, never another lookup.
+                late_web = (bool(web_citations) and self.web_setup_allowance(work) > 0
+                            and time.monotonic() + final_seconds >= tool_deadline)
+                if late_web:
+                    final = True
                 if web_only and final and not web_citations:
                     return missing_public_fact()
                 required=lookup if index==0 else next_lookup if not final else ''
@@ -2745,6 +2777,12 @@ class ChatAgent:
                 wire_tools = [] if final else [tool.wire() for tool in active_registry.values()]
                 # Tool-enabled attempts can spend only the time before closing.
                 attempt_deadline = tool_deadline if wire_tools and self.named_group_turn(work) else deadline
+                timeout_text = None
+                reply_deadline = web_deadline if late_web else deadline
+                if late_web:
+                    timeout_text = web_timeout_text(reply_prefix, web_citations.values(), work.text_limit)
+                    # Keep the last second for revalidation and the local source reply.
+                    attempt_deadline = reply_deadline - (1 if timeout_text else 0)
                 try:
                     work.proactive_generation=bool(proactive_evidence and (final or not required))
                     result=await runtime.attempt(work,messages,wire_tools,
@@ -2752,9 +2790,15 @@ class ChatAgent:
                                                  visual_one_pass=visual_one_pass)
                 except (ModelError, ProtocolError, asyncio.TimeoutError) as exc:
                     code = exc.code if isinstance(exc, ProtocolError) else str(exc)
-                    if (attempt_deadline < deadline and time.monotonic() >= attempt_deadline
+                    if (attempt_deadline < reply_deadline and time.monotonic() >= attempt_deadline
                             and (isinstance(exc, asyncio.TimeoutError) or code=='execution_timeout')):
-                        runtime.check(work, deadline, leases)
+                        runtime.check(work, reply_deadline, leases)
+                        if timeout_text:
+                            if retain_turn:
+                                self.audit(self.store.generated,work.delivery,timeout_text)
+                            return PreparedReply(timeout_text, parse_origin='policy', processing_route='local',
+                                                 business_status='execution_timeout', evidence=leases,
+                                                 evidence_deadline=work.content_deadline)
                         force_final = True
                         continue
                     if not isinstance(exc, ModelError):
@@ -2878,15 +2922,16 @@ class ChatAgent:
                     status = 'success'
                     if len(chat_text(text)) > work.text_limit:
                         unused_final = final_attempt if final_attempt != reservation else None
-                        text = await self.compact_answer(work, user_question, draft, reply_prefix, attribution,
-                                                         sources, user, group, deadline, leases, unused_final)
+                        text = None if late_web and time.monotonic() >= deadline else await self.compact_answer(
+                            work, user_question, draft, reply_prefix, attribution, sources, user, group,
+                            deadline, leases, unused_final)
                         if work.proactive is not None:
                             revised = dict(participation='reply', text=text) if text else dict(participation='skip')
                             decision = self.proactive.parse_decision(work, json.dumps(revised, ensure_ascii=False),
                                                                       check_recent=check_recent)
                         elif text is None:
                             text, status = CHAT_TOO_LONG, 'model_response_too_long'
-                    runtime.check(work,deadline,leases)
+                    runtime.check(work,reply_deadline,leases)
                     if work.proactive is not None:
                         self.proactive.commit_decision(work, decision)
                         if decision.text is None:
@@ -2894,7 +2939,7 @@ class ChatAgent:
                     if work.proactive is None and retain_turn:
                         self.audit(self.store.generated,work.delivery,text)
                         await self.maybe_summary(work,deadline,after_ms=summary_cutoff)
-                    runtime.check(work,deadline,leases)
+                    runtime.check(work,reply_deadline,leases)
                     return PreparedReply(text,parse_origin='model',processing_route='model',business_status=status,
                                          evidence=leases,evidence_deadline=work.content_deadline if leases else None)
                 require(not final,'model_attempt_limit')
