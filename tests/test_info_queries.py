@@ -1267,7 +1267,9 @@ class PublicQueryContractTests(unittest.TestCase):
             query('T10')
             clock[:] = [1797512715767, -1]
             current = query('T10').views[0].arena
-            self.assertEqual(len(current.player_frames), 3)
+            season = dict(seasonId=current.season, startAt=current.start, endAt=current.end)
+            frames = repo.arena_history.player_frames('jp', 1, season, {'10000000001'})
+            self.assertEqual(len(frames), 3)
             self.assertEqual(len(current.standings.trends[0].points), 3)
             player = dict(current.players)[1]
             self.assertEqual(len(player.thumbnails), 1)

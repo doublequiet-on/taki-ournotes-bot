@@ -136,7 +136,7 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
         if is_no_car_question(text):
             return True
         head = text.split(None, 1)[0].casefold()
-        if preference_argument(text) is not None or catalog_command(text) or head in UNAVAILABLE_COMMANDS or head == "一图流" or text.casefold() in specials:
+        if preference_argument(text) is not None or catalog_command(text) or head in UNAVAILABLE_COMMANDS or head in {"一图流", "帮助"} or text.casefold() in specials:
             return True
     return False
 
@@ -892,6 +892,25 @@ def _capture(sheet, *, candidate=None, locale=None, catalog=None, chart_version=
     return html_sheet.render_html(sheet, batch=batch, identity=identity, deadline=CURRENT_CONTENT_DEADLINE.get())
 
 
+def _capture_ranking(sheet, *, arena=None):
+    """A separately deployed renderer may still have the previous leaderboard templates."""
+    try:
+        return _capture(sheet)
+    except (html_sheet.HtmlRenderError, ConnectionError, FileNotFoundError) as exc:
+        from ..rendering.ranking_html_assets import artwork_time
+        if not artwork_time(1) or sheet.template not in {"cutoff", "arena-rank"}:
+            raise
+        logger.warning("榜单模板不可用，改用本地绘图，错误类型=%s", type(exc).__name__)
+        if sheet.template == "arena-rank":
+            from ..rendering.arena_layout import render_captured_panel
+            return render_captured_panel(arena, sheet)
+        if sheet.model.get("mode") == "watch":
+            from ..rendering.watch_pillow import render
+        else:
+            from ..rendering.ranking_layout import render_sheet as render
+        return render(sheet)
+
+
 def _chart_choices(result):
     return getattr(getattr(result, "query_spec", None), "intent", None) == "chart"
 
@@ -1224,7 +1243,7 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             if result.watch.message:
                 return PreparedReply(reply, complete_text=True)
             rendered = render_watch(result.watch, repository, load=_art_bytes,
-                                    capture=_capture if html_sheet.enabled() else None)
+                                    capture=_capture_ranking if html_sheet.enabled() else None)
             pages = tuple(PreparedReply(text, image, complete_text=True, keep_text_lines=True)
                           for text, image in rendered)
             if len(pages) == 1:
@@ -1267,11 +1286,13 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                                         if row.kind == 'links' and row.command.startswith('/查曲 '))
             pages = []
             options = {}
-            if answer.views and answer.views[0].arena:
+            arena = answer.views[0].arena if answer.views else None
+            if arena:
                 from ..sources.haneoka.arena_profiles import profile_thumbnail
                 options['load_profile'] = profile_thumbnail
             if html_sheet.enabled():
-                options.update(capture=_capture, art=_art_bytes, locale=locale)
+                capture = partial(_capture_ranking, arena=arena) if arena and arena.standings else _capture
+                options.update(capture=capture, art=_art_bytes, locale=locale)
             rendered = render_info(answer, load=visual_asset, **options)
             for page in rendered:
                 if result.parsed[0] == 'character':
@@ -1322,7 +1343,7 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                                timezone_label=zone_label(answer.event.server))
                 if html_sheet.enabled():
                     from ..rendering.cutoff_html import cutoff_sheets
-                    images = tuple(_capture(sheet) for sheet in cutoff_sheets(answer, load=_art_bytes, **options))
+                    images = tuple(_capture_ranking(sheet) for sheet in cutoff_sheets(answer, load=_art_bytes, **options))
                     if not images or not all(images):
                         return PreparedReply(reply, complete_text=True)
                     if len(images) == 1:

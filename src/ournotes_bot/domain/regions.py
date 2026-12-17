@@ -127,6 +127,7 @@ def ranking_tokens(arguments: str) -> str:
     for token in _ARGUMENT.findall(unicodedata.normalize("NFKC", arguments)):
         if '=' not in token and ':' not in token and '"' not in token:
             token = _RANK_REGION.sub(r' \g<0> ', token)
+            token = re.sub(r'(?<=[\u3400-\u9fffA-Za-z!])(?=[tT]\d)|(?<=单档)(?=\d)', ' ', token)
         parts.append(token.strip())
     return ' '.join(parts)
 

@@ -162,6 +162,8 @@ def parse_cutoff(text: str) -> CutoffRequest:
             if alias not in RANK_SERVERS:
                 return CutoffRequest(error='未知服务器。仅支持日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。')
             servers.append(RANK_SERVERS[alias])
+        elif token in {'查岗', '查崗'}:
+            return CutoffRequest(error='查岗须紧跟主命令，例如 /查榜线 查岗 日服 T10。')
         elif token != '仅数值':
             words.append(token)
     if len(set(servers)) > 1:

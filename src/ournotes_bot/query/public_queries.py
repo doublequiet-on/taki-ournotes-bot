@@ -119,6 +119,8 @@ def parse_arena(query, *, command=None, now=None):
     stage = command == STAGE_COMMAND
     legacy = command is None
     help_text = ARENA_HELP if legacy else STAGE_HELP if stage else RANK_HELP
+    if command == RANK_COMMAND and {'查岗', '查崗'}.intersection(tokens):
+        raise PublicQueryError('invalid_arguments', '查岗须紧跟主命令，例如 /查激奏榜线 查岗 MyGO T10。')
     if _REMOVED.intersection(tokens):
         raise PublicQueryError('invalid_arguments', '此查询已取消。\n' + STAGE_HELP + '\n' + RANK_HELP)
     modes = [t for t in tokens if t in {'概览', '总览', '榜单', '排行榜', '前十竞速'}]
@@ -421,7 +423,7 @@ def execute_arena(query, repository, *, now=None, command=None):
         bands = []
         players = {}
         records = None
-        all_bands, player_frames, card_catalogs = (), (), ()
+        all_bands, card_catalogs = (), ()
         if live and request.band is None:
             all_bands, table, status = five_bands(request, repository, season)
             records = all_bands[0]
@@ -465,15 +467,6 @@ def execute_arena(query, repository, *, now=None, command=None):
                 raise PublicQueryError(status, '所选激奏榜暂未取得有效观测，请稍后重试。')
             if records.view not in {'race', 'seasons'} and not has_ap(records):
                 raise PublicQueryError('not_found', '所选乐队和名次暂无激奏榜线观测。')
-            history = getattr(repository, 'arena_history', None)
-            identities = {players[r.position].profile_id for r in records.rows
-                          if r.state == 'value' and r.position in players and players[r.position].profile_id}
-            if identities and history is not None:
-                try:
-                    player_frames = history.player_frames(request.region, request.band, season, identities)
-                except PublicQueryError:
-                    status = 'partial'
-                    rows.append(InfoRow('玩家历史暂不可用'))
             if leagues[0].get('image'):
                 rows[0] = replace(rows[0], image_url=leagues[0]['image'])
             rows.extend(_arena_standings(request, records))
@@ -504,7 +497,7 @@ def execute_arena(query, repository, *, now=None, command=None):
         view = InfoView(title, subtitle, rows=tuple(rows), layout='facts',
                         arena=ArenaView(request.region, season['seasonId'], season['startAt'], season['endAt'],
                                         season_status, bool(request.band), tuple(bands), records, tuple(players.items()),
-                                        all_bands=all_bands, player_frames=player_frames,
+                                        all_bands=all_bands,
                                         date_label=request.dates.label if request.dates else '',
                                         card_catalogs=card_catalogs),
                         presentation='arena', footer=(f'Haneoka {snapshot.resource} · {snapshot.release}',))

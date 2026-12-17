@@ -14,7 +14,7 @@ from difflib import SequenceMatcher
 from typing import TypeVar
 
 from .data import Card, CatalogView, Skill, Song, SongRepository, SupportCard, character_identity, localized_text, normalize, resolve_character_alias
-from .query.entity_lexicon import alias_status, resolve_exact_alias, unverified_alias_count
+from .query.entity_lexicon import alias_status, band_id, resolve_exact_alias, unverified_alias_count
 from .query.chart_parameters import parse_chart_parameters
 from .query.release_query import release_query, split_dated_head, unquote_title
 from .query.song_parameters import SongFilter
@@ -41,7 +41,7 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 /查谱面 迷星叫 [EX] [镜像] [5 或 5/6.5/8/5/5]
 /主服务器 [日服/港澳台服/韩服/英服/重置]：查看或设置当前群或私聊的个人主服，未设置时跟随群默认服。
 歌曲、谱面、角色、卡牌和卡面共用图鉴。活动、卡池和榜线按服查询，例如 /查卡池 港服 30。
-/查榜线 [服] [id7、第7期或日期] [总榜或单曲] [排名] 默认综合榜和所有课题曲，每榜六档。单曲会同时列出全部课题曲。
+/查榜线 [jp/hk/kr/en] [id7、第7期或日期] [总榜或单曲] [排名] 默认综合榜和所有课题曲，每榜六档。单曲会同时列出全部课题曲。
 /查榜线 查岗 T10 id7 记录 查看第 7 期玩家的涨分和编队变更
 /查榜线 查岗 55094686404 历史 id1,3,5-7 按玩家 ID 查历届战绩
 /查活动 [区服] [列表/all/历史/ID/名称/加成/类型/日期] 默认查看当前活动
@@ -63,7 +63,7 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 自然续查支持 /查 第 N 个、看详情、换成 EX；10 分钟未成功续查失效，请单独发送
 /数据状态：查看最近同步、缓存、可统计的未确认项与最近新增
 /调试数据：本进程 AI API 成功调用与有效检索次数
-/帮助：查看本说明
+/帮助 查榜线、/帮助 查激奏榜线 等可查看单条指令用法
 /介绍：了解 Taki 与数据来源
 示例：/查曲 蓝色 MyGO EX 激奏 just、/查 哪些歌是纯COMBO、/查谱面 100001 EX
 歌曲颜色和激奏来自 Haneoka 图鉴。"""
@@ -75,6 +75,8 @@ HELP_TEXTS = {
 /card <character, title or ID>: search cards
 /support <character, title or ID> searches support cards. Use + for joint appearances.
 /查活动 [ID or title], /查卡池 [ID or title], /查角色 [name or ID]: catalog information in Chinese
+/查榜线 [jp/hk/kr/en] T10 checks event rankings. /查激奏榜线 MyGO T10 checks Arena.
+Use a release date with songs, charts or cards, e.g. /song 2026-11.
 /一图流 [jp/hk/kr/en] shows the current or latest event guide in Chinese.
 Songs, charts, characters and cards share a catalog. /主服务器 [jp/hk/kr/en] sets the server for events, gachas and rankings.
 /ask <query>: song, chart, member-skill or SNAP lookup; bounded Chinese event/gacha/profile questions also run locally
@@ -86,6 +88,8 @@ Example: /song mygo 27, /chart 100001 EXPERT, /card tomori""",
 /カード <キャラクター名・カード名・ID>：カードを検索
 /サポート <キャラクター名・カード名・ID> で検索。共演するキャラクターは + でつなぐ。
 /查活动 [ID・名称]、/查卡池 [ID・名称]、/查角色 [名前・ID]（中国語表示）
+/查榜线 [jp/hk/kr/en] T10 でイベント順位、/查激奏榜线 MyGO T10 でアリーナ順位を確認できます。
+楽曲・譜面・カードは初登場日で絞り込めます。例 /曲 2026-11
 /一图流 [jp/hk/kr/en]：開催中または直近のイベント早見表（中国語表示）
 楽曲・譜面・キャラクター・カードの図鑑は全サーバー共通です。/主服务器 [jp/hk/kr/en] でイベント・ガチャ・ランキングのサーバーを設定。
 /問 <内容>：楽曲・譜面・メンバースキル・SNAPを検索。中国語の定型文でイベント・ガチャ・人物資料もローカル検索
@@ -121,8 +125,35 @@ COMMAND_HELPS = {
     },
 }
 QUERY_GUIDES = {
+    "查角色": (
+        "/查角色 查看全部角色，/查角色 灯 查看个人档案。\n"
+        "可按姓名、别名、ID、乐队和担当筛选，例如 /查角色 MyGO 吉他。"
+    ),
+    "查活动": (
+        "/查活动 查看主服当前活动，空档期优先显示已公开的下一期。\n"
+        "/查活动 日服 all、/查活动 历史、/查活动 ID 2到5 MyGO 红,蓝 挑战演出。\n"
+        "日期与开放期有交集即可，例如 /查活动 11月。"
+    ),
+    "查卡池": (
+        "/查卡池 查看开放中的卡池，/查卡池 all 查看全部。\n"
+        "/查卡池 灯 爱音 匹配任一人，灯+爱音 要求同池。可按乐队、类别、状态和开放时间筛选。\n"
+        "按卡牌反查可用 /查卡池 成员卡65 或 /查卡池 留影卡89。"
+    ),
+    "一图流": "/一图流 查看主服当前或最近一期活动攻略，可指定服务器，例如 /一图流 韩服。",
+    "event_cutoff": (
+        "/查榜线 默认综合榜及全部课题曲，每榜 T1、T2、T3、T10、T50、T100。\n"
+        "T10 看前后各十位，单档 10 只看一档，1-20 看区间，1 3 10 可自选最多六档。\n"
+        "/查榜线 日服 id7 单曲 T10、/查榜线 总榜 11月 按活动开始日筛选。\n"
+        "查岗紧跟主命令。/查榜线 查岗 T10 id7 记录、/查榜线 查岗 55094686404 历史 id1,3,5-7。"
+    ),
+    "查激奏榜线": (
+        "/查激奏榜线 默认五团九档，/查激奏榜线 MyGO T10 查看单团附近排名。\n"
+        "支持单档、区间、最多六档和开季日期。/查激奏榜线 MyGO 单档 100 历史 对齐往季进度。\n"
+        "/查激奏榜线 MyGO 前十竞速 30分 对比 T3、/查激奏榜线 查岗 MyGO T10 历史 11月。"
+    ),
     "songs": (
         "/查曲 迷星叫  或  /查曲 100001 100004\n"
+        "按首次可玩时间筛选，例如 /查曲 11月、/查曲 日服 10~12月。歌名里的日期可加双引号。\n"
         "支持歌名片段、别名、多个乐队、原创、翻唱或虚拟、J-POP、动画、游戏、其他。\n"
         "属性可用绯红、绀碧、翡翠、琉金、紫苑，也可用红、蓝、绿、黄、紫。\n"
         "J、C、L 对应 JUST、COMBO、LUCK。JC 不限顺序，J?L 按位置，? 表示任意一段。\n"
@@ -130,11 +161,13 @@ QUERY_GUIDES = {
     ),
     "chart": (
         "/查谱面 歌名或完整ID [EZ/NM/HD/EX] [镜像] [秒数]\n"
+        "日期按该难度首次可玩时间筛选，例如 /查谱面 11月 HD。\n"
         "默认 EX，五段各 5 秒。可用 6.5 指定全部，或按顺序写 5/6.5/8/5/5。\n"
         "每段最长到下次技能开始，最后一段到谱面结束。匹配多首时用 /2 HD 5 选第二首并修改参数。"
     ),
     "cards": (
         "/查卡 mygo SSR 限定 155P\n"
+        "按首次登场日期筛选，例如 /查卡 日服 11月。查卡面须指定一个完整卡号。\n"
         "成员可多选。稀有度有 R、SR、SSR、BD。限定包含生日，也可单查普通限定。\n"
         "150 查卡号，150% 查满级最高加分。可组合基础145% 155P、150血 血量900、130分。\n"
         "队长可写同团、同色红、同技P、同激J、异色黄、Tec150。血J4 指血量型 JUST，血 J4 分别限定演出与激奏。\n"
@@ -142,6 +175,7 @@ QUERY_GUIDES = {
     ),
     "support_cards": (
         "/查留影卡 灯 爱音 匹配其中一人，灯+爱音 要求两人同框。仅MyGO 排除其他乐队。支持多人、同团、跨团。\n"
+        "按首次登场日期筛选，例如 /查留影卡 11月。查留影卡面须指定一个完整卡号。\n"
         "属性和获取分类与成员卡相同，稀有度为 R、SR、SSR、EX。\n"
         "可查延长、回血、转P、转GOOD、叠分、转J、扩判、保连、加分、保底、回槽。\n"
         "叠分J 限定 JUST 本身叠分，J 叠分 可跨技能满足。/查留影卡 id 看技能表。演出id1,6 可按编号查支援。"
@@ -488,8 +522,19 @@ def _split_info_input(text: str) -> str:
     if not parts:
         return text
     first = parts[0]
-    if match := _JOINED_RANKING.match(unicodedata.normalize('NFKC', first)):
-        return text[:match.end()] + ' ' + text[match.end():]
+    normalized = unicodedata.normalize('NFKC', first)
+    if match := _JOINED_RANKING.match(normalized):
+        text = text[:match.end()] + ' ' + text[match.end():]
+    elif first.startswith('查激奏榜线') and first != '查激奏榜线':
+        # Only split a confirmed band. Keep questions such as 频率是多少 out of the command path.
+        prefix = normalized.removeprefix('查激奏榜线')
+        band = re.split(r'[tT]\d|赛季|单档|榜单|前十竞速', prefix, maxsplit=1)[0]
+        if date_hint := DATE_HINT.search(band):
+            band = band[:date_hint.start()]
+        if band and band_id(band) is not None:
+            text = '查激奏榜线 ' + text[len('查激奏榜线'):]
+    if text.partition(' ')[0] in RANKING_HEADS:
+        return re.sub(r'^(\S+\s+查[岗崗])(?=[tT]?\d)', r'\1 ', text)
     if joined := split_joined_info_head(first):
         return ' '.join((*joined, *parts[1:]))
     if len(parts) > 1 and first.casefold() in _INFO_HEADS and first != '查角色':
@@ -511,12 +556,12 @@ def _command_tip(content: str) -> str | None:
     if any(first.casefold().startswith(name) for name in UNAVAILABLE_COMMANDS):
         return tr(locale, "unavailable")
     kind = ALIASES.get(first.casefold())
-    if kind and not rest.strip():
+    if kind in helps and not rest.strip():
         return helps[kind]
 
     # A pasted command with its argument joined directly to the name.
     for alias in sorted(ALIASES, key=len, reverse=True):
-        if first.casefold().startswith(alias) and len(first) > len(alias):
+        if ALIASES[alias] in canonical and first.casefold().startswith(alias) and len(first) > len(alias):
             suffix = first[len(alias):]
             if suffix and not suffix.isalpha():
                 tail = f" {rest.strip()}" if rest.strip() else ""
@@ -874,7 +919,8 @@ def handle_command(content: str, repository: SongRepository,
         return MISSING
     if text.startswith("帮助 "):
         topic = text.split(None, 1)[1].strip().lstrip("/").casefold()
-        if (key := ALIASES.get(topic)) in QUERY_GUIDES:
+        key = "查活动" if topic in {"event", "イベント"} else ALIASES.get(topic, topic)
+        if key in QUERY_GUIDES:
             return QUERY_GUIDES[key]
     if text.casefold() in {"帮助", "help", "菜单", "指令", "ヘルプ"}:
         return HELP_TEXTS[locale]

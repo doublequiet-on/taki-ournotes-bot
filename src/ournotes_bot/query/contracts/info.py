@@ -39,7 +39,6 @@ class ArenaView:
     standings: ArenaResult | None
     players: tuple[tuple[int, ArenaPlayer], ...] = ()
     all_bands: tuple[ArenaResult, ...] = ()
-    player_frames: tuple = field(default=(), repr=False)
     date_label: str = ""
     card_catalogs: tuple = field(default=(), repr=False, compare=False)
 
