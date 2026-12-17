@@ -397,9 +397,9 @@ class SongRepository:
             return
         self.cache_state = "cached"
 
-    def refresh(self) -> None:
+    def refresh(self, *, scheduled=False) -> None:
         if self.data_source == "haneoka":
-            self._load_haneoka(True)
+            self._load_haneoka(True, scheduled=scheduled)
             return
         from .sources import yatta
         if self.data_base != yatta.BASE:
@@ -507,11 +507,12 @@ class SongRepository:
         self.last_successful_sync_at = metadata["last_successful_sync_at"]
         self._detail_cards, self._detail_support_cards = {}, {}
 
-    def _load_haneoka(self, refresh=False, *, prefer_public_cache=False):
+    def _load_haneoka(self, refresh=False, *, prefer_public_cache=False, scheduled=False):
         with self._catalog_refresh_lock:
             source = self._haneoka_catalog()
             try:
-                records, metadata, info = source.load_with_info(refresh, prefer_public_cache=prefer_public_cache)
+                records, metadata, info = source.load_with_info(
+                    refresh, prefer_public_cache=prefer_public_cache, scheduled=scheduled)
             except DataError:
                 if self.haneoka_token_file is not None:
                     self._clear_catalog()
@@ -519,7 +520,10 @@ class SongRepository:
             with self._song_lock:
                 self._set_publication(source.saved_publication, records, metadata, info, source.state)
             if refresh and self._query_owner is None and self.haneoka_token_file is not None:
-                source.refresh_authorized()
+                if scheduled and source.state == "cached":
+                    source.refresh_authorized(current=source.saved["identities"], renew=True)
+                else:
+                    source.refresh_authorized()
 
     @property
     def song_name_index(self):
@@ -657,7 +661,8 @@ class SongRepository:
                 with self._song_lock:
                     self._set_publication(source.saved_publication, records, metadata, info, source.state)
                 if self._query_owner is None and self.haneoka_token_file is not None:
-                    source.refresh_authorized()
+                    current = source.saved["identities"] if report["code"] == "upstream_unchanged" else None
+                    source.refresh_authorized(current=current)
             elif self.haneoka_token_file is not None:
                 self._clear_catalog()
             return report

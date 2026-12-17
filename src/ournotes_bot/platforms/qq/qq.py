@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
@@ -340,11 +341,12 @@ async def reply_commands(message, target_id, group, commands, *, gate, repositor
         await sequencer.release(ticket)
 
 
-async def _refresh_catalog(repository: SongRepository) -> None:
+async def _refresh_catalog(repository: SongRepository, *, executor=None) -> None:
     """Report the published cache state, including non-raising source fallback."""
+    from ...application.runtime_tasks import finish_thread
     failure = False
     try:
-        await asyncio.to_thread(repository.refresh)
+        await finish_thread(lambda: repository.refresh(scheduled=True), executor=executor)
     except Exception:
         failure = True
         logger.exception("主资料刷新抛出异常，检查当前已发布缓存状态")
@@ -476,11 +478,11 @@ def run_bot(app_id: str, app_secret: str, repository: SongRepository, settings: 
             await asyncio.sleep(300)
 
     async def refresh_loop() -> None:
-        while True:
-            # Unix half-hours also align with Hong Kong's UTC+8 wall clock.
-            # Recalculate after each refresh; skip missed slots without catch-up.
-            await asyncio.sleep(1800 - time.time() % 1800)
-            await _refresh_catalog(repository)
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="taki-catalog") as pool:
+            while True:
+                # Recalculate after each refresh; skip missed slots without catch-up.
+                await asyncio.sleep(1800 - time.time() % 1800)
+                await _refresh_catalog(repository, executor=pool)
 
     async def expire_conversations():
         while True:
