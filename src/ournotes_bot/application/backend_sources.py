@@ -59,3 +59,29 @@ CODE_FILES += ('activity_infographic.py', '../domain/activity_infographic.py',
                '../domain/activity_guide.py', '../domain/trial_route.py', '../sources/haneoka/guide_extras.py',
                '../rendering/guide_canvas.py', '../rendering/guide_rewards.py',
                '../sources/haneoka/activity_infographic.py', '../sources/haneoka/activity_infographic_engine.cjs')
+CATALOG_QUERY_FILES = (
+    '../data.py', '../query/info_filters.py', '../query/info_query.py', '../query/contracts/info.py',
+    '../query/activity_query.py', '../query/gacha_query.py', '../query/character_query.py',
+    '../sources/haneoka/schedule_notices.py', '../rendering/profile_html.py',
+    '../rendering/card_board.py', '../rendering/card_list_html.py', '../rendering/card_rows.py',
+    '../rendering/catalog_layout.py', '../rendering/character_layout.py', '../rendering/activity_sheet.py',
+    '../rendering/event_gacha_html.py', '../rendering/event_gacha_layout.py', '../rendering/gacha_sheet.py',
+    '../rendering/song_html.py', '../rendering/song_layout.py',
+)
+RANKING_FILES = (
+    'watch_reply.py', '../domain/player_watch.py', '../domain/watch_records.py', '../domain/ranking_changes.py',
+    '../domain/public_queries.py', '../domain/total_rankings.py',
+    '../query/event_cutoff_query.py', '../query/public_queries.py', '../query/arena_overview.py',
+    '../query/player_watch.py', '../query/watch_arena.py', '../query/watch_request.py',
+    '../query/ranking_periods.py', '../query/ranking_positions.py',
+    '../sources/cutoff_history.py', '../sources/player_observations.py', '../sources/total_rankings.py',
+    '../sources/haneoka/arena_profiles.py', '../sources/haneoka/event_cutoffs.py',
+    '../sources/haneoka/public_queries.py', '../sources/haneoka/total_history.py',
+    '../rendering/arena_layout.py', '../rendering/arena_rank_html.py',
+    '../rendering/arena_panels.py', '../rendering/arena_panels_pillow.py',
+    '../rendering/cutoff_html.py', '../rendering/event_cutoff_visuals.py',
+    '../rendering/player_watch.py', '../rendering/watch_pillow.py',
+    '../rendering/ranking_html_assets.py', '../rendering/ranking_layout.py', '../rendering/ranking_pillow.py',
+)
+CODE_FILES += CATALOG_QUERY_FILES + RANKING_FILES
+QUERY_CODE_FILES += CATALOG_QUERY_FILES + RANKING_FILES

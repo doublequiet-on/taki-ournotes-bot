@@ -45,6 +45,12 @@ def main():
                "rendering.night_assets", "rendering.card_board", "rendering.card_rows",
                "rendering.event_gacha_layout", "rendering.activity_sheet", "rendering.gacha_sheet",
                "rendering.song_art", "rendering.song_layout", "rendering.chart_layout", "rendering.character_layout",
+               "domain.query_dates", "query.release_query", "sources.haneoka.catalog_dates", "query.info_filters",
+               "domain.activity_guide", "domain.trial_route", "rendering.guide_canvas", "rendering.guide_rewards",
+               "application.watch_reply", "query.player_watch", "query.watch_arena", "sources.player_observations",
+               "domain.ranking_changes", "query.ranking_periods", "query.ranking_positions", "query.arena_overview",
+               "rendering.player_watch", "rendering.watch_pillow", "rendering.arena_panels", "rendering.arena_panels_pillow",
+               "rendering.arena_rank_html", "rendering.ranking_pillow", "rendering.cutoff_html", "rendering.ranking_layout",
                "rendering.arena_layout", "rendering.arena_stage", "rendering.night_board", "rendering.night_plot",
                "sources.haneoka.card_readings", "sources.haneoka.arena_profiles", "sources.haneoka.song_release",
                "sources.haneoka.transport", "sources.haneoka.identity", "sources.haneoka.chart_paths")

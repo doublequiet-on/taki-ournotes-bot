@@ -5,7 +5,7 @@
 ## Core Flow
 
 用歌曲身份区域保留标题/颜色/激奏信息 → 按列表、谱面时间线或榜线视图布局 → Core 统一编码。
-QQ 活动榜由 [ranking_layout.py](ranking_layout.py) 生成总榜在前、单曲依次排列的完整长图。同一位置的玩家与五组卡牌按来源原槽位对齐。激奏舞台和激奏榜由 [arena_layout.py](arena_layout.py) 接收查询已选定的轮换与历史。两类榜共用 [night_board.py](night_board.py) 和 [night_plot.py](night_plot.py)，只连接查询层确认连续的真实观测。旧 [cutoff_trends.py](cutoff_trends.py) 仍供离线预览脚本使用。
+[cutoff_html.py](cutoff_html.py) 组装普通歌榜与单团激奏榜，HTML 和 [ranking_pillow.py](ranking_pillow.py) 共用快照。对应行的头像、名片和各卡位都取自同一玩家。五团、竞速及跨季对比使用 [arena_panels.py](arena_panels.py)。[player_watch.py](player_watch.py) 组装查岗的个人成绩、记录和战绩。页面超限时按榜或玩家切分。旧 [cutoff_trends.py](cutoff_trends.py) 仍供离线脚本使用。
 完整谱面由 `qq._chart_image` 按独立来源配置准备；默认 `load_chart_score`，Haneoka 经 `load_chart_data` 返回相同 score 及来源状态。Haneoka 来源／旧缓存状态追加在原页脚，布局和图片预算保持；取不到时可绘制不含完整音符的资料图。
 
 ## Dependencies
@@ -20,7 +20,7 @@ Current 直接引用 song_traits 的显示常量；这属于领域表现依赖�
 
 ## 当前实现与边界
 
-歌曲/谱面主体仍在根 visuals.py；榜线视图独立位于 rendering/event_cutoff_visuals.py。visuals 同时服务 Core 与卡牌入口，只有一个文件头 L3。素材可按需读取，图片失败由 QQ 退捕获的文字；本域不发送替代消息。
+歌曲与谱面绘图由对应布局模块处理。[event_cutoff_visuals.py](event_cutoff_visuals.py) 提供榜单素材和旧预览入口。绘图不请求新榜单或发送消息。
 
 
 向上阅读：[仓库 L1](../../../L1.md)。源码文件头提供唯一 L3，具体行为与字段以实现为准。
