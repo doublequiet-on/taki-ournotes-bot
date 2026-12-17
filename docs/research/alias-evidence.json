@@ -1249,6 +1249,214 @@
       ],
       "accessed": "2026-10-17",
       "reason": "维护者在本次会话明确指定此乐队简称。"
+    },
+    {
+      "kind": "character",
+      "alias": "灯灯",
+      "target": "高松灯",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "灯宝",
+      "target": "高松灯",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "羽丘诗人",
+      "target": "高松灯",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "羽丘企鹅",
+      "target": "高松灯",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "anon酱",
+      "target": "千早爱音",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "ano酱",
+      "target": "千早爱音",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "anochan",
+      "target": "千早爱音",
+      "status": "maintainer_requested",
+      "language": "en",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "Anon Tokyo",
+      "target": "千早爱音",
+      "status": "maintainer_requested",
+      "language": "en",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "野猫",
+      "target": "要乐奈",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "noraneko",
+      "target": "要乐奈",
+      "status": "maintainer_requested",
+      "language": "en",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "抹茶",
+      "target": "要乐奈",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "抹茶芭菲",
+      "target": "要乐奈",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "剪切线",
+      "target": "长崎爽世",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "为什么要演奏春日影",
+      "target": "长崎爽世",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "利息",
+      "target": "椎名立希",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
+    },
+    {
+      "kind": "character",
+      "alias": "大鼓队员",
+      "target": "椎名立希",
+      "status": "maintainer_requested",
+      "language": "zh",
+      "evidence_kind": "maintainer_request",
+      "sources": [
+        "docs/ALIAS_SOURCES.md"
+      ],
+      "accessed": "2026-12-17",
+      "reason": "按维护者要求从 tsugu 的 MyGO!!!!! 名称表中筛选，仅用于检索。"
     }
   ]
 }

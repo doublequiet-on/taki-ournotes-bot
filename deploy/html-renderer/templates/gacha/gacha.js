@@ -52,13 +52,13 @@ function mix(g){
  return block(g.items.length?'卡牌':'全池构成',g.items.length&&g.category!=='ticket'?Number(composition.toFixed(4))+'%':'','<table class="mix">'+head+'<tbody>'+rows+'</tbody>'+last+'</table>')
 }
 const colorName={Red:'红色',Blue:'蓝色',Green:'绿色',Yellow:'黄色',Purple:'紫色'}
-function cardArt(p){
+function cardArt(p,placeholder=false){
  const art=p.kind+p.id
  const {attr,grade:rarity}=p
  const id=`<span class="art-code"><small>#</small>${p.id}</span>`
  const type=p.kind==='MemberCard'?'member':'support'
  return `<span class="frame ${type}" data-art="${art}" data-color="${attr}">
-   ${p.src?img(p.src,'art-photo'):''}${id}${rarity?img('assets/game/'+type+'-frame-'+rarity+'.png','art-border'):''}
+   ${p.src?img(p.src,'art-photo'):placeholder?'<span class="gl-missing">暂无图像</span>':''}${id}${rarity?img('assets/game/'+type+'-frame-'+rarity+'.png','art-border'):''}
    ${attr?`<img class="art-attr" src="assets/game/attr-${attr}.png" alt="${colorName[attr]}">`:''}
  </span>`
 }
@@ -100,7 +100,7 @@ function groupedPoints(goods,compact){
    const h='<div class="price-head '+type+'"><h3>'+(r.grade||'')+' '+kinds[r.kind]+batch+'</h3><span>'+r.cost+' 点</span><span>'+cap(r,group.length>1)+'</span></div>'
    return h+smallGrid(group,r.kind)
   }
-  const art=kinds[r.kind]?'<div class="trade-pair">'+group.map(cardArt).join('')+batch+'</div>':
+  const art=kinds[r.kind]?'<div class="trade-pair">'+group.map(p=>cardArt(p)).join('')+batch+'</div>':
     '<div class="trade-item">'+img(r.src,'sticker')+'<span><b>#'+r.id+'</b>'+(r.kind==='Degree'?'装饰贴纸':r.name)+batch+'</span></div>'
   return priceRow(art,r,'点',group.length>1)
  })
@@ -201,13 +201,14 @@ function poolStamp(kind,stamp){
 function poolLine(g){
  const full=g.state==='开放中'
  const tag=g.limited?'<span class="gl-limit">限定</span>':''
+ const picks=g.picks?.length?'<div class="gl-picks"><b>UP</b>'+g.picks.map(p=>cardArt(p,true)).join('')+'</div>':''
  const art='<div class="gl-art">'+img(g.banner)+'</div>'
  const status=g.state&&g.state!=='时间未确认'?'<span class="gl-status">'+g.state+'</span>':''
  const identity='<div class="gl-identity"><b>#'+g.id+'</b><span>'+g.type+'</span>'+tag+status+'</div>'
  const name='<h2>'+catalogueName(g)+'</h2>'
  const times=poolStamp('开始',g.start)+poolStamp('结束',g.end)
  return '<article class="gl-line'+(full?' open':'')+'" data-pool="'+g.id+'">'+
-   art+'<div class="gl-info">'+identity+name+(times?'<div class="gl-calendar">'+times+'</div>':'')+'</div></article>'
+   art+'<div class="gl-info">'+identity+name+(times?'<div class="gl-calendar">'+times+'</div>':'')+'</div>'+picks+'</article>'
 }
 function poolIndex(entries){
  const name=view.heading
@@ -217,4 +218,6 @@ const pool=view.detail
 sheet.className=view.list?'directory':'pool '+pool.category+(pool.rest.length?' roster':'')+
   (pool.campaign?' campaign-pool':'')+(pool.compactShop?' point-pool':'')
 sheet.innerHTML=view.list?poolIndex(view.entries):detail(pool)
+if(view.dateLabel)sheet.querySelector('h1').insertAdjacentHTML('beforeend','<span class="query-date">'+view.dateLabel+'</span>')
+for(const note of view.missing||[])sheet.insertAdjacentHTML('beforeend','<div class="query-missing">'+note+'</div>')
 renderLabels(sheet,view.locale)

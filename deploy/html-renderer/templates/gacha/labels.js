@@ -12,6 +12,7 @@ function renderLabels(root,locale){
   document.documentElement.lang=locale
   const index=locale==='ja'?0:1
   const labels={
+    "即将开放":["開催予定","Upcoming gacha"],
     "日服":["日本版","JP"],"抽":["回","draws"],"港澳台服":["香港・マカオ・台湾版","HK/TW/MO"],
     "韩服":["韓国版","KR"],"英服":["英語版","EN"],
     "活动":["イベント","Events"],"活动候选":["イベント候補","Matches"],"历史活动":["過去のイベント","Past events"],
@@ -40,6 +41,10 @@ function renderLabels(root,locale){
     const node=walk.currentNode, text=node.textContent.trim()
     if(!text||node.parentElement.closest('.eventname,.song strong,.pool-name strong,.recruit h1,article h2,figcaption,.event-layout h3,.summary h1'))continue
     let value=Object.hasOwn(labels,text)?labels[text][index]:text
+    if(node.parentElement.matches('.query-missing')){
+      value=value.replace(/^未找到卡池 ID/,index?'Gacha IDs not found':'見つからないガチャ ID')
+      if(index)value=value.replaceAll('、',', ')
+    }
     if(node.parentElement.matches('.gh-zone,.gl-srv')){
       value=value.replace(/^(日服|港澳台服|韩服|英服)(?= UTC)/,name=>labels[name][index])
     }

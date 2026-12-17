@@ -69,10 +69,12 @@ def _row(c, y, people, load):
     _motif(stage,720,380,800,team.band_id)
     band_mark(stage,team.band,536,85,368,135,team.band_id)
     stage.draw.rectangle((0,747,1440,928),fill='#15172f')
+    slot = min(510, 1380//len(people))
+    panel = slot + 20
     for i,p in enumerate(people):
         color = _color(p)
-        pane = sheet(296,587)
-        wash(pane,(0,0,296,587),[mix(color,'#2b304a',.45),mix(color,'#9faaca',.59),'#2a304d'],vertical=True)
+        pane = sheet(panel,587)
+        wash(pane,(0,0,panel,587),[mix(color,'#2b304a',.45),mix(color,'#9faaca',.59),'#2a304d'],vertical=True)
         if art := _art(p,False,_TEAM_SIZE.get(p.band_id,920),load):
             ax,ay = _CROWNS.get(p.id,(768,140))
             if p.id == 23:
@@ -82,18 +84,18 @@ def _row(c, y, people, load):
                 art = art.copy()
                 art.putalpha(mask)
             q = art.width/1536
-            pane.image.paste(art,(round(154-ax*q), round(57-ay*q)),art)
+            pane.image.paste(art,(round(panel/2+6-ax*q), round(57-ay*q)),art)
         overlay = ImageDraw.Draw(pane.image, 'RGBA')
         for j in range(119):
-            overlay.line((0,468+j,296,468+j),fill=(15,19,46,round(170*j/118)))
+            overlay.line((0,468+j,panel,468+j),fill=(15,19,46,round(170*j/118)))
         overlay.polygon([(0,55),(58,0),(148,0),(0,174)],fill=(255,255,255,18))
-        pane.draw.rectangle((0,581,296,587),fill=mix(color,'#f6f7ff',.18))
-        mask = Image.new('L',(296,587))
-        ImageDraw.Draw(mask).polygon([(32,0),(296,0),(264,587),(0,587)],fill=255)
-        x = 20+(5-len(people))*138+276*i
+        pane.draw.rectangle((0,581,panel,587),fill=mix(color,'#f6f7ff',.18))
+        mask = Image.new('L',(panel,587))
+        ImageDraw.Draw(mask).polygon([(32,0),(panel,0),(panel-32,587),(0,587)],fill=255)
+        x = (1440 - slot*len(people))//2 - 10 + slot*i
         stage.image.paste(pane.image,(x,170),mask)
-        fit(stage,x+148,805,p.name.split(' / ')[-1],266,48,TEXT,True,'center')
-        fit(stage,x+148,872,f"{_field(p,'bandPart')}  #{p.id}",268,40,mix(color,TEXT,.69),True,'center')
+        fit(stage,x+panel//2,805,p.name.split(' / ')[-1],slot-10,48,TEXT,True,'center')
+        fit(stage,x+panel//2,872,f"{_field(p,'bandPart')}  #{p.id}",slot-8,40,mix(color,TEXT,.69),True,'center')
     c.image.paste(stage.image,(0,y))
 
 
@@ -135,7 +137,7 @@ def _directory(view, load, footer):
 
 
 def _life(p):
-    facts = [('学校',_field(p,'school'))]
+    facts = [('昵称',_field(p,'nickname')),('学校',_field(p,'school'))]
     year = re.sub(r'^(初中|高中)([1-3])年级・([A-Z])班\(\2-\3\)$',r'\1 \2-\3',_field(p,'schoolClass')).replace('・',' ')
     if match := re.fullmatch(r'((?:高中|大学)\d+年级) (.+(?:系|学科))', year):
         facts += [('年级',match[1]),('院系',match[2])]

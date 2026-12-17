@@ -345,7 +345,7 @@ class CatalogDirectoryAndSourceClaimsTests(unittest.TestCase):
         activities = (activity(11, "早", start=NOW - 2), activity(20, "缺日期", start=None, end=None),
                       activity(12, "同刻甲", start=NOW - 1), activity(17, "同刻乙", start=NOW - 1))
         repo = Repository(catalog(activities=activities))
-        for command in ("/查活动", "/查活动 列表"):
+        for command in ("/查活动 全部", "/查活动 列表", "/查活动ALL"):
             rows = resolve_command(command, repo).activity.views[0].rows
             self.assertEqual([row.command for row in rows], ["/查活动 17", "/查活动 12", "/查活动 11", "/查活动 20"])
 

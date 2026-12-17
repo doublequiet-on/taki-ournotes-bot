@@ -74,7 +74,7 @@ function profile(p){
    <blockquote>${quote}</blockquote>
   </div>
   <dl class="stats">${fact('生日',p.birth.month?p.birth.month+'月'+p.birth.day+'日':'')}${fact('星座',p.constellation)}${fact('身高',p.height)}</dl>
-  <dl class="life">${fact('学校',p.school)}${schoolFacts(p.schoolClass)}${fact('兴趣',p.hobby.replace('收集喜欢的东西（','收集喜欢的东西\n（'))}${fact('喜欢的食物',p.favoriteFood)}${fact('讨厌的食物',p.hatedFood)}</dl>
+  <dl class="life">${fact('昵称',p.nickname)}${fact('学校',p.school)}${schoolFacts(p.schoolClass)}${fact('兴趣',p.hobby.replace('收集喜欢的东西（','收集喜欢的东西\n（'))}${fact('喜欢的食物',p.favoriteFood)}${fact('讨厌的食物',p.hatedFood)}</dl>
   <p>${p.description}</p>
  </article>`
 }
@@ -93,12 +93,13 @@ const headAnchor={
 const teamWidth=[937,924,826,907,920];
 function group(team){
  const b=team[0].band, size=teamWidth[b-1], scale=size/1536;
+ const slot=Math.min(510,1380/team.length);
  return `<section class="ensemble team${b}" style="--color:${bands[b].color}">
   ${light(b)}${logo(b)}
   <div class="cast">${team.map(p=>{
     const [x,y]=headAnchor[p.id];
-    const left=Math.round(154-x*scale), top=Math.round(57-y*scale);
-    return `<figure data-id="${p.id}" style="--color:${p.color}">
+    const left=Math.round(slot/2+16-x*scale), top=Math.round(57-y*scale);
+    return `<figure data-id="${p.id}" style="--color:${p.color};width:${slot}px">
      <span class="pane"><span class="art"><img class="portrait" src="assets/sprite-${p.id}.png" style="width:${size}px;left:${left}px;top:${top}px" alt="${p.name}"></span></span>
      <figcaption>
       <div class="name">${p.name}</div>

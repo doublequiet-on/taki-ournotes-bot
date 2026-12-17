@@ -77,7 +77,21 @@ class CurrentSource:
 
 
 class InformationQueryTests(unittest.TestCase):
-    def test_activity_list_is_default_and_detail_omits_materials_and_missions(self):
+    def test_dated_info_reorders_unquoted_servers_only(self):
+        from ournotes_bot.commands import split_commands
+
+        cases = (('/查活动11月 韩服 挑战', '查活动 韩服 11月 挑战'),
+                 ('/查卡池 爱音 202611 tw', '查卡池 tw 爱音 202611'),
+                 ('/event 2026-11 jp', 'event jp 2026-11'),
+                 ('/查活动 "夏日 jp 祭" 11月', '查活动 "夏日 jp 祭" 11月'),
+                 ('/查活动时间', '查活动时间'),
+                 ('/查卡池 当前 jp', '查卡池 当前 jp'))
+        for command, expected in cases:
+            with self.subTest(command=command):
+                self.assertEqual(split_commands(command), [expected])
+
+    def test_activity_default_detail_and_explicit_lists_omit_materials_and_missions(self):
+        from unittest.mock import patch
         from ournotes_bot.commands import resolve_command
         from ournotes_bot.sources.haneoka.activity_details import project_details
 
@@ -90,7 +104,12 @@ class InformationQueryTests(unittest.TestCase):
         repo = Repository(catalog(activities=(activity(2, '旧活动', end=NOW),
                                                activity(5, '夹具活动', details=details)),
                                   gachas=(gacha(18, '关联池'),)))
-        for command in ('/查活动', '/event', '/イベント', '/查活动 列表'):
+        for command in ('/查活动', '/event', '/イベント'):
+            with self.subTest(command=command), patch('time.time', return_value=NOW):
+                result = resolve_command(command, repo).activity
+                self.assertEqual(result.views[0].layout, 'activity-summary')
+                self.assertEqual(result.views[0].title, '夹具活动')
+        for command in ('/查活动 列表', '/event 全部', '/イベント aLL'):
             with self.subTest(command=command):
                 result = resolve_command(command, repo).activity
                 self.assertEqual(result.views[0].layout, 'list')
@@ -108,6 +127,66 @@ class InformationQueryTests(unittest.TestCase):
                 self.assertIn('已合入活动详情', retired.text)
             self.assertNotIn(f'/查活动 5 {suffix}', result.text)
 
+    def test_nearest_opening_and_latest_close_keep_correct_states(self):
+        for execute, make, key in ((execute_activity, activity, 'activities'), (execute_gacha, gacha, 'gachas')):
+            with self.subTest(kind=key):
+                ended = (make(1, '较早', end=NOW-30), make(2, '刚结束', end=NOW))
+                future = (make(3, '下期', start=NOW+5), make(4, '更晚', start=NOW+20))
+                repo = Repository(catalog(**{key: (*ended, *future, make(5, '无日期', start=None, end=None))}))
+                upcoming = execute('', repo, now=NOW)
+                self.assertIn('下期', upcoming.text)
+                self.assertIn('尚未开始', upcoming.text)
+                self.assertNotIn('更晚', upcoming.text)
+                self.assertNotIn('刚结束', upcoming.text)
+                repo.snapshot = catalog(**{key: ended})
+                recent = execute('', repo, now=NOW)
+                self.assertIn('刚结束', recent.text)
+                self.assertIn('已结束', recent.text)
+                self.assertNotIn('较早', recent.text)
+
+    def test_event_and_pool_share_ids_order_quoted_names_and_keywords(self):
+        for execute, make, key in ((execute_activity, activity, 'activities'), (execute_gacha, gacha, 'gachas')):
+            records = (make(1, '星空 告白'), make(5, '盛夏 星空 告白'), make(7, '13月'), make(9, '夜空'))
+            repo = Repository(catalog(**{key: records}))
+            for query in ('5', '#5', 'id5', 'id 5', 'ID=5', 'ＩＤ＝５', '告白 盛夏', '盛夏 告白'):
+                with self.subTest(kind=key, query=query):
+                    self.assertEqual(execute(query, repo, now=NOW).views[0].title, records[1].title)
+            for query in ('#9 5 1 5 777', '９，５、１，７７７', '9 id5 id 1 777'):
+                with self.subTest(kind=key, query=query):
+                    answer = execute(query, repo, now=NOW)
+                    view = answer.views[0]
+                    self.assertEqual([row.title for row in view.rows], ['夜空', '盛夏 星空 告白', '星空 告白'])
+                    self.assertIn('未找到', answer.text)
+                    self.assertIn('777', (view.activity_sheet or view.gacha_sheet).missing[0])
+            self.assertEqual(execute('星空 告白', repo, now=NOW).views[0].title, '星空 告白')
+            self.assertEqual(execute('“13月”', repo, now=NOW).views[0].title, '13月')
+            self.assertEqual(execute('"13月" 9月', repo, now=NOW).views[0].title, '13月')
+            self.assertEqual(execute('2月30日', repo, now=NOW).status, 'invalid_arguments')
+
+    def test_opening_dates_use_notice_region_and_exclusive_end(self):
+        from datetime import datetime, timezone
+        from ournotes_bot.domain.info_catalog import NoticePeriod
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+        midnight_jp = datetime(2026, 11, 28, 15, tzinfo=timezone.utc).timestamp()
+        fix = NoticePeriod('jp', 1, midnight_jp-86400, midnight_jp+60)
+        for execute, make, key in ((execute_activity, activity, 'activities'), (execute_gacha, gacha, 'gachas')):
+            records = (make(1, '过零点', start=NOW, end=NOW+100, notice=fix),
+                       make(2, '刚好到零点', start=midnight_jp-100, end=midnight_jp),
+                       make(3, '时间未知', start=None, end=None))
+            repo = Repository(catalog(**{key: records}))
+            query = execute('11月29日', repo, now=NOW)
+            self.assertEqual(query.views[0].title, '过零点')
+            self.assertIn('2026-11-29', query.text)
+            directory = execute('11月 11月29日', repo, now=NOW)
+            self.assertEqual([r.title for r in directory.views[0].rows], ['刚好到零点', '过零点'])
+            self.assertIn('时间未知', execute('all', repo, now=NOW).text)
+            token = CURRENT_REGION.set(REGIONS['en'])
+            try:
+                repo.snapshot.metadata['catalog_server'] = 'intl'
+                self.assertEqual(execute('11月29日', repo, now=NOW).status, 'no_results')
+            finally:
+                CURRENT_REGION.reset(token)
+
     def test_activity_bonus_filters_use_explicit_effects_and_keep_history_scope(self):
         from ournotes_bot.sources.haneoka.activity_details import project_details
 
@@ -118,9 +197,11 @@ class InformationQueryTests(unittest.TestCase):
         active = activity(3, '活动 C', details=first.details)
         repo = Repository(catalog(activities=(first, second, active)))
         result = execute_activity('历史 属性＝紅色 乐队=MyGO', repo, now=NOW)
-        self.assertEqual([r.command for r in result.views[0].rows], ['/查活动 1'])
-        self.assertIn('加成乐队 · MyGO!!!!!', result.text)
-        self.assertIn('加成属性 · 绯红', result.text)
+        self.assertEqual(result, execute_activity('历史 MyGO红色', repo, now=NOW))
+        self.assertEqual(result.views[0].activity_sheet.records[0].id, 1)
+        self.assertEqual(result.views[0].layout, 'activity-summary')
+        self.assertIn('MyGO!!!!!', result.text)
+        self.assertIn('绯红', result.text)
         self.assertEqual([fact.bonus_attribute for fact in first.details[0].facts], [1, 2])
         self.assertIn('绀碧', execute_activity('1', repo, now=NOW).text)
         self.assertEqual(execute_activity('历史 属性=未知', repo, now=NOW).status, 'invalid_arguments')
@@ -149,8 +230,8 @@ class InformationQueryTests(unittest.TestCase):
             activity(3, '不同类型', end=NOW, details=details, event_type_id=1),
         ), cards=(card(7),)))
         result = execute_activity('历史 角色=Tomori Takamatsu 类型id=２', repo, now=NOW)
-        self.assertEqual([row.command for row in result.views[0].rows], ['/查活动 1'])
-        self.assertIn('加成角色 · 高松灯', result.text)
+        self.assertEqual(result.views[0].activity_sheet.records[0].id, 1)
+        self.assertIn('高松灯', result.text)
         self.assertIn('演出试炼（类型 ID 2）', result.text)
         self.assertEqual(details[0].facts[0].group, '指定角色')
 
@@ -169,10 +250,10 @@ class InformationQueryTests(unittest.TestCase):
                       '历史 tmr 乐队=Ave Mujica 红色 类型ID=2', '列表 Ave Mujica 红'):
             with self.subTest(query=query):
                 result = execute_activity(query, repo, now=NOW)
-                self.assertEqual([row.command for row in result.views[0].rows], ['/查活动 2'])
+                self.assertEqual(result.views[0].activity_sheet.records[0].id, 2)
         self.assertIn('活动 ID 3', execute_activity('红色', repo, now=NOW).text)
-        self.assertEqual(execute_activity('历史 红 未知词', repo, now=NOW).status, 'invalid_arguments')
-        self.assertEqual(execute_activity('历史 红 蓝', repo, now=NOW).status, 'invalid_arguments')
+        self.assertEqual(execute_activity('历史 红 未知词', repo, now=NOW).status, 'no_results')
+        self.assertEqual(execute_activity('历史 红 蓝', repo, now=NOW).views[0].title, '夹具活动')
 
     def test_activity_filter_counts_only_plausible_matches_with_missing_data(self):
         from ournotes_bot.sources.haneoka.activity_details import project_details
@@ -189,7 +270,8 @@ class InformationQueryTests(unittest.TestCase):
         )
         repo = Repository(catalog(activities=records))
         result = execute_activity('历史 tmr 类型2', repo, now=NOW)
-        self.assertIn('匹配 1 期', result.text)
+        self.assertEqual(result.views[0].layout, 'activity-summary')
+        self.assertEqual(result.views[0].title, '已匹配')
         self.assertIn('另有 2 期资料不足', result.text)
         self.assertIn('另有 2 期资料不足', result.views[0].subtitle)
         for record, expected in ((records[1], '没有确认匹配的活动'), (records[3], '没有找到符合条件的活动')):
@@ -241,7 +323,11 @@ class InformationQueryTests(unittest.TestCase):
         for query, expected in samples.items():
             with self.subTest(query=query):
                 result = execute_activity(query, repo, now=NOW)
-                self.assertEqual(tuple(row.command for row in result.views[0].rows), expected)
+                if len(expected) == 1:
+                    self.assertEqual(result.views[0].layout, 'activity-summary')
+                    self.assertEqual(result.views[0].activity_sheet.records[0].id, 2)
+                else:
+                    self.assertEqual(tuple(row.command for row in result.views[0].rows), expected)
         for query in ('列表 ID 0-3', '列表 ID 4到2', '列表 ID 1.2到3', '历史 ID 2-5 ID>=3',
                       '历史 ID 2-', '列表 类型 2-5', '列表 2到5 奖励', '历史 -2 红色'):
             with self.subTest(query=query):
@@ -327,7 +413,7 @@ class InformationQueryTests(unittest.TestCase):
                     for term in ('试炼演出', '演出试炼', '演出試煉', '类型 试炼演出', '类型2'):
                         reply = execute_activity(term, repo, now=NOW)
                         self.assertEqual(reply.status, 'success')
-                        self.assertEqual([r.command for r in reply.views[0].rows], ['/查活动 1'])
+                        self.assertEqual(reply.views[0].activity_sheet.records[0].id, 1)
                         self.assertIn('演出试炼', reply.text)
                 if kind == 99:
                     self.assertIn('类型名称未确认', execute_activity('1', repo, now=NOW).text)
@@ -481,18 +567,18 @@ class InformationQueryTests(unittest.TestCase):
             with self.subTest(term=term), self.assertRaises(ValueError):
                 named_matches(records, term)
 
-    def test_real_empty_arguments_keep_all_three_directories(self):
+    def test_real_empty_arguments_use_roster_current_pools_and_current_activity(self):
         repo = Repository(catalog(characters=(person(1, '高松灯'),),
                                   gachas=(gacha(1, '当前池'), gacha(2, '未来池', start=NOW + 1))))
         self.assertIn('/查角色 1', execute_character('  ', repo).text)
         result = execute_gacha('  ', repo, now=NOW)
         self.assertIn('/查卡池 1', result.text)
-        self.assertIn('/查卡池 2', result.text)
+        self.assertNotIn('/查卡池 2', result.text)
         live, source = self._current_repository(activity(1, '当前活动'))
-        result = execute_activity('  ', live)
+        result = execute_activity('  ', live, now=NOW)
         self.assertEqual(result.status, 'success')
-        self.assertEqual(result.views[0].layout, 'list')
-        self.assertEqual(tuple(row.command for row in result.views[0].rows), ('/查活动 1',))
+        self.assertEqual(result.views[0].layout, 'activity-summary')
+        self.assertEqual(result.views[0].title, '当前活动')
         self.assertEqual(source.calls, [])
         self.assertIn('实时活动', execute_activity('当前', live).text)
         self.assertEqual(source.calls, ['jp'])
@@ -515,16 +601,17 @@ class InformationQueryTests(unittest.TestCase):
         self.assertEqual(execute_character('灯皇', repo).views[0].title, '高松灯')
         self.assertEqual(len(execute_character('卖狗', repo).views[0].rows), 2)
 
-    def test_profile_advertises_only_uniquely_resolved_aliases(self):
+    def test_profile_only_shows_official_nickname_and_exact_name_wins(self):
         repo = Repository(catalog(characters=(person(1, '高松灯'),
                                             person(2, '千早爱音', fields={'nickname': {'zh': 'tmr'}}))))
-        profile = execute_character('1', repo).views[0]
-        aliases = next(row.body[0] for row in profile.rows if row.title == '常用查名').split(' / ')
-        self.assertIn('灯皇', aliases)
-        self.assertNotIn('tmr', aliases)
-        self.assertEqual(execute_character('tmr', repo).views[0].title, '千早爱音')
-        for alias in aliases:
-            self.assertEqual(execute_character(alias, repo).views[0].title, '高松灯')
+        profile = execute_character('tmr', repo)
+        self.assertEqual(profile.views[0].title, '千早爱音')
+        self.assertIn('昵称\ntmr', profile.text)
+        for alias in ('灯皇', '羽丘诗人', '灯灯', '灯宝'):
+            result = execute_character(alias, repo)
+            self.assertEqual(result.views[0].title, '高松灯')
+            self.assertNotIn('常用查名', result.text)
+            self.assertNotIn(alias, result.text)
 
     def test_character_explicit_band_filter_and_alias(self):
         repo = Repository(catalog(characters=(person(1, '高松灯'), person(2, '千早爱音'), person(3, '三角初华', 'Ave Mujica'))))
@@ -533,6 +620,24 @@ class InformationQueryTests(unittest.TestCase):
             self.assertEqual([r.command for r in result.views[0].rows], ['/查角色 1', '/查角色 2'])
         self.assertEqual(execute_character('乐队=', repo).status, 'invalid_arguments')
         self.assertEqual(execute_character('乐队=不存在', repo).status, 'no_results')
+
+    def test_character_mixed_profiles_union_then_intersection(self):
+        def member(ident, name, part, band='MyGO!!!!!'):
+            return person(ident, name, band, fields={'bandPart': {'ja': part}})
+        repo = Repository(catalog(characters=(member(1, '高松灯', 'Vo.'), member(2, '千早爱音', 'Gt.'),
+                                              member(3, '要乐奈', 'Gt.'), member(4, '椎名立希', 'Dr.'),
+                                              member(5, '若叶睦', 'Gt.', 'Ave Mujica'))))
+        for query in ('#2', 'id2', '灯 id2 MyGO guitar', '乐队=MyGO 担当=吉他 灯 爱音', 'Anon Tokyo'):
+            with self.subTest(query=query):
+                view = execute_character(query, repo).views[0]
+                self.assertEqual((view.layout, view.title), ('character', '千早爱音'))
+        for query in ('MyGO Ave Mujica 吉他', 'Gt.', 'GUITAR', '爱音 野猫 睦'):
+            with self.subTest(query=query):
+                view = execute_character(query, repo).views[0]
+                self.assertEqual(view.layout, 'directory')
+                self.assertEqual([p.id for p in view.characters], [2, 3, 5])
+        for query in ('MyGO 鼓手', 'MyGO鼓手', 'MyGODr'):
+            self.assertEqual(execute_character(query, repo).views[0].title, '椎名立希')
 
     def test_character_role_filter_covers_dual_roles_and_band_intersection(self):
         people = (
@@ -548,12 +653,14 @@ class InformationQueryTests(unittest.TestCase):
         ):
             with self.subTest(query=query):
                 result = execute_character(query, repo)
-                self.assertEqual([row.command for row in result.views[0].rows],
-                                 [f'/查角色 {ident}' for ident in expected])
+                self.assertEqual([p.id for p in result.views[0].characters], expected)
+                self.assertEqual(result.views[0].layout, 'character' if len(expected) == 1 else 'directory')
         self.assertIn('担当未确认', execute_character('担当=吉他', repo).text)
         self.assertNotIn('担当未确认', execute_character('乐队=Ave Mujica 担当=吉他', repo).text)
         self.assertEqual(execute_character('担当=鼓', repo).status, 'no_results')
-        for query in ('担当=', '担当=未知', '担当=吉他 担当=主唱', '乐队= 担当=吉他'):
+        for query in ('担当=吉他 担当=主唱', 'Guitar Vo', '吉他 主唱'):
+            self.assertEqual([p.id for p in execute_character(query, repo).views[0].characters], [1, 2])
+        for query in ('担当=', '担当=未知', '乐队= 担当=吉他'):
             self.assertEqual(execute_character(query, repo).status, 'invalid_arguments')
 
     def test_mujica_uses_civilian_title_and_preserves_stage_name_search(self):
@@ -569,8 +676,8 @@ class InformationQueryTests(unittest.TestCase):
         result = execute_character('高', repo)
         self.assertIn('/查角色 1', result.text)
         self.assertIn('/查角色 2', result.text)
-        self.assertEqual(result.views[0].layout, 'list')
-        self.assertTrue(all('MyGO!!!!!' in row.label for row in result.views[0].rows))
+        self.assertEqual(result.views[0].layout, 'directory')
+        self.assertTrue(all(row.group == 'MyGO!!!!!' for row in result.views[0].rows))
 
     def test_character_numeric_lookup_is_not_prefix_or_name(self):
         repo = Repository(catalog(characters=(person(11, '1'),)))
@@ -578,11 +685,15 @@ class InformationQueryTests(unittest.TestCase):
 
     def test_character_id_rejects_digits_joined_by_name_normalization(self):
         repo = Repository(catalog(characters=(person(1, '高松灯'), person(12, '千早爱音'))))
-        for term in ('-1', '－１', '1 2', '1-2'):
+        for term in ('-1', '－１', '1-2'):
             with self.subTest(term=term):
                 self.assertEqual(execute_character(term, repo).status, 'invalid_arguments')
         self.assertEqual(execute_character(' １ ', repo).views[0].title, '高松灯')
         self.assertEqual(execute_character('01', repo).status, 'no_results')
+        mixed = execute_character('1 2', repo)
+        self.assertEqual(mixed.views[0].title, '高松灯')
+        self.assertIn('未找到角色 ID 2', mixed.text)
+        self.assertEqual(mixed.views[0].visual_footer, ('未找到角色 ID 2',))
 
     def test_single_latin_letter_requires_an_exact_name_or_alias(self):
         people = (person(1, 'Tomori', 'MyGO!!!!!'), person(2, 'Nyamu', 'Ave Mujica'))
@@ -596,21 +707,21 @@ class InformationQueryTests(unittest.TestCase):
         for term in ('Ｍ', '乐队=m'):
             with self.subTest(term=term):
                 result = execute_character(term, repo)
-                self.assertEqual([row.command for row in result.views[0].rows], ['/查角色 3'])
+                self.assertEqual(result.views[0].title, '伊沢なつめ')
 
-    def test_character_card_counts_deduplicate_multicharacter_support(self):
+    def test_character_profile_keeps_lookup_links_without_card_statistics(self):
         member = card(1)
         support = card(1, support=True, people=(1, 1, 2))
         repo = Repository(catalog(characters=(person(1, '高松灯'),), cards=(member, member), support_cards=(support, support)))
         result = execute_character('1', repo)
-        counts = [row.body[0] for row in result.views[0].rows if row.title in {'成员卡', '留影卡'}]
-        self.assertEqual(counts, ['1 张', '1 张'])
+        self.assertNotIn('张', result.text)
+        self.assertIn('/查卡 角色=高松灯', result.text)
         self.assertIn('/查留影卡 角色=高松灯', result.text)
         self.assert_same_text(result)
 
     def test_character_incomplete_links_do_not_claim_exact_count(self):
         repo = Repository(catalog(characters=(person(1, '高松灯'),), cards=(card(1, people=(), complete=False),)))
-        self.assertIn('至少 0 张', execute_character('1', repo).text)
+        self.assertNotIn('张', execute_character('1', repo).text)
 
     def test_character_missing_profile_fields_do_not_invent_facts(self):
         repo = Repository(catalog(characters=(person(1, '高松灯', fields={'height': {'ja': '155'}}),)))
@@ -638,9 +749,8 @@ class InformationQueryTests(unittest.TestCase):
         repo = Repository(catalog(gachas=records))
         result = execute_gacha('当前', repo, now=NOW)
         self.assertEqual(repo.captures, 1)
-        self.assertIn('/查卡池 1', result.text)
-        for identity in (2, 3, 4):
-            self.assertNotIn(f'/查卡池 {identity}', result.text)
+        self.assertEqual(result.views[0].layout, 'detail')
+        self.assertEqual([g.id for g in result.views[0].gacha_sheet.records], [1])
         self.assertIn('实际抽取资格以游戏内为准', result.text)
         self.assert_same_text(result)
 
@@ -669,17 +779,19 @@ class InformationQueryTests(unittest.TestCase):
         )))
         def ids(query):
             return tuple(row.command for row in execute_gacha(query, repo, now=NOW).views[0].rows)
-        self.assertEqual(ids(''), ids('列表'))
-        self.assertEqual(ids('JP'), ids('列表'))
+        self.assertEqual(ids(''), ('/查卡池 14',))
+        self.assertEqual(ids('JP'), ids(''))
+        self.assertEqual(ids('全部'), ids('列表'))
+        self.assertEqual(ids('ALL'), ids('列表'))
         self.assertEqual(ids('最近'), ('/查卡池 12', '/查卡池 13'))
-        self.assertEqual(ids('历史　１２'), ('/查卡池 12',))
+        self.assertEqual(execute_gacha('历史　１２', repo, now=NOW).views[0].title, '已结束的池')
         self.assertEqual(ids('ID １２到１４'), ('/查卡池 14', '/查卡池 12', '/查卡池 13'))
         for query in ('-12', '1-2-3', '012', 'ID 14到12', 'ID 0到12', 'hk 当前'):
             with self.subTest(query=query):
                 self.assertEqual(execute_gacha(query, repo, now=NOW).status, 'invalid_arguments')
         self.assertEqual(execute_gacha('ID=12', repo, now=NOW).views[0].title, '已结束的池')
 
-    def test_gacha_list_reserves_up_for_detail_and_only_links_explicit_activity(self):
+    def test_gacha_list_displays_deduplicated_up_and_only_links_explicit_activity(self):
         from ournotes_bot.domain.info_catalog import ActivityFact, ActivitySection
 
         picked = CardRef(2, 7)
@@ -692,7 +804,8 @@ class InformationQueryTests(unittest.TestCase):
         unknown = gacha(13, '标记缺失', available_relations=frozenset({'featured_cards'}))
         repo = Repository(catalog(gachas=(record, unknown), activities=(event, coincident)))
         listing = execute_gacha('', repo, now=NOW)
-        self.assertNotIn('UP', listing.text)
+        self.assertIn('UP', listing.text)
+        self.assertEqual(listing.text.count('成员卡 ID 7'), 1)
         self.assertIn('限定', listing.text)
         self.assertIn('已收录展示卡，UP 标记未确认', execute_gacha('13', repo, now=NOW).text)
         detail = execute_gacha('12', repo, now=NOW)
@@ -707,10 +820,45 @@ class InformationQueryTests(unittest.TestCase):
         result = execute_gacha('分类＝星钻 ID 12到15', categorized, now=NOW)
         self.assertIn('星钻招募', result.text)
         self.assertIn('卡池的分类未确认', result.text)
-        self.assertEqual(tuple(row.command for row in result.views[0].rows), ('/查卡池 14',))
+        self.assertEqual(result.views[0].title, '星钻池')
+        self.assertEqual(result.views[0].layout, 'detail')
         self.assertIn('限定标记：是', detail.text)
         self.assertIn('当前快照缺少卡牌详情', detail.text)
         self.assert_same_text(detail)
+
+    def test_gacha_up_includes_every_snap_guest_and_conjunction_spans_cards(self):
+        members = (card(65, people=(1,)), card(66, people=(2,)))
+        snaps = (card(65, support=True, people=(2, 3)),)
+        a, b, snap = CardRef(2, 65), CardRef(2, 66), CardRef(3, 65)
+        pools = (gacha(1, '同池', pickup_cards=(a, snap, snap), category='stars'),
+                 gacha(2, '第二池', pickup_cards=(a,), category='ticket', end=NOW),
+                 gacha(3, '第三池', pickup_cards=(b,), category='stars'),
+                 gacha(4, '只有展示', featured_cards=(a, b, snap), category='bonus'))
+        repo = Repository(catalog(gachas=pools, cards=members, support_cards=snaps,
+                                   characters=(person(1, '高松灯'), person(2, '千早爱音'),
+                                               person(3, '若叶睦', 'Ave Mujica'))))
+        samples = {'灯 爱音': [3, 2, 1], '灯+爱音': [1], '灯 + 睦': [1], 'UP=灯': [2, 1],
+                   'Ave Mujica': [1], '成员卡 爱音': [3], '留影卡 爱音': [1], 'MyGO': [3, 2, 1],
+                   '成员卡65': [2, 1], '留影卡 65': [1], '留影卡#65': [1], '留影卡65+成员卡65': [1], '留影卡 65+成员卡 65': [1],
+                   '成员卡 爱音+灯': [], '65': [], '历史 票券': [2], '星钻 进行中': [3, 1], '星钻进行中': [3, 1], '星钻灯': [1],
+                   '当前 分类=stars': [3, 1], 'T.G.W 特典': [4], 'bonus': [4], '特典': [4]}
+        for query, expected in samples.items():
+            with self.subTest(query=query):
+                reply = execute_gacha(query, repo, now=NOW)
+                if expected:
+                    view = reply.views[0]
+                    self.assertEqual([p.id for p in view.gacha_sheet.records], expected)
+                    self.assertEqual(view.layout, 'detail' if len(expected) == 1 else 'list')
+                else:
+                    self.assertEqual(reply.status, 'no_results')
+        for bad in ('灯+', '灯+未知', '分类=未知', '+爱音', '成员卡-1', '留影卡0'):
+            self.assertEqual(execute_gacha(bad, repo, now=NOW).status, 'invalid_arguments')
+        from ournotes_bot.rendering.event_gacha_html import build_event_gacha
+        view = execute_gacha('all', repo, now=NOW).views[0]
+        sheet = build_event_gacha(view, lambda _: None)
+        picked = {r['id']: [(c['kind'], c['id']) for c in r['picks']] for r in sheet.model['entries']}
+        self.assertEqual(picked[1], [('MemberCard', 65), ('SupportCard', 65)])
+        self.assertEqual(picked[4], [])
 
     def test_gacha_up_card_types_same_id_and_duplicates_remain_correct(self):
         refs = (CardRef(3, 7), CardRef(2, 7), CardRef(2, 7))
@@ -778,8 +926,8 @@ class InformationQueryTests(unittest.TestCase):
         record = activity(1, '结算期', end=NOW - 1, display_end_at=NOW + 100)
         repo = Repository(catalog(activities=(record, activity(2, '正在进行'))))
         result = execute_activity('历史', repo, now=NOW)
-        self.assertIn('/查活动 1', result.text)
-        self.assertNotIn('/查活动 2', result.text)
+        self.assertEqual(result.views[0].title, '结算期')
+        self.assertEqual([r.id for r in result.views[0].activity_sheet.records], [1])
 
     def test_activity_foreign_history_is_invalid_without_network(self):
         self.assertEqual(execute_activity('hk 历史', Repository(catalog())).status, 'invalid_arguments')

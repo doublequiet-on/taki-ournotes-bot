@@ -58,8 +58,6 @@ def catalog_arguments(command: str) -> tuple[Region, str]:
         rest = parts[1] if len(parts) > 1 else ''
     if not chosen:
         return CURRENT_REGION.get(), command
-    if head.casefold() in {'查活动', 'event', 'イベント'} and not rest:
-        rest = '当前'
     return REGIONS[chosen], (head + ' ' + rest).rstrip()
 
 

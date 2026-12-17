@@ -607,13 +607,21 @@ class InfoCommandPipelineTests(unittest.TestCase):
             self.assertEqual(result.status, 'data_unavailable')
             self.assertEqual(handle_command('/查卡池', self.repo, resolved=result), answer.text)
 
-    def test_joined_arguments_have_correct_command_hint_and_character_card_is_preserved(self):
-        from ournotes_bot.application.replies import recognizes_message
-        for command in ('查活动', '查卡池', '查角色'):
-            text = handle_command('/' + command + '12', self.repo)
-            self.assertIn('/' + command + ' 12', text)
-        for content in ('/查角色tmr', '／查角色乐队=MyGO'):
+    def test_joined_arguments_keep_command_region_and_avoid_chat_collisions(self):
+        from ournotes_bot.application.replies import recognizes_message, regional_command
+        from ournotes_bot.commands import split_commands
+        for command in ('查活动', '查卡池', '查角色', 'event', 'イベント'):
+            text = '/' + command + '12'
+            self.assertEqual(split_commands(text), [command + ' 12'])
+            self.assertTrue(recognizes_message(text))
+            self.assertTrue(regional_command(text))
+            self.assertEqual(resolve_command(text, self.repo), resolve_command('/' + command + ' 12', self.repo))
+        for content in ('/查角色tmr', '／查角色乐队=MyGO', '/查卡池灯+爱音', '/查活动11月'):
             self.assertTrue(recognizes_message(content))
+        self.assertEqual(split_commands('/查活动韩服11月'), ['查活动 韩服 11月'])
+        self.assertEqual(split_commands('/查卡池 港服星钻'), ['查卡池 港服 星钻'])
+        self.assertIsNone(resolve_command('/查活动时间', self.repo))
+        self.assertFalse(regional_command('/查活动时间'))
         self.assertEqual(resolve_command('/查角色卡', self.repo).parsed[0], 'cards')
 
     def test_character_commands_reach_both_image_delivery_paths(self):

@@ -33,13 +33,14 @@ class ReleaseQuery:
 
 # Only dates can join a previously space-delimited command. In particular 查卡池
 # must never become 查卡 with 池 as part of its filter.
-_JOINED = re.compile(r"^(查留影卡面|查留影卡(?!面)|查卡面|查卡(?!池|面)|查谱面|查曲)(?=\S)")
+_JOINED = re.compile(r"^(查留影卡面|查留影卡(?!面)|查卡面|查卡(?!池|面)|查谱面|查曲|查卡池|查活动(?!时间|日程|下期)|event|イベント)(?=\S)", re.I)
 _DATE = re.compile(r"\d+[年月日号季]|(?:今|昨|上|近|本|这|去|明|下|前)(?:个)?[年月周天季度]|"
                    r"\d{1,4}[./-]\d{1,2}|\d{6}(?:\d{2})?(?!\d)|半年|季度|[qQ][1-4]")
 
 
 _TOKEN = re.compile(r'(?:"(?:\\.|[^"\\])*"|“[^”]*”|＂[^＂]*＂|[^\s"“＂])+')
-_HEADS = {"查卡", "查卡面", "查留影卡", "查留影卡面", "查曲", "查谱面"}
+_HEADS = {"查卡", "查卡面", "查留影卡", "查留影卡面", "查曲", "查谱面",
+          "查活动", "查卡池", "event", "イベント"}
 
 
 def split_dated_head(text):
@@ -50,7 +51,7 @@ def split_dated_head(text):
     # Keep catalog_arguments as the single authority for server selection.
     # Only reposition complete tokens, never a quoted word inside a title.
     parts = text.split(None, 1)
-    if len(parts) < 2 or parts[0] not in _HEADS:
+    if len(parts) < 2 or parts[0].casefold() not in _HEADS:
         return text
     servers, words = [], []
     for word in _TOKEN.findall(parts[1]):

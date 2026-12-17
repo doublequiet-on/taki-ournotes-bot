@@ -53,19 +53,43 @@ def identity(c, pool, schedule, cy, detail, region):
         c.text(314 if state else 377, cy, zone, size, PALE, align='r', space=116)
 
 
+def pickup_strips(pool, faces):
+    """Fit full card frames under each listing, preserving member/SNAP proportions."""
+    rows = []
+    for ref in sorted(set(pool.pickup_cards)):
+        face = faces.get(ref) or CardFace(ref.resource_type, ref.id, '', '', None, None)
+        w = 35 if ref.resource_type == 2 else 82
+        if not rows or sum(size + 5 for _, size in rows[-1]) + w > 338:
+            rows.append([])
+        rows[-1].append((face, w))
+    return rows
+
+
 def directory(c, view):
     sheet = view.gacha_sheet
     region, offset = recruitment_zone(sheet)
-    y = c.directory(sheet.heading, f'{len(sheet.records)} 池', f'{region.label} {region.zone_label}')
+    y = c.directory(sheet.heading, f'{len(sheet.records)} 池', f'{region.label} {region.zone_label}',
+                    date_label=sheet.date_label)
+    faces = {CardRef(f.kind, f.id): f for f in sheet.cards}
     for pool, row in zip(sheet.records, view.rows, strict=True):
         lines = wrap(pool.title, 200, 13.5)
         window = [(k, v) for k, v in zip(('开始', '结束'), dates(pool, offset)) if v]
         body = 18 + 18.4 * len(lines) + 18.6 * len(window) + (5 if window else 0)
-        h = max(65, body) + 22
+        strips = pickup_strips(pool, faces)
+        main_h = max(65, body) + 22
+        h = main_h + 51 * len(strips)
         opened = row.schedule.status == '时间窗内'
         c.gradient(0, y, 390, h, '#22304e' if opened else '#22213d', '#1b213b' if opened else '#1d1d35')
-        c.picture(pool.image_url, 13, y + h/2 - 32.5, 152, 65, '暂无图像')
-        cy = y + (h-body)/2 + 8
+        c.picture(pool.image_url, 13, y + main_h/2 - 32.5, 152, 65, '暂无图像')
+        for j, strip in enumerate(strips):
+            x = (390 - sum(w + 5 for _, w in strip) - 16)/2
+            py = y + main_h - 5 + 51*j
+            c.text(x, py + 23, 'UP', 11, MINT)
+            x += 21
+            for face, w in strip:
+                c.card(face, x, py, w, 46)
+                x += w + 5
+        cy = y + (main_h-body)/2 + 8
         identity(c, pool, row.schedule, cy, False, region)
         for line in lines:
             cy += 18.4
@@ -87,14 +111,14 @@ def short_title(pool):
     return name
 
 
-def header(c, pool, schedule, region):
+def header(c, pool, schedule, region, date_label=''):
     c.gradient(0, 0, 390, 36, '#263f6f', '#3b3256')
     c.stripes(0, 0, 390, 36)
     c.line(0, 36, 390, '#6994ac')
     identity(c, pool, schedule, 18, True, region)
     c.gradient(0, 37, 390, 168, '#323450', '#211f39', True)
     c.picture(pool.image_url, 13, 46, 364, 156, '暂无图像')
-    title = short_title(pool)
+    title = short_title(pool) + (f'  {date_label}' if date_label else '')
     frequency = ''
     if pool.category in ('pass', 'ad') and len(pool.draws) == 1:
         d = pool.draws[0]
@@ -500,7 +524,7 @@ def layout(c, view):
             ref = CardRef(p.reward_type, p.reward_id)
             faces.setdefault(ref, CardFace(ref.resource_type, ref.id, '', p.image_url, None, None))
     region, offset = recruitment_zone(sheet)
-    y = header(c, pool, view.rows[0].schedule, region)
+    y = header(c, pool, view.rows[0].schedule, region, sheet.date_label)
     y = ticket(c, pool, sheet.events, y, offset)
     y = lineup(c, y, pool, faces, sheet.show_all)
     y = composition(c, y, pool)

@@ -107,7 +107,7 @@ def regional_command(text: str) -> bool:
     parts = text.lstrip('/／').split(None, 1)
     head = parts[0].casefold() if parts else ''
     joined = split_joined_info_head(head)
-    return (head in ALIASES or head in RANKING_HEADS or bool(joined and joined[0] == "查角色")
+    return (head in ALIASES or head in RANKING_HEADS or joined is not None
             or head in {'查角色', '查卡池', '查活动', 'event', 'イベント', '一图流'})
 
 
@@ -116,7 +116,7 @@ def catalog_command(text: str) -> bool:
     head = text.split(None, 1)[0].lstrip('/／').casefold()
     joined = split_joined_info_head(head)
     return (head in ALIASES or head in {"查角色", "查卡池", "查活动", "查竞技场", "查激奏舞台", "查激奏榜线", "event", "イベント"}
-            or bool(joined and joined[0] == "查角色") or parse_operation(text) is not None or is_ai_request(text))
+            or joined is not None or parse_operation(text) is not None or is_ai_request(text))
 
 
 def is_no_car_question(command: str) -> bool:

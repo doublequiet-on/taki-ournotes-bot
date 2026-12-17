@@ -28,7 +28,7 @@ from .query.skill_table import SkillTable, skill_table
 from .query.event_cutoff_query import CutoffAnswer, parse_cutoff, execute_cutoff
 from .query.contracts.info import InfoAnswer
 from .bot_info import INTRO
-from .domain.regions import CURRENT_REGION, RANKING_HEADS, ranking_arguments
+from .domain.regions import CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, ranking_arguments
 
 
 HELP_TEXT = """Taki · Our Notes 资料查询
@@ -41,10 +41,10 @@ HELP_TEXT = """Taki · Our Notes 资料查询
 歌曲、谱面、角色、卡牌和卡面共用图鉴。活动、卡池和榜线按服查询，例如 /查卡池 港服 30。
 /查榜线 [jp/hk/kr/en] [id7或活动="完整名称"] [总榜或单曲 [曲名或曲ID=100071]] [排名] [仅数值]。默认综合榜及各曲六档走势，id7 查该期已保存观测。
 单曲不写曲名时查本期全部课题曲。总榜独立取分。
-/查活动 [区服] [列表/当前/最近/历史/ID/名称] 查看活动和加成
+/查活动 [区服] [列表/all/历史/ID/名称/加成/类型/日期] 默认查看当前活动
 /一图流 [区服] 查看主服当前或最近一期活动攻略，例如 /一图流 韩服
-/查卡池 [区服] [列表/当前/最近/历史/ID/名称] 查看卡池和 UP 卡
-/查角色 [姓名/昵称/ID/乐队]：人物档案和关联卡；无参数查看目录，可用 乐队=MyGO 担当=吉他
+/查卡池 [区服] [列表/all/历史/ID/名称/分类/日期] 默认查看开放卡池，可查 灯+爱音、留影卡89
+/查角色 [姓名/昵称/ID/乐队/担当] 默认查看角色目录，可用 MyGO 吉他
 榜线按位置查分，实际名次可能并列。已保存观测不代表终榜。
 四服：日服（jp）、港澳台服（hk）、韩服（kr）、英服（en）。仅数值只回文字。
 /查卡 id、/查留影卡 id 查看各自的技能 ID 表
@@ -169,7 +169,7 @@ def _clean_message(content: str) -> str:
     content = re.sub(r"<@!?\w+>", "", content)
     if re.match(r"^[/／]\d+(?:\s|$)", content.strip()):
         return content.strip()
-    return split_dated_head(content.strip().lstrip("/／").strip())
+    return split_dated_head(_split_info_input(content.strip().lstrip("/／").strip()))
 
 
 _MULTI_COMMAND_SPLIT = re.compile(r"[\r\n]+")
@@ -418,13 +418,67 @@ def parse_query(content: str) -> tuple[str, str, str | int | None] | None:
     return None
 
 
+_INFO_HEADS = ('查活动', '查卡池', '查角色', 'event', 'イベント')
+_INFO_ARGUMENT = re.compile(
+    r'^(?:[#\d"“「]|id(?:[=<>≥≤\d]|$)|(?:活动|卡池)id|列表|全部|all$|当前|历史|最近|'
+    r'乐队|角色|属性|颜色|类型|挑战|试炼|演出试炼|分类|成员卡|留影卡|即将开放|即将开始|开放中|进行中|已结束|'
+    r'今天|昨天|去年|今年|(?:上|本|这|下)个?[周月]|近\d+天)', re.I)
+
+
+def _info_argument(text: str) -> bool:
+    if _INFO_ARGUMENT.match(text):
+        return True
+    # Keep ambiguous prose such as 查活动时间 out of the command path.
+    from .domain.attributes import attribute_id
+    from .query.entity_lexicon import band_id, information_alias_targets
+    from .query.gacha_query import CATEGORY_ALIASES
+    first = text.split('+', 1)[0]
+    if (normalize(first) in CATEGORY_ALIASES or attribute_id(first) is not None
+            or resolve_character_alias(first) or band_id(first) or information_alias_targets(first)):
+        return True
+    suffix = re.search(r'(?:[红紅蓝藍绿綠黄黃紫]色?|试炼|挑战|星钻|票券|进行中|当前|历史)$', first)
+    if suffix:
+        prefix = first[:suffix.start()]
+        return bool(prefix and (resolve_character_alias(prefix) or band_id(prefix)
+                                or information_alias_targets(prefix) or normalize(prefix) in CATEGORY_ALIASES))
+    return False
+
+
+def _regional_argument(word: str) -> str:
+    folded = unicodedata.normalize('NFKC', word).casefold()
+    for region in REGION_ALIASES:
+        if folded.startswith(region) and len(folded) > len(region) and _info_argument(folded[len(region):]):
+            return word[:len(region)] + ' ' + word[len(region):]
+    return word
+
+
 def split_joined_info_head(head: str) -> tuple[str, str] | None:
     if head.startswith("查角色卡"):
         return None
-    for name in ("查活动", "查卡池", "查角色"):
-        if head.startswith(name) and head != name:
-            return name, head[len(name):]
+    for name in _INFO_HEADS:
+        if head.casefold().startswith(name) and len(head) > len(name):
+            term = head[len(name):]
+            if name == '查角色':
+                return name, term
+            regional = _regional_argument(term)
+            folded = unicodedata.normalize('NFKC', term).casefold()
+            if regional != term or folded in REGION_ALIASES or _info_argument(folded):
+                return name, regional
     return None
+
+
+def _split_info_input(text: str) -> str:
+    parts = text.split(None, 1)
+    if not parts:
+        return text
+    first = parts[0]
+    if joined := split_joined_info_head(first):
+        return ' '.join((*joined, *parts[1:]))
+    if len(parts) > 1 and first.casefold() in _INFO_HEADS and first != '查角色':
+        selector, *tail = parts[1].split(None, 1)
+        if (selected := _regional_argument(selector)) != selector:
+            return ' '.join((first, selected, *tail))
+    return text
 
 
 def _command_tip(content: str) -> str | None:
@@ -436,11 +490,6 @@ def _command_tip(content: str) -> str | None:
     canonical = CANONICAL_BY_LOCALE[locale]
     parts = text.split(None, 1)
     first, rest = parts[0], parts[1] if len(parts) > 1 else ""
-    joined = split_joined_info_head(first)
-    if joined:
-        name, argument = joined
-        argument += " " + rest if rest else ""
-        return tr(locale, "missing_space", command="/" + name, argument=argument)
     if any(first.casefold().startswith(name) for name in UNAVAILABLE_COMMANDS):
         return tr(locale, "unavailable")
     kind = ALIASES.get(first.casefold())

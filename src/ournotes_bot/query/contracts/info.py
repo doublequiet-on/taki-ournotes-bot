@@ -115,6 +115,8 @@ class ActivitySheet:
     offset: int
     stale: bool
     has_status: bool = True
+    date_label: str = ""
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,8 @@ class GachaSheet:
     tickets: tuple[GachaInfo, ...] = ()
     show_all: bool = False
     region: str = "jp"
+    date_label: str = ""
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

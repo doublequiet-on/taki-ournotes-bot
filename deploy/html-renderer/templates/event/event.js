@@ -182,4 +182,6 @@ function listing(scene){
 const main=document.querySelector('main')
 if(view.list)main.className='list'
 main.innerHTML=view.list?listing(view):detail(view.detail)
+if(view.dateLabel)main.querySelector('h1').insertAdjacentHTML('beforeend','<span class="query-date">'+view.dateLabel+'</span>')
+for(const note of view.missing||[])main.insertAdjacentHTML('beforeend','<div class="query-missing">'+note+'</div>')
 renderLabels(main,view.locale)
