@@ -96,8 +96,12 @@ class ActivityInfographic:
         if last and period.start < last.start:
             return {'code': 'stale'}
         if last and last.image_name == period.image_name and store.ready(last) and not rebuild:
-            return {'code': 'cached', 'event_id': period.event_id}
-        if (not rebuild and last and last.image_name == period.image_name
+            if store.current_layout(last) or self.retry_after.get(server, 0) > self.clock():
+                return {'code': 'cached', 'event_id': period.event_id}
+            # Refresh a previous layout once, keeping its complete JPEG if the
+            # new capture fails. Avoid retrying the solver at every worker tick.
+            self.retry_after[server] = self.clock() + 900
+        elif (not rebuild and last and last.image_name == period.image_name
                 and self.retry_after.get(server, 0) > self.clock() and store.ready(period, preview=True)):
             return {'code': 'preview', 'event_id': period.event_id}
         if not needs_confirmation and (last is None or (last.event_id, last.start) != (period.event_id, period.start)):
@@ -128,7 +132,7 @@ class ActivityInfographic:
                 return {'code': 'empty'}
             if preview and store.ready(period):
                 return {'code': 'incomplete', 'event_id': period.event_id}
-            missing_art = False
+            missing_art = getattr(getattr(data, 'extras', None), 'pending', False) is True
 
             def load(url, size):
                 nonlocal missing_art

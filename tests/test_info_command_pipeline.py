@@ -17,6 +17,151 @@ from ournotes_bot.rendering.info_layout import InfoPage
 
 
 class InfographicPipelineTests(unittest.TestCase):
+    def test_guide_aggregates_different_quantities_and_keeps_loop_separate(self):
+        from ournotes_bot.domain.activity_guide import guide_achievements, FIXED, LOOP
+
+        def award(item, amount, threshold=None):
+            return {'sourceTable': FIXED if threshold else LOOP, 'reward': {
+                'resourceType': 1, 'kind': 'Item', 'resourceId': item, 'count': amount, 'name': ['道具']},
+                'raw': {'_eventId': 8, '_eventPoint': threshold,
+                        '_loopStartEventPoint': 2_000_000, '_loopEventPoint': 1_000_000}}
+
+        event = {'id': '8', 'rewards': [award(28, 200, 675000), award(28, 40, 330000), award(28, 60, 375000),
+                                        award(73, 400000, 2000000), award(73, 100000)]}
+        awards, loops = guide_achievements(event)
+        self.assertEqual(awards[0][1:], (300, (330000, 375000, 675000)))
+        self.assertEqual(awards[1][1:], (400000, (2000000,)))
+        self.assertEqual((loops[0].first_pt, loops[0].reward.count), (3000000, 100000))
+        event['id'] = '7'
+        with self.assertRaises(ValueError):
+            guide_achievements(event)
+
+    def test_trial_route_uses_mission_modes_and_the_exact_released_version(self):
+        from ournotes_bot.domain.trial_route import trial_steps
+
+        def song(key, level, published, diff=3):
+            return {'musicId': key, 'musicTitle': ['同名曲'], 'publishedAt': [published], 'bandId': 1,
+                    'musicType': 1, 'gekisou': {'missionTypes': [3, 1, 2]}, 'difficulty': [
+                        {'scoreId': key*100+diff, 'difficulty': diff, 'playLevel': level, 'noteCount': 400,
+                         'publishedAt': [published]}]}
+
+        def stage(level, kind):
+            mode = 'gekiso' if kind in ('gekiso-score', 'just', 'gekiso-combo', 'luck') else 'live'
+            if level == 3 and kind in ('life', 'combo'):
+                mode = 'trial'
+            return {'eventId': 8, 'level': level, 'mode': mode, 'ex': level == 3,
+                    'minimumDifficulty': 2, 'minimumLevel': 0, 'bandId': 0, 'musicType': 0,
+                    'objective': {'kind': kind, 'target': 1000 if kind == 'life' else 1,
+                                  'fullCombo': kind == 'combo'}}
+
+        kinds = ('score', 'life', 'judgement', 'combo', 'gekiso-score', 'just', 'gekiso-combo', 'luck')
+        event = {'id': '8', 'startAt': [1000]}
+        master = {'songs': {'1': song(1, 15, 1100, 2), '2': song(2, 24, 990), '3': song(3, 18, 1001)},
+                  'trialMusic': [{'eventId': 8, 'liveMusicId': key, 'musicType': 1} for key in (1, 2)],
+                  'trialMissions': [stage(i, kind) for i in (1, 2, 3) for kind in kinds]}
+        normal, ex = trial_steps(master, event)
+        self.assertEqual((normal.first, normal.last, normal.plays[0].song_id), (1, 2, 2))
+        self.assertEqual([(p.song_id, p.trial) for p in ex.plays], [(1, True), (2, False)])
+        self.assertEqual(ex.plays[0].conditions, ('FC', 'LIFE ≥ 1,000'))
+        master['songs']['2']['gekisou']['missionTypes'] = [1, 1, 3]
+        self.assertFalse(trial_steps(master, event))
+        master['trialMissions'].pop()
+        with self.assertRaises(ValueError):
+            trial_steps(master, event)
+
+    def test_guide_stickers_and_banners_are_event_and_region_specific(self):
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData
+        from ournotes_bot.sources.haneoka.catalog_assets import is_catalog_asset
+        from ournotes_bot.sources.haneoka.guide_extras import guide_extras
+
+        root = '/assets/intl/Assets/AddressableResources/'
+        banner = root+'Gacha/Banner/gacha_banner_00026'
+        link = {'id': '26', 'image': banner+'.png', 'startAt': [1000], 'endAt': [2000]}
+        variants = {k: banner+f'({k}).png' for k in ('zh-Hant', 'ko', 'en')}
+        pool = dict(link, imageVariants={link['image']: variants})
+        event = {'id': '7', 'eventType': 1, 'title': ['光'], 'startAt': [1000], 'recruitments': [link]}
+        path = root+'Image/Degree/Event/01_00007/degree_event_100071_07.png'
+        sticker = {'stickerId': 121, 'degreeType': 4, 'image': path, 'releasedAt': [1000],
+                   'name': ['[ステッカー]光/同名曲 TOP5000']}
+        entries = {'121': sticker, '122': dict(sticker, stickerId=122, releasedAt=[1010]),
+                   '123': dict(sticker, stickerId=123, image=path.replace('/intl/', '/jp/'))}
+        identity = {'server': 'intl', 'releaseId': 'r-'+'a'*20}
+        master = {'songs': {'100071': {'musicTitle': ['同名曲']}}}
+        data = InfographicData(event, None, (), master, identity, {})
+        result = guide_extras(data, Mock(side_effect=[{'entries': entries}, pool]), Mock())
+        self.assertEqual(result.ranks, {(100071, 5000): path})
+        for code, lang in (('en', 'en'), ('tw', 'zh-Hant'), ('kr', 'ko')):
+            url = data.image(result.banners['26', code])
+            self.assertIn(variants[lang], url)
+            self.assertTrue(is_catalog_asset(url))
+            self.assertFalse(is_catalog_asset(url.replace('/intl/', '/jp/')))
+            self.assertFalse(is_catalog_asset(url.replace(f'({lang})', '(other)')))
+        pending = guide_extras(data, Mock(side_effect=[OSError(), dict(pool, id='27')]), Mock())
+        self.assertTrue(pending.pending)
+        self.assertFalse(pending.banners)
+        self.assertFalse(pending.ranks)
+
+    def test_guide_upgrade_keeps_complete_jpeg_until_replacement_and_preserves_png(self):
+        from ournotes_bot.application.activity_infographic import ActivityInfographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData, ScoreUnavailable
+
+        period = ActivityPeriod('7', '挑战', 100000, 200000)
+        live = Mock(foreground_active=False)
+        live.event.return_value = SimpleNamespace(event_id='7', title='挑战', start_ms=100000, end_ms=200000,
+                                                 songs=(), metadata_version='r1')
+        data = InfographicData({}, None, (), None, {'server': 'jp'}, {})
+        source = Mock()
+        source.capture.side_effect = [ScoreUnavailable(data), data]
+        old, new = b'\xff\xd8old\xff\xd9', b'\xff\xd8new\xff\xd9'
+        with tempfile.TemporaryDirectory() as directory:
+            clock = Mock(return_value=210)
+            worker = ActivityInfographic(SimpleNamespace(event_cutoffs=live), source=source, directory=directory,
+                                         clock=clock, render=Mock(return_value=new))
+            store = worker.store
+            store.observe(period)
+            (store.directory / period.image_name).write_bytes(old)
+            self.assertFalse(store.current_layout(period))
+            self.assertEqual(worker.refresh()['code'], 'incomplete')
+            self.assertEqual(store.image(period), old)
+            self.assertEqual(worker.refresh()['code'], 'cached')
+            clock.return_value += 901
+            self.assertEqual(worker.refresh()['code'], 'ready')
+            self.assertEqual(store.image(period), new)
+            self.assertTrue(store.current_layout(period))
+            store.layout.unlink()
+            png = b'\x89PNG\r\n\x1a\nimageIEND\xaeB\x60\x82'
+            store.publish(period, png)
+            self.assertEqual(worker.refresh()['code'], 'cached')
+            self.assertEqual(store.image(period), png)
+            self.assertEqual(source.capture.call_count, 2)
+
+    def test_guide_render_keeps_public_rewards_when_illustration_and_scoring_are_pending(self):
+        from io import BytesIO
+        from PIL import Image
+        from ournotes_bot.domain.query_images import PRIVATE_IMAGE_BYTES
+        from ournotes_bot.rendering.activity_infographic import render_infographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData
+
+        prefix = '/assets/intl/Assets/AddressableResources/'
+        period = ActivityPeriod('8', '长标题测试'*8, 1796796000000, 1797573599000, 'en')
+        event = {'id': '8', 'title': [period.title], 'eventType': 2,
+                 'backgroundImage': prefix+'Image/Event/08/Top/event_top_01_0008.png',
+                 'image': prefix+'Image/Event/08/Banner/event_banner_01_0008.png',
+                 'rewards': [{'sourceTable': 'MasterEventAchievementReward',
+                              'raw': {'_eventId': 8, '_eventPoint': 900000},
+                              'reward': {'resourceType': 1, 'resourceId': 1, 'count': 45,
+                                         'image': prefix+'Item/common/item_icon_star.png'}}]}
+        load = Mock(return_value=None)
+        data = InfographicData(event, None, (), None, {'server': 'intl', 'releaseId': 'r-'+'f'*20}, {})
+        image = render_infographic(period, data, load=load)
+        self.assertLessEqual(len(image), PRIVATE_IMAGE_BYTES)
+        self.assertEqual(load.call_count, 3)
+        with Image.open(BytesIO(image)) as result:
+            self.assertEqual((result.format, result.width), ('JPEG', 1080))
+            result.verify()
+
     def test_scoring_process_uses_activity_directory_when_system_temp_is_unavailable(self):
         import hashlib
         import sys

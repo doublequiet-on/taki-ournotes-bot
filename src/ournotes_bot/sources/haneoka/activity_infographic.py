@@ -1,5 +1,5 @@
 # L3: Fixed public JP/intl assets, event details, exchange and isolated Haneoka scoring.
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import gzip
 from hashlib import sha256
 from io import BytesIO
@@ -27,6 +27,7 @@ from ..activity_infographic_store import write_atomic
 from ..errors import ChartDataError
 from ..json_validation import decode_json
 from .catalog_assets import asset_url, attribute_url
+from .guide_extras import GuideExtras, guide_extras
 from .chart_paths import chart_asset_url
 from .identity import check_headers, release_identity
 from .transport import ORIGIN, public_get
@@ -58,6 +59,7 @@ class InfographicData:
     inventory: tuple[int, int] = (0, 0)
     trial_tracks: dict[str, int] | None = None
     simulation: Simulation | None = None
+    extras: GuideExtras = field(default_factory=GuideExtras)
 
     def image(self, path):
         if path and not path.startswith(f"/assets/{self.identity['server']}/"):
@@ -368,6 +370,14 @@ class InfographicSource:
         return {'song': {'songId': int(song_id), 'difficulty': 3}, 'chart': chart}
 
     def capture(self, period, song_ids):
+        try:
+            data = self._capture(period, song_ids)
+        except ScoreUnavailable as exc:
+            exc.preview = replace(exc.preview, extras=guide_extras(exc.preview, self._resource, check_cancelled))
+            raise
+        return replace(data, extras=guide_extras(data, self._resource, check_cancelled))
+
+    def _capture(self, period, song_ids):
         server = REGIONS[period.server].catalog
         version, headers = self._get(f'/api/v1/servers/{server}/release?projection=identity', 8192)
         identity = release_identity(version, server)

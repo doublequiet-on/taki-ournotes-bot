@@ -56,4 +56,6 @@ CODE_FILES += ('recovery_entry.py',)
 CODE_FILES += ('hermes_chat.py', 'hermes_standby.py', 'hermes_worker.py')
 CODE_FILES += ('activity_infographic.py', '../domain/activity_infographic.py',
                '../rendering/activity_infographic.py', '../sources/activity_infographic_store.py',
+               '../domain/activity_guide.py', '../domain/trial_route.py', '../sources/haneoka/guide_extras.py',
+               '../rendering/guide_canvas.py', '../rendering/guide_rewards.py',
                '../sources/haneoka/activity_infographic.py', '../sources/haneoka/activity_infographic_engine.cjs')

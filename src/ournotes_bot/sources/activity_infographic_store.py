@@ -69,6 +69,7 @@ class ActivityInfographicStore:
         self.directory = Path(directory)
         self.region = REGIONS[server]
         self.manifest = self.directory / ('current.v1.json' if server == 'jp' else f'current.{server}.v1.json')
+        self.layout = self.directory / f'layout.{server}.v2'
 
     def period(self):
         try:
@@ -131,6 +132,17 @@ class ActivityInfographicStore:
         except FileNotFoundError:
             return False
 
+    def current_layout(self, period):
+        """Keep curated PNGs. Older generated JPEGs remain readable during replacement."""
+        self._check_region(period)
+        if self._image_name(period).endswith('.png'):
+            return True
+        try:
+            with self.layout.open('rb') as source:
+                return source.read(128) == period.image_name.encode()
+        except FileNotFoundError:
+            return False
+
     def publish(self, period, image, *, preview=False):
         self._check_region(period)
         jpg = period.filename(preview=preview)
@@ -141,6 +153,8 @@ class ActivityInfographicStore:
         write_atomic(self.directory / name, image)
         if name != png:
             (self.directory / png).unlink(missing_ok=True)
+            if not preview:
+                write_atomic(self.layout, period.image_name.encode())
 
     def lookup(self, *, now=None):
         text, image, status, _ = self.lookup_with_name(now=now)

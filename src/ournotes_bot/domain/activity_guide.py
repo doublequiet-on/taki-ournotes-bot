@@ -1,4 +1,4 @@
-# L3: Verified JP guide facts. All stored dates are original catalog milliseconds.
+# L3: Verified guide facts. All stored dates are original catalog milliseconds.
 from dataclasses import dataclass
 
 from .activity_infographic import exact_id, nonnegative, source_date, source_name
@@ -189,7 +189,7 @@ class Bonus:
     power: float | None
 
 
-def max_bonuses(effects):
+def bonus_levels(effects):
     values = {}
     allowed = {MEMBER: (0, 2), SUPPORT: (1, 2)}
     for effect in effects:
@@ -209,10 +209,46 @@ def max_bonuses(effects):
             raise ValueError('unknown attribute')
         key = resource, target, ident, source_name(ref['name']), ref['image']
         group = values.setdefault(key, {})
-        if kind in group or ranks[-1]['rank'] != 5:
+        if kind in group or [row['rank'] for row in ranks] != [1, 2, 3, 4, 5]:
             raise ValueError('duplicate or incomplete bonus')
-        group[kind] = nonnegative(ranks[-1]['value']) / 100
-    return tuple(Bonus(*key, v.get(0), v.get(1), v.get(2)) for key, v in values.items())
+        group[kind] = (nonnegative(ranks[0]['value']) / 100, nonnegative(ranks[-1]['value']) / 100)
+    return tuple(tuple(Bonus(*key, *(v[k][i] if k in v else None for k in range(3))) for i in (0, 1))
+                 for key, v in values.items())
+
+
+def max_bonuses(effects):
+    return tuple(last for _first, last in bonus_levels(effects))
+
+
+def guide_achievements(event):
+    """Aggregate repeat drops of the same item even when the quantity changes.
+
+    Read public event detail independently of the optional scoring master so
+    that scoreless previews still have cumulative PT and badge milestones.
+    """
+    grouped, loops = {}, []
+    for row in event['rewards']:
+        if row['sourceTable'] not in (FIXED, LOOP):
+            continue
+        item, raw = row['reward'], row['raw']
+        if raw['_eventId'] != int(event['id']):
+            raise ValueError('foreign activity achievement')
+        if row['sourceTable'] == LOOP:
+            start, step = nonnegative(raw['_loopStartEventPoint']), positive(raw['_loopEventPoint'])
+            loops.append(Repeat(reward(item), start + step, step))
+            continue
+        key = positive(item['resourceType']), positive(item['resourceId'])
+        _, awards = grouped.setdefault(key, (item, []))
+        awards.append((positive(raw['_eventPoint']), positive(item['count'])))
+    targets = []
+    for item, awards in grouped.values():
+        count = sum(n for _, n in awards)
+        is_card = item['resourceType'] in (MEMBER, SUPPORT)
+        if is_card and count > 100:
+            raise ValueError('activity card count limit')
+        levels = tuple(sorted(pt for pt, n in awards for _ in range(n if is_card else 1)))
+        targets.append((item, count, levels))
+    return tuple(targets), tuple(loops)
 
 
 @dataclass(frozen=True)
