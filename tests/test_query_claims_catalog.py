@@ -202,13 +202,15 @@ class CatalogDirectoryAndSourceClaimsTests(unittest.TestCase):
         self.assertIn("角色候选", choices.text)
         self.assertEqual([row.command for row in choices.views[0].rows], ["/查角色 4", "/查角色 7"])
 
-    def test_explicit_total_region_event_and_table_survive_numeric_projection(self):
+    def test_explicit_total_region_event_and_table_ignore_legacy_numeric_flag(self):
         direct = parse_cutoff("/查榜线 hk id1 总榜 20-40")
         local = parse_natural_cutoff("查榜线 hk id1 总榜 20-40")
         self.assertEqual(direct, local)
         self.assertEqual((direct.error, direct.server, direct.event_id, direct.board_scope, direct.mode, direct.ranks),
                          ("", "tw", "1", "total", "range", tuple(range(20, 41))))
-        self.assertEqual(parse_cutoff("/查榜线 hk id1 总榜 20-40 仅数值"), replace(direct, numeric_only=True))
+        self.assertFalse(direct.numeric_only)
+        self.assertEqual(parse_cutoff("/查榜线 hk id1 总榜 20-40 仅数值"), direct)
+        self.assertEqual(parse_natural_cutoff("查榜线 hk id1 总榜 20-40 仅数值"), direct)
 
     def test_source_default_and_cache_ttl_allow_explicit_override(self):
         with patch.dict(os.environ, {}, clear=True), patch("ournotes_bot.config.load_dotenv"):
