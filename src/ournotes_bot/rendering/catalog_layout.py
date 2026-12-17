@@ -407,11 +407,11 @@ def _render_memory_list(cards, query, locale, load,notice=''):
     return parts, records, ranges
 
 
-def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='',live_details=False):
+def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='',live_details=False,release_days=None, date_label=""):
     if _has_game_tiles(cards):
         from .card_board import render
         return render(cards, locale, load=load, characters=characters, bands=bands,
-                      notice=notice, live_details=live_details)
+                      notice=notice, live_details=live_details, release_days=release_days, date_label=date_label)
     # Older providers expose descriptions but no release-pinned numeric skill data.
     cards=ordered(cards)
     if not cards:return (),cards,()

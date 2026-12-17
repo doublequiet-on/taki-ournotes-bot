@@ -101,6 +101,11 @@ class SongAnswer:
     suggestions: tuple = ()
     suggestion_limit: int = 0
     direct: bool = False
+    date_label: str = ""
+
+    @property
+    def label(self):
+        return f"{self.request.query} {self.date_label}".strip()
 
     @property
     def status(self):
@@ -130,9 +135,9 @@ class SongAnswer:
             else:
                 message = "没有符合条件的歌曲。"
             if self.direct:
-                return "\n".join(filter(None, (message, f"条件：{self.request.query}", self.warning)))
+                return "\n".join(filter(None, (message, f"条件：{self.label}", self.warning)))
             return message + "\n" + (self.warning + "\n" if self.warning else "") + HELP
-        lines = ["歌曲筛选 · " + self.request.query]
+        lines = ["歌曲筛选 · " + self.label]
         visible = self.songs if self.direct else page_slice(self.songs, self.page)
         for index, song in enumerate(visible, 1):
             levels = " / ".join(str(chart.level) for chart in song.charts)
@@ -143,10 +148,12 @@ class SongAnswer:
         return "\n".join(lines) + "\n" + self.footer + "\n" + tr(locale, "song_list_actions")
 
 
-def execute(request, repository, page=1, *, direct_song_keywords=False):
+def execute(request, repository, page=1, *, direct_song_keywords=False, release=None):
     from ..commands import _song_name_matches
     catalog = repository.capture_catalog()
     stale = catalog.cache_state == 'stale'
+    days = release.matching(catalog, "songs", repository.songs) if release else None
+    date_label = release.label if release else ""
     if request.ids:
         visible = {song.id: song for song in repository.songs}
         songs = tuple(visible[i] for i in request.ids if i in visible)
@@ -154,16 +161,18 @@ def execute(request, repository, page=1, *, direct_song_keywords=False):
         warning = ("未找到 ID " + "、".join(missing)) if missing else ""
         if stale:
             warning += " Haneoka 旧缓存。"
-        return SongAnswer(request, songs, warning=warning.strip(), direct=True)
+        if days is not None:
+            songs = tuple(sorted((s for s in songs if s.id in days), key=lambda s: days[s.id], reverse=True))
+        return SongAnswer(request, songs, warning=warning.strip(), direct=True, date_label=date_label)
     suggestion_limit = 0
     if direct_song_keywords:
         candidates, suggestion_limit = direct_song_names(repository, request.term)
     else:
         candidates = _song_name_matches(repository, request.term) if request.term else list(repository.songs)
     if request.term and not candidates:
-        return SongAnswer(request, page=page, unknown_entity=True, direct=direct_song_keywords,
+        return SongAnswer(request, page=page, unknown_entity=True, direct=direct_song_keywords, date_label=date_label,
                           warning='Haneoka 旧缓存；未命中不代表最新资料不存在。' if stale else '')
-    candidates = [s for s in candidates if charts_match(request, s)]
+    candidates = [s for s in candidates if (days is None or s.id in days) and charts_match(request, s)]
     unknown, matches = 0, []
     missing_fields = set()
     for song in candidates:
@@ -185,9 +194,11 @@ def execute(request, repository, page=1, *, direct_song_keywords=False):
         warning += " Haneoka 旧缓存。"
     if not suggestion_limit:
         matches.sort(key=song_order)
+        if days is not None:
+            matches.sort(key=lambda s: days[s.id], reverse=True)
     return SongAnswer(request, () if suggestion_limit else tuple(matches), page, warning, unavailable=unavailable,
                       missing_count=unknown, suggestions=song_suggestions(matches, suggestion_limit),
-                      suggestion_limit=suggestion_limit, direct=direct_song_keywords)
+                      suggestion_limit=suggestion_limit, direct=direct_song_keywords, date_label=date_label)
 
 
 def local_query(query, repository=None):

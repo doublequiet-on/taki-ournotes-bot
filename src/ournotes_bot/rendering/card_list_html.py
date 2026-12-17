@@ -98,9 +98,9 @@ def _notices(cards, notice, locale):
 
 
 def build_card_list(cards, locale, *, load, characters=(), bands=(), notice="",
-                    live_details=False) -> HtmlSheet:
+                    live_details=False, release_days=None, date_label="") -> HtmlSheet:
     """Use the reply's row order for both templates; the browser never sorts."""
-    groups = rows(cards, characters=characters, bands=bands)
+    groups = rows(cards, characters=characters, bands=bands, release_days=release_days)
     support = isinstance(cards[0], SupportCard)
     sizes = {}
     for group in groups:
@@ -115,6 +115,8 @@ def build_card_list(cards, locale, *, load, characters=(), bands=(), notice="",
                     sizes[url] = (60, 60)
     paths, files = artwork(sizes, load)
     model = {"locale": locale, "notice": _notices(cards, notice, locale), "groups": []}
+    if date_label:
+        model["dateLabel"] = date_label
     for i, group in enumerate(groups):
         model["groups"].append({
             "bandStart": bool(i and groups[i - 1].band != group.band),

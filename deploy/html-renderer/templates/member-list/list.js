@@ -15,6 +15,12 @@ function missionMark(mission) {
 }
 
 const sheet = document.getElementById('sheet');
+if (window.__TAKI__.dateLabel) {
+  const dates = document.createElement('div');
+  dates.className = 'date-filter';
+  dates.textContent = window.__TAKI__.dateLabel;
+  sheet.append(dates);
+}
 const clone = id => document.getElementById(id).content.firstElementChild.cloneNode(true);
 document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
 

@@ -36,6 +36,11 @@ QUERY_CODE_FILES = (
 IMAGE_FILES = ('../domain/query_images.py', '../rendering/image_output.py')
 CODE_FILES += IMAGE_FILES
 QUERY_CODE_FILES += IMAGE_FILES
+DATE_FILES = ('../domain/query_dates.py', '../query/release_query.py', '../sources/haneoka/catalog_dates.py',
+              '../sources/haneoka/song_release.py', '../query/song_query.py', '../query/card_catalog.py',
+              '../query/chart_parameters.py')
+CODE_FILES += DATE_FILES
+QUERY_CODE_FILES += DATE_FILES
 ARENA_HISTORY_FILES = ('../config.py', '../sources/arena_store.py', '../domain/arena_history.py',
                        '../query/arena_history.py')
 CODE_FILES += ARENA_HISTORY_FILES

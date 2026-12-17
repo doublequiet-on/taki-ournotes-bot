@@ -103,7 +103,7 @@ function list(rows){
   sheet.classList.toggle('solo',!!solo)
   const [heading,unit]=model.locale==='ja'?['楽曲','曲']:model.locale==='en'?['Songs',rows.length===1?'song':'songs']:['歌曲','首']
   sheet.style.setProperty('--index-width', (18+17*String(rows.length).length)+'px')
-  return `<div class="listhead">${mark}<h1>${heading}</h1><span>${rows.length} ${unit}</span></div>`+
+  return `<div class="listhead">${mark}<h1>${heading}</h1>${model.dateLabel?'<small>'+escapeText(model.dateLabel)+'</small>':''}<span>${rows.length} ${unit}</span></div>`+
     rows.map(s=>`<article>
     <span class="position">${s.number}</span>
     <div class="jacket">${cover(s)}${badge(s.attr,s.color)}</div>

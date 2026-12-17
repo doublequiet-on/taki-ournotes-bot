@@ -130,3 +130,7 @@ img{display:block;object-fit:contain}
   font-size:16px;
   margin-left:0;
 }
+.date-filter {
+  grid-column:1/-1; contain:inline-size; margin:0 0 14px;
+  color:#ced6f1; font-size:24px; text-wrap:balance; overflow-wrap:anywhere;
+}

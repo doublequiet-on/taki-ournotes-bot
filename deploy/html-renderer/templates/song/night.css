@@ -210,3 +210,6 @@ background:linear-gradient(155deg,color-mix(in srgb,var(--shade),var(--shine) 27
 .list .listhead:has(.lead-attr){justify-content:flex-start;padding-left:30px;gap:17px}
 .list .listhead:has(.lead-attr) span{margin-left:auto}
 .list .lead-attr{box-sizing:border-box;width:68px;height:70px;padding-bottom:2px}
+.list .listhead:has(small){height:auto;min-height:112px;gap:18px}
+.list .listhead small{min-width:0;flex:1;color:#ced6f1;font-size:24px;line-height:1.3;overflow-wrap:anywhere;padding:14px 0}
+.list .listhead:has(small)>span,.list .listhead:has(small)>h1{white-space:nowrap}

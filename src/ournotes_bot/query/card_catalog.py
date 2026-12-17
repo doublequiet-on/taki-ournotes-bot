@@ -10,12 +10,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from datetime import date
 
 from ..domain.attributes import ATTRIBUTE_NAMES, attribute_id
 from ..domain.card_query import CardFilters, CardRequest, CastGroup, SnapshotCast
 from ..domain.skill_facts import skill_ids
 from ..data import SupportCard, localized_text, normalize, character_identity
 from .card_titles import related_titles, title_matches
+from .release_query import release_query
 from .entity_lexicon import card_alias_spellings, resolve_exact_alias, resolve_character_fragment, CharacterAmbiguity
 from .skill_filters import looks_like_skill, match_skill_terms, parse_skill_term, validate_skill_terms
 
@@ -130,6 +132,8 @@ class CardAnswer:
     error: str = ""
     status: str = "success"
     cache_state: str = 'unknown'
+    date_label: str = ''
+    release_days: dict[int, date] | None = None
 
     @property
     def cache_notice(self):
@@ -788,7 +792,7 @@ def _matching_score_bands(bands, req):
     ))
 
 
-def execute_card_request(req, repository):
+def execute_card_request(req, repository, *, days=None):
     catalog = repository.capture_catalog()
     cache_state = catalog.cache_state
     if req.filters.character_ids:
@@ -803,6 +807,10 @@ def execute_card_request(req, repository):
     # Other requests use the repository's current query view, including on cache hits.
     card_source = catalog if req.filters.character_ids else repository
     cards = card_source.support_cards if req.support else card_source.cards
+    if days is not None:
+        if req.card_id is not None and req.card_id not in days and any(c.id == req.card_id for c in cards):
+            return CardAnswer(req, status="empty", error=f"没有符合日期条件的卡牌。{req.query}", cache_state=cache_state)
+        cards = [c for c in cards if c.id in days]
     if req.card_id is not None:
         matches = [c for c in cards if c.id == req.card_id]
         if len(matches) > 1:
@@ -929,13 +937,29 @@ def execute_card_request(req, repository):
     if req.mode == "detail" and selected:
         detail = repository.support_card_with_detail if req.support else repository.card_with_detail
         selected = [detail(selected[0])]
-    return CardAnswer(req, tuple(sorted(selected, key=lambda c: (-c.rarity, c.id))), cache_state=cache_state)
+    selected.sort(key=lambda c: (-c.rarity, c.id))
+    if days is not None:
+        selected.sort(key=lambda c: days[c.id], reverse=True)
+    return CardAnswer(req, tuple(selected), cache_state=cache_state)
 
 
-def query_cards(query, repository, *, support=False, art=False, direct_command=False):
+def query_cards(query, repository, *, support=False, art=False, direct_command=False, date_region=None):
     try:
-        req = parse_card_request(query, repository, support=support, art=art, direct_command=direct_command)
-        return execute_card_request(req, repository)
+        records = repository.support_cards if support else repository.cards
+        release = release_query(query, records, date_region) if direct_command else None
+        if not release:
+            req = parse_card_request(query, repository, support=support, art=art, direct_command=direct_command)
+            return execute_card_request(req, repository)
+        resource = "support-cards" if support else "cards"
+        days = release.matching(repository.capture_catalog(), resource, records)
+        if release.text or art:
+            req = parse_card_request(release.text, repository, support=support, art=art,
+                                     direct_command=True)
+        else:
+            req = CardRequest(support=support, direct=True)
+        req = replace(req, query=release.description)
+        answer = execute_card_request(req, repository, days=days)
+        return replace(answer, date_label=release.label, release_days=days)
     except MissingRelation as exc:
         return CardAnswer(CardRequest(support, query=query), error=str(exc), status="data_unavailable")
     except ValueError as exc:

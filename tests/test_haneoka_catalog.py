@@ -973,6 +973,115 @@ class CatalogTests(unittest.TestCase):
         repo._catalog_repository = self.repo
         return repo
 
+    def test_calendar_unions_ranges_and_ambiguous_numbers(self):
+        from datetime import date
+        from ournotes_bot.domain.query_dates import extract_dates
+
+        today = date(2026, 12, 17)
+
+        def check(text, start, end, remaining=""):
+            with self.subTest(text=text):
+                rest, dates = extract_dates(text, today)
+                self.assertEqual(rest, remaining)
+                self.assertEqual(dates.ranges, ((start, end),))
+
+        nov, last = date(2026, 11, 1), date(2026, 11, 30)
+        day = date(2026, 11, 29)
+        for text in ("上个月", "11月", "26年11月", "2026-11", "２０２６／１１", "202611"):
+            check(text, nov, last)
+        for text in ("11.29", "11/29", "11月29号", "20261129", "2026年11月29日",
+                     "2026.11.29", "2026/11/29", "2026-11-29"):
+            check(text, day, day)
+        for text in ("11月1日至15日", "11月1-15日", "11.1~11.15"):
+            check(text, nov, date(2026, 11, 15))
+        for text in ("10~12月", "10月-12月", "10月至12月", "Q4", "2026年第四季度"):
+            check(text, date(2026, 10, 1), date(2026, 12, 31))
+        check("本周", date(2026, 12, 14), date(2026, 12, 20))
+        check("爱音11月", nov, last, "爱音")
+        check("MyGO今年", date(2026, 1, 1), date(2026, 12, 31), "MyGO")
+        check("去年下半年", date(2025, 7, 1), date(2025, 12, 31))
+        check("11月至2月", nov, date(2027, 2, 28))
+        check("2027年12月31日到2月29日", date(2027, 12, 31), date(2028, 2, 29))
+        check("11月以前", None, date(2026, 10, 31))
+        check("11月之后", date(2026, 12, 1), None)
+        check("截至11月", None, last)
+        check("11月起", nov, None)
+        rest, dates = extract_dates('"13月  11月" １０月、12月 和 10月', today)
+        self.assertEqual(rest, '"13月  11月"')
+        self.assertEqual(len(dates.ranges), 2)
+        self.assertFalse(dates.contains(nov))
+        self.assertFalse(dates.overlaps(nov, last))
+        self.assertTrue(dates.overlaps(last, today))
+        for text in ("#100091", "id7", "EX25.7", "11-15名", "5/6.5/8/5/5", "202611", "“13月”"):
+            self.assertEqual(extract_dates(text, today, reserved_ids={202611}), (text, None))
+        for text in ("13月", "20260229", "2月30日", "11月12日至1日", "2026年12月到2026年1月", "近3个月"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                extract_dates(text, today)
+
+    def test_calendar_direct_commands_preserve_art_id_scope_and_local_days(self):
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.rendering.card_rows import rows
+
+        bot = self.main_repo()
+        self.repo.saved = copy.deepcopy(self.saved)
+        bot.load()
+
+        def query(text):
+            return resolve_command("/" + text, bot)
+
+        self.assertEqual(query("查曲 13月").status, "invalid_arguments")
+        self.assertNotEqual(query('查曲 "13月"').status, "invalid_arguments")
+        self.assertEqual(query("查曲 100091 20260924").songs[0].id, 100091)
+        self.assertEqual(len(query("查曲MyGO2026年9月").songs), 1)
+        self.assertEqual(len(query("查谱面 20260924 HARD 6.5").songs), 2)
+        self.assertEqual(query("查谱面 10.5 EX 20260924").query_spec.chart_coverage, (10.5,) * 5)
+        for head in ("查卡面", "查留影卡面"):
+            self.assertEqual(query(f"{head} 2026年9月").status, "invalid_arguments")
+            self.assertEqual(query(f"{head} 1 20260924").status, "success")
+            self.assertEqual(query(f"{head} 1 202610").status, "empty")
+        self.assertEqual(query("查卡 20261003 英服 64").cards[0].id, 64)
+        self.assertEqual(query("查卡 日服 20261003 64").status, "empty")
+        self.assertEqual(query("查卡 20261004 64").cards[0].id, 64)
+        self.assertEqual(query("查卡 日服 2026年9月 英服").status, "invalid_arguments")
+        self.assertEqual(len(query("查留影卡20260924").support_cards), 5)
+        result = query("查卡 202609 202610")
+        days = result.catalog.release_days
+        self.assertEqual(result.cards[0].id, 64)
+        order = [days[c.id] for row in rows(result.cards, release_days=days) for c in row.cards]
+        self.assertEqual(order, sorted(order, reverse=True))
+        self.assertEqual(len(order), 7)
+
+    def test_calendar_early_track_and_separate_difficulty_only_from_matching_region(self):
+        from datetime import date
+        from ournotes_bot.sources.haneoka.catalog_dates import release_days
+
+        bot = self.main_repo()
+        self.repo.saved = copy.deepcopy(self.saved)
+        bot.load()
+        view = copy.deepcopy(bot.capture_catalog())
+        jp = view.source_snapshot["documents"]["jp"]
+        song = jp["songs"]["100014"]
+        start, end, normal, later = 1795932000000, 1796709599000, 1796796000000, 1797573600000
+        song.update(publishedAt=[normal], eventPublishedAt=start, challengeEvents=[dict(id=300, startAt=start)])
+        jp["events"] = {"300": dict(id=300, kind="game-event", eventType=1, title=["Example"],
+                                    musicId=100014, startAt=[start], endAt=[end])}
+
+        def day(level=""):
+            return release_days(view, "songs", view.songs, REGIONS["jp"], level).get(100014)
+
+        self.assertEqual(day(), date(2026, 11, 29))
+        song["difficulty"][0]["publishedAt"] = [later]
+        self.assertEqual(day("easy"), date(2026, 12, 18))
+        self.assertEqual(day("expert"), date(2026, 11, 29))
+        song["difficulty"][0]["publishedAt"] = [None]
+        self.assertIsNone(day("easy"))
+        song["challengeEvents"][0]["startAt"] += 1
+        self.assertEqual(day(), date(2026, 12, 9))
+        jp["cards"]["64"]["releasedAt"] = [1767193200000]
+        self.assertNotIn(64, release_days(view, "cards", view.cards, REGIONS["jp"]))
+        # The only remaining release at 15:00 UTC is still October 3 in UTC+8.
+        self.assertEqual(release_days(view, "cards", view.cards, None)[64], date(2026, 10, 3))
+
     def test_status_counts_explicit_unknowns_and_reports_latest_additions(self):
         bot = self.main_repo()
         self.repo.saved = copy.deepcopy(self.saved)

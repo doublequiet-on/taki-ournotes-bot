@@ -668,7 +668,8 @@ def prepare_reply(content: str, repository: SongRepository,
                 if isinstance(view, PreparedReply):
                     return view
             prepared = _prepare_reply(command, view, ai_parser, log_content=log_content,
-                                      outcome=outcome, catalog_before=catalog_before)
+                                      outcome=outcome, catalog_before=catalog_before,
+                                      date_region=region if command != commands[0] else None)
             if temporary and prepared is not None:
                 return pin_link_region(prepared, region.code)
             return prepared
@@ -734,7 +735,7 @@ def infographic_reply(content):
                          parse_origin='direct', processing_route='direct')
 
 
-def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, catalog_before):
+def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, catalog_before, date_region=None):
     if is_ai_request(content) and CURRENT_POLICY.get().natural_query == 'off':
         outcome = ai_parser.answer_with_outcome(content, repository)
         return PreparedReply(outcome.text, business_status=outcome.code.value, parse_origin='policy',processing_route='local')
@@ -753,7 +754,7 @@ def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, cata
         else:
             origin = 'direct'
             route = 'direct'
-            result = resolve_command(content, repository)
+            result = resolve_command(content, repository, date_region=date_region)
             reply = handle_command(content, repository, resolved=result)
     except Exception as exc:
         logger.error("查询结果生成失败；错误类型=%s 耗时=%.0fms", type(exc).__name__, elapsed())
@@ -920,7 +921,7 @@ def complete_list_reply(result,repository,locale,candidate):
         if answer.request.mode != 'list':return None
         cards=answer.cards;label=answer.request.query
     elif result.song_selection is not None:
-        songs=result.song_selection.songs;label=result.song_selection.request.query
+        songs=result.song_selection.songs;label=result.song_selection.label
     elif isinstance(result,QueryResult):
         if result.spec.intent == 'chart' or (result.spec.subject and result.spec.subject.kind in {'song','card','support_card'}):return None
         cards=result.cards or result.support_cards;songs=result.songs;label=result.spec.query_label()
@@ -936,13 +937,16 @@ def complete_list_reply(result,repository,locale,candidate):
         from ..rendering.catalog_layout import render_list
         characters=result.catalog.request.filters.character if result.catalog else ()
         bands=result.catalog.request.filters.band if result.catalog else ()
+        days = result.catalog.release_days if result.catalog else None
         options = dict(characters=characters, bands=bands, notice=notice,
                        live_details=bool(result.catalog and result.catalog.request.has_live_details))
+        if days is not None:
+            options.update(release_days=days, date_label=result.catalog.date_label)
         if html_sheet.enabled():
             from ..rendering.card_list_html import build_card_list
             from ..rendering.card_rows import rows
             from ..rendering.readable_pages import ImagePart
-            records = tuple(c for g in rows(cards, characters=characters, bands=bands) for c in g.cards)
+            records = tuple(c for g in rows(cards, characters=characters, bands=bands, release_days=days) for c in g.cards)
             sheet = build_card_list(cards, locale, load=_art_bytes, **options)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
@@ -951,16 +955,17 @@ def complete_list_reply(result,repository,locale,candidate):
     elif songs:
         from ..rendering.song_layout import render_list
         records = tuple(songs)
+        dated = {'date_label': result.date_label} if getattr(result, 'date_label', '') else {}
         if html_sheet.enabled():
             from ..rendering.song_html import build_song_list
             from ..rendering.readable_pages import ImagePart
             from ..sources.haneoka.transport import public_http_scope
             sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice,
-                                    load_scope=public_http_scope)
+                                    load_scope=public_http_scope, **dated)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if notice else repository)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
-            parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice)
+            parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice, **dated)
     else:return None
     if candidate is not None and not candidate.complete:
         candidate=capture_context(result,repository,catalog_before=candidate.version[0],complete=True)
@@ -1365,7 +1370,7 @@ def complete_fallback(reply, result, locale, candidate, repository):
         songs = result.song_selection.songs
     if cards:
         from ..rendering.catalog_layout import ordered
-        records = ordered(cards)
+        records = cards if result.catalog and result.catalog.release_days is not None else ordered(cards)
         rows = [f'{i}. ID {card.id} '+localized_text(card,'title',locale)+' · '+
                 localized_text(card,'character',locale)+'\n'+'\n'.join(
                     localized_text(skill,'name',locale)+'：'+localized_text(skill,'description',locale)

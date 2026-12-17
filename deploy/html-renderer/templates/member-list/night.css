@@ -33,3 +33,7 @@
 [data-flush] .number b {font-weight:735}
 [data-flush] .number .unit {font-weight:610}
 #editor {z-index:10!important}
+.date-filter {
+  grid-column:1/-1; contain:inline-size; margin:0 0 14px;
+  color:#ced6f1; font-size:24px; text-wrap:balance; overflow-wrap:anywhere;
+}

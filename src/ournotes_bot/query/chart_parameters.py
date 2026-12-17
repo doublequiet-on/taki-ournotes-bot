@@ -47,7 +47,7 @@ def _coverage(values, locale):
     return durations * 5 if len(durations) == 1 else durations
 
 
-def parse_chart_parameters(text: str, repository=None, locale="zh", *, followup=False) -> ChartParameters:
+def parse_chart_parameters(text: str, repository=None, locale="zh", *, followup=False, allow_empty=False) -> ChartParameters:
     text = normalize_ids(text)
     text, protected = protect_entity(text, repository)
     names = band_names(repository) if repository is not None else {}
@@ -104,6 +104,6 @@ def parse_chart_parameters(text: str, repository=None, locale="zh", *, followup=
         words = [word for word in words if normalize(word) not in names]
     query = str(next(iter(ids))) if ids else " ".join(words)
     coverage = _coverage(values, locale) if values else ()
-    if not query and not bands and not followup:
+    if not query and not bands and not followup and not allow_empty:
         raise ValueError(tr(locale, "chart_needs_song"))
     return ChartParameters(query, difficulty, mirror, coverage, bands)

@@ -242,15 +242,16 @@ def _assets(group, size):
 
 
 @reclaim_after_render
-def render(cards, locale, *, load, characters=(), bands=(), notice="", live_details=False):
-    groups = rows(cards, characters=characters, bands=bands)
+def render(cards, locale, *, load, characters=(), bands=(), notice="", live_details=False, release_days=None, date_label=""):
+    groups = rows(cards, characters=characters, bands=bands, release_days=release_days)
     records = tuple(card for g in groups for card in g.cards)
     support = isinstance(records[0], SupportCard)
     size = _ART["support-list" if support else "member-list"]
     rail = 480 if any(len(g.people)>1 for g in groups) else 366
     width = rail+144+max(len(g.cards) for g in groups)*(size[0]+36)-36
     measured = []
-    y = 48
+    heading = lines(date_label, width-96, 52) if date_label else ()
+    y = 48 + 74*len(heading)
     for i, g in enumerate(groups):
         if i:
             y += 99 if g.band != groups[i-1].band else 75
@@ -276,6 +277,11 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
         canvas = Image.new("RGB", (max(1,int(width*scale)), max(1,int(height*scale))), _BASE)
         previous = None
         try:
+            if heading:
+                with Image.new("RGB", (width, 74*len(heading)), _BASE) as head:
+                    for i, line in enumerate(heading):
+                        _text(ImageDraw.Draw(head), 48, i*74+37, line, 52, _MUTED, left=True)
+                    _put(canvas, head, 0, int(24*scale), canvas.width, int((24+head.height)*scale))
             for start in range(0, len(measured), 6):
                 block = measured[start:start+6]
                 requests = [r for g,*_ in block for r in _assets(g, size)]
@@ -284,7 +290,7 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
                 with prepared_render_assets(requests, load, names) as assets:
                     for g, identity, y, h, detail in block:
                         top, bottom = int(y*scale), int((y+h)*scale)
-                        if y > 48:
+                        if previous is not None:
                             row_gap = 99 if g.band != previous else 75
                             rule = int((y-row_gap//2)*scale)
                             ImageDraw.Draw(canvas).line((int(48*scale),rule,int((width-48)*scale)-1,rule),fill="#48506d")

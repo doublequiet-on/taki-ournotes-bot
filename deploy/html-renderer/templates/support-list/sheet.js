@@ -15,6 +15,12 @@ function missionMark(mission) {
 }
 
 const sheet = document.querySelector('#sheet');
+if (window.__TAKI__.dateLabel) {
+  const dates = document.createElement('div');
+  dates.className = 'date-filter';
+  dates.textContent = window.__TAKI__.dateLabel;
+  sheet.append(dates);
+}
 document.documentElement.lang = locale === 'zh' ? 'zh-CN' : locale;
 
 function el(tag, cls, ...parts) {

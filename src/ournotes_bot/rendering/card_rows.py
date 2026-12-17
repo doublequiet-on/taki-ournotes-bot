@@ -37,7 +37,13 @@ def _identity(person):
     return person["id"], "" if person["id"] else normalize(character_identity(person["name"]["zh"]))
 
 
-def rows(cards, *, characters=(), bands=()):
+def rows(cards, *, characters=(), bands=(), release_days=None):
+    if release_days is not None:
+        days = defaultdict(list)
+        for card in cards:
+            days[release_days[card.id]].append(card)
+        return tuple(group for day in sorted(days, reverse=True)
+                     for group in rows(days[day], characters=characters, bands=bands))
     selected = {normalize(character_identity(s)) for s in characters}
     wanted = {normalize(s) for s in bands}
     index = defaultdict(list)

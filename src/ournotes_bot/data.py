@@ -252,6 +252,10 @@ class CatalogView:
     records_version: str | None = None
     source_snapshot: dict | None = None
 
+    def release_days(self, resource, records, region, difficulty):
+        from .sources.haneoka.catalog_dates import release_days
+        return release_days(self, resource, records, region, difficulty)
+
 
 def regional_catalog(catalog: CatalogView) -> CatalogView:
     """Restrict operational joins to the selected edition of the captured guide."""

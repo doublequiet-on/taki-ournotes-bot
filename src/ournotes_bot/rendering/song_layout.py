@@ -35,7 +35,7 @@ def _title(value,width):
     return lines(value,width,59 if len(value)>11 else 65,True)
 
 
-def render_list(songs,query,locale='zh',*,load,notice=''):
+def render_list(songs,query,locale='zh',*,load,notice='',date_label=''):
     songs = tuple(songs)
     if not songs:
         return (),()
@@ -50,6 +50,8 @@ def render_list(songs,query,locale='zh',*,load,notice=''):
     heights = [max(222,90+len(t)*70) for t in rows]
     footer = lines(notice,1910,48) if notice else ()
     w,head = 2048,196
+    dates = lines(date_label, 920, 48) if date_label else ()
+    head = max(head, 40+len(dates)*62)
     h = head+sum(heights)+len(footer)*70+16
     # Scale complete rows into one column without allocating an oversized master.
     scale = min(1,MAX_IMAGE_EDGE/max(w,h),math.sqrt(MAX_IMAGE_PIXELS/(w*h)))
@@ -83,6 +85,8 @@ def render_list(songs,query,locale='zh',*,load,notice=''):
         count = {'ja':'曲','en':'song' if len(songs)==1 else 'songs'}.get(locale,'首')
         c.text(x,head//2,heading,92,TEXT,True)
         c.text(c.width-64,head//2,f'{len(songs)} {count}',68,TEXT,True,'right')
+        for index, line in enumerate(dates):
+            fit(c, x+280, head//2+(2*index-len(dates)+1)*31, line, 920, 48, SOFT)
         paste_strip(c,0)
         y = head
         for i,(song,title,row_h) in enumerate(zip(songs,rows,heights)):

@@ -16,6 +16,8 @@ from typing import TypeVar
 from .data import Card, CatalogView, Skill, Song, SongRepository, SupportCard, character_identity, localized_text, normalize, resolve_character_alias
 from .query.entity_lexicon import alias_status, resolve_exact_alias, unverified_alias_count
 from .query.chart_parameters import parse_chart_parameters
+from .query.release_query import release_query, split_dated_head, unquote_title
+from .query.song_parameters import SongFilter
 from .i18n import tr
 from .natural_query.query_debug import QUERY_DEBUG_COUNTERS
 from .query.song_query import SongAnswer, parse_filter, execute as execute_song_filter, song_order
@@ -32,6 +34,8 @@ from .domain.regions import CURRENT_REGION, RANKING_HEADS, ranking_arguments
 HELP_TEXT = """Taki · Our Notes 资料查询
 群内查询先 @机器人，回复 @发送者；启用聊天后，/聊 或叫立希、taki 无需 @，回复不 @。
 /查曲 迷星叫、/查曲 #100001、/查曲 MyGO 绀碧 J?L EX25
+歌曲、谱面和卡牌可按首次上线时间筛选，如 /查卡 爱音 11月、/查曲 日服 10~12月。日期形状的名称用双引号括起。
+不写服取全服首次上线，指定区服按当地日历。查卡面仍需完整 ID。
 /查谱面 迷星叫 [EX] [镜像] [5 或 5/6.5/8/5/5]
 /主服务器 [日服/港澳台服/韩服/英服/重置]：查看或设置当前群或私聊的个人主服，未设置时跟随群默认服。
 歌曲、谱面、角色、卡牌和卡面共用图鉴。活动、卡池和榜线按服查询，例如 /查卡池 港服 30。
@@ -165,7 +169,7 @@ def _clean_message(content: str) -> str:
     content = re.sub(r"<@!?\w+>", "", content)
     if re.match(r"^[/／]\d+(?:\s|$)", content.strip()):
         return content.strip()
-    return content.strip().lstrip("/／").strip()
+    return split_dated_head(content.strip().lstrip("/／").strip())
 
 
 _MULTI_COMMAND_SPLIT = re.compile(r"[\r\n]+")
@@ -558,6 +562,7 @@ class CommandResult:
     chart_mirror: bool = False
     chart_coverage: tuple[float, ...] = ()
     skill_table: SkillTable | None = None
+    date_label: str = ""
 
     def __post_init__(self):
         for answer in (self.cutoff, self.catalog, self.song_selection, self.activity, self.info, self.skill_table):
@@ -570,7 +575,7 @@ class CommandResult:
 
 
 def resolve_command(content: str, repository: SongRepository, *,
-                    direct_song_keywords=True, apply_ranking_region=True, calendar_lookup=False) -> CommandResult | None:
+                    direct_song_keywords=True, apply_ranking_region=True, calendar_lookup=False, date_region=None) -> CommandResult | None:
     """Select records once so text and image use the same request result."""
     text = _clean_message(content)
     parts = text.split(None, 1)
@@ -603,6 +608,14 @@ def resolve_command(content: str, repository: SongRepository, *,
             answer = execute_activity(query, repository)
         return CommandResult(("activity", text, None), activity=answer)
     kind = ALIASES.get(head)
+    if kind and len(parts) > 1 and date_region is None:
+        from .domain.regions import catalog_arguments
+        try:
+            region, stripped = catalog_arguments(text)
+        except ValueError as exc:
+            return CommandResult((kind, parts[1], None), hint=str(exc), status="invalid_arguments")
+        if stripped != text:
+            parts, date_region = stripped.split(None, 1), region
     if kind in {"cards", "support_cards"} or head in {"查角色卡", "查snap", "snap", "查支援卡面", "查snap卡面"}:
         support = kind == "support_cards" or head in {"查snap", "snap", "查支援卡面", "查snap卡面"}
         query = parts[1] if len(parts) > 1 else ""
@@ -610,19 +623,26 @@ def resolve_command(content: str, repository: SongRepository, *,
         if not art and unicodedata.normalize("NFKC", query).strip().casefold() == "id":
             table = skill_table(repository.capture_catalog(), support=support, locale=locale_for(content))
             return CommandResult(("skill_table", "id", None), skill_table=table)
-        answer = query_cards(query, repository, support=support, art=art, direct_command=True)
+        answer = query_cards(query, repository, support=support, art=art, direct_command=True, date_region=date_region)
         kind = "support_cards" if support else "cards"
         return CommandResult((kind, answer.request.query, answer.request.page),
                              cards=() if support else answer.cards,
-                             support_cards=answer.cards if support else (), catalog=answer)
+                             support_cards=answer.cards if support else (), catalog=answer, date_label=answer.date_label)
     if kind == "songs" and direct_song_keywords and len(parts) > 1:
         query = parts[1].strip()
         parsed = ("songs", query, 1)
         try:
-            request = parse_filter(query, repository, direct_syntax=True)
+            release = release_query(query, repository.songs, date_region)
+            if release:
+                parsed = ("songs", release.description, 1)
+            query = unquote_title(release.text if release else query)
+            request = parse_filter(query, repository, direct_syntax=True) if query else SongFilter()
         except ValueError as exc:
             return CommandResult(parsed, hint=str(exc), status="invalid_arguments")
-        answer = execute_song_filter(request, repository, direct_song_keywords=True)
+        answer = execute_song_filter(request, repository, direct_song_keywords=True, release=release)
+        if release:
+            return CommandResult(parsed, songs=answer.songs, song_selection=answer,
+                                 candidates=answer.suggestions, date_label=release.label)
         if request.term and request.query == request.term and not answer.songs:
             if answer.suggestions:
                 hint = song_suggestion_text(answer.suggestions, locale_for(content), answer.warning,
@@ -634,7 +654,7 @@ def resolve_command(content: str, repository: SongRepository, *,
             return CommandResult(parsed, hint=hint)
         return CommandResult(parsed, songs=answer.songs, song_selection=answer, candidates=answer.suggestions)
     if kind == "chart":
-        return _chart_command(parts[1] if len(parts) > 1 else "", repository, locale_for(content))
+        return _chart_command(parts[1] if len(parts) > 1 else "", repository, locale_for(content), date_region)
     parsed = parse_query(content)
     if not parsed:
         return None
@@ -663,14 +683,16 @@ def resolve_command(content: str, repository: SongRepository, *,
     return None
 
 
-def _chart_command(text: str, repository: SongRepository, locale: str) -> CommandResult:
+def _chart_command(text: str, repository: SongRepository, locale: str, date_region=None) -> CommandResult:
     from .query.song_identity import candidate_text, SHORT_SONG_SUGGESTION_LIMIT
     from .structured_query import QuerySpec
 
     if not text:
         return CommandResult(("chart", "", None), hint=tr(locale, "chart_usage"), status="invalid_arguments")
     try:
-        options = parse_chart_parameters(text, repository, locale)
+        release = release_query(text, repository.songs, date_region, chart=True)
+        options = parse_chart_parameters(unquote_title(release.text if release else text), repository, locale,
+                                         allow_empty=bool(release))
     except ValueError as exc:
         return CommandResult(("chart", text, None), hint=str(exc), status="invalid_arguments")
     query, difficulty = options.query or " ".join(options.bands), options.difficulty or "EXPERT"
@@ -678,6 +700,10 @@ def _chart_command(text: str, repository: SongRepository, locale: str) -> Comman
     matches, limit = direct_song_names(repository, options.query)
     if options.bands:
         matches = tuple(song for song in matches if song.band in options.bands)
+    if release:
+        days = release.matching(repository.capture_catalog(), "songs", matches, difficulty)
+        matches = sorted((s for s in matches if s.id in days), key=lambda s: (-days[s.id].toordinal(), song_order(s)))
+        query = release.description
     if not matches:
         return CommandResult(parsed, status="unknown_entity", hint=tr(locale, "not_found_chart", query=text))
     if limit:
@@ -686,10 +712,11 @@ def _chart_command(text: str, repository: SongRepository, locale: str) -> Comman
                               short_typo=limit == SHORT_SONG_SUGGESTION_LIMIT, locale=locale)
         return CommandResult(parsed, hint=hint, status="ambiguous", candidates=candidates,
                              chart_mirror=options.mirror, chart_coverage=options.coverage)
-    if len(matches) > 1 or not options.query:
+    if len(matches) > 1 or (not options.query and not release):
         spec = QuerySpec("chart", display_name=query, difficulty=difficulty, chart_mirror=options.mirror,
                          chart_coverage=options.coverage)
-        return CommandResult(("songs", query, 1), songs=tuple(sorted(matches, key=song_order)), query_spec=spec)
+        return CommandResult(("songs", query, 1), songs=tuple(matches if release else sorted(matches, key=song_order)),
+                             query_spec=spec, date_label=release.label if release else "")
     return CommandResult(parsed, songs=matches, chart_mirror=options.mirror, chart_coverage=options.coverage)
 
 

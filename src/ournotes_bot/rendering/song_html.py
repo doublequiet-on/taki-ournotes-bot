@@ -116,7 +116,7 @@ def _list_covers(urls, load, load_scope):
         return {url: data for job in jobs for url, data in job.result().items()}
 
 
-def build_song_list(songs, query, locale="zh", *, load, notice="", load_scope=nullcontext):
+def build_song_list(songs, query, locale="zh", *, load, notice="", load_scope=nullcontext, date_label=""):
     """Preserve query order and one image, even when a catalog row has no artwork."""
     rows, assets, urls = [], {}, []
     for song in songs:
@@ -133,7 +133,10 @@ def build_song_list(songs, query, locale="zh", *, load, notice="", load_scope=nu
             path = "/live/cover-" + row["id"] + ".png"
             assets[path] = covers[url]
             row["cover"] = path
-    return HtmlSheet("song", {"rows": rows, "notice": notice, "locale": locale}, assets, 1024, 2)
+    model = {"rows": rows, "notice": notice, "locale": locale}
+    if date_label:
+        model["dateLabel"] = date_label
+    return HtmlSheet("song", model, assets, 1024, 2)
 
 
 def _related(song, locale, assets, load):
