@@ -5,7 +5,7 @@ import re
 KEY_POSITIONS = (1, 2, 3, 10, 50, 100)
 ARENA_POSITIONS = (*KEY_POSITIONS, 200, 500, 1000)
 _NUMBER = r'[tT]?[+-]?\d+(?:\.\d+)?'
-RANK_PART = re.compile(rf'(?<!\S)({_NUMBER})(?:\s*[-—–~～到]\s*({_NUMBER}))?(?!\S)')
+RANK_PART = re.compile(rf'(?<!\S)({_NUMBER})(?:\s*[-—–~～至到]\s*({_NUMBER}))?(?!\S)')
 
 
 def nearby_window(position: int, limit: int) -> tuple[int, int]:
@@ -26,7 +26,7 @@ def select_positions(text: str, limit: int) -> tuple[PositionSelection, str]:
     if words.count('单档') + words.count('榜单') > 1:
         raise ValueError('排名条件冲突，请保留一种查询方式。')
     remaining = ' '.join(word for word in words if word not in {'单档', '榜单'})
-    normalized = re.sub(r'(?<=\d),(?=\s*[tT]?\d)', ' ', remaining)
+    normalized = re.sub(r'(?<=\d)[,，、](?=\s*[tT]?\d)', ' ', remaining)
     matches = tuple(RANK_PART.finditer(normalized))
     if not matches:
         if single:
@@ -62,10 +62,8 @@ def select_positions(text: str, limit: int) -> tuple[PositionSelection, str]:
     if len(values) == 1:
         first, last = nearby_window(values[0], limit)
         return PositionSelection('near', tuple(range(first, last + 1)), values[0]), rest
-    if any(not match[1].lower().startswith('t') for match in matches):
-        raise ValueError('多个排名请使用 T1 T10 T37，单个数字表示前后十名。')
-    if len(values) > 5:
-        raise ValueError('一次最多指定五个不同排名。')
+    if len(values) > 6:
+        raise ValueError('一次最多指定六个不同排名。')
     return PositionSelection('discrete', values), rest
 
 
