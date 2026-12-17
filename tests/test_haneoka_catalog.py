@@ -356,6 +356,10 @@ class CatalogTests(unittest.TestCase):
         for region in REGIONS.values():
             private = selected.for_query_region(region)
             public = selected.for_query_access(False).for_query_region(region)
+            for head in ("查卡", "查支援卡", "查卡面", "查SNAP卡面"):
+                command = f"/{head} 51 20260924 {region.code}"
+                self.assertEqual([c.id for c in resolve_command(command, private).catalog.cards], [51])
+                self.assertFalse(resolve_command(command, public).catalog.cards)
             common = next(s for s in private.songs if s.id == 100091)
             self.assertFalse(common.catalog["chart_source"].get("memory_only"))
             for command in ("/查曲 Fixture Solo", "/查谱面 Fixture Solo EX"):
@@ -1031,14 +1035,29 @@ class CatalogTests(unittest.TestCase):
 
         self.assertEqual(query("查曲 13月").status, "invalid_arguments")
         self.assertNotEqual(query('查曲 "13月"').status, "invalid_arguments")
+        for head in ("曲", "譜面"):
+            quoted = query(f"{head} 「13月」 20260924 jp")
+            self.assertNotEqual(quoted.status, "invalid_arguments")
+            self.assertEqual(quoted.status, query(f'{head} "13月" 20260924 jp').status)
         self.assertEqual(query("查曲 100091 20260924").songs[0].id, 100091)
         self.assertEqual(len(query("查曲MyGO2026年9月").songs), 1)
         self.assertEqual(len(query("查谱面 20260924 HARD 6.5").songs), 2)
         self.assertEqual(query("查谱面 10.5 EX 20260924").query_spec.chart_coverage, (10.5,) * 5)
-        for head in ("查卡面", "查留影卡面"):
+        for head in ("查卡面", "查留影卡面", "查支援卡面", "查SNAP卡面"):
             self.assertEqual(query(f"{head} 2026年9月").status, "invalid_arguments")
             self.assertEqual(query(f"{head} 1 20260924").status, "success")
             self.assertEqual(query(f"{head} 1 202610").status, "empty")
+            self.assertEqual(query(f"{head} 1 20260924 英服").status, "success")
+            self.assertEqual(query(f"{head} 20260924 英服").status, "invalid_arguments")
+        for head in ("查支援卡", "查SNAP", "查角色卡", "查曲", "查谱", "查谱面", "曲", "譜面",
+                     "song", "songs", "chart", "card", "カード", "support", "サポート"):
+            with self.subTest(head=head):
+                expected = query(f"{head} 英服 20260924")
+                self.assertEqual(expected.status, "success")
+                for alias in (f"{head} 20260924 英服", f"{head}20260924 英服"):
+                    actual = query(alias)
+                    self.assertEqual(actual, expected)
+                self.assertEqual(query(f"{head} 英服 20260924 日服").status, "invalid_arguments")
         self.assertEqual(query("查卡 20261003 英服 64").cards[0].id, 64)
         self.assertEqual(query("查卡 日服 20261003 64").status, "empty")
         self.assertEqual(query("查卡 20261004 64").cards[0].id, 64)

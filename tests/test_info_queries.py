@@ -84,6 +84,17 @@ class InformationQueryTests(unittest.TestCase):
                  ('/查卡池 爱音 202611 tw', '查卡池 tw 爱音 202611'),
                  ('/event 2026-11 jp', 'event jp 2026-11'),
                  ('/查活动 "夏日 jp 祭" 11月', '查活动 "夏日 jp 祭" 11月'),
+                 ('/查卡池 「夏日 jp 祭」 11月', '查卡池 「夏日 jp 祭」 11月'),
+                 ('/查卡池 今日 英服', '查卡池 英服 今日'),
+                 ('/イベント 昨日 港服', 'イベント 港服 昨日'),
+                 ('/查活动 本星期 kr', '查活动 kr 本星期'),
+                 ('/eventMyGO11月 jp', 'event jp MyGO11月'),
+                 ('/イベントMyGO11月 jp', 'イベント jp MyGO11月'),
+                 ('/song上半年 英服', 'song 英服 上半年'),
+                 ('/song第一季度 英服', 'song 英服 第一季度'),
+                 ('/查卡池 近7天 英服', '查卡池 英服 近7天'),
+                 ('/查活动日程 11月', '查活动日程 11月'),
+                 ('/查活动下期 11月', '查活动下期 11月'),
                  ('/查活动时间', '查活动时间'),
                  ('/查卡池 当前 jp', '查卡池 当前 jp'))
         for command, expected in cases:
@@ -162,6 +173,19 @@ class InformationQueryTests(unittest.TestCase):
             self.assertEqual(execute('“13月”', repo, now=NOW).views[0].title, '13月')
             self.assertEqual(execute('"13月" 9月', repo, now=NOW).views[0].title, '13月')
             self.assertEqual(execute('2月30日', repo, now=NOW).status, 'invalid_arguments')
+
+    def test_date_preserves_numeric_ranges_inside_full_titles(self):
+        for execute, make, key in ((execute_activity, activity, 'activities'), (execute_gacha, gacha, 'gachas')):
+            name = '琴平凪 Happy Birthday 26-27 招募'
+            repo = Repository(catalog(**{key: (make(26, '另一项'), make(31, name))}))
+            for query in (name + ' 9月', '9月 ' + name, '“' + name + '” 9月'):
+                with self.subTest(query=query, kind=key):
+                    answer = execute(query, repo, now=NOW)
+                    self.assertEqual(answer.status, 'success')
+                    self.assertEqual(answer.views[0].title, name)
+                    self.assertIn('9月', answer.views[0].subtitle)
+            self.assertEqual(execute(name + ' 12月', repo, now=NOW).status, 'no_results')
+            self.assertEqual(execute('26-27 9月', repo, now=NOW).views[0].title, '另一项')
 
     def test_opening_dates_use_notice_region_and_exclusive_end(self):
         from datetime import datetime, timezone

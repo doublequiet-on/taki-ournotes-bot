@@ -8,7 +8,7 @@ from datetime import date, datetime
 import re
 import unicodedata
 
-from ..domain.query_dates import DateFilter, extract_dates
+from ..domain.query_dates import DATE_HINT, DateFilter, extract_dates
 from ..domain.regions import CURRENT_REGION, REGION_ALIASES, Region
 
 
@@ -31,27 +31,27 @@ class ReleaseQuery:
         return {i: day for i, day in days.items() if self.dates.contains(day)}
 
 
-# Only dates can join a previously space-delimited command. In particular 查卡池
-# must never become 查卡 with 池 as part of its filter.
-_JOINED = re.compile(r"^(查留影卡面|查留影卡(?!面)|查卡面|查卡(?!池|面)|查谱面|查曲|查卡池|查活动(?!时间|日程|下期)|event|イベント)(?=\S)", re.I)
-_DATE = re.compile(r"\d+[年月日号季]|(?:今|昨|上|近|本|这|去|明|下|前)(?:个)?[年月周天季度]|"
-                   r"\d{1,4}[./-]\d{1,2}|\d{6}(?:\d{2})?(?!\d)|半年|季度|[qQ][1-4]")
+_TOKEN = re.compile(r'(?:"(?:\\.|[^"\\])*"|“[^”]*”|＂[^＂]*＂|「[^」]*」|[^\s"“＂「])+')
 
 
-_TOKEN = re.compile(r'(?:"(?:\\.|[^"\\])*"|“[^”]*”|＂[^＂]*＂|[^\s"“＂])+')
-_HEADS = {"查卡", "查卡面", "查留影卡", "查留影卡面", "查曲", "查谱面",
-          "查活动", "查卡池", "event", "イベント"}
-
-
-def split_dated_head(text):
-    if not _DATE.search(unicodedata.normalize("NFKC", text)):
+def split_dated_head(text, heads):
+    if not DATE_HINT.search(unicodedata.normalize("NFKC", text)):
         return text
-    if match := _JOINED.match(text):
-        text = text[:match.end()] + " " + text[match.end():]
+    # Match the longest direct command first, e.g. 查卡池 ahead of 查卡.
+    word = text.split(None, 1)[0].casefold()
+    head = next((name for name in heads if word.startswith(name)), None)
+    if not head or word.startswith(("查活动时间", "查活动日程", "查活动下期")):
+        return text
+    if word != head:
+        rest = text[len(head):]
+        if (not head.startswith("查") and head not in {"event", "イベント"}
+                and not DATE_HINT.match(unicodedata.normalize("NFKC", rest))):
+            return text
+        text = text[:len(head)] + " " + rest
     # Keep catalog_arguments as the single authority for server selection.
     # Only reposition complete tokens, never a quoted word inside a title.
     parts = text.split(None, 1)
-    if len(parts) < 2 or parts[0].casefold() not in _HEADS:
+    if len(parts) < 2:
         return text
     servers, words = [], []
     for word in _TOKEN.findall(parts[1]):
@@ -62,7 +62,7 @@ def split_dated_head(text):
 
 
 def unquote_title(text):
-    return re.sub(r'"([^"]+)"|“([^”]+)”|＂([^＂]+)＂', lambda m: m[1] or m[2] or m[3], text)
+    return re.sub(r'"[^"]+"|“[^”]+”|＂[^＂]+＂|「[^」]+」', lambda m: m[0][1:-1], text)
 
 
 def release_query(text, records, region=None, *, chart=False):

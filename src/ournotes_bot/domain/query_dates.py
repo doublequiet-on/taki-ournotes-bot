@@ -26,7 +26,7 @@ _TRANSLATE = str.maketrans({
     "\u3000": " ",
 })
 
-_QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|“[^”]*”|＂[^＂]*＂')
+_QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|“[^”]*”|＂[^＂]*＂|「[^」]*」')
 
 _FIELD_PREFIX = re.compile(r"(?:日期|时间|時間)[ \t]*[=:][ \t]*")
 _PREFIX_UPTO = re.compile(r"(?:截至到|截止到|截至|截止)[ \t]*")
@@ -107,6 +107,13 @@ _EP_RELATIVE = re.compile(
     r"|上周|上週|上星期|上礼拜|下周|下週|下星期|下礼拜"
     r"|本月|这个月|這個月|上个月|上個月|上月|下个月|下個月|下月"
     r"|今年|本年|去年|前年|明年|后年|後年"
+)
+
+# Cheap hint for routing joined commands before the region and ID set are
+# known. Actual date interpretation stays in extract_dates.
+DATE_HINT = re.compile(
+    r"\d+[年月日号號季]|\d{1,4}[./-]\d{1,2}|\d{6}(?:\d{2})?(?!\d)|"
+    r"[上下]?半年|(?:第?[一二三四1-4])?季度|[qQ][1-4]|" + _EP_RELATIVE.pattern + "|" + _EP_RECENT.pattern
 )
 
 _QUARTER_CHARS = {"一": 1, "1": 1, "二": 2, "2": 2, "三": 3, "3": 3, "四": 4, "4": 4}

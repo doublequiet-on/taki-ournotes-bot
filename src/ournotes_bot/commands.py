@@ -30,6 +30,7 @@ from .domain.watch_records import WatchAnswer
 from .query.contracts.info import InfoAnswer
 from .bot_info import INTRO
 from .domain.regions import CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, ranking_arguments
+from .domain.query_dates import DATE_HINT
 
 
 HELP_TEXT = """Taki · Our Notes 资料查询
@@ -154,6 +155,10 @@ ALIASES = {
     "supportcard": "support_cards", "supportcards": "support_cards", "サポート": "support_cards",
 }
 CANONICAL = {"songs": "/查曲", "chart": "/查谱面", "cards": "/查卡", "support_cards": "/查留影卡"}
+_DATED_HEADS = tuple(sorted(
+    {head for head, kind in ALIASES.items() if kind in CANONICAL} | {"查活动", "查卡池", "event", "イベント"},
+    key=len, reverse=True,
+))
 CANONICAL_BY_LOCALE = {
     "zh": CANONICAL,
     "en": {"songs": "/song", "chart": "/chart", "cards": "/card", "support_cards": "/support"},
@@ -170,7 +175,7 @@ def _clean_message(content: str) -> str:
     content = re.sub(r"<@!?\w+>", "", content)
     if re.match(r"^[/／]\d+(?:\s|$)", content.strip()):
         return content.strip()
-    return split_dated_head(_split_info_input(content.strip().lstrip("/／").strip()))
+    return split_dated_head(_split_info_input(content.strip().lstrip("/／").strip()), _DATED_HEADS)
 
 
 _MULTI_COMMAND_SPLIT = re.compile(r"[\r\n]+")
@@ -422,17 +427,18 @@ def parse_query(content: str) -> tuple[str, str, str | int | None] | None:
 _INFO_HEADS = ('查活动', '查卡池', '查角色', 'event', 'イベント')
 _INFO_ARGUMENT = re.compile(
     r'^(?:[#\d"“「]|id(?:[=<>≥≤\d]|$)|(?:活动|卡池)id|列表|全部|all$|当前|历史|最近|'
-    r'乐队|角色|属性|颜色|类型|挑战|试炼|演出试炼|分类|成员卡|留影卡|即将开放|即将开始|开放中|进行中|已结束|'
-    r'今天|昨天|去年|今年|(?:上|本|这|下)个?[周月]|近\d+天)', re.I)
+    r'乐队|角色|属性|颜色|类型|挑战|试炼|演出试炼|分类|成员卡|留影卡|即将开放|即将开始|开放中|进行中|已结束)', re.I)
 
 
-def _info_argument(text: str) -> bool:
-    if _INFO_ARGUMENT.match(text):
+def _info_argument(text: str, head: str) -> bool:
+    if _INFO_ARGUMENT.match(text) or DATE_HINT.match(text):
         return True
     # Keep ambiguous prose such as 查活动时间 out of the command path.
     from .domain.attributes import attribute_id
     from .query.entity_lexicon import band_id, information_alias_targets
-    from .query.gacha_query import CATEGORY_ALIASES
+    from .query.gacha_query import CATEGORY_ALIASES, MODES
+    if head == '查卡池' and text in MODES:
+        return True
     first = text.split('+', 1)[0]
     if (normalize(first) in CATEGORY_ALIASES or attribute_id(first) is not None
             or resolve_character_alias(first) or band_id(first) or information_alias_targets(first)):
@@ -445,10 +451,10 @@ def _info_argument(text: str) -> bool:
     return False
 
 
-def _regional_argument(word: str) -> str:
+def _regional_argument(word: str, head: str) -> str:
     folded = unicodedata.normalize('NFKC', word).casefold()
     for region in REGION_ALIASES:
-        if folded.startswith(region) and len(folded) > len(region) and _info_argument(folded[len(region):]):
+        if folded.startswith(region) and len(folded) > len(region) and _info_argument(folded[len(region):], head):
             return word[:len(region)] + ' ' + word[len(region):]
     return word
 
@@ -461,9 +467,9 @@ def split_joined_info_head(head: str) -> tuple[str, str] | None:
             term = head[len(name):]
             if name == '查角色':
                 return name, term
-            regional = _regional_argument(term)
+            regional = _regional_argument(term, name)
             folded = unicodedata.normalize('NFKC', term).casefold()
-            if regional != term or folded in REGION_ALIASES or _info_argument(folded):
+            if regional != term or folded in REGION_ALIASES or _info_argument(folded, name):
                 return name, regional
     return None
 
@@ -477,7 +483,7 @@ def _split_info_input(text: str) -> str:
         return ' '.join((*joined, *parts[1:]))
     if len(parts) > 1 and first.casefold() in _INFO_HEADS and first != '查角色':
         selector, *tail = parts[1].split(None, 1)
-        if (selected := _regional_argument(selector)) != selector:
+        if (selected := _regional_argument(selector, first)) != selector:
             return ' '.join((first, selected, *tail))
     return text
 

@@ -119,8 +119,12 @@ def select(term, records, now, kind):
     needle = normalize(term)
     if term and not needle:
         raise ValueError(f'请提供{kind}名称或 ID。')
-    if needle and not needle.isdecimal() and any(
-            needle == normalize(n) for r in records for n in (r.title, *r.names.values()) if n):
+
+    def full_title(key):
+        return key and not key.isdecimal() and any(
+            key == normalize(n) for r in records for n in (r.title, *r.names.values()) if n)
+
+    if full_title(needle):
         return Selection(records, '', title=term)
 
     quoted = [m[1] or m[2] or m[3] for m in QUOTED.finditer(term)]
@@ -133,6 +137,10 @@ def select(term, records, now, kind):
                   lambda m: m[1] + ' ' + m[2] if {int(m[1]), int(m[2])} <= reserved else m[0], term)
     tz = CURRENT_REGION.get().tz
     rest, dates = extract_dates(term, datetime.fromtimestamp(now, tz).date(), reserved_ids=reserved)
+    # A date can surround a full title containing a number like "26-27".
+    # Reserve that title before treating any of its words as a pool ID range.
+    if dates and not quoted and full_title(normalize(rest)):
+        quoted, rest = [rest], ''
     rest, ids, bounds = _read_ids(rest, kind)
     if rest and not normalize(rest):
         raise ValueError(f'请提供{kind}名称或 ID。')

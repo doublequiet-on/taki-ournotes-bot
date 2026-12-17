@@ -810,6 +810,13 @@ class InfoCommandPipelineTests(unittest.TestCase):
             self.assertTrue(recognizes_message(content))
         self.assertEqual(split_commands('/查活动韩服11月'), ['查活动 韩服 11月'])
         self.assertEqual(split_commands('/查卡池 港服星钻'), ['查卡池 港服 星钻'])
+        for state in ('下期', '尚未开始', '未开始'):
+            self.assertEqual(split_commands('/查卡池' + state), ['查卡池 ' + state])
+            self.assertEqual(split_commands('/查卡池港服' + state), ['查卡池 港服 ' + state])
+        for phrase in ('/查活动下期', '/查活动日程', '/查活动日程开始', '/songbird 11月'):
+            self.assertFalse(recognizes_message(phrase))
+        for phrase in ('/查活动 下期', '/event 日程', '/イベント 日程开始'):
+            self.assertEqual(resolve_command(phrase, self.repo).status, 'invalid_arguments')
         self.assertIsNone(resolve_command('/查活动时间', self.repo))
         self.assertFalse(regional_command('/查活动时间'))
         self.assertEqual(resolve_command('/查角色卡', self.repo).parsed[0], 'cards')
