@@ -123,6 +123,8 @@ class PlayerObservations:
             else:
                 board = self.source.board(event, song, deadline)
                 stamp = board.fetched_ms
+                if board.provider == 'official' and board.observed_ms is not None:
+                    stamp = board.observed_ms
             if board and board.quality == 'valid' and stamp and board.scores:
                 return project(stamp, board, details=True)
         except SourceError as exc:

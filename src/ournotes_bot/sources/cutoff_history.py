@@ -500,21 +500,29 @@ class CutoffHistory:
                 optional = 'd.details, d.digest' if with_decks else 'NULL, NULL'
                 join = ("LEFT JOIN observation_player_details d ON d.observation_id=o.id AND d.quality='valid'"
                         if with_decks else '')
+                # Curves use calibrated source_ms. Official player archives identify a frame by
+                # its original observation time, so latest must be selected on that same clock.
+                stamp_sql = 'o.source_ms'
+                if getattr(self, 'provider', None) == 'official':
+                    join += " JOIN observation_provenance v ON v.observation_id=o.id"
+                    stamp_sql = ("CASE WHEN json_valid(v.payload) THEN "
+                                 "coalesce(json_extract(v.payload, '$.observed_ms'), o.source_ms) END")
                 cursor = db.execute(
-                    f"SELECT o.id, o.source_ms, o.scores, p.players, {optional} FROM observations o "
+                    f"SELECT o.id, o.source_ms, {stamp_sql} AS player_ms, o.scores, p.players, {optional} "
+                    "FROM observations o "
                     f"JOIN observation_players p ON p.observation_id=o.id AND p.quality='valid' {join} "
                     "WHERE o.server=? AND o.event=? AND o.challenge=? AND o.music=? "
-                    "AND o.quality='valid' AND o.source_ms>0 ORDER BY o.source_ms DESC LIMIT 20000",
+                    "AND o.quality='valid' AND o.source_ms>0 ORDER BY player_ms DESC LIMIT 20000",
                     (*self._key(event, song), song.music_id))
-                for ident, stamp, scores_raw, saved, encoded, digest in cursor:
+                for ident, source_ms, stamp, scores_raw, saved, encoded, digest in cursor:
                     if stop():
                         break
                     try:
                         scores = json.loads(scores_raw)
-                        if not _valid_stored_scores(scores) or not self._ms(stamp):
+                        if not _valid_stored_scores(scores) or not self._ms(source_ms) or not self._ms(stamp):
                             continue
                         pairs = self._read_players(saved, scores)
-                        board = BoardSnapshot(song, scores=tuple(scores), fetched_ms=stamp, source=self.source,
+                        board = BoardSnapshot(song, scores=tuple(scores), fetched_ms=source_ms, source=self.source,
                                               player_ids=tuple(p[0] for p in pairs),
                                               player_names=tuple(p[1] for p in pairs))
                         board = self._restore_provenance(db, ident, board)
