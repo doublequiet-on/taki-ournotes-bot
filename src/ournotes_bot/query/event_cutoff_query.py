@@ -19,7 +19,7 @@ from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES as RANK_SER
 from .ranking_positions import KEY_POSITIONS as NODES, nearby_window, select_positions, difference, signed
 from ..sources.cutoff_history import ARCHIVE_IDENTITY_CONFLICT, ARCHIVE_WINDOW_UNKNOWN, HistoryView
 from ..domain.query_cancellation import thread_cancel_event
-from ..domain.total_rankings import TotalHistorySelection, TotalRankingSnapshot
+from ..domain.total_rankings import ARCHIVE_UNVERIFIED_WINDOW, TotalHistorySelection, TotalRankingSnapshot
 from .contracts.info import InfoAnswer, RankingLine, RankingPlot
 from .ranking_periods import SONG_SCOPES, extract_period_ids, period_matches
 from ..domain.query_dates import DateFilter, extract_dates
@@ -667,6 +667,65 @@ def _choose_event(request, matches):
     return CutoffAnswer(request, message=choices.text, choices=choices)
 
 
+def _archive_display(event, catalog, records):
+    record = _archive_catalog_record(event, records)
+    if record:
+        event = replace(event, title=record.title,
+                        start_ms=event.start_ms if event.start_ms is not None else round(record.start_at * 1000) if record.start_at is not None else None,
+                        end_ms=event.end_ms if event.end_ms is not None else round(record.end_at * 1000) if record.end_at is not None else None,
+                        banner=event.banner or record.image_url)
+    if catalog:
+        songs = {str(song.id): song for song in getattr(catalog, 'songs', ())}
+        event = replace(event, songs=tuple(replace(song, title=songs[song.music_id].title,
+                            jacket=song.jacket or songs[song.music_id].jacket_url,
+                            names=tuple(dict.fromkeys((song.title, *song.names,
+                                songs[song.music_id].title, *songs[song.music_id].titles))))
+                            if song.music_id in songs else song for song in event.songs))
+    return event
+
+
+def _public_archive_fallback(request, source, archive, event, catalog, records, deadline):
+    """Use a complete remote event identity, not dates borrowed into either local history."""
+    reader = getattr(source, 'player_observations', None)
+    if (archive is None or reader is None or getattr(source.history, 'active', None) != 'haneoka'):
+        return None
+    try:
+        remote = archive.event(event.server, event.event_id, deadline)
+    except SourceError:
+        return None
+    if (remote.server != request.server or remote.event_id != event.event_id or remote.source != 'haneoka'
+            or remote.status not in {'result', 'end'} or not remote.start_ms or not remote.end_ms
+            or remote.start_ms >= remote.end_ms):
+        return None
+    if request.dates and not request.dates.contains(
+            datetime.fromtimestamp(remote.start_ms / 1000, REGIONS[request.server].tz).date()):
+        return None
+    record = _archive_catalog_record(remote, records)
+    if request.event_name and record is None:
+        return None
+    remote = _archive_display(remote, catalog, records)
+    remote = replace(remote, notes=('本地历史时间无法核对，以下仅展示 Haneoka 公开归档观测，不拼接本地历史，非确认终榜。',))
+    total = (reader.latest_board(remote, None, deadline, public_only=True)
+             if remote.total_ranking_enabled is True else None)
+    boards = []
+    missing = []
+    ranks = request.ranks or NODES
+    if not total or not any(total.score(rank) is not None for rank in ranks):
+        missing.append('总榜  暂无可核对的归档观测')
+    for song in remote.songs:
+        if not song.enabled or song.collect_status != 'archived':
+            continue
+        board = reader.latest_board(remote, song, deadline, public_only=True)
+        if board and any(board.score(rank) is not None for rank in ranks):
+            boards.append(board)
+        else:
+            missing.append(f'{song.title}  暂无可核对的归档观测')
+    if not boards and (not total or not any(total.score(rank) is not None for rank in ranks)):
+        return None
+    return CutoffAnswer(request, remote, tuple(boards), total=total, historical_result=True,
+                        missing=tuple(missing), score_display_limit=getattr(source, 'score_display_limit', 30_000_000))
+
+
 def _historical_event(request, repository, archive, deadline):
     """Match period identity before reading public snapshots for any selected board."""
     history = repository.event_cutoffs.history
@@ -752,6 +811,10 @@ def _historical_event(request, repository, archive, deadline):
     if request.board_scope == 'all' and song_event is not None and event.event_id in total_ids:
         issue = _archive_join_issue(song_event, event)
         if issue:
+            if issue in {ARCHIVE_UNVERIFIED_WINDOW, ARCHIVE_WINDOW_UNKNOWN}:
+                fallback = _public_archive_fallback(request, repository.event_cutoffs, archive, event, catalog, records, deadline)
+                if fallback is not None:
+                    return fallback
             command = f"/查榜线 {'hk' if event.server == 'tw' else event.server} id{event.event_id}"
             total_command = command
             if request.event_name:
@@ -761,19 +824,7 @@ def _historical_event(request, repository, archive, deadline):
     if (ARCHIVE_WINDOW_UNKNOWN in event.notes or ARCHIVE_IDENTITY_CONFLICT in event.notes
             or (None in (event.start_ms, event.end_ms) and None in (event.api_start_ms, event.api_end_ms))):
         archive = None
-    record = _archive_catalog_record(event, records)
-    if record:
-        event = replace(event, title=record.title,
-                        start_ms=event.start_ms if event.start_ms is not None else round(record.start_at * 1000) if record.start_at is not None else None,
-                        end_ms=event.end_ms if event.end_ms is not None else round(record.end_at * 1000) if record.end_at is not None else None,
-                        banner=event.banner or record.image_url)
-    if catalog:
-        songs = {str(song.id): song for song in getattr(catalog, 'songs', ())}
-        event = replace(event, songs=tuple(replace(song, title=songs[song.music_id].title,
-                            jacket=song.jacket or songs[song.music_id].jacket_url,
-                            names=tuple(dict.fromkeys((song.title, *song.names,
-                                songs[song.music_id].title, *songs[song.music_id].titles))))
-                            if song.music_id in songs else song for song in event.songs))
+    event = _archive_display(event, catalog, records)
     saved_song_ids = {song.challenge_id for song in song_event.songs} if song_event is not None else set()
     return (replace(event, notes=('各曲展示最近一次有效观测及其时间；非实时榜、非确认终榜。',)),
             saved_song_ids, event.event_id in total_ids, archive)
@@ -884,7 +935,7 @@ def _execute_cutoff(request: CutoffRequest, repository, archive) -> CutoffAnswer
         if historical:
             match = _historical_event(request, repository, archive, deadline)
             if isinstance(match, CutoffAnswer):
-                if current_error and current_error.code != 'not_found':
+                if match.status != 'success' and current_error and current_error.code != 'not_found':
                     return replace(match, message='暂时无法确认当前活动。' + match.message)
                 return match
             event, saved_song_ids, allow_total, archive = match

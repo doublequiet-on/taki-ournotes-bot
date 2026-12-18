@@ -121,9 +121,13 @@ class PlayerObservations:
         """
         return self._read(event, song, players, deadline, details, False, profile_stamp)
 
-    def latest_board(self, event, song, deadline):
-        """Reconstruct one official observation. Never sum songs or mix timestamps to fill holes."""
-        frame = self.latest(event, song, deadline=deadline)
+    def latest_board(self, event, song, deadline, *, public_only=False):
+        """Reconstruct one public observation without splicing missing positions."""
+        if public_only:
+            frames = self._read(event, song, None, deadline, True, True, public_only=True)
+            frame = frames[-1] if frames else None
+        else:
+            frame = self.latest(event, song, deadline=deadline)
         if not frame or not frame.rows:
             return None
         n = max(r.position for r in frame.rows.values())
@@ -140,7 +144,8 @@ class PlayerObservations:
             return TotalRankingSnapshot(event_key(event), server_ms=frame.stamp, **fields)
         states = tuple('source_zero' if score == 0 else 'value' if score is not None else 'missing'
                        for score in scores)
-        return BoardSnapshot(song, observed_ms=frame.stamp, provider='official', game_region=event.server,
+        return BoardSnapshot(song, observed_ms=frame.stamp, game_region=event.server,
+                             provider='legacy_archive' if frame.legacy_archive else 'official',
                              value_states=states, **fields)
 
     def latest(self, event, song=None, *, deadline: float | None = None) -> Frame | None:
@@ -187,16 +192,17 @@ class PlayerObservations:
             store = chosen
         return store.player_frames(event, song, **options)
 
-    def _read(self, event, song, players, deadline, details, latest, profile_stamp=None):
+    def _read(self, event, song, players, deadline, details, latest, profile_stamp=None, *, public_only=False):
         if (self._stop(deadline) or song and not any(
                 s.challenge_id == song.challenge_id and s.music_id == song.music_id for s in event.songs)):
             return ()
-        try:
-            local = self._local(event, song, players=players, details=details, latest=latest,
-                                stop=lambda: self._stop(deadline))
-        except SourceError as exc:
-            _LOG.info('local player observations unavailable: %s', exc.code)
-            local = ()
+        local = ()
+        if not public_only:
+            try:
+                local = self._local(event, song, players=players, details=details, latest=latest,
+                                    stop=lambda: self._stop(deadline))
+            except SourceError as exc:
+                _LOG.info('local player observations unavailable: %s', exc.code)
         # Never splice a bridge/tracker clock into an official sequence.
         if (self.archive is None or deadline is None or self._stop(deadline)
                 or event.provider not in (None, 'official') or event.source != 'haneoka'):

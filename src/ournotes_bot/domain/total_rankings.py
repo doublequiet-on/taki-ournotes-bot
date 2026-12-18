@@ -6,6 +6,9 @@
 from dataclasses import dataclass, field
 
 
+ARCHIVE_UNVERIFIED_WINDOW = '已有历史缺少可核对的完整活动时间'
+
+
 def archive_join_issue(songs, total, *, sampled=True):
     """Song-only storage can cover a subset. Two full indices must have identical events."""
     if songs.server != total.server or songs.event_id != total.event_id:
@@ -20,7 +23,7 @@ def archive_join_issue(songs, total, *, sampled=True):
         if None not in left and left == right and left[0] < left[1]:
             verified_window = True
     if not verified_window:
-        return '已有历史缺少可核对的完整活动时间'
+        return ARCHIVE_UNVERIFIED_WINDOW
     # A legacy song archive may have captured only some of the full event's challenges.
     known = {(song.challenge_id, song.music_id) for song in total.songs}
     recorded = {(song.challenge_id, song.music_id) for song in songs.songs}

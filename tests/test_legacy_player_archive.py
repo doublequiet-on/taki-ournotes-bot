@@ -63,6 +63,10 @@ class LegacyPlayerArchiveTests(unittest.TestCase):
         self.assertEqual((standing.entry.rank, standing.entry.score, standing.observed), (11, 19_999_989, OBS))
         self.assertIn('旧档观测（非终榜）', answer.text)
         self.assertFalse(any('/history?' in url for url in self.calls))
+        event = self.obs.events('jp', 12)[0]
+        board = self.obs.latest_board(event, event.songs[0], 12)
+        self.assertEqual(board.provider, 'legacy_archive')
+        self.assertIn('非终榜', board.status)
 
     def test_official_snapshot_uses_original_path(self):
         snap = self.lookup(dict(self.ranking, provider='official', snapshotId='official-id'))
