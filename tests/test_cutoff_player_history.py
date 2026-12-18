@@ -226,6 +226,19 @@ class PersonalStandingTests(unittest.TestCase):
                     answer = resolve_command(command, repository).watch
                     self.assertEqual((answer.status, answer.message), ('empty', message))
 
+    def test_history_keeps_positions_period_filters_and_quarters_separate(self):
+        from ournotes_bot.query.watch_request import parse_watch
+
+        for arena in (False, True):
+            profile = parse_watch('id7 55094686404 历史', arena=arena)
+            self.assertEqual((profile.anchor, profile.ranges), (None, ((7, 7),)))
+            dated = parse_watch('T10 历史 id1-3 2025Q4', arena=arena)
+            self.assertEqual(dated.ranges, ((1, 3),))
+            self.assertEqual(dated.dates.ranges[0][0].isoformat(), '2025-10-01')
+            ranked = parse_watch('202611 历史 id1-3 10', arena=arena)
+            self.assertEqual((ranked.position, ranked.ranges), (10, ((1, 3),)))
+            self.assertEqual(ranked.anchor_dates.ranges[0][0].isoformat(), '2026-11-01')
+
     def test_history_separates_adjacent_period_ids_from_abbreviated_dates(self):
         from ournotes_bot.query.watch_request import parse_watch
         for arena in (False, True):
