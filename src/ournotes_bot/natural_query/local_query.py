@@ -20,6 +20,7 @@ from .query_validation import AMBIGUOUS_ENTITY, UNKNOWN_ENTITY
 from ..query.song_conditions import (
     DIFFICULTY_NAMES as _DIFFICULTY_NAMES,
     DIFFICULTY_PATTERN as _DIFFICULTY,
+    INTEGER_LEVEL_HINT,
     LEVEL_PHRASES as _LEVEL_PHRASES,
     extract_song_conditions,
     remove_song_conditions,
@@ -49,7 +50,7 @@ _SKILL_QUESTIONS = (
 )
 
 
-def local_song_filter(query: str, repository: SongRepository) -> QuerySpec | None:
+def local_song_filter(query: str, repository: SongRepository) -> QuerySpec | str | None:
     text = unicodedata.normalize("NFKC", query).strip()
     page_match = re.search(r"(?:第\s*(\d+)\s*页|页\s*(\d+))\s*$", text)
     page = int(next(part for part in page_match.groups() if part)) if page_match else 1
@@ -60,6 +61,8 @@ def local_song_filter(query: str, repository: SongRepository) -> QuerySpec | Non
     evidence = extract_song_conditions(text)
     if evidence.conflict or not evidence.has_level:
         return None
+    if evidence.decimal_level(text):
+        return INTEGER_LEVEL_HINT
     operator = evidence.comparison
     level = evidence.level
     assert level is not None

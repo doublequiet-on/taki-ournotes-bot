@@ -11,47 +11,37 @@ from datetime import datetime
 from dataclasses import replace
 
 from ..data import normalize, regional_catalog
+from ..domain.attributes import ATTRIBUTE_ALIASES, attribute_id
 from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
 from ..domain.regions import CURRENT_REGION, REGION_ALIASES, REGIONS
 from .entity_lexicon import band_name_variants, character_name_variants, information_alias_entries, information_alias_targets
 from .contracts.info import ActivitySheet, CalendarTime, InfoAnswer, InfoRow, InfoSchedule, InfoView
 from .event_cutoff_query import event_status
 from .gacha_query import CATEGORY_NAMES
+from .info_filters import POSITIVE_ID, invalid_term, nearest, select, separate_words
 from .info_query import (answer, available, card_rows, footer, named_matches,
                          list_view, moment, period, schedule, state, text_value, unavailable)
 from ..sources.moenotes_events import SERVERS, SourceError, display_time, event_ranking_format, zone_label
 
 HELP = (
-    '/查活动：主服活动列表；可直接加 ID 2到5、MyGO、红,蓝 等条件\n'
-    '/查活动 [区服] ID或名称：活动详情\n'
-    '/查活动 [jp/hk/kr/en] 当前或最近：实时活动'
+    '/查活动：主服当前活动，空档期显示下期或最近结束的活动\n'
+    '/查活动 [区服] [列表/全部/all/历史] [ID、名称、加成、类型或日期]\n'
+    '例如 /查活动 2 5 或 /查活动 11月 MyGO 红 蓝 挑战'
 )
 RETIRED_SECTIONS = {'加成', '奖励', '任务', '卡池'}
 ACTIVITY_TYPE_NAMES = {CHALLENGE_EVENT: '挑战演出活动', TRIAL_EVENT: '演出试炼'}
 ACTIVITY_TYPE_ALIASES = {
     normalize(name): ident for ident, names in (
-        (CHALLENGE_EVENT, ('挑战演出', '挑战演出活动', '挑戰演出', '挑戰演出活動', '挑战Live', '挑戰Live',
+        (CHALLENGE_EVENT, ('挑战', '挑戰', '挑战演出', '挑战演出活动', '挑戰演出', '挑戰演出活動', '挑战Live', '挑戰Live',
                            'Challenge Live', 'Challenge Live event', 'チャレンジライブ', 'チャレンジライブイベント')),
-        (TRIAL_EVENT, ('演出试炼', '试炼演出', '演出試煉', '試煉演出', '演出试炼活动', '演出試煉活動')),
+        (TRIAL_EVENT, ('试炼', '試煉', '演出试炼', '试炼演出', '演出試煉', '試煉演出', '演出试炼活动', '演出試煉活動')),
     ) for name in names
 }
 FILTER_SEPARATOR = re.compile(r'[,，、/／]')
-POSITIVE_ID = re.compile(r'[1-9][0-9]{0,15}')
 FILTER_MARKER = re.compile(
     r'(?<!\S)(乐队|角色|属性|颜色|类型(?:\s*id)?)(?:\s*[=＝]\s*|\s+|(?=[\d+\-−])|$)'
     r'|(?<!\S)([^\s=＝]+)\s*[=＝]\s*', re.I)
 DETAIL_HINT = '加成、奖励卡和关联卡池已合入活动详情。请用 /查活动 2 或 /查活动 当前。'
-NUMERIC_EXPRESSION = re.compile(r'[+\-−]?\s*\d+(?:\s*[-−–—~～至到]\s*[+\-−]?\d+|\.\d+)?')
-_ID_FIELD = r'(?:活动\s*)?id'
-_ID_NUMBER = r'[+\-−]?[0-9]+(?:\.[0-9]+)?'
-ID_CONDITION = re.compile(
-    rf'(?<!\S)(?:{_ID_FIELD}\s*(?:=\s*)?)?(?:(?P<low>{_ID_NUMBER})\s*[-−–—~～至到]\s*(?P<high>{_ID_NUMBER})'
-    rf'|(?P<op>>=|<=|>|<|≥|≤|大于|小于|至少|至多)\s*(?P<bound>{_ID_NUMBER})'
-    rf'|(?P<suffix_bound>{_ID_NUMBER})\s*(?P<suffix>以上|以下))(?=\s|$)'
-    rf'|(?<!\S){_ID_FIELD}\s*(?:=\s*)?(?P<single>{_ID_NUMBER})(?=\s|$)', re.I)
-ID_FIELD_TOKEN = re.compile(rf'(?<!\S){_ID_FIELD}(?=\s|[=<>≥≤\d+\-−]|$)', re.I)
-ID_OPERATORS = {'>=': '>=', '≥': '>=', '以上': '>=', '至少': '>=', '<=': '<=', '≤': '<=',
-                '以下': '<=', '至多': '<=', '>': '>', '大于': '>', '<': '<', '小于': '<'}
 
 
 def _end_reminder(record):
@@ -322,10 +312,9 @@ def _short_filter_names(catalog):
         for name in known[kind] | aliases[kind]:
             if name:
                 names.setdefault(name, set()).add(field)
-    for name in ACTIVITY_ATTRIBUTES.values():
-        for spelling in (name, name[0], name.translate(str.maketrans('红蓝绿黄', '紅藍綠黃')),
-                         name[0].translate(str.maketrans('红蓝绿黄', '紅藍綠黃'))):
-            names.setdefault(spelling, set()).add('属性')
+    for name in ATTRIBUTE_ALIASES:
+        names.setdefault(name, set()).add('属性')
+        names.setdefault(name + '色', set()).add('属性')
     for name in ACTIVITY_TYPE_ALIASES:
         names.setdefault(name, set()).add('类型')
     return names
@@ -346,18 +335,14 @@ def _filter_prefix(words, names, longest, field=None):
     return match
 
 
-def _read_activity_filters(term, catalog, mode):
-    if not term or unicodedata.normalize('NFKC', term).isdecimal():
-        return term, {}
+def _read_activity_filters(term, catalog):
+    if not term:
+        return '', {}
     needle = normalize(term)
-    if mode != 'list' and any(needle == normalize(name) for record in catalog.activities
-                             for name in (record.title, *record.names.values()) if name):
+    if any(needle == normalize(name) for record in catalog.activities
+           for name in (record.title, *record.names.values()) if name):
         return term, {}
     markers = tuple(FILTER_MARKER.finditer(term))
-    if not markers and mode != 'list' and named_matches(catalog.activities, term):
-        return term, {}
-    if markers and all(marker[1] is None for marker in markers) and mode == 'search':
-        return term, {}
     names = _short_filter_names(catalog)
     longest = max(map(len, names), default=0)
     filters = {}
@@ -365,15 +350,16 @@ def _read_activity_filters(term, catalog, mode):
 
     def add(field, value):
         values = tuple(part.strip() for part in FILTER_SEPARATOR.split(value))
-        if field in filters or any(not normalize(part) for part in values):
-            raise ValueError('每类条件请写一组值，多选用逗号分隔，例如 红,蓝。')
-        filters[field] = values
+        if any(not normalize(part) for part in values):
+            raise ValueError('请写明筛选条件，例如 红,蓝。')
+        filters[field] = tuple(dict.fromkeys((*filters.get(field, ()), *values)))
 
-    def read_bare(words, *, allow_title=False):
+    def read_bare(words):
+        words = separate_words(words, names)
         while words:
             match = _filter_prefix(words, names, longest)
             if not match:
-                if allow_title and not filters and not FILTER_SEPARATOR.search(words[0]):
+                if not FILTER_SEPARATOR.search(words[0]):
                     title.append(words[0])
                     words = words[1:]
                     continue
@@ -384,7 +370,7 @@ def _read_activity_filters(term, catalog, mode):
             add(next(iter(fields)), ' '.join(words[:stop]))
             words = words[stop:]
 
-    read_bare(term[:markers[0].start()].split() if markers else term.split(), allow_title=True)
+    read_bare(term[:markers[0].start()].split() if markers else term.split())
     for marker, next_marker in zip(markers, (*markers[1:], None)):
         if marker[1] is None:
             raise ValueError(f'未知筛选条件「{marker[2]}」。')
@@ -398,45 +384,6 @@ def _read_activity_filters(term, catalog, mode):
         add(field, value)
         read_bare(words[stop:])
     return ' '.join(title), filters
-
-
-def _read_activity_id(term):
-    text = unicodedata.normalize('NFKC', term)
-    type_spans = tuple((marker.start(), marker.end()) for marker in FILTER_MARKER.finditer(text)
-                       if marker[1] and marker[1].startswith('类型'))
-    matches = tuple(match for match in ID_CONDITION.finditer(text)
-                    if not any(start <= match.start() <= end for start, end in type_spans))
-    if len(matches) > 1:
-        raise ValueError('一次查询请指定一个活动 ID、区间或上下限。')
-    protected = (*type_spans, *(match.span() for match in matches))
-    if any(not any(start <= marker.start() < end for start, end in protected)
-           for marker in ID_FIELD_TOKEN.finditer(text)):
-        raise ValueError('活动 ID 条件用正整数，例如 ID 2到5 或 ID>=2。')
-    if not matches:
-        return term, None
-
-    match = matches[0]
-    remainder = (text[:match.start()] + ' ' + text[match.end():]).strip()
-    if match['low']:
-        low, high = match['low'], match['high']
-        if not POSITIVE_ID.fullmatch(low) or not POSITIVE_ID.fullmatch(high) or int(low) > int(high):
-            raise ValueError('活动 ID 区间需要两个正整数，且起点不能大于终点。')
-        return remainder, (int(low), int(high), f'{low}到{high}')
-    number = match['bound'] or match['suffix_bound'] or match['single']
-    if not POSITIVE_ID.fullmatch(number):
-        raise ValueError('活动 ID 条件需要正整数。')
-    value = int(number)
-    if match['single']:
-        return remainder, (value, value, number)
-    operator = ID_OPERATORS[match['op'] or match['suffix']]
-    lower = value + (operator == '>') if operator.startswith('>') else None
-    upper = value - (operator == '<') if operator.startswith('<') else None
-    return remainder, (lower, upper, operator + number)
-
-
-def _invalid_id_term(term):
-    literal = unicodedata.normalize('NFKC', term)
-    return not literal.isdecimal() and (normalize(term).isdecimal() or NUMERIC_EXPRESSION.fullmatch(literal))
 
 
 def _total_command(event):
@@ -473,42 +420,26 @@ def _record_total_command(record, repository, now, server):
 def _static(query, repository, now):
     region = CURRENT_REGION.get()
     offset = SERVERS[region.code][1]
-    mode, term = 'search', query
-    head, *tail = query.split(None, 1)
-    if head in {'列表', '全部', '历史'}:
-        mode = 'history' if head == '历史' else 'list'
-        term = tail[0] if tail else ''
-
-    try:
-        term, id_filter = _read_activity_id(term)
-    except ValueError as exc:
-        return InfoAnswer(str(exc), 'invalid_arguments')
-    if mode == 'search' and not term and id_filter and id_filter[2].isdecimal():
-        term, id_filter = id_filter[2], None
-    if _invalid_id_term(term):
-        return InfoAnswer('活动 ID 请使用完整正整数，例如 /查活动 2。', 'invalid_arguments')
-    if term and not normalize(term):
-        return InfoAnswer(HELP, 'invalid_arguments')
     catalog = regional_catalog(repository.capture_catalog())
     if not available(catalog, 'activities'):
         return unavailable('活动')
     try:
-        term, filters = _read_activity_filters(term, catalog, mode)
+        selection = select(query, catalog.activities, now, '活动')
+        words = selection.words.split()
+        controls = {'列表', '全部', 'all', '历史'}
+        modes = {word.casefold() for word in words if word.casefold() in controls}
+        mode = 'history' if '历史' in modes else 'list' if modes else 'search'
+        term = ' '.join(word for word in words if word.casefold() not in controls)
+        term, filters = _read_activity_filters(term, catalog)
+        term = ' '.join(filter(None, (selection.title, term)))
     except ValueError as exc:
         return InfoAnswer(str(exc) + '\n' + HELP, 'invalid_arguments')
-    if _invalid_id_term(term):
-        return InfoAnswer('活动 ID 请使用完整正整数，例如 /查活动 2。', 'invalid_arguments')
-    if filters or id_filter:
-        mode = 'list' if mode == 'search' else mode
-    elif mode == 'list' and term:
-        return InfoAnswer(HELP, 'invalid_arguments')
     attributes = set()
-    colors = {alias: ident for ident, name in ACTIVITY_ATTRIBUTES.items() for alias in (name, name[0])}
     for value in filters.get('属性', ()):
-        color = unicodedata.normalize('NFKC', value).translate(str.maketrans('紅藍綠黃', '红蓝绿黄'))
-        if color not in colors:
-            return InfoAnswer('未知加成属性，可用红色、蓝色、绿色、黄色、紫色。', 'invalid_arguments')
-        attributes.add(colors[color])
+        color = attribute_id(unicodedata.normalize('NFKC', value))
+        if color is None:
+            return InfoAnswer('未知加成属性，可用绯红、绀碧、翡翠、琉金、紫苑。', 'invalid_arguments')
+        attributes.add(color)
     if attributes:
         filters['属性'] = tuple(ACTIVITY_ATTRIBUTES[ident] for ident in sorted(attributes))
     type_ids = set()
@@ -522,13 +453,11 @@ def _static(query, repository, now):
         filters['类型'] = tuple(ACTIVITY_TYPE_NAMES.get(ident, f'ID {ident}') for ident in sorted(type_ids))
     band_names = _target_filter(filters.get('乐队', ()), 'band', band_name_variants)
     character_names = _target_filter(filters.get('角色', ()), 'character', character_name_variants)
-    records = catalog.activities
-    if mode == 'history':
+    records = selection.records
+    if not query:
+        records = nearest(records, now)
+    elif mode == 'history':
         records = tuple(r for r in records if state(r, now) == '已结束')
-    if id_filter:
-        lower, upper, label = id_filter
-        records = tuple(record for record in records
-                        if (lower is None or lower <= record.id) and (upper is None or record.id <= upper))
     if term:
         records = named_matches(records, term)
     matches = {}
@@ -553,12 +482,12 @@ def _static(query, repository, now):
                 continue
             matches[record.id] = ('加成角色 · ' + '、'.join(characters),) if characters else ()
         records = tuple(record for record in records if record.id in matches)
-    records = tuple(sorted(records, key=lambda r: (r.start_at is not None, (r.notice or r).start_at or 0, r.id),
-                           reverse=True))
-    notes = footer(catalog)
+    notes = (*footer(catalog), *selection.missing)
     filter_labels = [f'{key} {"、".join(values)}' for key, values in filters.items()]
-    if id_filter:
-        filter_labels.insert(0, f'活动 ID {label}')
+    if selection.id_label:
+        filter_labels.insert(0, f'活动 ID {selection.id_label}')
+    if selection.date_label:
+        filter_labels.append(selection.date_label)
     filter_text = ' · '.join(filter_labels)
     coverage = f'另有 {incomplete} 期资料不足，无法判断是否匹配。' if incomplete else ''
     if not records:
@@ -566,7 +495,10 @@ def _static(query, repository, now):
         if filter_text:
             message = '\n'.join(filter(None, (filter_text, '没有确认匹配的活动。' if incomplete else message, coverage)))
         return answer((InfoView(f'{region.label} · 活动资料', message, footer=(*notes, HELP)),), 'no_results')
-    if mode == 'search' and len(records) == 1:
+    sheet = ActivitySheet(records, region.label, offset, catalog.cache_state == 'stale',
+                          date_label=selection.date_label, missing=selection.missing)
+    date_suffix = f' · {selection.date_label}' if selection.date_label else ''
+    if len(records) == 1 and (mode != 'list' or filters or term or selection.id_label or selection.date_label):
         record = records[0]
         rows = [InfoRow(f'活动 ID {record.id}', (*period(record), f'资料状态：{state(record, now)}'),
                         kind='schedule',schedule=schedule(record,now,'活动'))]
@@ -576,10 +508,13 @@ def _static(query, repository, now):
         rows.extend(_related_rows(record, catalog))
         rows = (rows[0], *overview_rows(record, rows[1:], gacha_ids=_gacha_ids(catalog),
                                         total_command=_record_total_command(record, repository, now, region.code)))
-        view = InfoView(record.title, f'{region.label} · 活动详情', record.image_url or record.detail_image_url,
+        subtitle = f'{region.label} · 活动详情' + date_suffix
+        if coverage:
+            subtitle += '\n' + coverage
+        view = InfoView(record.title, subtitle, record.image_url or record.detail_image_url,
                         rows, notes, 'activity-summary', presentation='activity',
                         visual_footer=footer(catalog, diagnostics=False), hero_logo_url=record.logo_url,
-                        activity_sheet=ActivitySheet((record,), region.label, offset, catalog.cache_state == 'stale'))
+                        activity_sheet=sheet)
         return _activity_answer(view, record, region.code)
     rows = (InfoRow(r.title, (f'活动 ID {r.id}', *period(r), f'资料状态：{state(r, now)}'),
                     r.image_url, f'/查活动 {r.id}',
@@ -587,16 +522,16 @@ def _static(query, repository, now):
                     children=_list_facts(r)
                     + ((InfoRow('命中的加成', matches[r.id], kind='fact'),) if matches.get(r.id) else ())
                     + _related_rows(r, catalog, include_songs=False)) for r in records)
-    heading = '历史活动' if mode == 'history' else '活动列表' if mode == 'list' else '活动候选'
+    heading = '历史活动' if mode == 'history' else '活动候选' if term else '活动列表'
     title = f'{region.label} · {heading}'
     count = f'匹配 {len(records)} 期' if filter_text else f'共 {len(records)} 个'
     subtitle = count + (' · 日本时间 UTC+9' if region.code == 'jp' else ' · ' + region.zone_label)
+    subtitle += date_suffix
     visual_notes = footer(catalog, diagnostics=False)
     if coverage:
         subtitle += '\n' + coverage
     view = list_view(title, rows, subtitle=subtitle, notes=notes,
                      presentation='activity', visual_footer=visual_notes)
-    sheet = ActivitySheet(records, region.label, offset, catalog.cache_state == 'stale')
     return answer((replace(view, activity_sheet=sheet),))
 
 
@@ -813,10 +748,8 @@ def _calendar(region, mode, repository, now):
 
 def execute_activity(query, repository, *, now=None):
     query = query.strip()
-    if not query:
-        query = '列表'
     tokens = query.lower().split()
-    if tokens[-1] in RETIRED_SECTIONS:
+    if tokens and tokens[-1] in RETIRED_SECTIONS:
         return InfoAnswer(DETAIL_HINT, 'invalid_arguments')
     server = CURRENT_REGION.get().code
     if len(tokens) == 2 and tokens[0] in {'当前', '最近', '日程', '日程开始', '下期'} and tokens[1] in REGION_ALIASES:
@@ -831,11 +764,12 @@ def execute_activity(query, repository, *, now=None):
     if tokens and tokens[0] in REGION_ALIASES:
         server = REGION_ALIASES[tokens[0]]
         query = query.split(None, 1)[1].strip() if len(tokens) > 1 else ''
-    if query and not normalize(query):
+    if invalid_term(query):
         return InfoAnswer(HELP, 'invalid_arguments')
-    if not query or query in {'当前', '最近'}:
+    direct_server = server != CURRENT_REGION.get().code
+    if query in {'当前', '最近'} or (not query and (direct_server or not hasattr(repository, 'capture_catalog'))):
         return _current(server, repository, time.time() if now is None else now)
-    if server != CURRENT_REGION.get().code:
+    if direct_server:
         return InfoAnswer('请通过 /查活动 [区服] 指定本次资料服。', 'invalid_arguments')
     if (server != 'jp' and hasattr(repository, 'capture_catalog')
             and repository.capture_catalog().metadata.get('catalog_server') != 'intl'):

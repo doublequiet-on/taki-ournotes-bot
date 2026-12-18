@@ -3,6 +3,7 @@ import math
 
 from PIL import Image, ImageColor, ImageOps
 
+from ..domain.attributes import ATTRIBUTE_NAMES
 from .haneoka_theme import Canvas, font
 from .night_assets import icon
 
@@ -14,7 +15,13 @@ LINE = '#373951'
 BANDS = {'MyGO!!!!!': 1, 'Ave Mujica': 2, '夢限大みゅーたいぷ': 3, '梦限大MewType': 3,
          'millsage': 4, '一家Dumb Rock!': 5}
 DIFFICULTIES = ('EASY', 'NORMAL', 'HARD', 'EXPERT')
-COLORS = {1: '红色', 2: '蓝色', 3: '绿色', 4: '黄色', 5: '紫色', 99: '全属性'}
+COLORS = {**ATTRIBUTE_NAMES, 99: '全属性'}
+
+
+def chart_slots(song):
+    """Missing or reordered charts keep the same four difficulty positions."""
+    charts = {chart.difficulty: chart for chart in song.charts}
+    return tuple((name, charts.get(name)) for name in DIFFICULTIES)
 
 
 def mix(a, b, ratio):

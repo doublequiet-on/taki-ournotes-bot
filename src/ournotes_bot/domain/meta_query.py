@@ -20,8 +20,8 @@ FIELDS = MappingProxyType({
     'song_id': Field('歌曲 ID', 'song', 'id', ('eq', 'in')),
     'band_ids': Field('乐队', 'song', 'ids', ('in',), False),
     'duration_seconds': Field('谱面时长（末判定）', 'song', 'number', ('eq', 'gte', 'lte')),
-    'max_level': Field('最高谱面等级', 'song', 'number', ()),
-    'level': Field('等级', 'chart', 'number', ('eq', 'gte', 'lte')),
+    'max_level': Field('最高谱面等级', 'song', 'integer', ()),
+    'level': Field('等级', 'chart', 'integer', ('eq', 'gte', 'lte')),
     'notes': Field('Note 数', 'chart', 'integer', ('eq', 'gte', 'lte')),
     'nps': Field('NPS', 'chart', 'number', ('eq', 'gte', 'lte')),
     'bpm_first': Field('首 BPM', 'chart', 'number', ('eq', 'gte', 'lte')),
@@ -170,7 +170,7 @@ class MetaSong:
     published_at: tuple = ()
     warnings: tuple[str, ...] = ()
     audio_duration_ms: float | None = None
-    max_level: float | None = None
+    max_level: int | None = None
     titles: tuple[str, ...] = ()
     references: tuple[ChartReference, ...] = ()
 

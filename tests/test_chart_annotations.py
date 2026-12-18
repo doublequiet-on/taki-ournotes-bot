@@ -1,11 +1,14 @@
 """Score clocks, half-open cuts, and full-height night rails."""
 import io
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from PIL import Image
 
-from ournotes_bot.data import Chart, Song
+from ournotes_bot.application.replies import prepare_reply
+from ournotes_bot.data import Chart, Song, SongRepository
 from ournotes_bot.rendering import chart_layout as layout
 from ournotes_bot.rendering.haneoka_theme import font
 from ournotes_bot.rendering.song_detail_layout import seconds_at
@@ -71,6 +74,62 @@ class ChartClockTests(unittest.TestCase):
 
     def test_time_font_has_tabular_digits(self):
         self.assertEqual(len({font(28,False,True).getlength(str(i)) for i in range(10)}),1)
+
+
+class ChartRequestLimitTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = SongRepository("https://example.test", Path(tmp.name) / "cache.json")
+        self.repo.songs = [Song(100001, "迷星叫", ("迷星叫",), "MyGO!!!!!", "", "", "", "", "jacket",
+                                (Chart("EXPERT", 25, 25, 2, ""),))]
+        self.score = {
+            "events": {"skill": [40320, 5760, 54720, 15360, 23040],
+                       "bpm": [{"t": 0, "bpm": 120}, {"t": 9600, "bpm": 240}]},
+            "notes": [{"type": "long", "node": [tap(48000), tap(64320)]}, tap(0)],
+        }
+
+    def test_equal_limits_across_tempo_change_and_final_long_note_can_draw(self):
+        with patch("ournotes_bot.application.replies.load_chart_score", return_value=self.score), \
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as draw:
+            reply = prepare_reply("/查谱面 迷星叫 7/4/9/7.5/5", self.repo, None)
+        self.assertEqual(reply.image, b"chart")
+        self.assertEqual(draw.call_args.kwargs["skill_durations"], (7, 4, 9, 7.5, 5))
+
+    def test_only_the_exceeded_stages_are_reported_before_either_renderer(self):
+        for html in (False, True):
+            with self.subTest(html=html), \
+                 patch("ournotes_bot.application.replies.load_chart_score", return_value=self.score) as load, \
+                 patch("ournotes_bot.rendering.html_sheet.enabled", return_value=html), \
+                 patch("ournotes_bot.rendering.song_html.build_chart") as build, \
+                 patch("ournotes_bot.rendering.chart_layout.render") as draw:
+                reply = prepare_reply("/查谱面 迷星叫 7.001/4/10/7.5/5.001", self.repo, None)
+                self.assertIsNone(reply.image)
+                self.assertEqual(reply.business_status, "invalid_arguments")
+                self.assertIn("S1 7秒 / S3 9秒 / S5 5秒", reply.text)
+                self.assertNotIn("S2", reply.text)
+                self.assertNotIn("S4", reply.text)
+                load.assert_called_once()
+                draw.assert_not_called()
+                build.assert_not_called()
+
+    def test_implicit_and_explicit_five_seconds_share_the_same_limit(self):
+        with patch("ournotes_bot.application.replies.load_chart_score", return_value=self.score), \
+             patch("ournotes_bot.rendering.chart_layout.render") as draw:
+            for suffix in ("", " EX 5", " 5 5 5 5 5"):
+                reply = prepare_reply("/查谱面 迷星叫" + suffix, self.repo, None)
+                self.assertIn("S2 4秒", reply.text)
+                self.assertEqual(reply.business_status, "invalid_arguments")
+            draw.assert_not_called()
+
+    def test_unavailable_timing_never_draws_a_requested_coverage(self):
+        self.score["events"]["bpm"] = []
+        with patch("ournotes_bot.application.replies.load_chart_score", return_value=self.score), \
+             patch("ournotes_bot.rendering.chart_layout.render") as draw:
+            reply = prepare_reply("/查谱面 迷星叫 3", self.repo, None)
+        self.assertIn("无法确认技能覆盖上限", reply.text)
+        self.assertEqual(reply.business_status, "data_unavailable")
+        draw.assert_not_called()
 
 
 class IntervalEdgeTests(unittest.TestCase):

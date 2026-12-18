@@ -11,8 +11,8 @@ from ..domain.regions import CURRENT_REGION
 from ..domain.meta_query import (MetaError, MetaFilter, MetaOrder, MetaQuerySpec, MetaResult,
                                MetaRow, MetaCoverage, DIFFICULTIES)
 from .contracts.info import InfoAnswer
-from .entity_lexicon import band_aliases, band_name_variants
-from .song_conditions import DIFFICULTY_NAMES
+from .entity_lexicon import BANDS, band_aliases, band_name_variants
+from .song_conditions import DIFFICULTY_NAMES, INTEGER_LEVEL_HINT
 from .song_analysis import execute_analysis
 from .song_analysis_intent import SongAnalysis
 
@@ -25,7 +25,11 @@ GAME_PREFIX = (r'^(?:我们\s*(?:的\s*)?)?(?:(?:bang\s+dream\s*!?\s*)?our\s*not
                r'\s*(?:里面|里|中)?[\s,:]*')
 
 
-BANDS = {1: 'MyGO!!!!!', 2: 'Ave Mujica', 3: '梦限大MewType', 4: 'millsage', 5: '一家Dumb Rock!'}
+def _filter_value(field, raw):
+    if field == 'level' and '.' in raw:
+        raise MetaError('invalid_argument', INTEGER_LEVEL_HINT)
+    value = float(raw)
+    return int(value) if value.is_integer() else value
 
 
 def meta_question_text(question):
@@ -125,19 +129,18 @@ def parse_meta_question(question, repository):
         pattern = label_pattern + r'\s*' + operator + r'\s*(\d+(?:\.\d+)?)\s*(?:秒|级)?'
         for match in re.finditer(pattern, text):
             op = {'>=':'gte','至少':'gte','不低于':'gte','<=':'lte','至多':'lte','不高于':'lte','=':'eq','等于':'eq'}[match[1]]
-            value = float(match[2]); value = int(value) if value.is_integer() else value
-            filters.append(MetaFilter(field, op, value))
+            filters.append(MetaFilter(field, op, _filter_value(field, match[2])))
         text = re.sub(pattern, ' ', text)
     # Natural suffix comparisons, including "EX 27 级以上" and "120 秒以内".
     pattern = r'(\d+(?:\.\d+)?)\s*(秒|级)\s*(以上|以下|以内)'
     for match in re.finditer(pattern, text):
-        filters.append(MetaFilter('duration_seconds' if match[2]=='秒' else 'level',
-                                 'gte' if match[3]=='以上' else 'lte', float(match[1])))
+        field = 'duration_seconds' if match[2] == '秒' else 'level'
+        filters.append(MetaFilter(field, 'gte' if match[3] == '以上' else 'lte', _filter_value(field, match[1])))
     text = re.sub(pattern, ' ', text)
     if difficulty:
         pattern = r'(?<!\d)(\d+(?:\.\d+)?)\s*(以上|以下)'
         for match in re.finditer(pattern, text):
-            filters.append(MetaFilter('level','gte' if match[2]=='以上' else 'lte',float(match[1])))
+            filters.append(MetaFilter('level', 'gte' if match[2] == '以上' else 'lte', _filter_value('level', match[1])))
         text = re.sub(pattern, ' ', text)
     if limit is None:
         match = re.search(r'(?<!哪)(\d+|[一二两三四五六七八九十]+)\s*首', text)
@@ -165,7 +168,7 @@ class LevelComparison:
 
 _WHICH = r'(?:哪一?首歌?|哪一?张谱面?)'
 _LEVEL_GROUP = (rf"(?:(?P<difficulty>{'|'.join(DIFFICULTY_NAMES)})(?:难度)?)?"
-                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d)?)(?:级|难度)?')
+                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d+)?)(?:级|难度)?')
 _JUDGEMENT = r'最(?:简单|容易(?:上手|过)?|好打|水|轻松|适合入门|(?P<hard>困难|难打|难))'
 _CHART_TERM = r'(?:歌曲?|谱面)'
 _IN_GROUP = rf'的?{_CHART_TERM}?(?:里(?:面)?|中)?,?'

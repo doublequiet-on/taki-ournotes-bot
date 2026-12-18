@@ -11,10 +11,12 @@ import math
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 
 from PIL import Image, ImageOps
 from .image_output import reclaim_after_render
+from .ranking_html_assets import artwork_time
 
 from .. import visuals as v
 from ..query.event_cutoff_query import CutoffAnswer, event_status, song_period_lines
@@ -43,8 +45,10 @@ def load_artwork(source, event, urls: tuple[str, ...]) -> dict[str, Image.Image 
             original.load()
             return original.convert('RGB')
     def load(url):
-        # Queue time for another image must not consume this image's fetch budget.
-        deadline = source.monotonic() + 6
+        budget = artwork_time(6)
+        if not budget:
+            return None
+        deadline = source.monotonic() + budget
         haneoka = is_catalog_asset(url)
         if event.source == "haneoka" and (not haneoka or
                 parse_qs(urlsplit(url).query)['release'][0] != event.metadata_version):
@@ -75,6 +79,8 @@ def load_artwork(source, event, urls: tuple[str, ...]) -> dict[str, Image.Image 
                         pass  # Fetch once and atomically replace a corrupt cache entry.
                 downloaded = raw is None
                 if downloaded:
+                    if not artwork_time(1):
+                        return None
                     negative = source._negative.get(request_key)
                     if negative and negative[0] > source.monotonic():
                         return None
@@ -114,7 +120,8 @@ def load_artwork(source, event, urls: tuple[str, ...]) -> dict[str, Image.Image 
             lock.release()
     unique = tuple(dict.fromkeys(url for url in urls if url))
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return dict(zip(unique, pool.map(load, unique)))
+        jobs = {url: pool.submit(copy_context().run, load, url) for url in unique}
+        return {url: job.result() for url, job in jobs.items()}
 
 
 def _lines(draw, text: str, width: int, size: int) -> list[str]:

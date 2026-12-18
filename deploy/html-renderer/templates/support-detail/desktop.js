@@ -56,7 +56,7 @@ function skillPanel(skill) {
     return `<div class="tier-row cols-${headers.length}"><span class="tier-key">${escape(row.before || '')}</span><div class="tier-strip cols-${headers.length}">${cellsHtml}</div></div>`;
   }).join('');
   return `<article><div class="filter-rail">${image(skill.icon,'icon')}<div class="role">${escape(skill.role)}</div></div>
-    <div class="filter-body"><h3>${title}</h3><div class="game-copy">${copyHtml}</div><div class="tier-grid">${headHtml}${rowsHtml}</div></div></article>`;
+    <div class="filter-body">${skillId(skill.skillId)}<h3>${title}</h3><div class="game-copy">${copyHtml}</div><div class="tier-grid">${headHtml}${rowsHtml}</div></div></article>`;
 }
 
 function eventEntry(event, card) {

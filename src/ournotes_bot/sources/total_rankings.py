@@ -349,7 +349,7 @@ def fetch_haneoka_total(source, event, deadline):
     return decode_haneoka_total(event, data, headers, int(source.clock()*1000))
 
 
-def decode_haneoka_total(event, data, headers, received_ms):
+def decode_haneoka_total(event, data, headers, received_ms, *, include_details=True):
     key = event_key(event)
     if (data.get('region') != event.server or data.get('eventId') != event.event_id
             or data.get('provider') != 'official' or 'challengeId' in data
@@ -392,7 +392,7 @@ def decode_haneoka_total(event, data, headers, received_ms):
         ids.append(ident)
         names.append(name)
         scores.append(score)
-        details.append(haneoka_player_detail(item) if score is not None else None)
+        details.append(haneoka_player_detail(item) if score is not None and include_details else None)
 
     notes = ('提供者：官方快照 · 名次按响应位置。',)
     if invalid_scores:
@@ -502,6 +502,14 @@ class TotalRankingHistory:
                 state = 'conflict' if conflict else quality(event,raw,raw.received_ms)
                 added = db.execute('INSERT OR IGNORE INTO samples VALUES (?,?,?,?,?)',
                                    (key,raw.fetched_ms,digest,payload,state)).rowcount
+                if state == 'valid' and raw.display_ranks:
+                    # Keep the v2 JSON readable by previous releases. Conflicting display ranks
+                    # are unknown and must not replace the placement from a different sample.
+                    db.execute('CREATE TABLE IF NOT EXISTS sample_display_ranks (key TEXT, stamp INTEGER, '
+                               'digest TEXT, ranks TEXT, PRIMARY KEY(key, stamp, digest))')
+                    db.execute('INSERT INTO sample_display_ranks VALUES (?,?,?,?) '
+                               'ON CONFLICT(key,stamp,digest) DO UPDATE SET ranks=NULL WHERE ranks<>excluded.ranks',
+                               (key, raw.fetched_ms, digest, json.dumps(raw.display_ranks)))
                 if state == 'conflict':
                     db.execute("UPDATE samples SET quality='conflict' WHERE key=? AND stamp=?",(key,raw.fetched_ms))
                 if state != 'valid':
@@ -611,6 +619,77 @@ class TotalRankingHistory:
                 return tuple(result)
         except (sqlite3.Error,OSError,ValueError,KeyError,TypeError,SourceError) as exc:
             raise SourceError('total_history_unavailable') from exc
+
+    def player_frames(self, event, *, players, details, latest, stop):
+        """Use the v2 payload and optional same-digest display ranks, never a sorted reconstruction."""
+        from ..domain.player_watch import project
+
+        if not self.enabled or not self.path.exists() or stop():
+            return ()
+        result = []
+        try:
+            with closing(self._connect(timeout=0.15)) as db:
+                for stamp, payload, stored in self._player_rows(db, event_key(event), latest, stop):
+                    if stop():
+                        break
+                    try:
+                        board = decode(payload)
+                        if stored is not None:
+                            board = replace(board, display_ranks=tuple(decode_json(stored)))
+                        validate(event, board, self.source)
+                        at = observation_time(board)
+                        if at is None or stamp != board.fetched_ms or not board.player_ids:
+                            continue
+                    except (ValueError, KeyError, TypeError, SourceError):
+                        self.last_error = 'invalid_player_history'
+                        continue
+                    frame = project(at, board, players=players, details=details)
+                    if latest:
+                        return (frame,)
+                    result.append(((at, board.received_ms), frame))
+            result.sort(key=lambda item: item[0])
+            return tuple(frame for _, frame in result)
+        except _HistoryInterrupted:
+            return ()
+        except (sqlite3.Error, OSError, ValueError, _HistoryChanged) as exc:
+            self.last_error = 'storage_error'
+            raise SourceError('total_history_unavailable') from exc
+
+    def _player_rows(self, db, key, latest, stop):
+        ranks = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sample_display_ranks'").fetchone()
+        extra = 'r.ranks' if ranks else 'NULL'
+        join = 'LEFT JOIN sample_display_ranks r USING (key, stamp, digest)' if ranks else ''
+        query = f"SELECT s.stamp, s.payload, {extra} FROM samples s {join} WHERE s.key=? AND s.quality='valid'"
+        if not latest:
+            yield from db.execute(query + ' ORDER BY s.stamp DESC LIMIT ?', (key, _HISTORY_LIMIT))
+            return
+
+        # HTTP Date can reverse raw stamp order. Read clocks first, then fetch full
+        # rows in corrected order until we find one with valid player data.
+        version = _data_version(db)
+        if _sample_count(db, key, _HISTORY_LIMIT + 1) > _HISTORY_LIMIT:
+            raise ValueError('total history budget')
+        candidates = []
+        for page in _sample_pages(db, key, version, stop, clocks=True):
+            for stamp, digest, prefix, _ in page:
+                _check_history_stop(stop)
+                try:
+                    row = _sample_clock(db, key, (stamp, digest), prefix)
+                    if not isinstance(row, dict):
+                        raise ValueError('invalid total snapshot')
+                    received = row.get('received_ms', 0)
+                    at = _observation_time(row['fetched_ms'], row['server_ms'], received, row.get('http_date_ms'))
+                    if at is not None and row.get('player_ids') and stamp == row['fetched_ms']:
+                        candidates.append(((at, received), stamp, digest))
+                except (ValueError, KeyError, TypeError, zlib.error):
+                    self.last_error = 'invalid_player_history'
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        for _, stamp, digest in candidates:
+            _check_history_stop(stop)
+            row = db.execute(query + ' AND s.stamp=? AND s.digest=?', (key, stamp, digest)).fetchone()
+            _check_data_version(db, version)
+            if row is not None:
+                yield row
 
     def _read_consistent(self, event, should_stop, read, *args):
         _check_history_stop(should_stop)

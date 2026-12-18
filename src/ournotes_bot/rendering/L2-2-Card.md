@@ -3,8 +3,8 @@
 ## Core Flow
 
 QQ 从 `CardAnswer.request` 选列表/详情/原卡面 → visuals 兼容入口或 card_visuals → 成员/SNAP 绘制器 → Core 编码。
-条件只命中一张仍保持列表语义；ID 才进入详情。
-旧主来源的成员列表通过 Haneoka 身份匹配取得保守技能摘要，详情使用 Project Yume 完整字段；新 Haneoka Catalog 的摘要和详情随主快照捕获，绘图不重取版本，来源页脚对应实际来源。SNAP 摘要从已有 Lv.5 文本严格模板投影，不猜数值。
+直接查卡只命中一张时展示详情。单独输入 `id` 时，[skill_table.py](skill_table.py) 用已捕获的技能资料绘制一张表。详情和技能表按技能类别与原槽位对应编号。
+旧主来源的成员列表通过 Haneoka 身份匹配取得保守技能摘要，详情使用 Project Yume 完整字段；新 Haneoka Catalog 的摘要和详情随主快照捕获，绘图不重取版本，来源页脚对应实际来源。两类列表通过 [card_rows.py](card_rows.py) 读取同一份满级数值与技能分类。
 
 ## Dependencies
 

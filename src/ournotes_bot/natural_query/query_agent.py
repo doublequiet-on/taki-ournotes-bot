@@ -19,9 +19,9 @@ from typing import Callable
 
 from ..ai_client import AIClientError, AIInvalidResponse, ModelResponse
 from .ai_quota import DailyQuota, QuotaUnavailable
-from ..commands import PAGE_SIZE, CommandResult, handle_command, resolve_command
+from ..commands import PAGE_SIZE, CommandResult, handle_command, is_watch_command, resolve_command, split_commands
 from ..data import SongRepository
-from ..domain.regions import CURRENT_REGION, natural_arguments
+from ..domain.regions import CURRENT_REGION, RANKING_HEADS, natural_arguments
 from ..query.entity_lexicon import alias_version, find_anchor, mentions_outside_catalog
 from .local_query import is_explicit_empty_subject_query, parse_local_query
 from .query_capabilities import CAPABILITIES, Capability, capability_for_spec, local_route, route_prompt
@@ -341,9 +341,17 @@ class QueryAgent:
             return self._finish_terminal(state, OutcomeCode.UNSUPPORTED, UNSUPPORTED,
                                          cache=False)
 
-        # The Arena cutoff grammar must run before the generic event-cutoff marker.
+        # Explicit commands inside /问 share joined syntax with direct rankings.
+        # Dispatch watch and Arena before the generic event-cutoff marker.
         from .on_query import public_information_command
-        public_command = public_information_command(question)
+        watch = False
+        if question.lstrip("/／").startswith(tuple(RANKING_HEADS)):
+            commands = split_commands(question)
+            words = commands[0].split(None, 2) if len(commands) == 1 else []
+            if words and words[0] in RANKING_HEADS:
+                question = commands[0]
+                watch = len(words) > 1 and is_watch_command(words[0], words[1])
+        public_command = question if watch else public_information_command(question)
         if public_command is not None:
             selected = resolve_command(public_command, repository, apply_ranking_region=False)
             text = handle_command(public_command, repository, resolved=selected) or UNSUPPORTED
@@ -367,6 +375,11 @@ class QueryAgent:
             selected_region, local_content = natural_arguments(content)
             if selected_region == CURRENT_REGION.get():
                 question = query_text(local_content)
+        from .on_query import decimal_song_question
+        from ..query.song_conditions import INTEGER_LEVEL_HINT
+        if decimal_song_question(question, repository):
+            return self._finish_terminal(state, OutcomeCode.INVALID_ARGUMENTS, INTEGER_LEVEL_HINT, cache=False)
+
         from ..domain.meta_query import MetaError
         from ..query.song_metrics import parse_meta_question
         try:
@@ -575,6 +588,9 @@ class QueryAgent:
             return OutcomeCode.DATA_UNAVAILABLE
         if selected.status == 'not_found':
             return OutcomeCode.UNKNOWN_ENTITY
+        # Arena can return usable standings without a comparison history.
+        if selected.status in {'partial', 'no_history'} and isinstance(selected, CommandResult):
+            return OutcomeCode.SUCCESS if selected.info and selected.info.views else OutcomeCode.EMPTY
         # Information executors use no_results for a valid empty catalog query.
         return OutcomeCode.EMPTY if selected.status == "no_results" else OutcomeCode(selected.status)
 
@@ -783,7 +799,7 @@ class QueryAgent:
         if result.short_text is not None or result.meta is not None:
             return OutcomeCode(result.status)
         if result.cutoff is not None:
-            return OutcomeCode(result.cutoff.status)
+            return QueryAgent._command_code(result)
         if result.song_selection is not None:
             return OutcomeCode(result.song_selection.status)
         if result.catalog is not None:

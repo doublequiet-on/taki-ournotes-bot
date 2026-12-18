@@ -11,43 +11,117 @@ from decimal import Decimal
 from itertools import groupby
 
 from ..data import normalize, regional_catalog
-from ..domain.info_catalog import CardRef
+from ..domain.info_catalog import CardRef, character_options
 from ..domain.regions import CURRENT_REGION, REGION_ALIASES
+from .character_query import Roster
+from .info_filters import POSITIVE_ID, invalid_term, nearest, select, separate_words
 from .contracts.info import CardFace, GachaSheet, InfoAnswer, InfoRow, InfoView
 from .info_query import (answer, available, card_rows, footer, named_matches, list_view,
                          moment, period, schedule, state, text_value, unavailable)
 
-HELP = ('/查卡池 [服] [列表/当前/最近/历史]：查询所选区服的卡池\n'
-        '/查卡池 ID或名称：卡池详情；例如 /查卡池 12\n'
-        '/查卡池 历史 名称、/查卡池 ID 2到12、/查卡池 分类=星钻：筛选卡池')
-MODES = {'列表': 'list', '全部': 'list', '当前': 'current', '最近': 'recent', '历史': 'history'}
+HELP = ('/查卡池 [区服]  查看开放中的卡池，空档期显示下期或最近结束的卡池\n'
+        '/查卡池 [列表/全部/all/历史] [ID、名称、分类、日期或 UP 角色与乐队]\n'
+        '例如 /查卡池 星钻 MyGO、/查卡池 灯+爱音、/查卡池 留影卡89')
+MODES = {'列表': 'list', '全部': 'list', 'all': 'list', '当前': 'current', '进行中': 'current',
+         '开放中': 'current', '最近': 'recent', '历史': 'history', '已结束': 'history',
+         '即将开始': 'future', '即将开放': 'future', '未开始': 'future', '尚未开始': 'future', '下期': 'future'}
 TITLES = {'list': '卡池列表', 'current': '当前卡池', 'recent': '当前／最近卡池',
-          'history': '历史卡池', 'search': '卡池候选'}
+          'history': '历史卡池', 'future': '即将开放', 'search': '卡池候选'}
 CATEGORY_NAMES = {'stars': '星钻招募', 'ticket': '票券招募', 'ad': '广告招募',
                   'pass': '通行证招募', 'bonus': 'T.G.W 特典', 'other': '其他'}
 CATEGORY_ALIASES = {normalize(alias): key for key, label in CATEGORY_NAMES.items()
                     for alias in (key, label, label.removesuffix('招募'))}
-CATEGORY_FILTER = re.compile(r'^分类\s*[=＝]\s*(?P<value>[^\s]+)(?:\s+(?P<term>.*))?$')
-POSITIVE_ID = r'[1-9][0-9]{0,15}'
-ID_FILTER = re.compile(
-    rf'(?:(?:卡池\s*)?id\s*=?\s*)?(?P<first>{POSITIVE_ID})'
-    rf'(?:\s*[-–—~至到]\s*(?P<last>{POSITIVE_ID}))?', re.I)
-ID_FIELD = re.compile(r'^(?:卡池\s*)?id(?=\s|[=\d+\-−]|$)', re.I)
+CATEGORY_ALIASES.update({'特典': 'bonus', 'tgw': 'bonus', 'tgw特典': 'bonus', 'star': 'stars'})
+CARD_TYPES = {'成员卡': 2, '留影卡': 3}
+CARD_SELECTOR = re.compile(r'(成员卡|留影卡)(\d*)')
 
 
-def _id_filter(term):
-    literal = unicodedata.normalize('NFKC', term)
-    match = ID_FILTER.fullmatch(literal)
-    if match:
-        low = int(match['first'])
-        high = int(match['last'] or match['first'])
-        if low > high or high > 2**53 - 1:
-            raise ValueError('卡池 ID 区间须按从小到大填写，且 ID 须在资料范围内。')
-        return low, high, match['last'] is not None
-    if (ID_FIELD.match(literal) or normalize(term).isdecimal()
-            or re.fullmatch(r'[+\-−]?\s*\d+(?:\.\d+|\s*[~至到]\s*[+\-−]?\d+)?', literal)):
-        raise ValueError('卡池 ID 请用正整数或区间，例如 /查卡池 12 或 /查卡池 ID 2到12。')
-    return None
+def _up_filters(words, catalog, roster):
+    """Spaces separate alternatives. Each + group must occur within one pool."""
+    kinds = set()
+    groups, keywords = [], []
+    cards = [(CardRef(kind, c.id), c.catalog.get('character_ids', ()))
+             for kind, collection in ((2, catalog.cards), (3, catalog.support_cards)) for c in collection]
+    conjunction = False
+    while words:
+        first, *tail = words
+        if first == '+':
+            if not groups or conjunction or not tail:
+                raise ValueError('请用 + 连接同一卡池需要同时 UP 的角色、乐队或卡牌。')
+            conjunction = True
+            words = tail
+            continue
+        if marker := CARD_SELECTOR.fullmatch(first):
+            kind = CARD_TYPES[marker[1]]
+            if not marker[2]:
+                kinds.add(kind)
+                words = tail
+                continue
+            if not POSITIVE_ID.fullmatch(marker[2]):
+                raise ValueError('卡牌 ID 请用正整数。')
+            selected = {CardRef(kind, int(marker[2]))}
+            words = tail
+        else:
+            if re.match(r'(成员卡|留影卡)(?:id|[#=\d−-])', first, re.I):
+                raise ValueError('卡牌 ID 请用正整数。')
+            field = None
+            if marker := re.fullmatch(r'(乐队|角色|up)=(.*)', first, re.I):
+                field = marker[1] if marker[1] in ('乐队', '角色') else None
+                words[0] = marker[2]
+            match = roster.prefix(words, field)
+            if not match:
+                if marker or conjunction or (tail and tail[0] == '+'):
+                    raise ValueError(f'无法识别 UP 条件「{first}」。')
+                keywords.append(first)
+                words = tail
+                continue
+            stop, _, ids = match
+            selected = {ref for ref, appearances in cards if not ids.isdisjoint(appearances)}
+            words = words[stop:]
+        if not conjunction:
+            groups.append([])
+        groups[-1].append(selected)
+        conjunction = False
+    if conjunction:
+        raise ValueError('请在 + 后填写角色、乐队或卡牌。')
+    return groups, kinds, ' '.join(keywords)
+
+
+def _matches_up(record, groups, kinds):
+    picks = {ref for ref in record.pickup_cards if not kinds or ref.resource_type in kinds}
+    return bool(picks) and (not groups or any(all(picks & selected for selected in group) for group in groups))
+
+
+def _filters(term, catalog):
+    term = re.sub(r'\s*=\s*', '=', term)
+    term = re.sub(r't\.?g\.?w\.?\s*特典', 'bonus', term, flags=re.I)
+    modes, categories = set(), set()
+    rest = []
+    words = re.sub(r'[,、/]', ' ', term.replace('+', ' + ')).split()
+    if not words:
+        return modes, categories, (), (), ''
+    roster = Roster(character_options(catalog.characters))
+    known = roster.terms | CATEGORY_ALIASES.keys() | MODES.keys() | CARD_TYPES.keys()
+    for word in separate_words(words, known):
+        if word.casefold() in MODES:
+            modes.add(MODES[word.casefold()])
+        elif category := CATEGORY_ALIASES.get(normalize(word.removeprefix('分类='))):
+            categories.add(category)
+        elif word.startswith('分类='):
+            raise ValueError('卡池分类可用星钻、票券、广告、通行证、特典或其他。')
+        elif word.casefold() != 'up':
+            rest.append(word)
+    if not rest and not categories and not modes and term.strip():
+        raise ValueError('请写明 UP 角色、乐队或卡牌。')
+    groups, kinds, title = _up_filters(rest, catalog, roster) if rest else ((), (), '')
+    return modes, categories, groups, kinds, title
+
+
+def _faces(catalog, refs):
+    return tuple(CardFace(kind, c.id, c.title, c.thumbnail_url, c.rarity, getattr(c, 'card_type', None),
+                          c.localized.get('title', {}))
+                 for kind, collection in ((2, catalog.cards), (3, catalog.support_cards))
+                 for c in collection if CardRef(kind, c.id) in refs)
 
 
 def _pickup_status(record):
@@ -222,7 +296,7 @@ def _prize_rows(record, catalog, show_all):
     return rows
 
 
-def _detail(record, catalog, now, notes, visual_notes):
+def _detail(record, catalog, now, notes, visual_notes, selection):
     region = CURRENT_REGION.get()
     rows = [InfoRow(f'卡池 ID {record.id}', (*period(record), f'资料状态：{state(record, now)}'),
                     kind='schedule', schedule=schedule(record, now, '卡池'))]
@@ -277,25 +351,27 @@ def _detail(record, catalog, now, notes, visual_notes):
     if show_all:
         refs.update(prize.card for prize in record.prizes)
     refs.update(CardRef(p.reward_type, p.reward_id) for p in record.offers if p.reward_type in (2, 3))
-    faces = tuple(CardFace(kind, c.id, c.title, c.thumbnail_url, c.rarity, getattr(c, 'card_type', None),
-                           c.localized.get('title', {}))
-                  for kind, collection in ((2, catalog.cards), (3, catalog.support_cards))
-                  for c in collection if CardRef(kind, c.id) in refs)
+    faces = _faces(catalog, refs)
     tickets = tuple(g for g in catalog.gachas if g.category == 'ticket' and any(
         p.currency_type == 1 and g.ticket_id == p.reward_id and p.ticket_pool_id in (None, g.id)
         for p in record.offers))
-    sheet = GachaSheet((record,), '', catalog.cache_state == 'stale', faces, events, tickets, show_all, region.code)
-    return answer((InfoView(record.title, f'{region.label} · 卡池详情', record.image_url, tuple(rows),
+    sheet = GachaSheet((record,), '', catalog.cache_state == 'stale', faces, events, tickets, show_all, region.code,
+                       selection.date_label, selection.missing)
+    subtitle = f'{region.label} · 卡池详情' + (f' · {selection.date_label}' if selection.date_label else '')
+    return answer((InfoView(record.title, subtitle, record.image_url, tuple(rows),
                             notes, 'detail', presentation='gacha', visual_footer=visual_notes, gacha_sheet=sheet),))
 
 
 def _list_row(record, now):
     category = CATEGORY_NAMES.get(record.category, record.category or '分类未确认')
     flags = () if record.limited is None else ('限定' if record.limited else '非限定',)
+    picks = tuple(f'{name} ID ' + '、'.join(map(str, ids)) for name, kind in CARD_TYPES.items()
+                  if (ids := sorted({ref.id for ref in record.pickup_cards if ref.resource_type == kind})))
+    up = (InfoRow('UP', picks, kind='fact'),) if picks else ()
     return InfoRow(record.title, (f'卡池 ID {record.id}', *period(record), f'资料状态：{state(record, now)}'),
                    record.image_url, f'/查卡池 {record.id}', image_kind='wide', kind='banner',
                    schedule=schedule(record, now, '卡池'),
-                   children=(InfoRow('分类', (' · '.join((category, *flags)),), kind='fact'),))
+                   children=(InfoRow('分类', (' · '.join((category, *flags)),), kind='fact'), *up))
 
 
 def execute_gacha(query, repository, *, now=None):
@@ -306,63 +382,48 @@ def execute_gacha(query, repository, *, now=None):
         if REGION_ALIASES[token] != region.code:
             return InfoAnswer('请一次指定一个区服。\n' + HELP, 'invalid_arguments')
         tokens = tokens[1].split(None, 1) if len(tokens) == 2 else []
-    head = tokens[0] if tokens else '列表'
-    mode = MODES.get(head, 'search')
-    term = ' '.join(tokens[1:] if head in MODES else tokens)
-    category = ''
-    if mode == 'recent' and term:
+    term = ' '.join(tokens)
+    if invalid_term(term):
         return InfoAnswer(HELP, 'invalid_arguments')
-    if re.match(r'^分类\s*[=＝]', term):
-        condition = CATEGORY_FILTER.fullmatch(term)
-        category = CATEGORY_ALIASES.get(normalize(condition['value']), '') if condition else ''
-        if not category:
-            return InfoAnswer('卡池分类可用星钻、票券、广告、通行证、bonus 或其他。', 'invalid_arguments')
-        term = condition['term'] or ''
-        if mode == 'search':
-            mode = 'list'
-    try:
-        id_filter = _id_filter(term) if term else None
-    except ValueError as exc:
-        return InfoAnswer(str(exc), 'invalid_arguments')
-    if term and not normalize(term):
-        return InfoAnswer(HELP, 'invalid_arguments')
-
     catalog = regional_catalog(repository.capture_catalog())
     if not available(catalog, 'gachas'):
         return unavailable('卡池')
     now = time.time() if now is None else now
-    records = catalog.gachas
-    if mode in {'current', 'recent'}:
-        records = tuple(r for r in records if state(r, now) == '时间窗内')
-        if mode == 'recent' and not records:
-            ended = tuple(r for r in catalog.gachas if state(r, now) == '已结束')
-            latest_end = max(((r.notice or r).end_at for r in ended), default=None)
-            records = tuple(r for r in ended if (r.notice or r).end_at == latest_end)
-    elif mode == 'history':
-        records = tuple(r for r in records if state(r, now) == '已结束')
-    if id_filter:
-        low, high, is_range = id_filter
-        records = tuple(r for r in records if low <= r.id <= high)
-        if is_range and mode == 'search':
-            mode = 'list'
+    try:
+        selection = select(term, catalog.gachas, now, '卡池')
+        modes, categories, groups, kinds, title = _filters(selection.words, catalog)
+        title = ' '.join(filter(None, (selection.title, title)))
+        if title and not normalize(title):
+            return InfoAnswer(HELP, 'invalid_arguments')
+    except ValueError as exc:
+        return InfoAnswer(str(exc) + '\n' + HELP, 'invalid_arguments')
+    records = selection.records
+    if title:
+        records = named_matches(records, title)
+    if kinds or groups:
+        records = tuple(r for r in records if _matches_up(r, groups, kinds))
+    mode = next(iter(modes)) if len(modes) == 1 else 'list' if modes else 'search'
+    if not term:
+        records = nearest(records, now)
+        mode = {'时间窗内': 'current', '尚未开始': 'future', '已结束': 'recent'}.get(
+            state(records[0], now) if records else '', 'current')
+    elif 'recent' in modes:
+        if len(modes) != 1:
+            return InfoAnswer(HELP, 'invalid_arguments')
+        records = nearest(records, now, upcoming=False)
+    elif modes - {'list'}:
+        allowed = {label for key, label in (('history', '已结束'), ('current', '时间窗内'), ('future', '尚未开始'))
+                   if key in modes}
+        records = tuple(r for r in records if state(r, now) in allowed)
     unknown_category = 0
-    if category:
-        unclassified = tuple(r for r in records if r.category not in CATEGORY_NAMES)
-        unknown_category = len(named_matches(unclassified, term) if term and not id_filter else unclassified)
-        records = tuple(r for r in records if r.category == category)
-    if term and not id_filter:
-        records = named_matches(records, term)
-    if mode in {'current', 'recent'}:
-        records = tuple(sorted(records, key=lambda r: ((r.notice or r).end_at, r.id)))
-    else:
-        records = tuple(sorted(records, key=lambda r: (r.start_at is not None, (r.notice or r).start_at or 0, r.id),
-                               reverse=True))
+    if categories:
+        unknown_category = sum(r.category not in CATEGORY_NAMES for r in records)
+        records = tuple(r for r in records if r.category in categories)
     time_note = '展示条件与实际抽取资格以游戏内为准。'
-    notes = (*footer(catalog), time_note)
+    notes = (*footer(catalog), *selection.missing, time_note)
     visual_notes = (*footer(catalog, diagnostics=False), time_note)
-    unknown = sum(r.end_at is None or (mode in {'current', 'recent'} and r.start_at is None)
-                  for r in catalog.gachas)
-    if mode in {'current', 'recent', 'history'} and unknown:
+    unknown = sum((r.notice or r).end_at is None or (r.notice or r).start_at is None for r in catalog.gachas)
+    if mode in {'current', 'recent', 'history', 'future'} and unknown:
         coverage = f'另有 {unknown} 个卡池的开放时间资料不完整，可按 ID 或名称查询。'
         notes += (coverage,)
         visual_notes += (coverage,)
@@ -373,19 +434,24 @@ def execute_gacha(query, repository, *, now=None):
     if not records:
         label = '当前时间窗内没有符合条件的卡池。' if mode == 'current' else '没有找到符合条件的卡池。'
         return answer((InfoView(f'{region.label} · 卡池', label, footer=(*notes, HELP)),), 'no_results')
-    if mode == 'search' and len(records) == 1:
-        return _detail(records[0], catalog, now, notes, visual_notes)
+    if len(records) == 1 and term and (modes != {'list'} or categories or groups or kinds or title
+                                       or selection.date_label or selection.id_label):
+        return _detail(records[0], catalog, now, notes, visual_notes, selection)
 
     rows = (_list_row(record, now) for record in records)
     subtitle = f'共 {len(records)} 个 · {region.zone_label}'
-    if category:
-        subtitle += f' · {CATEGORY_NAMES[category]}'
-    if id_filter and is_range:
-        subtitle += f' · ID {low}到{high}'
+    if categories:
+        subtitle += ' · ' + '、'.join(label for key, label in CATEGORY_NAMES.items() if key in categories)
+    if selection.id_label:
+        subtitle += f' · ID {selection.id_label}'
+    if selection.date_label:
+        subtitle += f' · {selection.date_label}'
     view = list_view(f'{region.label} · {TITLES[mode]}', rows, subtitle=subtitle, notes=notes,
                      presentation='gacha', visual_footer=visual_notes)
     heading = {'list': '卡池', 'recent': '最近卡池'}.get(mode, TITLES[mode])
     if mode == 'recent' and state(records[0], now) == '已结束':
         heading = '最近结束'
-    sheet = GachaSheet(records, heading, catalog.cache_state == 'stale', region=region.code)
+    faces = _faces(catalog, {ref for pool in records for ref in pool.pickup_cards})
+    sheet = GachaSheet(records, heading, catalog.cache_state == 'stale', faces, region=region.code,
+                       date_label=selection.date_label, missing=selection.missing)
     return answer((replace(view, gacha_sheet=sheet),))

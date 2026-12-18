@@ -38,6 +38,9 @@ class ArenaView:
     bands: tuple[StageBand, ...]
     standings: ArenaResult | None
     players: tuple[tuple[int, ArenaPlayer], ...] = ()
+    all_bands: tuple[ArenaResult, ...] = ()
+    date_label: str = ""
+    card_catalogs: tuple = field(default=(), repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -115,6 +118,8 @@ class ActivitySheet:
     offset: int
     stale: bool
     has_status: bool = True
+    date_label: str = ""
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,6 +132,8 @@ class GachaSheet:
     tickets: tuple[GachaInfo, ...] = ()
     show_all: bool = False
     region: str = "jp"
+    date_label: str = ""
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

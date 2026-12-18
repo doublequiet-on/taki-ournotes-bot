@@ -156,7 +156,7 @@ h2 span{color:#e3e8ff;font-weight:610;font-size:24px}
 .unavailable{display:grid;place-items:center;color:var(--dim);padding:24px 0;background:var(--surface)}
 .cover.unavailable{height:246px}
 .list .songtitle:has(.edition){text-wrap:wrap}
-.list .edition{display:inline-block;font-size:28px;white-space:pre}
+.list .edition{display:inline-block;max-width:100%;font-size:28px;white-space:pre-wrap}
 .list .songtitle:has(wbr){word-break:keep-all}
 
 

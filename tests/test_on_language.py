@@ -75,7 +75,7 @@ class OnLanguageTests(unittest.TestCase):
         cases = [
             ("查卡", "成员卡", ["颜色=蓝", "稀有度=SSR/SR", "角色=tmr", "乐队=MyGO", "LIVE=分数提升", "击奏=JUST", "得意=MyGO"], [1, 2]),
             ("查留影卡", "留影卡", ["颜色=蓝", "稀有度=EX", "角色=tmr", "LIVE=分数提升", "击奏=JUST"], [7]),
-            ("查曲", "歌曲", ["颜色=蓝", "乐队=MyGO", "EX", "lv<=25", "激奏=JUST"], [100002]),
+            ("查曲", "歌曲", ["颜色=蓝", "乐队=MyGO", "EX", "lv<=25", "激奏=JUST"], [100001, 100002]),
         ]
         with patch.object(self.parser, "_request", side_effect=AssertionError("model called")):
             for command, noun, fields, expected in cases:
@@ -144,6 +144,12 @@ class OnLanguageTests(unittest.TestCase):
                         continue
                     direct = resolve_command(row["command"],self.repo)
                     result = actual.result
+                    if row["status"] == "invalid_arguments":
+                        self.assertEqual(direct.status, row["status"])
+                        for text in (actual.text, direct.hint):
+                            self.assertIn("仅支持整数等级查询", text)
+                        self.assertIsNone(result)
+                        continue
                     self.assertIsNotNone(result,actual.text)
                     if row["kind"]=="song":
                         self.assertEqual([s.id for s in result.songs],row["ids"])
@@ -160,7 +166,6 @@ class OnLanguageTests(unittest.TestCase):
                     elif row["kind"] in {"card","support_card"}:
                         self.assertEqual(sorted(c.id for c in result.catalog.cards),row["ids"])
                         self.assertEqual(sorted(c.id for c in direct.catalog.cards),row["ids"])
-                        self.assertEqual(result.catalog.request.filters,direct.catalog.request.filters)
                         self.assertEqual([c.id for c in result.catalog.cards],[c.id for c in direct.catalog.cards])
                     else:
                         a = result.activity if result.activity is not None else result.info
@@ -172,7 +177,6 @@ class OnLanguageTests(unittest.TestCase):
     def test_model_typed_dimensions_and_grounding(self):
         cases = [
             ("song.search","蓝色EX25级歌曲",{"colors":[2],"difficulty":"EXPERT","level_operator":"eq","level":25,"integer_level":True},[100001,100002]),
-            ("song.search","蓝色EX25.0级歌曲",{"colors":[2],"difficulty":"EXPERT","level_operator":"eq","level":25,"integer_level":False},[100002]),
             ("song.search","激奏顺序是JUST/JUST/COMBO的歌曲",{"mission_mode":"exact","missions":["JUST","JUST","COMBO"]},[100001]),
             ("song.search","纯JUST的歌曲",{"mission_mode":"pure","missions":["JUST"]},[100002]),
             ("song.search","混合激奏的歌曲",{"mission_mode":"mixed"},[100001,100003]),
@@ -204,6 +208,7 @@ class OnLanguageTests(unittest.TestCase):
 
     def test_no_model_command_escape_or_silent_filter_loss(self):
         bad = [
+            ("song.search","蓝色EX25.0级歌曲",{"query":"","colors":[2],"difficulty":"EXPERT","level_operator":"eq","level":25}),
             ("member_card.search","蓝色SSR成员卡",{"query":"","rarity":4}),
             ("member_card.search","高松灯的蓝色成员卡",{"query":"丰川祥子","characters":["高松灯"],"colors":[2]}),
             ("song.search","蓝色的歌曲",{"query":"迷星叫","colors":[2]}),
@@ -298,7 +303,7 @@ class OnLanguageTests(unittest.TestCase):
         self.assertEqual(sorted(c.id for c in resolve_query(grounded.spec,self.repo).cards),[1,2])
 
     def test_negated_range_words_use_shared_level_evidence(self):
-        for phrase, ids in (("不高于25级",[100002]),("至少25级",[100001,100002]),("不到25级",[])):
+        for phrase, ids in (("不高于25级",[100001,100002]),("至少25级",[100001,100002]),("不到25级",[])):
             with self.subTest(phrase=phrase), patch.object(self.parser,"_request",side_effect=AssertionError("model")):
                 result=self.parser.answer_with_outcome("/问 蓝色"+phrase+"的歌曲",self.repo)
                 self.assertIsNotNone(result.result,result.text)

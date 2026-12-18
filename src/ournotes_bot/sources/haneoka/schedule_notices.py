@@ -29,6 +29,13 @@ def notice_period(server, kind, ident, title, start, end):
     return _PERIODS.get((server, kind, ident, title, start, end))
 
 
+def event_opening_unconfirmed(server, ident, start, end, now):
+    """Wait for a matching title and type before switching a possibly rescheduled event."""
+    return any(isinstance(kind, int) and (srv, eid, first, last) == (server, ident, start, end)
+               and now < notice.start_at
+               for (srv, kind, eid, _, first, last), notice in _PERIODS.items())
+
+
 # These are dedicated ticket-use periods. The shop and pack have separate terms.
 _TICKET_PERIODS = {
     (32, 2000015, 'ルミエール・ド・ノエル SPシール交換所チケット専用 PickUp SSR確定チケットガチャ',

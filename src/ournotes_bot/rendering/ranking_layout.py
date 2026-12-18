@@ -1,16 +1,14 @@
 # L3
 # Input: Captured ranking answer, source-scoped card catalogue and validated artwork.
-# Output: One complete rank and trend image with a captured text fallback.
+# Output: Complete ranking pages with a captured text fallback.
 # Pos: Rendering / Activity rankings and shared time-series drawing.
 # Effects: Pillow rendering; no ranking/history queries or platform operations.
-from dataclasses import replace
 from datetime import datetime
 from ..domain.regions import REGIONS
-from .haneoka_theme import MUTED as OLD_MUTED, lines, font, frame, prepared_render_assets
-from .night_board import WIDTH, CYAN, DIM, INK, MUTED, ROW, Sheet, number, stamp, tones, wrap
-from .night_plot import Chart, DAY
-from .catalog_layout import card_level as level
-from .image_output import canvas_budget, reclaim_after_render
+from .haneoka_theme import MUTED as OLD_MUTED, lines, font, frame
+from .night_board import MUTED
+from .ranking_html_assets import RARITY
+from .ranking_pillow import paint
 from .cutoff_trends import coordinates, COLORS
 from .event_cutoff_visuals import CutoffPage
 
@@ -111,297 +109,64 @@ def draw_plot(c, plot, box):
         c.text(px, y+height-28, label, 24, OLD_MUTED, align=align)
 
 
-def _profile(detail, member):
-    rank_exp = detail.get('rankExp')
-    level = None
-    if member and type(rank_exp) is int:
-        table = next(iter(member.values())).catalog.get('player_levels', ())
-        level = max((item['rank'] for item in table if item['exp'] <= rank_exp), default=None)
-    fields = []
-    if level:
-        fields.append(f'等级 {level}')
-    power = detail.get('totalPower')
-    if power:
-        fields.append(f'综合力 {power:,}')
-    return '   '.join(fields)
-
-
-def _slots(detail):
-    # Do not compact partial lineups, infer missing positions, or merge duplicate slots.
-    result = {}
-    for item in detail.get('cards', ()):
-        slot = item.get('slot')
-        if type(slot) is not int or not 0 <= slot < 5 or slot in result:
-            return {}
-        result[slot] = item
-    return result
-
-
-def _art_key(card, kind):
-    if kind == 'member':
-        return card.full_url, (96, 128)
-    if kind == 'support':
-        return card.thumbnail_url, (128, 72)
-    return card.thumbnail_url, (104, 104)
-
-
-def _request(requests, marks, card, kind, rank):
-    if card:
-        art = _art_key(card, kind)
-        if art[0]:
-            requests.add(art)
-        attr = card.catalog.get('attribute_icon')
-        if attr:
-            requests.add((attr, (28,28)))
-    if type(rank) is int and 0 <= rank <= 5:
-        marks.add(('snaplimit_' if kind=='support' else 'CardRank') + str(rank) + '.png')
+_RARITY = {name: value for value, name in RARITY.items()}
 
 
 def card_face(c, card, kind, identity, x, y, w, h, art, *, level, rank, growth):
-    if not identity:
-        c.rect(x,y,x+w,y+h,'#272940','#373b55')
+    """Keep portrait, roster and support slots separate even for matching IDs."""
+    if not identity and not card.get('art'):
         return
-    # One render owns this cache. Reuse only an identical catalog slot, art type,
-    # level and rank. This keeps 4,000 small cards from being resampled individually.
     left, top, width, height = c.xy(x, y, w, h)
-    key = (kind, identity, level, rank, width, height)
-    tile = art.get(key)
+    key = (kind, identity, card.get('art'), card.get('attr'), card.get('icon'), card.get('rarity'),
+           level, rank, growth, width, height)
+    tile = art.tiles.get(key)
     if tile is not None:
         c.image.paste(tile, (left, top))
         return
-    piece = art.get(_art_key(card, kind)) if card else None
-    if card and min(width, height)>8:
-        border = frame(width-8, height-8, card.rarity)
-        c.image.paste(border, (left,top),border)
-    if piece is not None:
-        c.paste(piece, x+2, y+2, w-4, h-4, radius=3, contain=False)
-    else:
-        c.rect(x,y,x+w,y+h,'#292d48')
-        c.text(x+w/2, y+h/2, f'#{identity}', 20, MUTED, align='center', width=w-4)
-    if card:
-        side = min(25, round(w*.27))
-        c.paste(art.get((card.catalog.get('attribute_icon'), (28,28))), x, y, side, side)
+    rarity = _RARITY.get(card.get('rarity'))
+    if rarity and min(width, height) > 8:
+        border = frame(width - 8, height - 8, rarity)
+        c.image.paste(border, (left, top), border)
+    if not art.paste(c, card.get('art'), x + 2, y + 2, w - 4, h - 4, crop=True):
+        c.rect(x + 2, y + 2, x + w - 2, y + h - 2, '#292d48')
+        if identity:
+            c.text(x + w / 2, y + h / 2, f'#{identity}', 20, MUTED, align='center', width=w - 4)
+    side = min(25, round(w * .27))
+    if card.get('icon'):
+        art.paste(c, card['icon'], x, y, side, side)
+    elif card.get('attr'):
+        family = 'support' if kind == 'support' else 'member'
+        c.mark(f"{family}-list/media/attr-{card['attr']}.png", x + side / 2, y + side / 2, side, side)
     if growth:
-        side = min(23, round(w*.28))
+        side = min(23, round(w * .28))
         if level is not None:
-            size = min(17, round(w*.20))
-            c.canvas.text(c.px(x+2), c.px(y+h-9), f'Lv.{level}', c.px(size), 'white', True, stroke=1)
+            size = min(17, round(w * .20))
+            c.canvas.text(c.px(x + 2), c.px(y + h - 10), f'Lv.{level}', c.px(size), 'white', True, stroke=1)
         if type(rank) is int and 0 <= rank <= 5:
             badge = ('snaplimit_' if kind == 'support' else 'CardRank') + str(rank) + '.png'
-            c.canvas.badge(badge, *c.xy(x+w-side, y+h-side/2, side, side))
-    if len(art) < 1024:
-        art[key] = c.image.crop((left, top, left+width, top+height))
+            c.canvas.badge(badge, *c.xy(x + w - side, y + h - side / 2, side, side))
+    # Retain only small, final-size tiles within this sheet. Originals stay encoded.
+    if len(art.tiles) < 384:
+        art.tiles[key] = c.image.crop((left, top, left + width, top + height))
 
 
-class _Entry:
-    def __init__(self, answer, board, p, changes, catalogs, requests, marks, dense):
-        member, support = catalogs
-        self.position = p
-        self.selected = p == answer.request.target_rank
-        self.rank = board.display_ranks[p-1] if p <= len(board.display_ranks) else None
-        self.color = '#c7d3ea'
-        self.name = board.player_name(p) or ''
-        self.ident = board.player_id(p)
-        score = board.score(p)
-        self.score = number(score, '未获取' if self.selected else '—')
-        if board is not answer.total and score is not None and score > answer.score_display_limit:
-            self.score = '异常 ' + self.score
-        if answer.trend:
-            hour, day = changes.get(p, (None, None))
-            values = (('近 1 小时', hour), ('近 24 小时', day))
-        else:
-            values = ((answer.gap_label, answer.gap(board, p)),)
-        self.values = [(label, n) for label, n in values if n is not None]
-        detail = board.player_detail(p) or {}
-        self.traits = _profile(detail, member)
-        self.avatar = detail.get('favoriteMemberCardId')
-        self.cards = []
-        if self.avatar:
-            card = member.get(self.avatar)
-            rank = detail.get('favoriteMemberRank')
-            _request(requests, marks, card, 'avatar', rank)
-            value = level(card, detail.get('favoriteMemberExp'), detail.get('favoriteMemberAwakeCount')) if card else None
-            self.cards.append((card, 'avatar', self.avatar, None, value, rank))
-        slots = _slots(detail)
-        if slots:
-            for kind, book in (('member',member),('support',support)):
-                for slot in range(5):
-                    item = slots.get(slot, {})
-                    identity = item.get(kind+'CardId')
-                    card = book.get(identity)
-                    rank = item.get(kind+'Rank')
-                    progress = item.get('memberAwakeCount') if kind == 'member' else rank
-                    value = level(card, item.get(kind+'Exp'), progress) if card else None
-                    _request(requests, marks, card, kind, rank)
-                    self.cards.append((card, kind, identity, slot, value, rank))
-        self.dense = dense
-        self.deck = bool(slots)
-        self.face_size = 76 if dense else 82 if slots else 111
-        self.x = 118 + (self.face_size+14 if self.avatar else 0)
-        self.end = (640 if dense else 624) if slots else 1150
-        self.score_width = 234 if slots else 431
-        self.name_width = self.end-self.score_width-self.x-12
-        self.name_size = (32 if dense else 34) if slots else 44
-        self.step = self.name_size+10
-        self.names = wrap(self.name,self.name_width,self.name_size,True)
-        self.id_long = self.ident and len(self.ident) > 13 and self.avatar
-        top = max(self.step*max(1,len(self.names)) + (34 if self.ident and not self.id_long else 0),
-                  self.face_size if self.avatar else 0)
-        self.info = top + (34 if self.id_long else 0) + (34 if self.traits else 0)
-        self.height = max((156 if dense else 186) if slots else 128,
-                          self.info+24, 88+len(self.values)*36)
-
-    def draw(self, c, y, art, i):
-        cy = y+self.height/2
-        if self.selected:
-            c.rect(20,y,1180,y+self.height,'#153c4e','#63cec9')
-        elif i%2 == 0:
-            c.rect(20,y,1180,y+self.height,ROW)
-        c.place(66,cy,self.position,self.rank,CYAN if self.selected else self.color,
-                width=80,size=30,medal=66)
-        y0 = min(cy-self.info/2, y+self.height-37-36*len(self.values)-self.step/2)
-        name_y = y0+self.step/2
-        c.paragraph(self.x,name_y+(len(self.names)-1)*self.step/2,self.names,
-                    self.name_size,self.step,INK,True,width=self.name_width)
-        if self.ident:
-            xx = 118 if self.id_long else self.x
-            yy = y0 + self.info - (34 if self.traits else 0) - 17
-            c.text(xx,yy,'ID '+self.ident,21 if self.deck else 30,DIM,width=self.end-self.score_width-xx-10)
-        if self.traits:
-            c.text(118,y0+self.info-17,self.traits,21 if self.deck else 30,MUTED,
-                   width=self.end-self.score_width-128)
-        # Keep the first line of a long nickname level with the score; changes stay below.
-        score_y = name_y if self.names else cy-19*len(self.values)
-        score_y = min(score_y,y+self.height-37-36*len(self.values))
-        c.text(self.end,score_y,self.score,43 if self.deck else 54,INK,True,'right',self.score_width)
-        for j, (label,value) in enumerate(self.values):
-            py = score_y+49+j*36
-            c.text(self.end-self.score_width,py,label,21 if self.deck else 29,MUTED,width=self.score_width*.41)
-            c.delta(self.end,py,value,27 if self.deck else 39,self.score_width*.56)
-        for card,kind,identity,slot,value,rank in self.cards:
-            if kind == 'avatar':
-                x, yy, w, h = 118, y0, self.face_size, self.face_size
-            else:
-                wide = kind == 'support'
-                if self.dense:
-                    w, h = (90,50) if wide else (62,82)
-                    x = 720+100*slot-w/2
-                    yy = cy+(18 if wide else -68)
-                else:
-                    w, h = (94,52) if wide else (71,94)
-                    x = 702+106*slot-w/2
-                    yy = cy+(25 if wide else -78)
-            card_face(c,card,kind,identity,x,yy,w,h,art,level=value,rank=rank,growth=True)
+def render_sheet(sheet) -> bytes:
+    """Render a single captured song or Arena roster without resolving any URLs."""
+    return paint(sheet, card_face)
 
 
-def _banner(c,event,assets,labels,title,server,status):
-    y = 45
-    if assets.get(event.banner) is not None:
-        c.paste(assets[event.banner],110,y,980,420,radius=7)
-        y += 443
-    for text in title:
-        c.text(40,y+41,text,61,INK,True,width=1120)
-        y += 80
-    c.text(40,y+51,f'挑战演出      #{event.event_id}',37,'#bde6ff',True,width=540)
-    c.text(40,y+112,server+' '+REGIONS[event.server].zone_label+'    '+status,34,
-           CYAN if status == '进行中' else MUTED,width=548)
-    for i,(name,t) in enumerate(labels):
-        c.text(640,y+51+i*61,name,33,MUTED)
-        c.text(1160,y+51+i*61,stamp(t,event.server,'%Y/%m/%d  %H:%M'),39,INK,True,'right',370)
-    c.line(40,y+182,1160,'#39415e',2)
-
-
-def _board_label(c, y, title, board, total, assets, subtitle):
-    if total:
-        c.heading(y+62,'总榜',subtitle,size=40,inset=35)
-    else:
-        jacket = assets.get(board.song.jacket)
-        if jacket is not None:
-            c.paste(jacket,34,y+22,96,96,radius=6)
-        x = 151 if jacket is not None else 36
-        for i,line in enumerate(title):
-            c.text(x,y+49+i*54,line,40,INK,True,width=795)
-        c.text(x,y+51+len(title)*54,'单曲榜   #'+board.song.music_id,26,MUTED)
-        if subtitle:
-            c.text(1165,y+66,subtitle,31,DIM,align='right',width=205)
-    c.line(20,y+_board_height(total,title),1180,'#40435c',2)
-
-
-def _board_height(total,title):
-    return 116 if total else 86+54*len(title)
-
-
-@reclaim_after_render
 def render(answer, *, assets, load, display_time, server_label, timezone_label, catalogs=({}, {}),
-           bonus_marks=(), song_bands=None):
+           bonus_marks=(), song_bands=None, load_profile=None):
     if answer.event is None or answer.message or answer.request.numeric_only or not (answer.boards or answer.total):
         return ()
-    event = answer.event
-    boards = ((answer.total,) if answer.total else ()) + answer.boards
-    title = wrap(event.title,1120,61,True)
-    labels = (('活动开始',event.start_ms),('活动结束',event.end_ms))
-    top = 45 + (443 if assets.get(event.banner) is not None else 0) + len(title)*80 + 182
-    height = top
-    blocks, requests, marks = [], set(), set()
-    dense = len(answer.ranks) >= 40
-    colors = tones(answer.ranks)
-    notes = list(answer.ranking_notes)
-    if event.stale:
-        notes.append('活动资料为旧快照')
-    for board in boards:
-        total = board is answer.total
-        name = () if total else wrap(board.song.title or f'曲目 {board.song.music_id}',798,40,True)
-        heading = _board_height(total,name)
-        height += heading
-        changes, plots = answer.timeline(board) if answer.trend else ({}, ())
-        entries = []
-        for i,p in enumerate(answer.ranks):
-            item = _Entry(answer,board,p,changes,catalogs,requests,marks,dense)
-            if answer.trend:
-                item.color = colors[p]
-            entries.append(item)
-            height += item.height
-            if dense and i and i%20 == 0:
-                height += heading
-        charts = []
-        for plot in plots:
-            shades = [colors.get(int(line.label[1:]), MUTED) for line in plot.lines]
-            title_text = plot.title.split(' · ')[0]
-            if (answer.request.mode == 'discrete' and len(plots) == 1
-                    and plot.start_ms is not None and plot.end_ms is not None
-                    and plot.end_ms-plot.start_ms < DAY and plot.start_ms == event.start_ms):
-                title_text = '本期全程'
-            chart = Chart(replace(plot,title=title_text), shades, event=True,
-                          note=plot.title.partition(' · ')[2] if total else '')
-            charts.append(chart)
-            height += chart.height
-        if answer.trend:
-            history = answer.total_history if total else answer.history_for(board)
-            if history.warning:
-                notes.append(history.warning)
-        if ((total and board.source in ('haneoka', 'haneoka_archive') and any(board.score(p) == 0 for p in answer.ranks))
-                or (not total and 'source_zero' in board.value_states)):
-            notes.append('来源零值含义未确认')
-        blocks.append((board,name,heading,entries,charts))
-        height += 24
-    foot = [line for note in dict.fromkeys(notes) if note for line in wrap(note,1096,31)]
-    total_height = height + 40 + 45 * len(foot)
-    with canvas_budget(WIDTH, total_height), prepared_render_assets(requests, load or (lambda *_:None), marks) as art:
-        c = Sheet(total_height)
-        _banner(c,event,assets,labels,title,server_label,answer.event_status_label)
-        y = top
-        for board,name,heading,entries,charts in blocks:
-            for i,item in enumerate(entries):
-                if i == 0 or dense and i%20 == 0:
-                    _board_label(c,y,name,board,board is answer.total,assets,answer.board_label(board))
-                    y += heading
-                item.draw(c,y,art,i)
-                y += item.height
-            for chart in charts:
-                chart.draw(c,y)
-                y += chart.height
-            y += 24
-        for line in foot:
-            c.text(52,y+23,line,31,DIM)
-            y += 45
-        return (CutoffPage(c.encode(),captured_text(answer)),)
+    from .cutoff_html import cutoff_sheets
+
+    text = captured_text(answer)
+    sheets = cutoff_sheets(answer, assets=assets, load=load, display_time=display_time,
+                           server_label=server_label, timezone_label=timezone_label,
+                           catalogs=catalogs, song_bands=song_bands, load_profile=load_profile)
+    pages = []
+    for sheet in sheets:
+        pages.append(CutoffPage(render_sheet(sheet), text))
+        del sheet
+    return tuple(pages)

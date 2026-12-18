@@ -1,0 +1,156 @@
+#skill-index {
+  --rail: 132px;
+  padding: 28px 40px 29px;
+  color: #fcfcfd;
+  background: radial-gradient(ellipse 1180px 570px at 0 0, #304177af, transparent),
+    linear-gradient(100deg, #26294b63, transparent 630px), #1c1a32;
+}
+#skill-index h1, #skill-index h2, #skill-index h3 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+#skill-index h1 {
+  align-items: baseline;
+  gap: 26px;
+  margin-bottom: 22px;
+  font-size: 49px;
+  font-weight: 795;
+  line-height: 1.2;
+  letter-spacing: .15px;
+}
+#skill-index small { font-size: 27px; font-weight: 575; color: #c6d3ed }
+#skill-index h2 {
+  font-size: 33px;
+  font-weight: 760;
+  letter-spacing: .6px;
+  line-height: 1.35;
+  background: linear-gradient(to right, #34497956, transparent);
+  margin-bottom: 10px;
+}
+#skill-index h2 span {
+  padding: 6px 66px 7px 22px;
+  background: linear-gradient(115deg, #4864a1, #38497a);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 0 100%);
+}
+#skill-index h3 {
+  color: var(--accent);
+  font-size: 30px;
+  font-weight: 785;
+  line-height: 1.28;
+  gap: 9px;
+  margin: 6px 0 12px;
+}
+#skill-index h3 i {
+  width: 45px;
+  height: 45px;
+  background: var(--accent);
+  mask: var(--glyph) center/contain no-repeat;
+}
+#skill-index h3::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  margin-left: 5px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 66%, transparent),
+    color-mix(in srgb, var(--accent) 18%, transparent));
+}
+#skill-index p { font-size: 25px; color: #c6d3ed; margin: 24px 0 0 }
+.skill-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 44px }
+#skill-index .skill-columns + h2 { margin-top: 24px }
+.skill-column, .skill-column .entries { display: flex; flex-direction: column }
+.skill-column .entries { flex: 1; position: relative }
+.skill-column .entries::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--rail);
+  background: linear-gradient(100deg, #223057b5, #151932a8);
+  box-shadow: inset 0 1px #7183af38, inset 0 -1px #7183af38;
+}
+.skill-column h3 + .entries::before {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, #12192f),
+    color-mix(in srgb, var(--accent) 4%, #171d34));
+}
+.skill-entry {
+  flex: 1 0 auto;
+  display: grid;
+  position: relative;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 4px 17px;
+  padding: 9.25px 9px 9.25px 0;
+}
+.skill-entry + .skill-entry::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 149px;
+  height: 1px;
+  background: linear-gradient(to right, #8799c62d, #8395c322);
+}
+.skill-entry.shift { margin-top: 3px }
+.skill-entry.shift::before { left: 0; background: linear-gradient(90deg, #95acd278, #93a3ce31) }
+.skill-entry.change { margin-top: 7px }
+.skill-entry.change::before {
+  left: 0;
+  height: 2px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), #92abdf4a);
+}
+.skill-entry .stamp {
+  grid-area: 1 / 1 / 3 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.skill-entry .stamp img { width: 54px; height: 54px; object-fit: contain; border-radius: 4px; box-shadow: 0 2px 5px #13152a50 }
+.skill-entry .max-value {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: 29px;
+  font-weight: 745;
+  letter-spacing: -.4px;
+  line-height: 1.12;
+  white-space: nowrap;
+}
+.skill-entry .max-value strong { font-weight: 750 }
+.skill-entry .max-value i { font-style: normal; font-size: 20.5px; font-weight: 590; color: #d6dfef }
+.skill-entry .max-value i:empty { display: none }
+.skill-entry header {
+  display: flex;
+  align-items: baseline;
+  align-self: end;
+  justify-content: space-between;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.skill-entry header b { font-size: 25px; font-weight: 710; line-height: 1.25 }
+.skill-entry header em { font-size: 22px; font-weight: 550; font-style: normal; color: #d5dff2 }
+.skill-entry .id-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 50%;
+  gap: 3px 15px;
+  color: #b4d6ff;
+  font-size: 23px;
+  font-weight: 705;
+  line-height: 1.27;
+  letter-spacing: .05px;
+}
+.skill-entry .id-list span { white-space: nowrap }
+.skill-entry .description {
+  font-size: 21px;
+  font-weight: 455;
+  line-height: 1.36;
+  color: #cfd7eb;
+  line-break: strict;
+  white-space: pre-line;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.skill-entry .description strong { display: inline-block; font-weight: 675; color: white }

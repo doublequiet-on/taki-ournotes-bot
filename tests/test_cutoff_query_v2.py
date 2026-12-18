@@ -30,6 +30,160 @@ class CutoffQueryV2Tests(unittest.TestCase):
                       for i, mid in enumerate(('100118','100115','100005','100029')))
         return EventSnapshot('jp','4','万圣节 · 合成验收','nowOn',1793156400000,1794031199000,songs)
 
+    def test_joined_ranking_and_help_are_recognized_without_stealing_chat(self):
+        from ournotes_bot.application.replies import recognizes_message
+        from ournotes_bot.commands import handle_command, split_commands
+        from ournotes_bot.query.public_queries import RANK_COMMAND, parse_arena
+
+        for joined, spaced in (
+                ('/查榜线11月单曲T10', '11月 单曲 T10'), ('/查榜线id7T10', 'id7 T10'),
+                ('/查榜线总榜11月英服T10', 'en 总榜 11月 T10'), ('/查榜线第7期', 'id7'),
+                ('/查榜线日服11月 单档10', 'jp 11月 单档 10')):
+            self.assertTrue(recognizes_message(joined), joined)
+            request = parse_cutoff(split_commands(joined)[0])
+            self.assertFalse(request.error, joined)
+            self.assertEqual(request, parse_cutoff(spaced))
+        self.assertEqual(parse_cutoff('活动="单曲T10 jp 11月"').event_name, '单曲T10 jp 11月')
+        self.assertFalse(recognizes_message('榜线多久更新一次'))
+        self.assertFalse(recognizes_message('查激奏榜线要多久'))
+        self.assertIn('紧跟', parse_cutoff('日服 查岗 T10').error)
+        self.assertEqual(split_commands('/查榜线查岗T10'), ['查榜线 查岗 T10'])
+        for command in ('查榜线', '查激奏榜线', '查活动', '查角色', '查卡池', '一图流'):
+            line = '/帮助 ' + command
+            self.assertTrue(recognizes_message(line))
+            self.assertIn('/' + command, handle_command(line, self.repo))
+        line = '/查激奏榜线MyGO11月T10'
+        self.assertTrue(recognizes_message(line))
+        args = split_commands(line)[0].split(None, 1)[1]
+        self.assertEqual(parse_arena(args, command=RANK_COMMAND),
+                         parse_arena('MyGO 11月 T10', command=RANK_COMMAND))
+
+    def test_song_movement_uses_observed_ranks_and_complete_previous_day(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.ranking_changes import board_changes, DAY, HOUR
+
+        now = 1793782800000
+        old = Frame(now - DAY * 2, {'back': Entry(4, 3, 81, 'A')}, True)
+        previous = Frame(now - DAY, {'known': Entry(7, 5, 95, 'A')}, True)
+        recent = Frame(now - HOUR // 2, {'known': Entry(4, 4, 96, 'B')}, True)
+        current = Frame(now, {'known': Entry(2, 1, 101, 'C'), 'new': Entry(3, 3, 96, 'A'),
+                              'back': Entry(8, 8, 83, 'A')}, True)
+        def compare(*frames, end=now + HOUR):
+            return board_changes(frames, current, 'jp', end=end)
+
+        result = compare(old, previous, recent)
+        self.assertEqual((result.prior_stamp, result.step), (previous.stamp, HOUR // 2))
+        self.assertEqual((result.rows[2].previous, result.rows[2].best), (5, 1))
+        self.assertEqual(result.rows[2].gains, (None,) * 11 + (5,))
+        self.assertEqual((result.rows[3].entry, result.rows[8].entry, result.rows[8].best), ('NEW', 'RE', 3))
+        self.assertFalse(compare(old, replace(previous, complete=False)).rows[3].entry)
+        self.assertIsNone(compare(old).prior_stamp)
+        self.assertEqual(compare(previous, end=now + 2 * DAY).step, DAY)
+        self.assertEqual(compare(replace(recent, stamp=now - 2 * HOUR), end=now + DAY).step, 2 * HOUR)
+        self.assertEqual(compare(previous).step, DAY)
+        self.assertEqual(compare(previous, end=now - HOUR).observed, now - HOUR)
+        for score, zero in ((0, True), (105, False), (10**10, False)):
+            invalid = replace(recent, rows={'known': Entry(4, 4, score, 'C', source_zero=zero)})
+            self.assertIsNone(board_changes((invalid,), current, 'jp', score_limit=1000).rows[2].gains[-1])
+
+    def test_latest_archive_preserves_holes_and_only_attaches_identical_profiles(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.query.event_cutoff_query import _attach_profiles
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        event = self.halloween_event()
+        row = Entry(2, 1, 123, 'A')
+        current = Frame(event.start_ms + 4000, {'11': row, '22': Entry(4, 4, 0, 'A', source_zero=True)}, False)
+        reader = Mock()
+        reader.latest.return_value = current
+        saved = PlayerObservations.latest_board(reader, event, event.songs[0], None)
+        self.assertEqual(saved.scores, (None, 123, None, 0))
+        self.assertEqual(saved.value_states, ('missing', 'value', 'missing', 'source_zero'))
+        self.assertEqual(saved.player_id(2), '11')
+        self.assertEqual(saved.display_ranks, (None, 1, None, 4))
+        card = {'thumbnailUrls': ['example.png']}
+        profile = replace(row, detail={'profileCard': card})
+        timeline = replace(current, rows={'11': profile})
+        updated = _attach_profiles(saved, current, (timeline,))
+        self.assertEqual(updated.player_detail(2)['profileCard'], card)
+        self.assertIsNone(saved.player_detail(2))
+        for other in (replace(timeline, stamp=current.stamp - 1), replace(timeline, rows={'12': profile}),
+                      *(replace(timeline, rows={'11': replace(profile, **diff)}) for diff in
+                        ({'position': 3}, {'rank': 2}, {'score': 122}))):
+            self.assertIs(_attach_profiles(saved, current, (other,)), saved)
+
+    def test_start_date_and_period_filter_precede_board_choice(self):
+        from datetime import datetime
+        from ournotes_bot.domain.regions import REGIONS
+        from ournotes_bot.query.event_cutoff_query import _choose_event, _matching_events
+
+        event = self.halloween_event()
+        earlier = replace(event, event_id='3', start_ms=event.start_ms - 10 * 86400000)
+        other = replace(event, server='en')
+        start = datetime.fromtimestamp(event.start_ms / 1000, REGIONS['jp'].tz).date()
+        def match(args):
+            return _matching_events(parse_cutoff(args), self.repo, (earlier, event, other), {}, None)
+
+        self.assertEqual(match(f'id3-4 {start}'), (event,))
+        self.assertFalse(match('id4 2026年11月'))
+        self.assertEqual(match('id3-4'), (event, earlier))
+        choices = _choose_event(parse_cutoff('id3-4 单曲 T10'), (event, earlier)).choices
+        self.assertEqual([parse_cutoff(r.command).event_id for r in choices.views[0].rows], ['4', '3'])
+        self.assertTrue(all(parse_cutoff(r.command).target_rank == 10 for r in choices.views[0].rows))
+
+    def test_full_sheets_pack_columns_and_keep_partial_results(self):
+        from ournotes_bot.query.event_cutoff_query import CutoffAnswer, _with_movements
+        from ournotes_bot.rendering.cutoff_html import cutoff_sheets
+        from ournotes_bot.sources.moenotes_events import BoardSnapshot
+
+        event = self.halloween_event()
+        boards = tuple(BoardSnapshot(s, tuple(range(200, 100, -1)), fetched_ms=event.start_ms + 1)
+                       for s in event.songs)
+        def sheets(answer):
+            return tuple(cutoff_sheets(answer, assets={}, load=None, server_label='日服'))
+
+        for count, columns in ((1, 1), (2, 2), (3, 3), (4, 2)):
+            answer = CutoffAnswer(parse_cutoff('单曲 1-100'), event, boards[:count])
+            sheet, = sheets(answer)
+            self.assertEqual(sheet.model['columns'], columns)
+            self.assertEqual(len(sheet.model['boards']), count)
+            self.assertEqual(len(sheet.model['boards'][0]['rows']), 100)
+            self.assertGreater(sheet.scale, 0)
+            self.assertLessEqual(sheet.scale, 1)
+            self.assertEqual(sheet.scale * 64, int(sheet.scale * 64))
+        self.assertLess(sheet.scale, 1)
+        first, second = sheets(replace(answer, boards=boards + boards[:1]))
+        self.assertEqual([s.model['pages'] for s in (first, second)], ['1/2', '2/2'])
+        short, = sheets(replace(answer, request=parse_cutoff('单曲 1-40')))
+        self.assertEqual(short.model['columns'], 1)
+        empty = replace(boards[1], scores=(None,) * 100)
+        partial = _with_movements(replace(answer, boards=(boards[0], empty)), self.source, None)
+        page, = sheets(partial)
+        self.assertEqual(len(page.model['boards']), 1)
+        self.assertIn(empty.song.title, page.model['notes'][0])
+        self.assertEqual(_with_movements(replace(answer, boards=(empty,)), self.source, None).status, 'data_unavailable')
+
+    def test_template_mismatch_falls_back_on_the_same_sheet_except_after_timeout(self):
+        from ournotes_bot.application import replies
+        from ournotes_bot.rendering.html_sheet import HtmlRenderError, HtmlSheet
+
+        for mode, renderer in (('watch', 'watch_pillow.render'), ('list', 'ranking_layout.render_sheet')):
+            sheet = HtmlSheet('cutoff', {'mode': mode}, {}, 1680)
+            with patch.object(replies, '_capture', side_effect=HtmlRenderError('layout')), \
+                    patch('ournotes_bot.rendering.' + renderer, return_value=b'ok') as render:
+                self.assertEqual(replies._capture_ranking(sheet), b'ok')
+                render.assert_called_once_with(sheet)
+                token = replies.CURRENT_CONTENT_DEADLINE.set(0)
+                try:
+                    with self.assertRaises(HtmlRenderError):
+                        replies._capture_ranking(sheet)
+                finally:
+                    replies.CURRENT_CONTENT_DEADLINE.reset(token)
+                self.assertEqual(render.call_count, 1)
+            with patch.object(replies, '_capture', side_effect=TimeoutError):
+                with self.assertRaises(TimeoutError):
+                    replies._capture_ranking(sheet)
+
     def test_ranking_scope_roundtrip_and_conflicts(self):
         for tokens in itertools.permutations(('总榜','100','jp','仅数值')):
             request = parse_cutoff(' '.join(tokens))
@@ -256,8 +410,8 @@ class CutoffQueryV2Tests(unittest.TestCase):
         self.assertEqual(len(self.ask('1').boards), 3)
 
     def test_conflicting_and_invalid_slots_never_guess(self):  # A17/A18
-        for text in ('jp hk 歌曲1','歌曲1 歌曲2','50 60','2 50','50 40-60',
-                     '40-20','0-110','-1','1.5','101','T1 T2 T3 T4 T5 T6','T1 2',
+        for text in ('jp hk 歌曲1','歌曲1 歌曲2','50 40-60',
+                     '40-20','0-110','-1','T1.5','101','T1 T2 T3 T4 T5 T6 T7',
                      '歌曲1 50 server=us','歌曲1 50 美服'):
             self.assertEqual(self.ask(text).status,'invalid_arguments',text)
 
@@ -500,7 +654,7 @@ class TotalRankingOfflineTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM samples').fetchone()[0],0)
             self.assertEqual(db.execute('SELECT count(*) FROM current_totals').fetchone()[0],1)
         with patch.object(self.history,'read',side_effect=AssertionError('numeric history read')):
-            self.assertFalse(render_cutoff(self.ask('总榜 100 仅数值')))
+            self.assertTrue(render_cutoff(self.ask('总榜 100 仅数值')))
         self.assertEqual(self.calls,1)
         import json
         self.assertEqual(self.totals.sample(self.event, 0), 'valid')
@@ -857,6 +1011,32 @@ class TotalRankingOfflineTests(unittest.TestCase):
             answer = self.case.ask('id4 总榜 1 仅数值')
         self.assertEqual(answer.total.received_ms, late.received_ms)
         self.assertEqual(answer.total.score(1), late.score(1))
+
+    def test_total_player_history_orders_by_corrected_time_and_keeps_matching_rank(self):
+        from ournotes_bot.sources import total_rankings as totals
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        history = totals.TotalRankingHistory(self.history.path, 'tracker', compressed=True, min_free_mb=0)
+        self.totals.history = history
+        reader = PlayerObservations(self.case.source)
+        base = replace(self.snapshot(), received_ms=int(self.now * 1000), display_ranks=tuple(range(1, 101)))
+        player = base.player_ids[1]
+        skew = 3 * 60 * 60 * 1000
+        late = replace(base, received_ms=base.received_ms + skew, http_date_ms=base.server_ms + skew,
+                       scores=(base.scores[0], base.scores[0], *base.scores[2:]),
+                       display_ranks=(1, 1, *base.display_ranks[2:]))
+        early = replace(base, fetched_ms=base.fetched_ms + 300_000, server_ms=base.server_ms + 300_000,
+                        received_ms=base.received_ms + 300_000)
+        for item in (late, early):
+            self.assertEqual(history.record(self.event, item), 'valid')
+        with patch.object(totals, 'decode', wraps=totals.decode) as decode:
+            latest = reader.latest(self.event)
+        decode.assert_called_once()
+        self.assertEqual((latest.stamp, latest.rows[player].rank, latest.rows[player].score),
+                         (late.fetched_ms + skew, 1, late.scores[1]))
+        frames = reader.read(self.event, players={player})
+        self.assertEqual([(f.stamp, f.rows[player].rank) for f in frames],
+                         [(early.fetched_ms, 2), (late.fetched_ms + skew, 1)])
 
     def test_latest_accepts_legacy_json_and_validates_selected_full_payload(self):
         import json

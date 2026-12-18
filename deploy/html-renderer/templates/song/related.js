@@ -1,4 +1,4 @@
-function related(rows=[]){
+function related(rows=[],attributes){
   const esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
   if(!rows.length)return ''
   const ordered=rows
@@ -7,7 +7,7 @@ function related(rows=[]){
     if(!['number','string'].includes(typeof value))return ''
     const key=Number(value)
     if(![1,2,3,4,5,99].includes(key))return ''
-    const name=key===99?'全属性':['','红','蓝','绿','黄','紫'][key]+(historical&&compact?'':'色')
+    const name=esc(attributes[key])
     const alt=showName?'':label+name
     return `<span class="mark"><img src="assets/attr${key}.png" alt="${alt}">${showName?name:''}</span>`
   }

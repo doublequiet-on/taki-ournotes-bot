@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch, AsyncMock, Mock
 from types import SimpleNamespace
 
-from ournotes_bot.commands import HELP_TEXTS
+from ournotes_bot.commands import HELP_TEXTS, command_help, handle_command
 from ournotes_bot.platforms.qq.menu import GROUP_PANEL_ITEMS, MENU_ITEMS, MENU_NAME, PANEL_ITEMS
 
 
@@ -83,6 +83,28 @@ class MenuLimitsTests(unittest.TestCase):
             self.assertLessEqual(display_width(item["name"]), 14)
             self.assertLessEqual(display_width(item["desc"]), 30)
 
+    def test_help_index_points_to_each_localized_guide(self):
+        from ournotes_bot.domain.command_help import GUIDES, Guide
+
+        for locale, head, sample in (("zh", "帮助", "查曲"), ("en", "help", "song"), ("ja", "ヘルプ", "曲")):
+            index = handle_command("/" + head, None)
+            self.assertIn(f"/{head} {sample}", index.splitlines()[0])
+            self.assertNotIn("EX24", index)
+            topics = [word for row in index.splitlines()[2:] for word in row.split() if word.startswith("/")]
+            resolved = [command_help(f"{head} {topic}") for topic in topics]
+            self.assertCountEqual(resolved, GUIDES[locale].values())
+            for topic, guide in zip(topics, resolved):
+                with self.subTest(locale=locale, topic=topic):
+                    text = handle_command(f"/{head} {topic[1:]}", None)
+                    self.assertIn(topic, text)
+                    self.assertLess(len(text), 1700)
+                    if isinstance(guide, Guide):
+                        self.assertEqual(guide.command, topic)
+                        self.assertEqual(text, guide.text())
+                    else:
+                        self.assertIn(topic, ("/查卡面", "/查留影卡面"))
+                        self.assertEqual(len(text.splitlines()), 1)
+
     def test_group_panel_covers_chinese_help_within_qq_limits(self):
         names = [item["name"] for item in GROUP_PANEL_ITEMS]
         self.assertEqual(len(names), len(set(names)))
@@ -94,7 +116,7 @@ class MenuLimitsTests(unittest.TestCase):
             "继续", "详情", "主服务器", "查活动", "一图流", "查卡池", "查角色",
         })
         for item in GROUP_PANEL_ITEMS:
-            self.assertIn("/" + item["name"], HELP_TEXTS["zh"])
+            self.assertIn("/" + item["name"], HELP_TEXTS["zh"].split())
             self.assertLessEqual(display_width(item["name"]), 14)
             self.assertLessEqual(display_width(item["desc"]), 30)
         self.assertIn("/介绍", HELP_TEXTS["zh"])

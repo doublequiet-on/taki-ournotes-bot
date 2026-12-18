@@ -189,14 +189,21 @@ class Sheet:
         self.line(left + width(label, size) + 9, cy, right, '#555771')
         return y + height
 
-    def directory(self, heading, count, region=''):
-        self.gradient(0, 0, 390, 44, '#223565', '#302a4b')
-        self.stripes(0, 0, 390, 44)
-        self.text(13, 22, heading, 18)
-        self.text(23 + width(heading, 18), 22, count, 12, PALE)
-        self.text(377, 22, region, 11, PALE, align='r')
-        self.line(0, 44, 390, '#78abcd', 1)
-        return 45
+    def directory(self, heading, count, region='', *, date_label=''):
+        left = 23 + width(heading, 18)
+        x = left + width(count, 12) + 10
+        space = max(60, 367 - width(region, 11) - x)
+        lines = wrap(date_label, space, 11) if date_label else ()
+        h = max(44, 16 + len(lines)*15)
+        self.gradient(0, 0, 390, h, '#223565', '#302a4b')
+        self.stripes(0, 0, 390, h)
+        self.text(13, h/2, heading, 18)
+        self.text(left, h/2, count, 12, PALE)
+        for index, line in enumerate(lines):
+            self.text(x, h/2 + (index - (len(lines)-1)/2)*15, line, 11, PALE, space=space)
+        self.text(377, h/2, region, 11, PALE, align='r')
+        self.line(0, h, 390, '#78abcd', 1)
+        return h + 1
 
 
 def render_sheet(view, load):
@@ -207,7 +214,11 @@ def render_sheet(view, load):
         from .gacha_sheet import layout
         sheet = view.gacha_sheet
     canvas = Sheet()
-    extra = 22 if sheet.stale else 0
+    notes = list(sheet.missing)
+    if sheet.stale:
+        notes.append('当前使用旧缓存，开放状态可能已变化')
+    lines = [line for note in notes for line in wrap(note, 364, 11)]
+    extra = 22*len(lines)
     height = math.ceil(layout(canvas, view) + extra)
     native = 1560 if view.gacha_sheet and view.layout == 'detail' else 1440
     canvas.scale = min(native / 390, MAX_IMAGE_EDGE / height)
@@ -218,8 +229,8 @@ def render_sheet(view, load):
             canvas.image = Image.new('RGB', (max(1, canvas.px(390)), canvas.px(height)), BASE)
             canvas.draw = ImageDraw.Draw(canvas.image)
             layout(canvas, view)
-            if extra:
-                canvas.text(195, height - 12, '当前使用旧缓存，开放状态可能已变化', 11, PALE, align='m')
+            for index, line in enumerate(lines):
+                canvas.text(195, height - extra + 10 + 22*index, line, 11, PALE, align='m')
             return encode_image(canvas.image, close_input=True)
         finally:
             if canvas.image:

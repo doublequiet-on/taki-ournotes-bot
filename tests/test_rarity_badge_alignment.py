@@ -60,7 +60,7 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
         from ournotes_bot.rendering import ranking_layout
         from ournotes_bot.query.event_cutoff_query import CutoffAnswer, CutoffRequest
         from ournotes_bot.sources.moenotes_events import EventSnapshot, EventSong, BoardSnapshot, display_time
-        member=SimpleNamespace(id=1,rarity=4,full_url='',thumbnail_url='',catalog={})
+        member=SimpleNamespace(id=1,rarity=4,card_type=1,full_url='',thumbnail_url='',catalog={})
         support=SupportCard(2,'fixture','fixture',(),3,1,0,0,0,'','','')
         song=EventSong('7','101','fixture')
         event=EventSnapshot('jp','3','fixture','collecting',1792274400000,1792964940000,(song,))
@@ -149,7 +149,7 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
         from ournotes_bot.rendering import ranking_layout
         from ournotes_bot.query.event_cutoff_query import CutoffAnswer, CutoffRequest
         from ournotes_bot.sources.moenotes_events import EventSnapshot, EventSong, BoardSnapshot, display_time
-        card=SimpleNamespace(id=1,rarity=4,full_url='',thumbnail_url='',catalog={
+        card=SimpleNamespace(id=1,rarity=4,card_type=1,full_url='',thumbnail_url='',catalog={
             'level_curve':[{'level':1,'exp':0},{'level':50,'exp':100}],
             'level_limits':[{'_awakeCount':5,'_limitLevel':100}]})
         song=EventSong('7','101','fixture')
@@ -165,3 +165,33 @@ class RarityBadgeAlignmentTests(unittest.TestCase):
                 avatar, = (call for call in face.call_args_list if call.args[2] == 'avatar')
                 self.assertEqual(avatar.kwargs,{'level':50 if favorite else None,
                                                        'rank':2 if favorite else None,'growth':True})
+
+    def test_arena_avatar_reuses_only_the_same_art_when_card_id_is_missing(self):
+        from ournotes_bot.rendering.html_sheet import HtmlSheet
+        from ournotes_bot.rendering.ranking_layout import render_sheet
+
+        files = {}
+        rows = []
+        for position, color in enumerate(('red', 'blue'), 1):
+            asset = f'/live/avatar-{position}.png'
+            data = io.BytesIO()
+            with Image.new('RGB', (24, 24), color) as image:
+                image.save(data, format='PNG')
+            files[asset] = data.getvalue()
+            rows.append(dict(position=position, rank=position, score=100, cards=[],
+                             favorite=dict(art=asset, rarity='SSR', icon=None)))
+        model = dict(arena=True, band=1, server='jp', region='日服', zone=9, mode='list',
+                     title='T1–T2', labels=[], event=dict(id=2), dense=False, columns=1, positions=[1, 2],
+                     boards=[dict(title='MyGO!!!!!', rows=rows)])
+        seen = []
+        paste = Canvas.paste
+
+        def capture(c, image, *args, **kwargs):
+            if image.size == (24, 24):
+                seen.append(image.getpixel((0, 0)))
+            return paste(c, image, *args, **kwargs)
+
+        with patch.object(Canvas, 'paste', capture):
+            output = render_sheet(HtmlSheet('cutoff', model, files, 1680))
+        self.assertTrue(output)
+        self.assertEqual(seen, [(255, 0, 0), (0, 0, 255)])

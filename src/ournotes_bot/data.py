@@ -252,6 +252,10 @@ class CatalogView:
     records_version: str | None = None
     source_snapshot: dict | None = None
 
+    def release_days(self, resource, records, region, difficulty):
+        from .sources.haneoka.catalog_dates import release_days
+        return release_days(self, resource, records, region, difficulty)
+
 
 def regional_catalog(catalog: CatalogView) -> CatalogView:
     """Restrict operational joins to the selected edition of the captured guide."""
@@ -282,9 +286,14 @@ class SongNames:
 
     @classmethod
     def from_song(cls, song, *, include_bands=True):
-        titles = tuple(dict.fromkeys(normalize(value) for value in (
-            song.title, *song.titles, *song.localized.get("title", {}).values()
-        )))
+        names = (song.title, *song.titles, *song.localized.get("title", {}).values())
+        aliases = []
+        bands = {normalize(b) for b in (song.band, *song.localized.get("band", {}).values())}
+        for title in names:
+            match = re.fullmatch(r"(.+?)\s*\((.+?)\s+ver\.?\)", unicodedata.normalize("NFKC", title), re.I)
+            if match and normalize(match[2]) in bands:
+                aliases.append(match[1])
+        titles = tuple(dict.fromkeys(normalize(value) for value in (*names, *aliases) if value))
         if not include_bands:
             return cls(song, titles)
         primary = normalize(song.band)

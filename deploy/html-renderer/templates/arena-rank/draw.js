@@ -389,8 +389,9 @@ function race(d){
 window.takiReady=(async()=>{
   await Promise.all([document.fonts.load('620 16.5px Roboto'),document.fonts.load('620 16.5px Noto')])
   const d=window.__TAKI__, main=document.querySelector('main')
-  main.innerHTML=draw(d)
-  for (const text of d.notes){
+  if (d.panel) drawArenaPanel(d, main)
+  else main.innerHTML=draw(d)
+  for (const text of d.notes || []){
     const note=document.createElement('p')
     note.className='notice'
     note.textContent=text

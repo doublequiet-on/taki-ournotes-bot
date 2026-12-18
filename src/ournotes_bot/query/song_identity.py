@@ -12,7 +12,7 @@ from unicodedata import name as character_name
 
 from ..data import SongNames, localized_text, normalize
 from ..i18n import tr
-from .entity_lexicon import scoped_song_matches, resolve_exact_alias, song_alias_targets
+from .entity_lexicon import scoped_song_matches, resolve_exact_alias, song_alias_targets, song_aliases_by_target, song_alias_spellings
 
 
 class QueryProblem(str):
@@ -37,10 +37,8 @@ def exact_songs(repository, term: str):
         return tuple(row.song for row in index.rows if row.song.id in ids) if ids else ()
 
     songs = tuple(repository.songs)
-    catalog = tuple((str(s.id), (s.title, *s.titles, *s.localized.get("title", {}).values()))
-                    for s in songs)
-    direct = tuple(s for s in songs if needle == str(s.id) or needle in {
-        normalize(t) for t in (s.title, *s.titles, *s.localized.get("title", {}).values())})
+    catalog = tuple((str(song.id), SongNames.from_song(song, include_bands=False).titles) for song in songs)
+    direct = tuple(song for song, (key, names) in zip(songs, catalog) if needle == key or needle in names)
     if direct:
         return direct
     if resolve_exact_alias("song", term, repository).ambiguous:
@@ -79,10 +77,14 @@ def direct_song_names(repository, term: str):
         return exact_band, 0
 
     keywords = tuple(word for part in term.split() if (word := normalize(part)))
+    aliases = song_aliases_by_target()
+    allow_alias = (len(needle) >= 3 if needle.isascii() else len(needle) >= 2)
     confirmed = []
     unmatched = []
     for row in rows:
         song, titles = row.song, row.titles
+        if allow_alias:
+            titles = (*titles, *(name for key in (str(song.id), *titles) for name in aliases.get(key, ())))
         continuous = (*titles, *row.bands, row.phonetic)
         if needle in continuous:
             confirmed.append((0, song))
@@ -161,34 +163,6 @@ def is_three_han_title(value: str) -> bool:
     )
 
 
-def chart_candidates(repository, term: str):
-    """Use a single positional substitution for three-Han titles after literal lookup."""
-    needle = normalize(term)
-    if not is_three_han_title(needle):
-        return unique_candidates(repository, term), False
-    exact = exact_songs(repository, term)
-    if exact:
-        return exact, False
-    if resolve_exact_alias("song", term, repository).ambiguous:
-        return (), False
-
-    literal = []
-    typos = {}
-    index = getattr(repository, "song_name_index", None)
-    rows = index.rows if index is not None else (SongNames.from_song(song, include_bands=False)
-                                                 for song in repository.songs)
-    for row in rows:
-        song, titles = row.song, row.titles
-        if any(needle in title for title in titles):
-            literal.append(song)
-        elif any(is_three_han_title(title) and sum(a != b for a, b in zip(needle, title)) == 1
-                 for title in titles):
-            typos.setdefault(song.id, song)
-    if literal:
-        return tuple(sorted(literal, key=lambda song: song.id)), False
-    return tuple(typos[song_id] for song_id in sorted(typos)), True
-
-
 def candidate_text(songs, difficulty: str | None = None, *, mirror: bool = False,
                    coverage: tuple[float, ...] = (), short_typo: bool = False, locale: str = "zh") -> str:
     suffix = (f" {difficulty}" if difficulty else "") + (" 镜像" if mirror else "")
@@ -220,14 +194,31 @@ def literal_song_match(repository, term, song):
 
 
 def protect_entity(text, repository):
-    """Protect the longest complete entity span before consuming condition tokens."""
     if repository is None:
         return text, ""
+    index = getattr(repository, "song_name_index", None)
+    names = set(index.exact) if index is not None else {
+        name for song in repository.songs for name in SongNames.from_song(song, include_bands=False).titles
+    }
+    names.update(normalize(alias) for alias in song_alias_spellings())
+    longest = max(map(len, names), default=0)
     words = list(re.finditer(r"\S+", text))
-    for size in range(len(words), 0, -1):
-        for start in range(len(words) - size + 1):
-            left, right = words[start].start(), words[start + size - 1].end()
-            value = text[left:right]
-            if exact_songs(repository, value):
-                return text[:left] + "TAKIENTITYTOKEN" + text[right:], value
-    return text, ""
+    normalized = [normalize(w[0]) for w in words]
+    best = None
+    for start, word in enumerate(words):
+        if not normalized[start]:
+            continue
+        needle = ""
+        for end in range(start, len(words)):
+            needle += normalized[end]
+            if len(needle) > longest:
+                break
+            if not normalized[end] or needle not in names or best and len(needle) <= best[0]:
+                continue
+            left, right = word.start(), words[end].end()
+            if exact_songs(repository, text[left:right]):
+                best = len(needle), left, right
+    if best is None:
+        return text, ""
+    _, left, right = best
+    return text[:left] + " " + text[right:], text[left:right]

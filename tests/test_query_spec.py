@@ -44,6 +44,10 @@ class QuerySpecificationTests(unittest.TestCase):
             10, 2, 0, 0, 0, '', '', '', catalog=detail_catalog(raw_detail(True)))]
         self.repo.metadata = {'cached_at': 'query-spec-v1', 'schema': self.repo.CACHE_SCHEMA,
                               'member_skill_index_complete': True, 'card_catalog_version': 1}
+        for name in ('card_with_detail', 'support_card_with_detail'):
+            load = patch.object(self.repo, name, side_effect=lambda card: card)
+            load.start()
+            self.addCleanup(load.stop)
         self.parser = AIQueryParser(Settings('', '', BASE, self.repo.cache_file, 6, 'fixture-key',
             ai_quota_file=root / 'quota.json', ai_metrics_file=root / 'metrics.json'))
 
@@ -150,12 +154,15 @@ class QuerySpecificationTests(unittest.TestCase):
     def test_song_normalization_and_complete_sets(self):
         cases = (
             ('蓝色 lv25', '蓝色 lv25的歌曲', True, '=', 25.0, (100001, 100002)),
-            ('蓝色 lv25.0', '蓝色 lv25.0的歌曲', False, '=', 25.0, (100002,)),
-            ('蓝色 lv<=20', '蓝色 20级以下的歌曲', False, '<=', 20.0, ()),
-            ('蓝色 HD lv<=20', '蓝色 HD 20级以下的歌曲', False, '<=', 20.0, (100001,)),
+            ('蓝色 lv<=20', '蓝色 20级以下的歌曲', True, '<=', 20.0, ()),
+            ('蓝色 HD lv<=20', '蓝色 HD 20级以下的歌曲', True, '<=', 20.0, (100001,)),
         )
         with patch.object(self.parser, '_request', side_effect=AssertionError('model called')) as model, \
              patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')) as quota:
+            for query in ('蓝色 lv25.0的歌曲', '蓝色 EX 25.5级以上的歌曲', 'EX25.5的歌曲', 'HD 20.0的歌曲'):
+                rejected = self.parser.answer_with_outcome('/问 ' + query, self.repo)
+                self.assertIn('仅支持整数等级查询', rejected.text)
+                self.assertIsNone(rejected.result)
             for direct, question, integer, operator, level, ids in cases:
                 with self.subTest(direct=direct):
                     a = resolve_command('/查曲 ' + direct, self.repo)
@@ -170,6 +177,62 @@ class QuerySpecificationTests(unittest.TestCase):
                     self.assertEqual(b.code.value, 'success' if ids else 'empty')
             model.assert_not_called()
             quota.assert_not_called()
+
+    def test_decimal_song_questions_stop_before_model_or_quota(self):
+        from ournotes_bot.natural_query.on_query import decimal_song_question
+
+        for text in ('时长大于95.5秒的歌', 'NPS 9.2的歌曲', '9.2发布的曲子', '查谱面 迷星叫 EX 6.5',
+                     '留影卡 延长3.5', '9月2日的歌曲', '25级的歌', 'EX25的歌曲', '2026.9.2的歌'):
+            self.assertFalse(decimal_song_question(text, self.repo), text)
+        original = self.repo.songs[0]
+        self.repo.songs[0] = replace(original, title='叙事25.5的歌')
+        self.assertFalse(decimal_song_question('查一下叙事25.5的歌', self.repo))
+        with patch.object(self.parser, '_request', side_effect=AssertionError('model called')), \
+             patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')):
+            for question in ('EX25.5有哪些歌曲', 'EX 25.5 有啥歌', '25.5的歌曲', '蓝色 25.5 的歌曲',
+                             '查曲 25.5', '歌曲 25.5', '查一下25.0的歌', '等级25.5的歌', '歌曲等级是25.5',
+                             '25.5有哪些歌', '哪些歌是 25.0？', 'EX 25.5-26.5的歌曲', '哪首25.50最简单',
+                             '哪首EX25.0最简单', '25.5最简单的曲子', 'ＥＸ２５．５有哪些歌'):
+                with self.subTest(question=question):
+                    for run in (self.parser.prepare_native_local, self.parser.answer_with_outcome):
+                        outcome = run('/问 ' + question, self.repo)
+                        self.assertEqual(outcome.text, '仅支持整数等级查询。')
+                        self.assertIsNone(outcome.result)
+
+    def test_decimal_metric_filters_keep_their_units_and_comparisons(self):
+        from ournotes_bot.domain.meta_query import MetaFilter, MetaSnapshot, MetaSong, MetaSource
+
+        chart = (('level', 25), ('notes', 910), ('nps', 9.2), ('bpm_min', 95.5),
+                 ('bpm_first', 95.5), ('bpm_max', 122))
+        song = MetaSong('100001', '甲', (1,), 'MyGO!!!!!', '', 95.5, ((), (), (), chart))
+        snapshot = MetaSnapshot(MetaSource('jp', 'fixture', 'offline', 1), (song,))
+        with patch.object(self.repo.song_metrics, 'current', return_value=snapshot), \
+             patch.object(self.parser, '_request', side_effect=AssertionError('model called')), \
+             patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')):
+            for question, field, op, value in (
+                ('EX NPS至少9.2的歌', 'nps', 'gte', 9.2),
+                ('EX密度不高于9.2的歌曲', 'nps', 'lte', 9.2),
+                ('时长不低于95.5的歌曲', 'duration_seconds', 'gte', 95.5),
+                ('时长至多95.5的歌曲', 'duration_seconds', 'lte', 95.5),
+                ('EX BPM等于95.5的歌曲', 'bpm_min', 'eq', 95.5),
+            ):
+                with self.subTest(question=question):
+                    result = self.parser.prepare_native_local('/问 ' + question, self.repo)
+                    self.assertIsNotNone(result.result, result.text)
+                    self.assertEqual(result.result.meta.spec.filters, (MetaFilter(field, op, value),))
+                    self.assertEqual([row.song.song_id for row in result.result.meta.rows], ['100001'])
+
+    def test_song_tool_accepts_only_integer_levels_with_or_without_color(self):
+        capability = CAPABILITIES['song.search']
+        for color in ('', '蓝色'):
+            args = dict(query='', difficulty='EXPERT', level_operator='gte', integer_level=True)
+            if color:
+                args['colors'] = [2]
+            for level in (25, 25.0, 25.5):
+                action = dict(action='call_tool', capability='song.search', arguments=dict(args, level=level))
+                result = validate_capability_action(action, capability, color + 'EX25以上的歌曲',
+                                                    self.repo, allow_empty_subject=True)
+                self.assertEqual(result.spec is not None, type(level) is int, action)
 
     def test_mission_modes_and_order_are_not_interchangeable(self):
         for value, mode, ids in (
@@ -198,7 +261,8 @@ class QuerySpecificationTests(unittest.TestCase):
                     self.assertEqual(local.code.value, 'success')
                     self.assertEqual(local.result.catalog.request.filters, direct.catalog.request.filters)
                     self.assertEqual(tuple(c.id for c in local.result.catalog.cards), ids)
-                    self.assertEqual(direct.catalog.request.mode, 'list')
+                    self.assertEqual(direct.catalog.request.mode, 'detail' if len(ids) == 1 else 'list')
+                    self.assertEqual(tuple(c.id for c in direct.catalog.cards), ids)
         with patch.object(self.repo, 'card_with_detail', side_effect=lambda card: card):
             self.assertEqual(resolve_command('/查卡 3', self.repo).catalog.request.mode, 'detail')
         self.assertEqual(resolve_command('/查卡 EX', self.repo).status, 'invalid_arguments')

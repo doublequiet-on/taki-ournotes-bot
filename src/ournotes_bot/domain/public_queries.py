@@ -4,6 +4,18 @@
 # Pos: Domain / public Arena queries.
 # Effects: None.
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .query_dates import DateFilter
+
+
+def arena_catalog(saved, server, release, source_id):
+    """A season and its card art and level curves must share the same resource release."""
+    identity = (saved or {}).get('identities', {}).get(server, {})
+    if not release or identity.get('releaseId') != release or source_id and identity.get('sourceId') != source_id:
+        return None
+    return saved
 
 
 class PublicQueryError(ValueError):
@@ -26,6 +38,8 @@ class ArenaRequest:
     target: int | None = None
     duration_ms: int = 3_600_000
     period: tuple[int, ...] = ()
+    season_ranges: tuple[tuple[int, int], ...] = ()
+    dates: 'DateFilter | None' = None
 
 
 @dataclass(frozen=True)

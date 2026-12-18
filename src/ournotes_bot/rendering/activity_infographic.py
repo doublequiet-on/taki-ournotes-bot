@@ -1,280 +1,271 @@
-# L3: One static Taki activity image from regional event facts and challenge results.
-from collections import defaultdict
-from datetime import datetime
+# L3: Regional, single-image activity guide, including verified scoreless previews.
+import logging
 
-from ..domain.activity_guide import guide_tracks, max_bonuses
-from ..domain.info_catalog import ACTIVITY_ATTRIBUTES, CHALLENGE_EVENT, TRIAL_EVENT
+from ..domain.activity_guide import MEMBER, SUPPORT, bonus_levels, formations, guide_tracks
+from ..domain.activity_infographic import source_date, source_name
+from ..domain.info_catalog import CHALLENGE_EVENT, TRIAL_EVENT
 from ..domain.regions import REGIONS
-
-from ..domain.activity_infographic import (
-    ITEM_LABELS, exchange_summary, reward_summary, source_date, source_name,
-)
-from .haneoka_theme import (
-    ACCENT, DIFFICULTIES, INK, LINE, MUTED, Canvas, frame, lines, prepared_render_assets, rarity_icon,
-)
+from ..domain.trial_route import trial_steps
+from .guide_canvas import InfographicCanvas, LEFT, MINT, PANEL, RIGHT, STRIPE, WIDTH
+from .guide_rewards import rewards, shop, stickers
+from .haneoka_theme import font, lines
 from .image_output import encode_image, reclaim_after_render
+from .song_art import LINE, NIGHT, SOFT, TEXT, attribute, band_mark, fit, mark, wash
 
-LEFT, RIGHT = 54, 1026
-WIDTH = RIGHT - LEFT
+logger = logging.getLogger(__name__)
 
 
-class InfographicCanvas(Canvas):
-    def __init__(self, data, load, region):
-        super().__init__(1080, 8192)
-        self.data, self.load = data, load
-        self.artwork, self.badges = [], []
-        self.y = 0
-        self.region = region
+def _track_rows(c, tracks):
+    if not tracks:
+        return
+    c.section('试炼曲' if c.data.event['eventType'] == TRIAL_EVENT else '挑战曲')
+    for track in tracks:
+        song = c.data.master['songs'][str(track.id)]
+        rows = lines(track.title, 367, 36)
+        h = max(120, len(rows)*46+62)
+        c.reserve(h)
+        cy = c.y+h//2
+        c.art(song.get('jacketUrl') or track.image, LEFT, cy-50, 100, 100)
+        for n, row in enumerate(rows):
+            c.text(163, cy-20+(n-(len(rows)-1)/2)*46, row, 36, TEXT)
+        c.text(163, cy+29+(len(rows)-1)*23, f'#{track.id}', 28, SOFT)
+        if song['musicType'] != track.attribute:
+            attribute(c, song['musicType'], 533, cy, 46)
+            c.text(604, cy, '→', 32, SOFT, False, 'center')
+        attribute(c, track.attribute, 628, cy, 46)
+        for index, value in enumerate(track.levels):
+            c.level(695+index*89, cy, index, value)
+        c.y += h
+        c.rule()
 
-    def date(self, stamp):
-        return datetime.fromtimestamp(stamp / 1000, self.region.tz).strftime('%Y-%m-%d %H:%M:%S')
 
-    def name(self, values):
-        if isinstance(values, list) and len(values) > 3 and source_name(values[3]):
-            return source_name(values[3])
-        return source_name(values)
-
-    def section(self, title, note=''):
-        self.line(LEFT, self.y, RIGHT, '#d9d4df')
-        self.text(LEFT, self.y + 36, title, 38, INK, True)
-        if note:
-            self.text(RIGHT, self.y + 36, note, 32, MUTED, align='right')
-        self.y += 70
-
-    def art(self, path, x, y, w, h):
-        if path:
-            self.artwork.append((self.data.image(path), (w, h), x, y, 8))
-
-    def paint_artwork(self):
-        # Load unique requests in the existing bounded pool, then layer each
-        # card, attribute and rarity in order on the drawing thread.
-        requests = [(url, size) for url, size, *_ in self.artwork]
-        with prepared_render_assets(requests, self.load) as assets:
-            for url, size, x, y, radius in self.artwork:
-                image = assets[url, size]
-                if image is not None:
-                    self.paste(image, x, y, *size, contain=True, radius=radius)
-        for badge, right, bottom in self.badges:
-            self.image.paste(badge, (right-badge.width, bottom-badge.height), badge)
-
-    def paragraph_row(self, title, value):
-        self.text(LEFT, self.y + 22, title, 32, INK, True)
-        self.y = self.paragraph(LEFT + 176, self.y, value, WIDTH - 176, 32, 44, MUTED) + 12
-
-    def overview(self, period):
-        event = self.data.event
-        self.text(LEFT, 52, f'{self.region.label} · 活动一图流', 38, ACCENT, True)
-        self.text(RIGHT, 52, self.region.zone_label, 34, ACCENT, True, 'right')
-        self.y = self.paragraph(LEFT, 94, self.name(event.get('title')) or period.title, WIDTH, 44, 58, INK, True)
-        self.art(event['image'], LEFT + 26, self.y + 36, 420, 180)
-        x = LEFT + 498
-        self.text(x, self.y + 27, f'活动 ID {period.event_id}', 32, MUTED)
-        for offset, label, stamp in ((73, '开始', period.start), (147, '结束', period.end)):
-            self.text(x, self.y + offset, label, 30, MUTED)
-            self.text(x, self.y + offset + 36, self.date(stamp), 36, INK, True)
-        if self.data.exchange and (deadline := source_date(self.data.exchange.get('endAt'))):
-            self.text(LEFT + 26, self.y + 241, '徽章兑换截止 ' +
-                      self.date(deadline), 32, ACCENT, True)
-        self.y += 270
-
-    def bonuses(self):
-        effects = self.data.event.get('effects')
-        if not effects:
-            return
-        self.section('满档加成')
-        columns = ((570, '活动 PT'), (770, '活动道具'), (970, '综合力'))
-        self.text(LEFT, self.y+24, '加成对象', 32, MUTED)
-        for x, label in columns:
-            self.text(x, self.y+24, label, 32, MUTED, True, 'center')
-        self.y += 52
-        for bonus in max_bonuses(effects):
-            kind = '成员卡' if bonus.card_type == 2 else '留影卡'
-            target = {'attribute': ACTIVITY_ATTRIBUTES.get(bonus.id), 'band': bonus.name}.get(bonus.target)
-            label = f'{kind} · {target}' if target else f'{kind} ID {bonus.id}'
-            end = self.paragraph(LEFT, self.y+9, label, 446, 32, 44, INK, True)
-            for (x, _), value in zip(columns, (bonus.points, bonus.item, bonus.power)):
-                self.text(x, self.y+31, '—' if value is None else f'+{value:g}%', 34,
-                          MUTED if value is None else ACCENT, True, 'center')
-            self.y = end + 9
-            self.line(LEFT, self.y, RIGHT, '#e1dce7')
-        self.y += 20
-
-    def tracks(self):
-        if not self.data.master:
-            event = self.data.event
-            if event['eventType'] == TRIAL_EVENT or (event['eventType'] == CHALLENGE_EVENT
-                                                     and event.get('musicRankingDisabled') is False):
-                self.y = self.paragraph(LEFT, self.y, '活动曲与模拟配队暂未完成', WIDTH, 32, 46, MUTED) + 12
-            return
-        tracks = guide_tracks(self.data.master, self.data.event)
-        self.section('试炼曲' if self.data.event['eventType'] == TRIAL_EVENT else '挑战曲')
-        for track in tracks:
-            song = self.data.master['songs'][str(track.id)]
-            self.art(song.get('jacketUrl') or track.image, LEFT, self.y+6, 106, 106)
-            x = LEFT + 128
-            end = self.paragraph(x, self.y+4, self.name(song['musicTitle']), 594, 35, 46, INK, True)
-            self.text(RIGHT, self.y+25, f'{ACTIVITY_ATTRIBUTES[track.attribute]} · {track.id}', 31, MUTED, align='right')
-            for index, ((name, (bg, fg)), level) in enumerate(zip(DIFFICULTIES.items(), track.levels)):
-                left = x + index*214
-                self.box((left, end+10, left+200, end+58), bg, 14)
-                self.text(left+100, end+34, f'{name} {level}', 32, fg, True, 'center')
-            self.y = end + 82
-        if not self.data.scores:
-            self.y = self.paragraph(LEFT, self.y, '模拟配队暂未完成', WIDTH, 32, 46, MUTED) + 12
-
-    def item_grid(self, rows):
-        columns = 2 if any(row[3] is not None for row in rows) else 3
-        width = WIDTH // columns
-        for start in range(0, len(rows), columns):
-            chunk = rows[start:start+columns]
-            headings = [lines(row[0], width-76, 32, True) for row in chunk]
-            h = max(map(len, headings)) * 42
-            for index, ((_, path, amount, price), heading) in enumerate(zip(chunk, headings)):
-                x = LEFT + index*width
-                self.art(path, x, self.y + 11, 44, 44)
-                cy = self.y + 21
-                for label in heading:
-                    self.text(x+53, cy, label, 32, INK, True)
-                    cy += 42
-                self.text(x+53, self.y+h+21, f'×{amount:,}', 31, MUTED)
-                if price is not None:
-                    self.text(x+width-22, self.y+h+21, f'{price:,} 徽章', 31, ACCENT, align='right')
-            self.y += h + 52
-            self.line(LEFT, self.y, RIGHT, '#e1dce7')
-
-    def rewards(self):
-        fixed, thresholds, specials = reward_summary(self.data.event)
-        self.section('本期奖励汇总')
-        if fixed:
-            self.text(LEFT, self.y + 20, '累计 PT 固定奖励', 31, ACCENT, True)
-            self.text(RIGHT, self.y + 20, f'{max(thresholds.values()):,} PT 领齐所列道具', 31, MUTED, align='right')
-            self.y += 52
-            images = {row['reward'].get('resourceId'): row['reward'].get('image') for row in self.data.event['rewards']
-                      if row.get('sourceTable') == 'MasterEventAchievementReward'
-                      and isinstance(row.get('reward'), dict) and row['reward'].get('kind') == 'Item'}
-            self.item_grid([(name, images.get(item), amount, None) for name, amount, item in fixed])
-        if specials:
-            self.text(LEFT, self.y + 28, '限定奖励与门槛', 31, ACCENT, True)
-            self.y += 52
-        for reward, tiers in specials:
-            self.art(reward.get('image'), LEFT, self.y + 5, 94, 68)
-            title = self.name(reward.get('name')) or f"奖励 ID {reward['resourceId']}"
-            end = self.paragraph(LEFT + 112, self.y + 3, title, 555, 32, 44, INK, True)
-            first = min(threshold for threshold, _ in tiers)
-            self.text(RIGHT, self.y + 25, f'{first:,} PT' + (' 首份' if len(tiers) > 1 else ''), 32, ACCENT, True, 'right')
-            if len(tiers) > 1:
-                end = self.paragraph(LEFT + 112, end + 4, f'{max(t for t,_ in tiers):,} PT 领齐 {sum(n for _,n in tiers):,} 份',
-                                     555, 31, 43, MUTED)
-            self.y = max(end + 14, self.y + 88)
-            self.line(LEFT, self.y, RIGHT, '#e1dce7')
-        for row in self.data.event['rewards']:
-            if row.get('sourceTable') != 'MasterEventAchievementLoopReward':
-                continue
-            raw, reward = row['raw'], row['reward']
-            name = ITEM_LABELS.get(reward['resourceId']) or self.name(reward.get('name'))
-            self.paragraph_row('循环奖励', f"{raw['_loopStartEventPoint']:,} PT 后，每 {raw['_loopEventPoint']:,} PT 领取\n"
-                               f"{name} ×{reward['count']:,}")
-        self.y += 22
-
-    def shop(self):
-        trades = exchange_summary(self.data.exchange)
-        if not trades:
-            return
-        self.section('徽章商店可换道具', '限购总量 · 换完所需徽章')
+def _route(c):
+    if not c.data.master or c.data.event['eventType'] != TRIAL_EVENT:
+        return
+    try:
+        steps = trial_steps(c.data.master, c.data.event)
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        # New mission families cannot silently inherit the current chart rules.
+        logger.warning('Unsupported trial objectives type=%s', type(exc).__name__)
+        steps = ()
+    totals = c.data.extras.mission_totals
+    if not steps and not totals:
+        return
+    if steps:
+        c.section('试炼推荐选曲')
+    for i, step in enumerate(steps):
         rows = []
-        for reward, quantity, cost in trades:
-            name = (ITEM_LABELS.get(reward['resourceId']) if reward.get('kind') == 'Item' else None)
-            rows.append((name or self.name(reward.get('name')) or f"道具 ID {reward['resourceId']}",
-                         reward.get('image'), quantity, cost))
-        self.item_grid(rows)
-        self.y += 20
+        for play in step.plays:
+            song = c.data.master['songs'][str(play.song_id)]
+            title = source_name(song['musicTitle'])
+            title_width = 266 if play.trial else 326
+            names = lines(title, title_width, 32) if font(32).getlength(title) > title_width+55 else (title,)
+            height = max(109, len(names)*39+58, len(play.conditions)*34+36)
+            rows.append((play, song, names, title_width, height))
+        h = sum(row[-1] for row in rows)+12*(len(rows)-1)
+        c.reserve(h)
+        cy = c.y+h//2
+        if i%2 == 0:
+            c.box((LEFT, c.y, RIGHT, c.y+h-1), PANEL, 0)
+        prefix, bg = ('EX ', '#352c53') if step.ex else ('Lv.', '#283656')
+        label = prefix+str(step.first)+(f'–{step.last}' if step.last != step.first else '')
+        c.box((LEFT, c.y, 179, c.y+h-1), bg, 0)
+        fit(c, 110, cy, label, 129, 31, TEXT, True, 'center')
+        for j, (play, song, names, title_width, height) in enumerate(rows):
+            if j:
+                c.text(239, c.y+6, '+', 46, MINT, True, 'center')
+                c.line(290, c.y+6, RIGHT, LINE)
+                c.y += 12
+            cy = c.y+height//2
+            c.art(song.get('jacketThumbUrl') or song.get('jacketUrl'), 198, cy-41, 82, 82)
+            band = source_name(song.get('bandName')) or source_name(song.get('artistName'))
+            band_mark(c, band, 291, cy, 131, 76, song.get('bandId'))
+            for n, title in enumerate(names):
+                fit(c, 437, cy-19+(n-(len(names)-1)/2)*39, title, title_width, 32)
+            baseline = cy+23+(len(names)-1)*19
+            c.text(437, baseline, f'#{play.song_id}', 28, SOFT)
+            c.text(569, baseline, '试炼曲' if play.trial else '激奏模式', 28, MINT if play.trial else SOFT, True)
+            c.level(452+title_width, cy, play.difficulty, play.level)
+            if play.trial:
+                for n, text in enumerate(play.conditions):
+                    fit(c, 922, cy+(n-(len(play.conditions)-1)/2)*35, text, 225, 29, MINT, True, 'center')
+            else:
+                for n, goal in enumerate(song['gekisou']['missionTypes']):
+                    name, tint = {1: ('combo', '#87416b'), 2: ('luck', '#815942'), 3: ('just', '#30647e')}[goal]
+                    x = 874+55*n
+                    c.box((x, cy-23, x+46, cy+23), tint, 6)
+                    mark(c, f'song/assets/gekisou-{name}.png', x, cy, 46, 46, fallback=name[0].upper())
+            c.y += height
+        c.rule()
+    if totals:
+        c.reserve(115)
+        c.y += 24
+        wash(c, (LEFT, c.y, WIDTH, 88), (STRIPE, NIGHT))
+        c.text(62, c.y+43, '任务奖励合计', 31, SOFT, True)
+        c.text(844, c.y+43, f'{totals[0]/10000:g} 万 PT', 33, TEXT, True, 'right')
+        c.text(1020, c.y+43, f'{totals[1]/10000:g} 万徽章', 33, TEXT, True, 'right')
+        c.y += 88
+        c.rule()
 
-    def draw_card(self, card, x, y, width, height, label):
-        border = frame(width, height, card['rarity'])
-        self.image.paste(border, (x-4, y-4), border)
-        self.art(card.get('image'), x, y, width, height)
-        url = self.data.attribute(card.get('attribute'))
-        if url:
-            self.artwork.append((url, (28, 28), x+2, y+2, 0))
-        rarity, badge = rarity_icon(card['rarity'], 40, 30)
-        if badge is not None:
-            self.badges.append((badge, x+width-5, y+height-5))
-        elif rarity:
-            label += ' ' + rarity
-        return label
 
-    def challenge(self):
-        data = self.data
-        if not data.scores:
-            return
-        self.section('模拟配队', 'EXPERT · AP · 开场卡库满培养')
-        members, snaps = data.inventory
-        self.y = self.paragraph(LEFT, self.y, f'成员卡 {members} 张 · 留影卡 {snaps} 张 · 角色与乐曲记忆加成按 0',
-                                WIDTH, 32, 46, MUTED)
-        self.y = self.paragraph(LEFT, self.y, '25 位角色 Rank 30 · 乐器 Lv.15 · TGW CARD Lv.16',
-                                WIDTH, 32, 46, MUTED) + 8
-        groups = {}
-        for score in data.scores:
-            key = (tuple(score['members']), tuple(score['snaps']))
-            groups.setdefault(key, len(groups) + 1)
-        for score in data.scores:
-            song = data.master['songs'][str(score['songId'])]
-            self.art(song.get('jacketUrl') or song.get('jacketThumbUrl'), LEFT, self.y+5, 66, 66)
-            end = self.paragraph(LEFT+87, self.y+2, self.name(song['musicTitle']), 560, 33, 44, INK, True)
-            order = ' → '.join(key[1:] for key in score['order'])
-            group = groups[(tuple(score['members']), tuple(score['snaps']))]
-            note = ('阵容 ' + str(group) + ' · ' if len(groups) > 1 else '')
-            note += '技能顺序 ' + order
-            end = self.paragraph(LEFT+87, end+3, note, 660, 31, 43, MUTED)
-            self.text(RIGHT, self.y+24, f"{score['score']:,}", 35, ACCENT, True, 'right')
-            self.text(RIGHT, self.y+69, '模拟最高分' if score['proven'] else '限时搜索结果', 31, MUTED, align='right')
-            self.y = max(self.y+96, end+12)
-            self.line(LEFT,self.y,RIGHT,'#e1dce7')
-        for (members, snaps), group in groups.items():
-            names = []
-            for member in members:
-                card = data.master['members'][member[1:]]
-                character = data.master['characters'][str(card['characterId'])]
-                names.append(self.name(character.get('name') or character.get('characterName')).split(' / ')[-1])
-            heading = '共用阵容' if len(groups) == 1 else f'阵容 {group}'
-            self.y = self.paragraph(LEFT, self.y+8, f'{heading} · 队长 {names[0]}', WIDTH, 33, 46, INK, True) + 12
-            name_y = self.y + 154
-            caption_y = name_y + max(len(lines(name, 188, 31, True)) for name in names) * 42 + 3
-            snapshot_y = caption_y
-            for index, (member, name) in enumerate(zip(members, names)):
-                x = LEFT+index*196
-                card = data.master['members'][member[1:]]
-                label = self.draw_card(card, x, self.y, 108, 144, f'成员 {member[1:]}')
-                self.paragraph(x, name_y, name, 188, 31, 42, INK, True)
-                end = self.paragraph(x, caption_y, label, 188, 31, 42, MUTED)
-                snapshot_y = max(snapshot_y, end + 13)
-            for index, snap in enumerate(snaps):
-                x = LEFT+index*196
-                card = data.master['snapshots'][snap[1:]]
-                label = self.draw_card(card, x, snapshot_y, 144, 81, f'留影 {snap[1:]}')
-                end = self.paragraph(x, snapshot_y+87, label, 188, 31, 42, MUTED)
-                self.y = max(self.y, end + 15)
+def _bonus_values(row):
+    return (row.points if row.card_type == MEMBER else row.item, row.power)
 
-    def recruitment(self):
-        pools = self.data.event.get('recruitments') or []
-        if not pools:
-            return
-        self.section('关联卡池')
-        for row in pools:
-            self.art(row.get('image'), LEFT, self.y, 300, 129)
-            x = LEFT + 324
-            end = self.paragraph(x, self.y+6, self.name(row.get('title')), RIGHT-x, 33, 46, INK, True)
-            until = source_date(row.get('endAt'))
-            detail = f"卡池 ID {row['id']}" + (f' · {self.date(until)} 截止' if until else '')
-            end = self.paragraph(x, end+6, detail, RIGHT-x, 31, 44, MUTED)
-            featured = defaultdict(list)
-            for card in row.get('featured', ()):
-                if card.get('pickup') is True:
-                    featured[card.get('resourceType')].append(str(card.get('resourceId')))
-            notes = [label+' '+ '、'.join(featured[key]) for key,label in ((2,'UP 成员'),(3,'UP 留影')) if featured[key]]
-            if notes:
-                end = self.paragraph(x, end+4, ' · '.join(notes), RIGHT-x, 31, 44, MUTED)
-            self.y = max(self.y+150, end+16)
+
+def _bonus_rows(c):
+    effects = c.data.event.get('effects') or ()
+    if not effects:
+        return
+    grouped = {}
+    cards_by_id = {(name, card['resourceId']): card for effect in effects for name, card in effect['targets'].items()
+                   if name in ('memberCard', 'supportCard')}
+    for first, last in bonus_levels(effects):
+        target = ('cards', 0) if first.target in ('memberCard', 'supportCard') else (first.target, first.id)
+        group = grouped.setdefault((target, _bonus_values(first), _bonus_values(last)), {MEMBER: [], SUPPORT: []})
+        group[first.card_type].append(first)
+    c.section('活动加成')
+    c.reserve(106)
+    wash(c, (LEFT, c.y, WIDTH, 106), ('#303858', '#423656', '#2a314e'))
+    for x, title, note in ((190, '成员卡', 'PT 与综合力'), (530, '留影卡', '徽章与综合力')):
+        c.text(x, c.y+34, title, 36, TEXT, True, 'center')
+        c.text(x, c.y+76, note, 29, SOFT, align='center')
+    c.text(781, c.y+54, '首档', 32, TEXT, True, 'center')
+    c.text(879, c.y+54, '→', 35, SOFT, align='center')
+    c.text(967, c.y+54, '满档', 32, MINT, True, 'center')
+    c.y += 106
+    for row_index, ((target, start, end), roles) in enumerate(grouped.items()):
+        cards = target[0] == 'cards'
+        h = 162*max((len(group)+1)//2 for group in roles.values()) if cards else 96
+        c.reserve(h)
+        cy = c.y+h//2
+        if row_index%2 == 0:
+            c.box((LEFT, c.y, RIGHT, c.y+h-1), PANEL, 0)
+        if cards:
+            for role, center, width, height in ((MEMBER, 190, 92, 124), (SUPPORT, 530, 154, 86)):
+                c.box((LEFT if role == MEMBER else 340, c.y, 339 if role == MEMBER else 720, c.y+h-1),
+                      '#25314f' if role == MEMBER else '#2b2543', 0)
+                for j, entry in enumerate(roles[role]):
+                    row_size = min(2, len(roles[role])-j//2*2)
+                    x = center-width//2+round((j%2-(row_size-1)/2)*(width+20))
+                    y = cy-height//2+round((j//2-(len(roles[role])-1)//2/2)*162)
+                    details = cards_by_id[entry.target, entry.id]
+                    c.draw_card(details, x, y, width, height, f'#{entry.id}')
+        else:
+            center = 380 if all(roles.values()) else 190 if roles[MEMBER] else 530
+            if target[0] == 'band':
+                entry = (roles[MEMBER] or roles[SUPPORT])[0]
+                band_mark(c, entry.name, center-92, cy, 184, 76, entry.id)
+            else:
+                attribute(c, target[1], center-34, cy, 68)
+        for x, values, color in ((781, start, TEXT), (967, end, MINT)):
+            if values[0] == values[1] and values[0] is not None:
+                fit(c, x, cy, f'{values[0]:g}%', 134, 43, color, True, 'center')
+            else:
+                for n, value in enumerate(values):
+                    fit(c, x, cy-20+40*n, '—' if value is None else f'{value:g}%', 130, 34, color, True, 'center')
+        c.text(879, cy, '→', 38, SOFT, align='center')
+        c.y += h
+        c.rule()
+
+
+def _teams(c, tracks):
+    data = c.data
+    if not data.scores:
+        if (data.event.get('eventType') == TRIAL_EVENT or
+                (data.event.get('eventType') == CHALLENGE_EVENT and data.event.get('musicRankingDisabled') is False)):
+            c.reserve(81)
+            c.text(LEFT, c.y+47, '模拟配队暂未完成' if tracks else '活动曲与模拟配队暂未完成', 31, SOFT)
+            c.y += 81
+        return
+    c.section('模拟配队')
+    master = data.master
+    songs = {track.id: track for track in tracks}
+    for n, team in enumerate(formations(data.scores, tracks)):
+        c.reserve(350)
+        if n:
+            c.y += 18
+        c.box((LEFT, c.y, RIGHT, c.y+333), PANEL, 0)
+        for col, slot in enumerate((1, 2, 0, 3, 4)):
+            center = LEFT+106+197*col
+            member, support = team.members[slot], team.supports[slot]
+            c.draw_card(master['members'][str(member)], center-65, c.y+25, 130, 174, f'#{member}', leader=slot == 0)
+            c.draw_card(master['snapshots'][str(support)], center-85, c.y+219, 170, 96, f'#{support}')
+        c.y += 333
+        for score in team.songs:
+            song = songs[score.song_id]
+            titles = lines(song.title, 454, 34)
+            h = 152+44*(len(titles)-1)
+            c.reserve(h)
+            c.box((LEFT, c.y, RIGHT, c.y+h-1), PANEL, 0)
+            c.line(57, c.y, 1023, LINE)
+            c.art(song.image, 61, c.y+h//2-57, 114, 114, fallback=f'#{song.id}')
+            for k, title in enumerate(titles):
+                c.text(195, c.y+44+k*44, title, 34, TEXT)
+            width = font(34, False, titles[-1].isascii()).getlength(titles[-1])
+            c.level(210+round(width), c.y+h-108, 3, score.expert, size=58)
+            cy = c.y+h-45
+            c.text(195, cy, '技能顺序', 29, SOFT)
+            for k, pos in enumerate(score.skill_positions):
+                member_id = team.members[pos-1]
+                character = master['members'][str(member_id)]['characterId']
+                face = master['characters'][str(character)].get('faceImage')
+                cx = 359+89*k
+                if k:
+                    c.text(cx-44, cy, '›', 33, SOFT, align='center')
+                c.draw.ellipse((cx-31, cy-31, cx+31, cy+31), fill='#787590')
+                c.art(face, cx-30, cy-30, 60, 60, radius=30, fallback=f'#{member_id}')
+            fit(c, 1020, c.y+h//2, f'{score.simulated_score:,}', 266, 47, TEXT, True, 'right')
+            c.y += h
+        c.rule()
+    c.y += 18
+
+
+def _pickups(c, pool, x, y, width):
+    cards = sorted((r for r in pool.get('featured', ()) if r.get('pickup') is True
+                    and r['resourceType'] in (MEMBER, SUPPORT)), key=lambda r: (r['resourceType'], r['resourceId']))
+    if not cards:
+        return y
+    c.text(x, y+43, 'UP', 30, '#a4e1ff', True)
+    left = x+58
+    for card in cards:
+        w, h = (61, 82) if card['resourceType'] == MEMBER else (104, 59)
+        if left+w > x+width:
+            y += 99
+            left = x+58
+        c.reserve(y-c.y+97)
+        c.draw_card(card, left, y+(86-h)//2, w, h, f"#{card['resourceId']}")
+        left += w+16
+    return y+94
+
+
+def _pools(c):
+    pools = c.data.event.get('recruitments') or []
+    if not pools:
+        return
+    if len(pools) > 12:
+        raise ValueError('activity recruitment count limit')
+    c.section('关联卡池')
+    single = len(pools) == 1
+    for start in range(0, len(pools), 2):
+        c.reserve(362)
+        bottom = c.y
+        for i, pool in enumerate(pools[start:start+2]):
+            x = LEFT+516*i
+            key = str(pool['id'])
+            path = c.data.extras.banners.get((key, c.region.code), pool.get('image'))
+            w, h = (420, 180) if single else (484, 207)
+            c.art(path, x, c.y if single else c.y+56, w, h, fallback=source_name(pool.get('title')))
+            if single:
+                x += w+32
+            cy = c.y+(35 if single else 24)
+            fit(c, x, cy, '#'+key, 140, 38, MINT, True)
+            if until := source_date(pool.get('endAt')):
+                fit(c, RIGHT if single else x+w, cy, c.stamp(until)+' 截止', 354, 30, TEXT, align='right')
+            end = _pickups(c, pool, x, c.y+(74 if single else 278), RIGHT-x if single else w)
+            bottom = max(bottom, end, c.y+h)
+        c.y = bottom
+        if start+2 < len(pools):
+            c.y += 24
 
 
 @reclaim_after_render
@@ -282,18 +273,17 @@ def render_infographic(period, data, *, load):
     canvas = InfographicCanvas(data, load, REGIONS[period.server])
     try:
         canvas.overview(period)
-        canvas.tracks()
-        canvas.bonuses()
-        canvas.rewards()
-        canvas.shop()
-        canvas.challenge()
-        canvas.recruitment()
-        canvas.line(LEFT, canvas.y, RIGHT, LINE)
-        y = canvas.y+20
-        canvas.text(LEFT, y+20, f'Taki · 资料来源 Haneoka {canvas.region.label}', 31, MUTED)
-        if y + 46 > canvas.height:
-            raise ValueError('activity infographic too tall')
+        awards, loops = rewards(canvas)
+        tracks = guide_tracks(data.master, data.event) if data.master else ()
+        stickers(canvas, tracks)
+        _track_rows(canvas, tracks)
+        _route(canvas)
+        _bonus_rows(canvas)
+        _teams(canvas, tracks)
+        shop(canvas, awards, loops)
+        _pools(canvas)
+        canvas.reserve(38)
         canvas.paint_artwork()
-        return encode_image(canvas.image.crop((0, 0, 1080, y+46)), close_input=True, preserve_size=True)
+        return encode_image(canvas.image.crop((0, 0, 1080, canvas.y+38)), close_input=True, strategy='sheet-private')
     finally:
         canvas.image.close()

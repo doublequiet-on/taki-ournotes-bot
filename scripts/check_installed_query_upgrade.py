@@ -45,6 +45,12 @@ def main():
                "rendering.night_assets", "rendering.card_board", "rendering.card_rows",
                "rendering.event_gacha_layout", "rendering.activity_sheet", "rendering.gacha_sheet",
                "rendering.song_art", "rendering.song_layout", "rendering.chart_layout", "rendering.character_layout",
+               "domain.query_dates", "query.release_query", "sources.haneoka.catalog_dates", "query.info_filters",
+               "domain.activity_guide", "domain.trial_route", "rendering.guide_canvas", "rendering.guide_rewards",
+               "application.watch_reply", "query.player_watch", "query.watch_arena", "sources.player_observations",
+               "domain.ranking_changes", "query.ranking_periods", "query.ranking_positions", "query.arena_overview",
+               "rendering.player_watch", "rendering.watch_pillow", "rendering.arena_panels", "rendering.arena_panels_pillow",
+               "rendering.arena_rank_html", "rendering.ranking_pillow", "rendering.cutoff_html", "rendering.ranking_layout",
                "rendering.arena_layout", "rendering.arena_stage", "rendering.night_board", "rendering.night_plot",
                "sources.haneoka.card_readings", "sources.haneoka.arena_profiles", "sources.haneoka.song_release",
                "sources.haneoka.transport", "sources.haneoka.identity", "sources.haneoka.chart_paths")
@@ -140,9 +146,15 @@ def main():
     assert all(len(bytes.fromhex(digest)) == 32 for digest in ASSETS.values())
     with tempfile.TemporaryDirectory() as folder:
         repository = SongRepository("", Path(folder) / "cache.json")
-        repository.songs = [Song(1, '安装测试', ('安装测试',), '乐队', '', '', '', '', '', ())]
-        reply = _prepare_reply("/查曲 乐队", repository, None)
-        assert reply.business_status == "success" and "ID 1 安装测试" in reply.text and reply.image
+        repository.songs = [
+            Song(100001, '安装测试', ('安装测试',), 'MyGO!!!!!', '', '', '', '', '', ()),
+            Song(100002, '离线验证', ('离线验证',), 'MyGO!!!!!', '', '', '', '', '', ()),
+        ]
+        reply = _prepare_reply("/查曲 MyGO", repository, None)
+        assert reply.business_status == "success" and reply.image
+        assert "ID 100001 安装测试" in reply.text and "ID 100002 离线验证" in reply.text
+        short = _prepare_reply("/查曲 id1", repository, None)
+        assert short.business_status == "invalid_arguments" and "完整歌曲 ID" in short.text and not short.image
     from ournotes_bot.query.contracts.info import InfoAnswer, InfoView, InfoRow, info_text
     from ournotes_bot.rendering.info_layout import render_info
     views = (InfoView('资料安装测试', rows=(InfoRow('完整结果', ('离线正文',), command='/查角色 1'),)),)

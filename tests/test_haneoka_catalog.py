@@ -356,6 +356,10 @@ class CatalogTests(unittest.TestCase):
         for region in REGIONS.values():
             private = selected.for_query_region(region)
             public = selected.for_query_access(False).for_query_region(region)
+            for head in ("查卡", "查支援卡", "查卡面", "查SNAP卡面"):
+                command = f"/{head} 51 20260924 {region.code}"
+                self.assertEqual([c.id for c in resolve_command(command, private).catalog.cards], [51])
+                self.assertFalse(resolve_command(command, public).catalog.cards)
             common = next(s for s in private.songs if s.id == 100091)
             self.assertFalse(common.catalog["chart_source"].get("memory_only"))
             for command in ("/查曲 Fixture Solo", "/查谱面 Fixture Solo EX"):
@@ -368,6 +372,11 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(resolve_command("/查卡 51", selected.for_query_access(False)).catalog.cards)
         self.assertEqual([card.id for card in resolve_command("/查卡 51", selected).catalog.cards], [51])
         self.assertEqual([card.id for card in resolve_command("/查留影卡 51", selected).catalog.cards], [51])
+        for command, kind, ident in (("/查卡 id", "leaderSkill", 49), ("/查留影卡 id", "supportSkill", 11)):
+            for allowed in (False, True, False):
+                table = resolve_command(command, selected.for_query_access(allowed)).skill_table
+                ids = {n for s in table.sections if s.kind == kind for col in s.columns for row in col for n in row.ids}
+                self.assertEqual(ident in ids, allowed)
         art = resolve_command("/查卡面 51", selected).catalog
         self.assertEqual(art.request.mode, "art")
         self.assertEqual([card.id for card in art.cards], [51])
@@ -968,6 +977,153 @@ class CatalogTests(unittest.TestCase):
         repo._catalog_repository = self.repo
         return repo
 
+    def test_calendar_unions_ranges_and_ambiguous_numbers(self):
+        from datetime import date
+        from ournotes_bot.domain.query_dates import extract_dates
+
+        today = date(2026, 12, 17)
+
+        def check(text, start, end, remaining=""):
+            with self.subTest(text=text):
+                rest, dates = extract_dates(text, today)
+                self.assertEqual(rest, remaining)
+                self.assertEqual(dates.ranges, ((start, end),))
+
+        nov, last = date(2026, 11, 1), date(2026, 11, 30)
+        day = date(2026, 11, 29)
+        for text in ("上个月", "11月", "26年11月", "2026-11", "２０２６／１１", "202611"):
+            check(text, nov, last)
+        for text in ("11.29", "11/29", "11月29号", "20261129", "2026年11月29日",
+                     "2026.11.29", "2026/11/29", "2026-11-29"):
+            check(text, day, day)
+        for text in ("11月1日至15日", "11月1-15日", "11.1~11.15"):
+            check(text, nov, date(2026, 11, 15))
+        for text in ("10~12月", "10月-12月", "10月至12月", "Q4", "2026年第四季度"):
+            check(text, date(2026, 10, 1), date(2026, 12, 31))
+        check("本周", date(2026, 12, 14), date(2026, 12, 20))
+        check("爱音11月", nov, last, "爱音")
+        check("MyGO今年", date(2026, 1, 1), date(2026, 12, 31), "MyGO")
+        check("去年下半年", date(2025, 7, 1), date(2025, 12, 31))
+        check("11月至2月", nov, date(2027, 2, 28))
+        check("2027年12月31日到2月29日", date(2027, 12, 31), date(2028, 2, 29))
+        check("11月以前", None, date(2026, 10, 31))
+        check("11月之后", date(2026, 12, 1), None)
+        check("截至11月", None, last)
+        check("11月起", nov, None)
+        rest, dates = extract_dates('"13月  11月" １０月、12月 和 10月', today)
+        self.assertEqual(rest, '"13月  11月"')
+        self.assertEqual(len(dates.ranges), 2)
+        self.assertFalse(dates.contains(nov))
+        self.assertFalse(dates.overlaps(nov, last))
+        self.assertTrue(dates.overlaps(last, today))
+        for text in ("#100091", "id7", "EX25.7", "11-15名", "5/6.5/8/5/5", "202611", "“13月”"):
+            self.assertEqual(extract_dates(text, today, reserved_ids={202611}), (text, None))
+        for text in ("13月", "20260229", "2月30日", "11月12日至1日", "2026年12月到2026年1月", "近3个月"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                extract_dates(text, today)
+
+    def test_calendar_direct_commands_preserve_art_id_scope_and_local_days(self):
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.rendering.card_rows import rows
+
+        bot = self.main_repo()
+        self.repo.saved = copy.deepcopy(self.saved)
+        bot.load()
+
+        def query(text):
+            return resolve_command("/" + text, bot)
+
+        self.assertEqual(query("查曲 13月").status, "invalid_arguments")
+        self.assertNotEqual(query('查曲 "13月"').status, "invalid_arguments")
+        for head in ("曲", "譜面"):
+            quoted = query(f"{head} 「13月」 20260924 jp")
+            self.assertNotEqual(quoted.status, "invalid_arguments")
+            self.assertEqual(quoted.status, query(f'{head} "13月" 20260924 jp').status)
+        self.assertEqual(query("查曲 100091 20260924").songs[0].id, 100091)
+        self.assertEqual(len(query("查曲MyGO2026年9月").songs), 1)
+        self.assertEqual(len(query("查谱面 20260924 HARD 6.5").songs), 2)
+        self.assertEqual(query("查谱面 10.5 EX 20260924").query_spec.chart_coverage, (10.5,) * 5)
+        for head in ("查卡面", "查留影卡面", "查支援卡面", "查SNAP卡面"):
+            self.assertEqual(query(f"{head} 2026年9月").status, "invalid_arguments")
+            self.assertEqual(query(f"{head} 1 20260924").status, "success")
+            self.assertEqual(query(f"{head} 1 202610").status, "empty")
+            self.assertEqual(query(f"{head} 1 20260924 英服").status, "success")
+            self.assertEqual(query(f"{head} 20260924 英服").status, "invalid_arguments")
+        for head in ("查支援卡", "查SNAP", "查角色卡", "查曲", "查谱", "查谱面", "曲", "譜面",
+                     "song", "songs", "chart", "card", "カード", "support", "サポート"):
+            with self.subTest(head=head):
+                expected = query(f"{head} 英服 20260924")
+                self.assertEqual(expected.status, "success")
+                for alias in (f"{head} 20260924 英服", f"{head}20260924 英服"):
+                    actual = query(alias)
+                    self.assertEqual(actual, expected)
+                self.assertEqual(query(f"{head} 英服 20260924 日服").status, "invalid_arguments")
+        self.assertEqual(query("查卡 20261003 英服 64").cards[0].id, 64)
+        self.assertEqual(query("查卡 日服 20261003 64").status, "empty")
+        for head in ("查卡", "查留影卡"):
+            self.assertEqual({c.id for c in query(f"{head} 1/26 20260924").catalog.cards}, {1, 26})
+            self.assertEqual(query(f"{head} 日期= 1/26").status, "empty")
+            self.assertEqual(query(f"{head} 1/26 至 9/24"), query(f"{head} 1月26日至9月24日"))
+        self.assertEqual(query("查卡 1/26 202610").status, "empty")
+        self.assertEqual([c.id for c in query("查留影卡 基础延时2.5 202609").support_cards], [62, 51])
+        self.assertEqual(query("查留影卡 延长3.5 202609").status, "empty")
+        for term in ('9.2', '９．２', 'EX 9.2', '9.2 EX', 'lv 9.2', '9.2以上', '等级25.5', '25.5及以上',
+                     'EX 25.0', '9.2 20260924', 'EX 9.24级', '等级=9.2', '25.5级及以上', 'lv25.5级及以下'):
+            with self.subTest(term=term):
+                result = query('查曲 ' + term)
+                self.assertEqual((result.status, result.hint), ('invalid_arguments', '仅支持整数等级查询。'))
+        self.assertEqual(query('song9.2 jp').hint, '仅支持整数等级查询。')
+        for term in ('9/24', '日期=9.24', '日期= 9.24', '日期 = 9.24', '时间 =9.24', '時間： 9.24'):
+            with self.subTest(date=term):
+                self.assertEqual(query('查曲 ' + term).date_label, query('查曲 9月24日').date_label)
+        for term in ('日期= 9.24', '日期 = 9.24', '时间： 9.24'):
+            with self.subTest(chart_date=term):
+                self.assertEqual(query('查谱面 EX 6.5 ' + term), query('查谱面 EX 6.5 9月24日'))
+        for head in ('查曲', '查谱面', '查卡', '查留影卡'):
+            with self.subTest(head=head):
+                self.assertEqual(query(head + ' 日期 = 20260924'), query(head + ' 20260924'))
+        self.assertEqual(query('查曲 2026.9.24').date_label, query('查曲 20260924').date_label)
+        self.assertEqual(query("查卡 20261004 64").cards[0].id, 64)
+        self.assertEqual(query("查卡 日服 2026年9月 英服").status, "invalid_arguments")
+        self.assertEqual(len(query("查留影卡20260924").support_cards), 5)
+        result = query("查卡 202609 202610")
+        days = result.catalog.release_days
+        self.assertEqual(result.cards[0].id, 64)
+        order = [days[c.id] for row in rows(result.cards, release_days=days) for c in row.cards]
+        self.assertEqual(order, sorted(order, reverse=True))
+        self.assertEqual(len(order), 7)
+
+    def test_calendar_early_track_and_separate_difficulty_only_from_matching_region(self):
+        from datetime import date
+        from ournotes_bot.sources.haneoka.catalog_dates import release_days
+
+        bot = self.main_repo()
+        self.repo.saved = copy.deepcopy(self.saved)
+        bot.load()
+        view = copy.deepcopy(bot.capture_catalog())
+        jp = view.source_snapshot["documents"]["jp"]
+        song = jp["songs"]["100014"]
+        start, end, normal, later = 1795932000000, 1796709599000, 1796796000000, 1797573600000
+        song.update(publishedAt=[normal], eventPublishedAt=start, challengeEvents=[dict(id=300, startAt=start)])
+        jp["events"] = {"300": dict(id=300, kind="game-event", eventType=1, title=["Example"],
+                                    musicId=100014, startAt=[start], endAt=[end])}
+
+        def day(level=""):
+            return release_days(view, "songs", view.songs, REGIONS["jp"], level).get(100014)
+
+        self.assertEqual(day(), date(2026, 11, 29))
+        song["difficulty"][0]["publishedAt"] = [later]
+        self.assertEqual(day("easy"), date(2026, 12, 18))
+        self.assertEqual(day("expert"), date(2026, 11, 29))
+        song["difficulty"][0]["publishedAt"] = [None]
+        self.assertIsNone(day("easy"))
+        song["challengeEvents"][0]["startAt"] += 1
+        self.assertEqual(day(), date(2026, 12, 9))
+        jp["cards"]["64"]["releasedAt"] = [1767193200000]
+        self.assertNotIn(64, release_days(view, "cards", view.cards, REGIONS["jp"]))
+        # The only remaining release at 15:00 UTC is still October 3 in UTC+8.
+        self.assertEqual(release_days(view, "cards", view.cards, None)[64], date(2026, 10, 3))
+
     def test_status_counts_explicit_unknowns_and_reports_latest_additions(self):
         bot = self.main_repo()
         self.repo.saved = copy.deepcopy(self.saved)
@@ -1166,6 +1322,98 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(snap.catalog["skill_slots"]["gekisouSupportSkill"], [0, 0])
         self.assertEqual(snap.catalog["categories"]["gekisou"], ["not_applicable"])
         self.assertEqual(len(snap.characters), 5)
+
+    def test_detail_ids_preserve_skill_kinds_and_ex_slot_order(self):
+        from ournotes_bot.domain.skill_facts import skill_ids
+        from ournotes_bot.rendering.support_detail_html import build_support_detail
+
+        _, cards, snaps = self.records()
+        member = next(c for c in cards if c.id == 62)
+        self.assertEqual(skill_ids(member), (54, 3, 3))
+        for title in ("队长技能 ID 54", "LIVE技能 ID 3", "击奏技能 ID 3"):
+            self.assertIn(title, detail_text(member))
+
+        snap = next(c for c in snaps if c.id == 61)
+        evidence = snap.catalog["skill_evidence"]
+        # The reduced fixture stores only the last skill level and the first rank.
+        levels = [[{"zh": s.description.replace(value, str(n))} for n in range(1, 5)]
+                  + [{"zh": s.description}] for s, value in zip(snap.skills, ("3.00", "550"))]
+        limits = [dict(snap.catalog["level_limits"][0], _rank=i) for i in range(1, 6)]
+        snap = replace(snap, catalog={**snap.catalog, "acquisition": "gift", "skill_levels": levels,
+                                      "level_limits": limits})
+        for locale in ("zh", "ja", "en"):
+            sheet = build_support_detail(snap, lambda _: b"art", locale)
+            self.assertEqual([s["skillId"] for s in sheet.model["skills"]], [71, 73])
+        text = detail_text(snap)
+        self.assertIn("留影卡详情 · ID 61", text)
+        self.assertIn("LIVE支援 ID 71 · 演出技能延长", text)
+        self.assertIn("LIVE支援 ID 73 · LIFE回复", text)
+        partial = replace(snap, catalog={**snap.catalog, "skill_evidence": evidence[1:]})
+        self.assertEqual(skill_ids(partial), (None, None))
+        self.assertNotIn("LIVE支援 ID", detail_text(partial))
+
+    def test_skill_table_commands_and_text_fallback_keep_visible_ids(self):
+        from ournotes_bot.application import replies
+        from ournotes_bot.commands import resolve_command
+
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        for q in ("/查卡 id51", "/查留影卡 技能id1", "/查卡面 id", "/查留影卡面 id"):
+            self.assertIsNone(resolve_command(q, bot).skill_table)
+        for q, title, cards in (("/查卡 ＩＤ", "成员卡技能 ID 表", bot.cards),
+                                ("/查SNAP Id", "留影卡技能 ID 表", bot.support_cards)):
+            table = resolve_command(q, bot).skill_table
+            self.assertEqual(table.title, title)
+            expected = {(e["kind"], e["id"]) for c in cards for e in c.catalog["skill_evidence"]}
+            self.assertCountEqual(((s.kind, n) for s in table.sections for col in s.columns
+                                   for row in col for n in row.ids), expected)
+            with patch.object(replies.html_sheet, "enabled", return_value=True), \
+                 patch.object(replies, "_art_bytes", return_value=None), \
+                 patch("ournotes_bot.sources.haneoka.game_assets.asset_bytes", return_value=None), \
+                 patch.object(replies, "_capture", side_effect=[b"image", ValueError("offline")]) as capture:
+                image = replies.prepare_reply(q, bot, None)
+                self.assertEqual(image.image, b"image")
+                self.assertIsNone(image.context)
+                model = capture.call_args.args[0].model
+                self.assertEqual(model["view"], "skill-table")
+                self.assertEqual(model["title"], title)
+                self.assertCountEqual(((s["kind"], n) for s in model["sections"] for col in s["columns"]
+                                       for row in col["rows"] for n in row["ids"]), expected)
+                failed = replies.prepare_reply(q, bot, None)
+                self.assertIsNone(failed.image)
+                self.assertTrue(failed.complete_text)
+                self.assertEqual(image.text, failed.text)
+                self.assertEqual(failed.text, table.text())
+
+    def test_skill_table_merges_only_equal_readings_across_visible_editions(self):
+        from ournotes_bot.query.skill_table import skill_table
+        from ournotes_bot.rendering.skill_table import build_sheet
+
+        bot = self.main_repo()
+        bot.load(refresh=True)
+        catalog = bot.capture_catalog()
+        card = next(c for c in catalog.cards if c.id == 1)
+        index = next(i for i, s in enumerate(card.skills) if s.kind == "liveSkill")
+        skill = card.skills[index]
+        entry = card.catalog["skill_evidence"][index]
+        icon = card.catalog["skill_icons"][index]
+
+        def example(server, ident, maximum):
+            fact = replace(entry["fact"], id=ident, maximum=maximum) if maximum else None
+            return replace(card, skills=(skill,), catalog={
+                "server": server, "skill_icons": [icon.replace("/jp/", f"/{server}/")],
+                "skill_evidence": [dict(entry, id=ident, fact=fact)],
+            })
+
+        cards = [example("intl", 1, None), example("jp", 1, 70), example("intl", 2, 70),
+                 example("intl", 3, 90), example("intl", 3, None)]
+        for order in (cards, cards[::-1]):
+            table = skill_table(replace(catalog, cards=order), support=False, locale="zh")
+            rows = table.sections[0].columns[0]
+            self.assertEqual([(r.ids, r.value) for r in rows], [((1, 2), "70%"), ((3,), "90%")])
+            loader = Mock(return_value=None)
+            build_sheet(table, "zh", load=loader)
+            loader.assert_called_once_with(icon, (54, 54))
 
     def install_parameterized_leader(self, card_key, sample_key):
         sample = json.loads((FIXTURE.parent / "haneoka_leader_parameters.json").read_text(encoding="utf8"))

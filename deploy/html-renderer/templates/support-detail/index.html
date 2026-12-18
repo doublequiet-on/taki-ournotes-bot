@@ -3,6 +3,19 @@
 <head>
 <meta charset="utf-8">
 <title>留影卡详情</title>
+<style>
+.skill-id {
+  font: 600 16px/1.4 "Roboto Variable", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.skillhead .skill-id { margin-inline-start: auto; color: #183d52; }
+.filter-body .skill-id { float: right; margin-inline-start: .6em; color: #664358; }
+.skill-card .skill-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.skill-card .skill-title-wrap { flex-wrap: nowrap; }
+.skill-card .skill-title-wrap h3 { min-width: 0; text-wrap: pretty; }
+.skill-card .skill-suffix { display: inline-block; max-width: 100%; }
+</style>
 </head>
 <body>
 <script src="stage.js"></script>

@@ -1,12 +1,15 @@
 # L3
-# Input: Verified Chinese Lv.5 SNAP skill text and its card's single verified band.
-# Output: Approved list copy, or empty to keep the current source-text fallback.
+# Input: SNAP effects with same-release references and verified Chinese Lv.5 text.
+# Output: Searchable Lv.5 facts and approved list copy for recognized support skills.
 # Pos: Sources / Haneoka Catalog conversion.
 # Effects: Pure projection; no network or per-card overrides.
-"""Match complete known source wording before applying the compact list copy."""
 
 import re
 from string import Formatter
+
+from ...domain.skill_facts import SUPPORT_EFFECTS, SkillFact
+from .member_list_skill import condition_group, lottery_chance, target_selector
+from .song_traits import MISSIONS
 
 
 def _without_spaces(text):
@@ -90,3 +93,70 @@ def support_list_skill_copy(kind, description, band):
                    for key, value in values.items()}
         return summary.format(**numbers)
     return ""
+
+
+# The displayed value may be a cap or a probability, not effectValue.
+# A judgement change is identified by its destination as well as its type.
+_SUPPORT_VALUES = {
+    (15000, None): ("延长", "effectValue", 1000),
+    (3001, None): ("回血", "effectValue", 1),
+    (3003, None): ("免伤", "activationTimeSecond", 1),
+    (2001, None): ("叠分", "maxEffectValue", 100),
+    (12006, 5): ("转P", "effectLimitCount", 1),
+    (12006, 3): ("转G", "effectLimitCount", 1),
+    (13005, None): ("转J", "executeLimitCount", 1),
+    (4004, None): ("扩判", "effectValue", 100),
+    (12004, None): ("保连", "effectLimitCount", 1),
+    (2000, None): ("加分", "effectValue", 100),
+    (11005, None): ("保底", "chance", 1),
+    (11003, None): ("回槽", "effectValue", 100),
+}
+
+
+def _support_fact(kind, skill, refs):
+    mission = MISSIONS[skill["gekisouMissionType"]] if kind == "gekisouSupportSkill" else ""
+    rows = [row for row in skill["effects"] if row["level"] == 5]
+    if len(rows) not in (1, 2) or len({row["effectId"] for row in rows}) != len(rows):
+        return None
+    (code,) = {row["effectType"] for row in rows}
+    destination = None
+    if code == 12006:
+        (destination,) = {row["effectValue"] for row in rows}
+    effect, field, divisor = _SUPPORT_VALUES[code, destination]
+    unit, families = SUPPORT_EFFECTS[effect]
+    if (mission or "live") not in families:
+        return None
+    chance = lottery_chance(rows, refs) if field == "chance" else None
+    values = {}
+    band = None
+    for row in rows:
+        value = chance if field == "chance" else row[field]
+        if type(value) is not int or value <= 0:
+            return None
+        group = condition_group(refs, row["conditionGroup"])
+        if field == "chance":
+            group = [item for item in group if item[0] != 4011]
+        enhanced = False
+        if group:
+            ((condition, enhanced, args, (ident,)),) = group
+            if condition != 5000 or args or len(rows) != 2:
+                return None
+            target = target_selector(refs, ident, "_bandID")
+            if band is not None and target != band:
+                return None
+            band = target
+        elif len(rows) != 1:
+            return None
+        if enhanced in values:
+            return None
+        values[enhanced] = value / divisor
+    return SkillFact(kind, skill["id"], effect, values[False], max(values.values()), unit,
+                     mission, band_id=band)
+
+
+def support_skill_projection(kind, skill, refs):
+    """Only recognized Lv.5 effects and complete complementary tiers are searchable."""
+    try:
+        return _support_fact(kind, skill, refs)
+    except (KeyError, TypeError, ValueError):
+        return None

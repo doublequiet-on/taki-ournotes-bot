@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass
 
 
+INTEGER_LEVEL_HINT = "仅支持整数等级查询。"
+
 _LEVEL = r"(?:lv\.?\s*)?(?P<level>\d+(?:\.\d+)?)\s*级?"
 LEVEL_PHRASES = (
     (re.compile(_LEVEL + r"\s*(?:及以上|或以上|以上|起|或更高)", re.I), ">="),
@@ -51,6 +53,9 @@ class SongConditionEvidence:
     @property
     def has_level(self) -> bool:
         return self.level_span is not None and self.level is not None
+
+    def decimal_level(self, text: str) -> bool:
+        return self.level_span is not None and bool(re.search(r"\d\.\d", text[slice(*self.level_span)]))
 
     @property
     def has_difficulty(self) -> bool:

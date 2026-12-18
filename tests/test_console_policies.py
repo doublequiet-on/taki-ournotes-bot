@@ -2560,6 +2560,9 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
             ('event','当前','国际服这次活动结束时间是什么','/查活动 国际服 日程'),
             ('event','en 当前','国际服当前活动什么时候开始','/查活动 国际服 日程开始'),
             ('event','','台服这期活动详情','/查活动 台服 当前'),
+            ('event','tw 当前','国际服这期活动详情','/查活动 国际服 当前'),
+            ('event','intl 当前','港澳台服这期活动详情','/查活动 港澳台服 当前'),
+            ('event','en 当前','英服这期活动详情','/查活动 英服 当前'),
             ('event','历史','历史活动有哪些','/查活动 历史'),
             ('gacha','当前','本期卡池啥时候结束','/查卡池 当前'),
             ('gacha','当前','本期卡池什么时候结束呢','/查卡池 当前'),
@@ -2584,6 +2587,8 @@ class NativeRuntimeTests(Fixture,unittest.IsolatedAsyncioTestCase):
             ('event','历史','当前活动有哪些'),
             ('event','jp 当前','国际服这期活动啥时候结束'),
             ('event','en 当前','这期活动啥时候结束'),
+            ('event','en 当前','国际服这期活动详情'),
+            ('event','国际服 当前','英服这期活动详情'),
             ('event','当前','这期活动和下期活动有什么不同'),
             ('gacha','当前','国际服本期卡池什么时候结束'),
             ('gacha','当前','日服和国际服的本期卡池什么时候结束'),
@@ -3207,20 +3212,20 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
         def song(key, title, band, hard, expert):
             row = {'musicId': int(key), 'musicTitle': [title], 'bandIds': [band],
-                   'difficulty': [{'difficulty': 2}, {'difficulty': 3}]}
+                   'difficulty': [{'difficulty': 2, 'playLevel': hard}, {'difficulty': 3, 'playLevel': expert}]}
             charts = {str(number): {'chart': {'metaStatus': 'available', 'r': level, 'displayLevel': level}}
                       for number, level in ((2, hard), (3, expert)) if level is not None}
             return normalize_song(key, row, charts, bands, 'jp', 'fixture-release')
 
         songs = (
             song('100001', '其他乐队更难的曲', 1, 27, 30),
-            song('100040', '最高专家谱面', 2, 22, 28.5),
+            song('100040', '最高专家谱面', 2, 22, 28),
             song('100092', '最高困难谱面', 2, 24, 26),
         )
         missing_expert = song('100090', '专家等级缺失', 2, 20, None)
         self.assertIsNone(missing_expert.max_level)
         cases = (
-            ('takimujica难度最高的歌', songs, '最高专家谱面', '最高谱面等级 EXPERT 28.5', 'success'),
+            ('takimujica难度最高的歌', songs, '最高专家谱面', '最高谱面等级 EXPERT 28', 'success'),
             ('taki鸡团 HARD 难度最高的歌', songs, '最高困难谱面', '等级 24', 'success'),
             ('taki鸡团难度最高的歌', songs + (missing_expert,), '最高专家谱面', '缺失：最高谱面等级 1', 'partial'),
         )
@@ -3261,7 +3266,7 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
              ('低密度', '少音符', '3 张谱', '750', '平均每秒', '手法')),
             ('@Taki 你评估下哪首28最简单', 'jp', rows, 'success', ('低密度', '3 张谱')),
             ('taki你觉得哪首２８级最水？', 'jp', rows, 'success', ('低密度', '3 张谱')),
-            ('/聊 国际服 EX Lv.28.0 里哪一首最难打', 'intl', rows, 'success', ('高密度', '2 张谱')),
+            ('/聊 国际服 EX Lv.28 里哪一首最难打', 'intl', rows, 'success', ('高密度', '3 张谱')),
             ('taki 28级最简单的是哪首', 'jp', rows + (song(5, '并列曲', 28, 28, 6.125, 800),),
              'success', ('并列曲', '并列最低')),
             ('takiEX28哪首最容易上手', 'jp', rows + (song(6, '其他难度', 28, 28, 1, 20, 2),),
@@ -3291,8 +3296,15 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 for term in ('查询已停止', '不同等级', '其他难度', '缺密度', '缺等级'):
                     self.assertNotIn(term, part['text'])
 
+        self.repo.song_metrics.current.reset_mock()
+        plan, attempts = await self.prepare_native('/聊 国际服 EX Lv.28.0 里哪一首最难打', seq=len(cases)+1)
+        self.event(plan, 'intent')
+        self.event(plan, 'ack')
+        self.assertEqual(attempts, [])
+        self.assertIn('仅支持整数等级查询', plan['parts'][0]['text'])
+        self.repo.song_metrics.current.assert_not_called()
         self.repo.song_metrics.current.side_effect = MetaError('source_unavailable', '曲库暂不可用')
-        plan, attempts = await self.prepare_native('你评估下哪首28最简单', seq=len(cases)+1)
+        plan, attempts = await self.prepare_native('你评估下哪首28最简单', seq=len(cases)+2)
         self.assertEqual((attempts, plan['parts'][0]['text']), ([], '曲库暂不可用'))
         self.client.request.assert_not_awaited()
 
@@ -6223,7 +6235,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_song_field_probes_one_second_apart(self):
         part, fields = await self.check_song_field_probes(replace_notes=False)
         self.assertEqual(part['business_status'], 'success')
-        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}, {'notes': {'EXPERT': 725}}])
+        self.assertEqual(fields, [{'level': {'EXPERT': 24}}, {'notes': {'EXPERT': 725}}])
 
     async def test_shared_song_fields_cite_the_edition_that_has_the_song(self):
         part, fields = await self.check_song_field_probes(replace_notes=False, intl_only=True)
@@ -6235,7 +6247,7 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_song_field_probes_reject_same_release_replacement(self):
         part, fields = await self.check_song_field_probes(replace_notes=True)
         self.assertEqual(part['business_status'], 'query_source_changed')
-        self.assertEqual(fields, [{'level': {'EXPERT': 24.5}}])
+        self.assertEqual(fields, [{'level': {'EXPERT': 24}}])
 
     def test_catalog_version_counts_metadata_except_the_freshness_probe_timestamp(self):
         from ournotes_bot.query.continuation import catalog_version
@@ -6268,18 +6280,17 @@ class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.repo.songs[0] = replace(song, charts=(expert,))
         def read():
             return read_entity_fields(self.repo, target, ['level','play_level'], 'EXPERT')
-        self.assertEqual(read()['fields'], {'level':{'EXPERT':22.5}, 'play_level':{'EXPERT':21}})
-        site = read_entity_fields(self.repo, target, ['level'], 'EXPERT')
-        self.assertEqual(site['fields'], {'level':{'EXPERT':22.5}})
-        self.assertEqual(site['play_level'], {'EXPERT':21})
-        self.assertIn('网站显示等级',site['level_note'])
+        self.assertEqual(read()['fields'], {'level':{'EXPERT':21}, 'play_level':{'EXPERT':21}})
+        game = read_entity_fields(self.repo, target, ['level'], 'EXPERT')
+        self.assertEqual(game['fields'], {'level':{'EXPERT':21}})
+        self.assertEqual(game['play_level'], {'EXPERT':21})
         self.repo.metadata['data_source'] = 'yume'
-        self.assertEqual(read()['fields'], {'level':{'EXPERT':22.5}})
-        self.assertEqual(read()['missing_fields'], ['play_level'])
+        self.assertEqual(read()['fields'], {})
+        self.assertEqual(read()['missing_fields'], ['level', 'play_level'])
         self.repo.metadata['data_source'] = 'haneoka'
         self.repo.songs[0] = replace(song, charts=(replace(expert, level=0),))
-        self.assertEqual(read()['missing_fields'], ['play_level'])
-        self.assertEqual(read_entity_fields(self.repo, target, ['level'], 'EXPERT')['play_level'], {})
+        self.assertEqual(read()['missing_fields'], ['level', 'play_level'])
+        self.assertEqual(read_entity_fields(self.repo, target, ['level'], 'EXPERT')['fields'], {})
 
     async def test_agent_uses_directory_credit_for_visible_roles_only(self):
         from ournotes_bot.application.chat_capabilities import WebCapability
@@ -9931,20 +9942,25 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts,[]);self.assertFalse(plan['send_allowed'])
         self.client.request.assert_not_called()
 
+    # A repeated catalog lookup must consume the weighted quota before the
+    # six-call ceiling. Keep its payload independent of the user-facing menu.
+    @patch.dict('ournotes_bot.commands.HELP_TEXTS', {'zh': '游戏资料查询示例。\n' * 135})
     async def test_staged_weighted_quota_closes_early_without_losing_generation(self):
         from ournotes_bot.domain.model_calls import ToolCall
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',wire_profile='openai-responses-v1'))
-        bodies=[]
+        uses_tools=[]
         async def respond(profile,body,**kwargs):
-            bodies.append(body)
-            if body.get('tools'):return self.result(calls=(ToolCall('c'+str(len(bodies)),'catalog_info','{"kind":"help","query":""}'),))
+            # The request body is cleared after the call. Capture the flag now.
+            uses_tools.append(bool(body.get('tools')))
+            if body.get('tools'):return self.result(calls=(ToolCall('c'+str(len(uses_tools)),'catalog_info','{"kind":"help","query":""}'),))
             if 'text' in body:return self.result('{"participation":"reply","text":"","delay_seconds":null}')
             return self.result('用已有结果完成正文')
         self.client.request.side_effect=respond
         value=self.observation('这个工具怎么用');self.tick+=1.6
         plan,attempts,_=await self.candidate(value)
         self.assertTrue(plan['send_allowed']);self.assertLess(len(attempts),6)
-        self.assertFalse(bodies[-2].get('tools'));self.assertFalse(bodies[-1].get('tools'))
+        self.assertTrue(uses_tools[0])
+        self.assertEqual(uses_tools[-2:],[False,False])
         self.assertEqual(self.snapshot.profile.user_daily_limit,100000)
 
     async def test_staged_two_finals_fit_service_call_limit(self):

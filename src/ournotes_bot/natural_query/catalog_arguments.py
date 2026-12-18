@@ -13,7 +13,7 @@ from ..query.song_query import parse_filter
 from ..structured_query import QuerySpec
 from .on_query import parse_on_query
 
-EXTENDED = ("colors", "mission_mode", "missions", "integer_level", "rarities",
+EXTENDED = ("colors", "mission_mode", "missions", "rarities",
             "live_categories", "gekisou_categories", "tags", "characters", "bands")
 
 
@@ -44,7 +44,7 @@ def grounded_catalog(arguments, intent, question, repository):
                 proposed, value = set(proposed), set(value)
             if proposed != value:
                 invalid.append(key)
-        if req.band:
+        if req.bands or req.categories or len(req.levels) > 1 or any(len(d) > 1 for d, _ in req.levels):
             # The model contract still has one song/band subject; explicit
             # simultaneous song+band conditions must be handled locally.
             invalid.append("query")

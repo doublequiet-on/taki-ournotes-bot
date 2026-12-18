@@ -117,21 +117,15 @@ def normalize_song(key, row, meta, bands, server, release, source_id=''):
         quality = ch.get('metadataQuality')
         if isinstance(quality, str):
             warnings.add(quality[:200])
-        level = number(ch.get('r')) if available else None
-        displayed = number(ch.get('displayLevel')) or number(ch.get('playLevel'))
-        if level != displayed:
+        level = play_levels.get(i)
+        if 'playLevel' in ch and number(ch['playLevel'], integer=True) != level:
             level = None
-        if published_chart:
-            times.append(duration)
-            levels.append(level)
         values = {'level': level, 'notes': number(ch.get('n'), integer=True) if available else None,
                   'nps': number(ch.get('nps'), zero=True) if available else None}
         if published_chart:
-            # Only published charts participate. A missing game level stays unknown even if r is present.
-            play_level = play_levels[i]
-            if 'playLevel' in ch and number(ch['playLevel'], integer=True) != play_level:
-                play_level = None
-            values['play_level'] = play_level
+            times.append(duration)
+            levels.append(level)
+            values['play_level'] = level
         for field, raw in (('bpm_first', 'firstBpm'), ('bpm_min', 'minBpm'), ('bpm_max', 'maxBpm')):
             values[field] = number(ch.get(raw)) if available else None
         if all(values[k] is not None for k in ('bpm_min', 'bpm_first', 'bpm_max')) and not (

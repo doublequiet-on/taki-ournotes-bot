@@ -17,6 +17,208 @@ from ournotes_bot.rendering.info_layout import InfoPage
 
 
 class InfographicPipelineTests(unittest.TestCase):
+    def test_guide_aggregates_different_quantities_and_keeps_loop_separate(self):
+        from ournotes_bot.domain.activity_guide import guide_achievements, FIXED, LOOP
+
+        def award(item, amount, threshold=None):
+            return {'sourceTable': FIXED if threshold else LOOP, 'reward': {
+                'resourceType': 1, 'kind': 'Item', 'resourceId': item, 'count': amount, 'name': ['道具']},
+                'raw': {'_eventId': 8, '_eventPoint': threshold,
+                        '_loopStartEventPoint': 2_000_000, '_loopEventPoint': 1_000_000}}
+
+        event = {'id': '8', 'rewards': [award(28, 200, 675000), award(28, 40, 330000), award(28, 60, 375000),
+                                        award(73, 400000, 2000000), award(73, 100000)]}
+        awards, loops = guide_achievements(event)
+        self.assertEqual(awards[0][1:], (300, (330000, 375000, 675000)))
+        self.assertEqual(awards[1][1:], (400000, (2000000,)))
+        self.assertEqual((loops[0].first_pt, loops[0].reward.count), (3000000, 100000))
+        event['id'] = '7'
+        with self.assertRaises(ValueError):
+            guide_achievements(event)
+
+    def test_trial_route_uses_mission_modes_and_the_exact_released_version(self):
+        from ournotes_bot.domain.trial_route import trial_steps
+
+        def song(key, level, published, diff=3):
+            return {'musicId': key, 'musicTitle': ['同名曲'], 'publishedAt': [published], 'bandId': 1,
+                    'musicType': 1, 'gekisou': {'missionTypes': [3, 1, 2]}, 'difficulty': [
+                        {'scoreId': key*100+diff, 'difficulty': diff, 'playLevel': level, 'noteCount': 400,
+                         'publishedAt': [published]}]}
+
+        def stage(level, kind):
+            mode = 'gekiso' if kind in ('gekiso-score', 'just', 'gekiso-combo', 'luck') else 'live'
+            if level == 3 and kind in ('life', 'combo'):
+                mode = 'trial'
+            return {'eventId': 8, 'level': level, 'mode': mode, 'ex': level == 3,
+                    'minimumDifficulty': 2, 'minimumLevel': 0, 'bandId': 0, 'musicType': 0,
+                    'objective': {'kind': kind, 'target': 1000 if kind == 'life' else 1,
+                                  'fullCombo': kind == 'combo'}}
+
+        kinds = ('score', 'life', 'judgement', 'combo', 'gekiso-score', 'just', 'gekiso-combo', 'luck')
+        event = {'id': '8', 'startAt': [1000]}
+        master = {'songs': {'1': song(1, 15, 1100, 2), '2': song(2, 24, 990), '3': song(3, 18, 1001)},
+                  'trialMusic': [{'eventId': 8, 'liveMusicId': key, 'musicType': 1} for key in (1, 2)],
+                  'trialMissions': [stage(i, kind) for i in (1, 2, 3) for kind in kinds]}
+        normal, ex = trial_steps(master, event)
+        self.assertEqual((normal.first, normal.last, normal.plays[0].song_id), (1, 2, 2))
+        self.assertEqual([(p.song_id, p.trial) for p in ex.plays], [(1, True), (2, False)])
+        self.assertEqual(ex.plays[0].conditions, ('FC', 'LIFE ≥ 1,000'))
+        master['songs']['4'] = song(4, 15, 990)
+        other = master['songs']['4']['difficulty'][0]
+        other['noteCount'] = None
+        self.assertEqual(trial_steps(master, event), (normal, ex))
+        del other['noteCount']
+        self.assertEqual(trial_steps(master, event), (normal, ex))
+        judgement = next(r for r in master['trialMissions']
+                         if r['ex'] and r['objective']['kind'] == 'judgement')
+        judgement['mode'] = 'trial'
+        for grade, text in ((2, 'BAD及以下≤1'), (3, 'GOOD及以下≤1')):
+            judgement['objective']['judgement'] = grade
+            self.assertIn(text, trial_steps(master, event)[1].plays[0].conditions)
+        master['songs']['2']['gekisou']['missionTypes'] = [1, 1, 3]
+        self.assertFalse(trial_steps(master, event))
+        master['trialMissions'].pop()
+        with self.assertRaises(ValueError):
+            trial_steps(master, event)
+
+    def test_guide_stickers_and_banners_are_event_and_region_specific(self):
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData
+        from ournotes_bot.sources.haneoka.catalog_assets import is_catalog_asset
+        from ournotes_bot.sources.haneoka.guide_extras import guide_extras
+
+        root = '/assets/intl/Assets/AddressableResources/'
+        banner = root+'Gacha/Banner/gacha_banner_00026'
+        link = {'id': '26', 'image': banner+'.png', 'startAt': [1000], 'endAt': [2000]}
+        variants = {k: banner+f'({k}).png' for k in ('zh-Hant', 'ko', 'en')}
+        pool = dict(link, imageVariants={link['image']: variants})
+        event = {'id': '7', 'eventType': 1, 'title': ['光'], 'startAt': [1000], 'recruitments': [link]}
+        path = root+'Image/Degree/Event/01_00007/degree_event_100071_07.png'
+        sticker = {'stickerId': 121, 'degreeType': 4, 'image': path, 'releasedAt': [1000],
+                   'name': ['[ステッカー]光/同名曲 TOP5000']}
+        entries = {'121': sticker, '122': dict(sticker, stickerId=122, releasedAt=[1010]),
+                   '123': dict(sticker, stickerId=123, image=path.replace('/intl/', '/jp/'))}
+        identity = {'server': 'intl', 'releaseId': 'r-'+'a'*20}
+        master = {'songs': {'100071': {'musicTitle': ['同名曲']}}}
+        data = InfographicData(event, None, (), master, identity, {})
+        result = guide_extras(data, Mock(side_effect=[{'entries': entries}, pool]), Mock())
+        self.assertEqual(result.ranks, {(100071, 5000): path})
+        for code, lang in (('en', 'en'), ('tw', 'zh-Hant'), ('kr', 'ko')):
+            url = data.image(result.banners['26', code])
+            self.assertIn(variants[lang], url)
+            self.assertTrue(is_catalog_asset(url))
+            self.assertFalse(is_catalog_asset(url.replace('/intl/', '/jp/')))
+            self.assertFalse(is_catalog_asset(url.replace(f'({lang})', '(other)')))
+        pending = guide_extras(data, Mock(side_effect=[OSError(), dict(pool, id='27')]), Mock())
+        self.assertTrue(pending.pending)
+        self.assertFalse(pending.banners)
+        self.assertFalse(pending.ranks)
+
+    def test_guide_upgrade_keeps_complete_jpeg_until_replacement_and_preserves_png(self):
+        from ournotes_bot.application.activity_infographic import ActivityInfographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData, ScoreUnavailable
+
+        period = ActivityPeriod('7', '挑战', 100000, 200000)
+        live = Mock(foreground_active=False)
+        live.event.return_value = SimpleNamespace(event_id='7', title='挑战', start_ms=100000, end_ms=200000,
+                                                 songs=(), metadata_version='r1')
+        data = InfographicData({}, None, (), None, {'server': 'jp'}, {})
+        source = Mock()
+        source.capture.side_effect = [ScoreUnavailable(data), data]
+        old, new = b'\xff\xd8old\xff\xd9', b'\xff\xd8new\xff\xd9'
+        with tempfile.TemporaryDirectory() as directory:
+            clock = Mock(return_value=210)
+            worker = ActivityInfographic(SimpleNamespace(event_cutoffs=live), source=source, directory=directory,
+                                         clock=clock, render=Mock(return_value=new))
+            store = worker.store
+            store.observe(period)
+            (store.directory / period.image_name).write_bytes(old)
+            self.assertFalse(store.current_layout(period))
+            self.assertEqual(worker.refresh()['code'], 'incomplete')
+            self.assertEqual(store.image(period), old)
+            self.assertEqual(worker.refresh()['code'], 'cached')
+            clock.return_value += 901
+            self.assertEqual(worker.refresh()['code'], 'ready')
+            self.assertEqual(store.image(period), new)
+            self.assertTrue(store.current_layout(period))
+            store.layout.unlink()
+            png = b'\x89PNG\r\n\x1a\nimageIEND\xaeB\x60\x82'
+            store.publish(period, png)
+            self.assertEqual(worker.refresh()['code'], 'cached')
+            self.assertEqual(store.image(period), png)
+            self.assertEqual(source.capture.call_count, 2)
+
+    def test_rescheduled_event_keeps_last_image_until_confirmed_opening(self):
+        from ournotes_bot.application.activity_infographic import ActivityInfographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData
+
+        with tempfile.TemporaryDirectory() as directory:
+            live = Mock(foreground_active=False)
+            live.event.return_value = SimpleNamespace(
+                event_id='8', server='tw', title='圣夜华灯下，迷途的孩子们', start_ms=1796785200000,
+                end_ms=1797573599000, songs=(), metadata_version='fixture')
+            event = dict(id='8', title=['聖なる灯の下、迷い子たちは'], eventType=2)
+            source = Mock()
+            source.capture.return_value = InfographicData(
+                event, None, (), None, {'server': 'intl', 'releaseId': 'fixture'}, {})
+            now = Mock(return_value=1796790000)
+            worker = ActivityInfographic(SimpleNamespace(event_cutoffs=live), directory=directory,
+                                         source=source, render=Mock(return_value=b'\xff\xd8new\xff\xd9'), clock=now)
+            store = worker.stores['tw']
+            previous = ActivityPeriod('7', '旧活动', 1795932000000, 1796709599000, 'tw')
+            store.publish(previous, b'\xff\xd8old\xff\xd9')
+            store.observe(previous)
+            for _ in range(2):
+                self.assertEqual(worker.refresh(server='tw')['code'], 'empty')
+                self.assertEqual(store.period(), previous)
+                self.assertEqual(store.lookup(now=now())[1], b'\xff\xd8old\xff\xd9')
+            source.capture.assert_called_once()
+            now.return_value = 1796796000
+            self.assertEqual(worker.refresh(server='tw')['code'], 'ready')
+            self.assertEqual(store.period().event_id, '8')
+            self.assertEqual(worker.render.call_args.args[0].start, 1796796000000)
+
+    def test_support_card_can_be_a_pt_milestone_without_an_exchange(self):
+        from ournotes_bot.domain.activity_guide import FIXED, SUPPORT
+        from ournotes_bot.rendering.guide_rewards import rewards
+
+        item = dict(resourceType=SUPPORT, resourceId=77, count=1, rarity=3)
+        event = dict(id='8', rewards=[dict(sourceTable=FIXED, raw={'_eventId': 8, '_eventPoint': 50000},
+                                          reward=item)])
+        canvas = Mock(y=0)
+        canvas.data = SimpleNamespace(event=event, exchange=None, extras=SimpleNamespace(ticket=None))
+        with patch('ournotes_bot.rendering.guide_rewards.wash'), patch('ournotes_bot.rendering.guide_rewards.fit'):
+            rewards(canvas)
+        self.assertIn('累计 PT', [call.args[2] for call in canvas.text.call_args_list])
+        canvas.art.assert_not_called()
+
+    def test_guide_render_keeps_public_rewards_when_illustration_and_scoring_are_pending(self):
+        from io import BytesIO
+        from PIL import Image
+        from ournotes_bot.domain.query_images import PRIVATE_IMAGE_BYTES
+        from ournotes_bot.rendering.activity_infographic import render_infographic
+        from ournotes_bot.sources.activity_infographic_store import ActivityPeriod
+        from ournotes_bot.sources.haneoka.activity_infographic import InfographicData
+
+        prefix = '/assets/intl/Assets/AddressableResources/'
+        period = ActivityPeriod('8', '长标题测试'*8, 1796796000000, 1797573599000, 'en')
+        event = {'id': '8', 'title': [period.title], 'eventType': 2,
+                 'backgroundImage': prefix+'Image/Event/08/Top/event_top_01_0008.png',
+                 'image': prefix+'Image/Event/08/Banner/event_banner_01_0008.png',
+                 'rewards': [{'sourceTable': 'MasterEventAchievementReward',
+                              'raw': {'_eventId': 8, '_eventPoint': 900000},
+                              'reward': {'resourceType': 1, 'resourceId': 1, 'count': 45,
+                                         'image': prefix+'Item/common/item_icon_star.png'}}]}
+        load = Mock(return_value=None)
+        data = InfographicData(event, None, (), None, {'server': 'intl', 'releaseId': 'r-'+'f'*20}, {})
+        image = render_infographic(period, data, load=load)
+        self.assertLessEqual(len(image), PRIVATE_IMAGE_BYTES)
+        self.assertEqual(load.call_count, 3)
+        with Image.open(BytesIO(image)) as result:
+            self.assertEqual((result.format, result.width), ('JPEG', 1080))
+            result.verify()
+
     def test_scoring_process_uses_activity_directory_when_system_temp_is_unavailable(self):
         import hashlib
         import sys
@@ -431,6 +633,71 @@ class InfoCommandPipelineTests(unittest.TestCase):
                 execute.assert_called_once()
                 self.assertIs(render.call_args.args[0], self.answer)
 
+    def test_local_ranking_commands_keep_region_and_joined_arguments(self):
+        from contextlib import nullcontext
+        from ournotes_bot.config import Settings
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.domain.regions import CURRENT_REGION, REGIONS
+        from ournotes_bot.natural_query.parser import LocalQueryParser
+        from ournotes_bot.query.event_cutoff_query import CutoffAnswer, SourceError, parse_cutoff
+
+        parser = LocalQueryParser(Settings('', '', '', self.repo.cache_file, 6, ''))
+        self.repo.event_cutoffs = SimpleNamespace(
+            foreground=nullcontext, deadline=lambda: time.monotonic() + 1,
+            player_observations=SimpleNamespace(events=lambda region, deadline: ()),
+            event=Mock(side_effect=SourceError('not_found')))
+        self.repo.public_queries = SimpleNamespace(
+            arena=Mock(side_effect=PublicQueryError('not_found', '没有赛季资料')))
+        self.addCleanup(CURRENT_REGION.reset, CURRENT_REGION.set(REGIONS['kr']))
+        for question, region, arena, mode in (
+                ('/问 查榜线 查岗 T10', 'kr', False, 'main'),
+                ('/问 /查榜线查岗T10 记录', 'kr', False, 'records'),
+                ('/查 榜線 查崗T10 id7 历史', 'kr', False, 'history'),
+                ('/问 查激奏榜线 查岗 MyGO T10', 'kr', True, 'main'),
+                ('/ask 查激奏榜线查岗T10 国际服', 'tw', True, 'main')):
+            with self.subTest(question=question):
+                result = parser.prepare_local(question, self.repo).result
+                self.assertEqual((result.watch.region, result.watch.arena, result.watch.mode),
+                                 (region, arena, mode))
+        with patch('ournotes_bot.structured_query.execute_cutoff',
+                   side_effect=lambda request, repo: CutoffAnswer(request, message='无观测')):
+            for text in ('查榜线11月', '查榜線T10', '榜线英服T10'):
+                with self.subTest(text=text):
+                    result = parser.prepare_local('/问 ' + text, self.repo).result
+                    self.assertEqual(result.cutoff.request, parse_cutoff(text))
+        result = parser.prepare_local('/问 查激奏榜线MyGOT10', self.repo).result
+        self.assertEqual(result.info.text, '没有赛季资料')
+        self.repo.public_queries.arena.assert_called_with('kr')
+
+    def test_local_ranking_statuses_preserve_available_standings(self):
+        from ournotes_bot.config import Settings
+        from ournotes_bot.natural_query.parser import LocalQueryParser
+        from ournotes_bot.query.event_cutoff_query import CutoffAnswer
+
+        parser = LocalQueryParser(Settings('', '', '', self.repo.cache_file, 6, ''))
+        for status, views, expected in (('partial', self.views, 'success'),
+                                        ('no_history', self.views, 'success'),
+                                        ('no_history', (), 'empty')):
+            answer = InfoAnswer('部分档位已有数据' if views else '暂无历史', status, views)
+            with self.subTest(status=status, expected=expected), \
+                 patch('ournotes_bot.query.public_queries.execute_arena', return_value=answer):
+                outcome = parser.prepare_local('/问 查激奏榜线MyGO', self.repo)
+                self.assertEqual(outcome.code.value, expected)
+                self.assertIs(outcome.result.info, answer)
+        with patch('ournotes_bot.structured_query.execute_cutoff',
+                   side_effect=lambda request, repo: CutoffAnswer(request, message='无匹配记录', status='not_found')):
+            outcome = parser.prepare_local('/问 查榜线11月', self.repo)
+            self.assertEqual(outcome.code.value, 'unknown_entity')
+            self.assertEqual(outcome.text, '无匹配记录')
+
+    def test_help_for_watch_uses_the_parent_guide(self):
+        for head in ('查榜线', '查激奏榜线'):
+            with self.subTest(head=head):
+                guide = handle_command('/帮助 ' + head, self.repo)
+                self.assertIn('/' + head + ' 查岗', guide)
+                self.assertEqual(handle_command('/帮助 ' + head + ' 查岗', self.repo), guide)
+        self.assertEqual(handle_command('/帮助 无此指令', self.repo), handle_command('/帮助', self.repo))
+
     def test_current_activity_time_is_one_text_reply_on_local_and_cached_paths(self):
         from ournotes_bot.ai_query import AIQueryParser
         from ournotes_bot.config import Settings
@@ -536,7 +803,7 @@ class InfoCommandPipelineTests(unittest.TestCase):
 
         cases = (
             ('/查活动 1', 'activity_query.execute_activity', '/查榜线 jp 锁定活动1 总榜'),
-            ('/查角色 1', 'character_query.execute_character', '/查卡 角色ID=123'),
+            ('/查角色 1', 'character_query.execute_character', '/查卡 角色=高松灯'),
             ('/查卡池 12', 'gacha_query.execute_gacha', '/查活动 123'),
         )
         for query, executor, command in cases:
@@ -607,19 +874,34 @@ class InfoCommandPipelineTests(unittest.TestCase):
             self.assertEqual(result.status, 'data_unavailable')
             self.assertEqual(handle_command('/查卡池', self.repo, resolved=result), answer.text)
 
-    def test_joined_arguments_have_correct_command_hint_and_character_card_is_preserved(self):
-        from ournotes_bot.application.replies import recognizes_message
-        for command in ('查活动', '查卡池', '查角色'):
-            text = handle_command('/' + command + '12', self.repo)
-            self.assertIn('/' + command + ' 12', text)
-        for content in ('/查角色tmr', '／查角色乐队=MyGO'):
+    def test_joined_arguments_keep_command_region_and_avoid_chat_collisions(self):
+        from ournotes_bot.application.replies import recognizes_message, regional_command
+        from ournotes_bot.commands import split_commands
+        for command in ('查活动', '查卡池', '查角色', 'event', 'イベント'):
+            text = '/' + command + '12'
+            self.assertEqual(split_commands(text), [command + ' 12'])
+            self.assertTrue(recognizes_message(text))
+            self.assertTrue(regional_command(text))
+            self.assertEqual(resolve_command(text, self.repo), resolve_command('/' + command + ' 12', self.repo))
+        for content in ('/查角色tmr', '／查角色乐队=MyGO', '/查卡池灯+爱音', '/查活动11月'):
             self.assertTrue(recognizes_message(content))
+        self.assertEqual(split_commands('/查活动韩服11月'), ['查活动 韩服 11月'])
+        self.assertEqual(split_commands('/查卡池 港服星钻'), ['查卡池 港服 星钻'])
+        for state in ('下期', '尚未开始', '未开始'):
+            self.assertEqual(split_commands('/查卡池' + state), ['查卡池 ' + state])
+            self.assertEqual(split_commands('/查卡池港服' + state), ['查卡池 港服 ' + state])
+        for phrase in ('/查活动下期', '/查活动日程', '/查活动日程开始', '/songbird 11月'):
+            self.assertFalse(recognizes_message(phrase))
+        for phrase in ('/查活动 下期', '/event 日程', '/イベント 日程开始'):
+            self.assertEqual(resolve_command(phrase, self.repo).status, 'invalid_arguments')
+        self.assertIsNone(resolve_command('/查活动时间', self.repo))
+        self.assertFalse(regional_command('/查活动时间'))
         self.assertEqual(resolve_command('/查角色卡', self.repo).parsed[0], 'cards')
 
     def test_character_commands_reach_both_image_delivery_paths(self):
         from ournotes_bot.application.backend import Backend
 
-        commands = ('/查卡 角色ID=1', '/查留影卡 角色ID=1')
+        commands = ('/查卡 角色=高松灯', '/查留影卡 角色=高松灯')
         view = InfoView('高松灯', layout='character', presentation='character',
                         rows=tuple(InfoRow(title, ('1 张',), kind='links', command=cmd)
                                    for title, cmd in zip(('成员卡', '留影卡'), commands)))

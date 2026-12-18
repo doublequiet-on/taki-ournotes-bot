@@ -8,6 +8,7 @@ import json
 import re
 
 from ...domain.arena_history import ArenaPlayer
+from ...domain.player_watch import Entry, player_detail
 from ..errors import ChartDataError
 from .catalog_assets import asset_url, attribute_url
 from .transport import ORIGIN, public_get, public_proxy_options
@@ -29,7 +30,7 @@ def _allowed(region, url):
             and bool(re.fullmatch(r'https://[a-z0-9.-]+/(?:[A-Za-z0-9_-]+/){1,12}[A-Za-z0-9_-][A-Za-z0-9_.-]{1,200}', url)))
 
 
-def _pages(region, profile):
+def profile_pages(region, profile):
     if not isinstance(profile, dict):
         return ()
     candidates = []
@@ -46,6 +47,19 @@ def _pages(region, profile):
 
 def _positive(n):
     return n if type(n) is int and 0 < n < 2**53 else None
+
+
+def arena_entry(region, row, position):
+    """Normalize only the same response row. Profile images stay request-local."""
+    from ..moenotes_events import player_identity
+    profile, name = player_identity(row.get('profileId'), row.get('name'))
+    if not profile or type(row.get('point')) is not int or row['point'] <= 0:
+        return None
+    detail = player_detail(row)
+    pages = profile_pages(region, row.get('profileCard'))
+    if pages:
+        detail['profileCard'] = {'name': None, 'slot': None, 'thumbnailUrls': list(pages)}
+    return Entry(position, row.get('rank'), row['point'], name, detail)
 
 
 def arena_players(page, positions, saved, include_card):
@@ -74,9 +88,11 @@ def arena_players(page, positions, saved, include_card):
                 avatar = asset_url(path, release)
                 rarity = card['rarity']
                 attribute = attribute_url(catalog.get('ui-marks', {}), card['cardType'], release, server)
-        images = _pages(region, row.get('profileCard')) if include_card else ()
+        images = profile_pages(region, row.get('profileCard')) if include_card else ()
+        detail = player_detail(row)
+        slots = tuple(detail.pop('cards'))
         yield row['position'], ArenaPlayer(key, _positive(level), _positive(row.get('totalPower')),
-                                          avatar, rarity, attribute, images)
+                                          avatar, rarity, attribute, images, slots, detail)
 
 
 def profile_thumbnail(region, url, timeout):

@@ -17,7 +17,7 @@ NOTE_COPY = {
     "zh": {
         "leader": "每编入 1 名非{color}属性成员，全体成员{stat}值额外提升 {step}%。",
         "count": "最多 {n} 名", "cap": "上限 {n}%", "sep": "，", "end": "。",
-        "colors": ("红赤", "绀碧", "翡翠", "琉金", "紫苑"), "stats": ("技巧", "形象", "表演"),
+        "colors": ("绯红", "绀碧", "翡翠", "琉金", "紫苑"), "stats": ("技巧", "形象", "表演"),
         "normal": "通常", "life": "{s} 秒内得分提升", "threshold": "发动时",
         "perfect": "{s} 秒内，PERFECT 及以上得分提升", "until": ("出现 GOOD", "及以下判定前"),
         "lifeClause": "发动时 LIFE ≥ {n}，得分提升至", "perfectClause": "出现 GOOD 及以下判定前，提升至",
@@ -166,7 +166,7 @@ def skill_name(skill, band):
     trigger = ""
     if band != "millsage" and skill.get("role") == "队长":
         trigger = (r'|[&＆]?(?:演出|激奏)技能【[^】]+】'
-                   r'|[&＆]?(?:红赤|琉金|翡翠|绀碧|紫苑)(?:表演|技巧|形象)值[,，]')
+                   r'|[&＆]?(?:绯红|琉金|翡翠|绀碧|紫苑)(?:表演|技巧|形象)值[,，]')
     units = re.compile(
         band_phrase + trigger + r'|&?(?:全部能力|表演|技巧|形象)值UP|&?激奏技能|激奏COMBO数'
         r'|抽选条|累积量UP|获得量UP|&?(?:翡翠|琉金)以外|【[^】]+】|[（(][^）)]+[）)]'

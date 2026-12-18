@@ -1,15 +1,144 @@
-main .notice {margin:22px var(--edge-x) 0;color:var(--muted);font-size:24px;overflow-wrap:anywhere}
-main .record .score {transform-origin:right;white-space:nowrap}
-main .entry:not(:has(.roster)) {grid-template-columns:var(--rail) minmax(0,1fr)}
-main .overviewRoster .context {overflow-wrap:anywhere}
-main .board.text-only {grid-template-columns:minmax(0,1fr) max-content}
-main .mast h1 {overflow-wrap:anywhere}
-main .record .cell > span:last-child {overflow-wrap:anywhere}
-main.dense .entry .record:has(.pid.long) {
-  grid-template-areas:"face name score" "pid pid h1" "stats stats h24";
-  grid-template-rows:auto minmax(27px,auto) minmax(27px,auto);
+/* One vertical column up to 40 places, then aligned 1584-pixel panels. */
+main.standings{
+  --sheet:1680px; --rail:114px; --score:260px; --folio:306px; --avatar:89px;
+  --sc:104px; --sh:58px; --mc:82px; --mh:109px; --gm:9px; --split:8px;
+  --line:218px; --pad:22px; --gap:16px; --soft:#c4cfe9;
+  --green:#91e8d5; --pink:#ffabbd; background:#1c1b33; padding:0;
 }
-main.dense .entry .record:has(.pid.long) .pid {grid-row:2}
-main.dense .entry .record:has(.pid.long) .traits {grid-row:3}
-main.dense .entry .record:has(.pid.long) .name {font-size:26px;line-height:1.25}
-main.dense .entry .record:has(.pid.long):not(:has(.bump)) .score {grid-row:1/4}
+.standings .plus,.standings .filter {color:var(--green)}
+.standings .minus {color:var(--pink)}
+.standings .flat {color:#b6bfd7}
+.mast {
+  grid-column:1/-1; display:grid; grid-template-columns:48% minmax(0,1fr);
+  gap:26px 52px; align-items:center; padding:38px 42px;
+  background:linear-gradient(110deg,#293456,#222644);
+}
+.mast .banner {grid-row:1/3; width:100%; max-height:350px; object-fit:contain}
+.mast .identity {min-width:0; align-self:end}
+.mast h1 {font:670 60px/1.24 var(--number); text-wrap:balance; overflow-wrap:anywhere}
+.mast .spec {display:flex; flex-wrap:wrap; gap:6px 24px; align-items:baseline; color:var(--soft); font-size:36px; margin-top:14px}
+.mast .spec b,.mast .spec strong {font-weight:550; color:#caeafa}
+.mast .range {display:grid; gap:8px; align-self:start}
+.mast .epoch {display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; font-size:35px; color:var(--soft)}
+.mast time {font-size:40px; color:#f0f6ff; white-space:nowrap}
+.mast:not(:has(.banner)) {grid-template-columns:1fr 45%}
+.mast:not(:has(.banner)) .identity,.mast:not(:has(.banner)) .range {align-self:center}
+.standings section {background:#1c1b33; min-width:0}
+.standings section+section {margin-top:36px}
+.board {
+  display:flex; align-items:center; gap:38px; padding:16px 32px; min-height:141px;
+  background:linear-gradient(97deg,#313754,#292b49);
+}
+.board-key {display:flex; gap:24px; align-items:center; min-width:0; flex:1}
+.board-key img {width:104px; height:104px; border-radius:5px}
+.board-key>div {min-width:0; max-width:100%}
+.board-key h2 {font:650 45px/1.23 var(--number); overflow-wrap:anywhere}
+.board-key .cap {font-size:29px; color:var(--soft)}
+.board .when {display:grid; gap:9px; color:var(--soft); font-size:31px; white-space:nowrap}
+.board time {color:#f4f6ff; font-size:33px; font-weight:550}
+.entry {
+  --profile:0px; --deck:0px;
+  display:grid; align-items:center; grid-template-columns:var(--rail) minmax(0,1fr) var(--profile) var(--score) var(--deck);
+  min-height:var(--line); padding:12px var(--pad); gap:var(--gap);
+}
+.folios .entry {--profile:var(--folio)}
+.decks .entry {--deck:calc(5 * var(--sc) + 4 * var(--gm))}
+.entry:nth-child(even of .entry) {background:#242541}
+.entry.target {background:#1c394c; box-shadow:inset 0 0 0 3px var(--edge)}
+.entry>* {min-width:0}
+.rail {display:flex; flex-direction:column; align-items:center; gap:6px; font-size:40px; font-weight:630; white-space:nowrap}
+.rail .slot {display:grid; width:100%; justify-items:center; text-align:center; gap:4px}
+.rail small {font-size:25px; color:var(--soft)}
+.rail .move {font-size:34px; font-weight:590; max-width:100%}
+.rail .arrival {font-size:31px; font-weight:720; color:#ffdb87}
+.record {
+  display:grid; grid-template-columns:var(--avatar) minmax(0,1fr);
+  grid-template-rows:50px 38px 42px 40px; grid-template-areas:"face name" "face pid" "stats stats" "local local";
+  gap:4px 13px; align-items:center;
+}
+.record>* {min-width:0}
+.record .face {grid-area:face; width:var(--avatar); height:var(--avatar); position:relative; isolation:isolate}
+.record .face.missing {display:grid; place-items:center; font-size:25px; color:var(--soft); background:#303452}
+.record .face .sigil {width:26px; height:26px}
+.record .face .cardLv {font-size:18px}
+.record .face .growth {--badge:24px}
+.record .name {grid-area:name; font-size:38px; font-weight:575; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.record .pid {grid-area:pid; font-size:28px; color:#b7c5e2; white-space:nowrap}
+.record:not(:has(.face)) :is(.pid,.name) {grid-column:1/3}
+.record .traits,.record .local {display:flex; gap:18px; color:var(--soft); font-size:29px; white-space:nowrap}
+.record .traits {grid-area:stats}
+.record .local {grid-area:local; gap:35px}
+.record .local b {font-size:1.1em; font-weight:620; color:#fff}
+.record .local b.plus {color:var(--green)}
+.folio {grid-column:3; width:100%; aspect-ratio:1224/688; object-fit:contain}
+.values {grid-column:4; display:grid; grid-template-rows:58px 46px 76px; align-items:center; text-align:right; line-height:1.06; white-space:nowrap}
+.values .score {font-size:48px; font-weight:640; letter-spacing:-.5px; min-width:0}
+.values .score small {font-size:.65em; color:var(--pink)}
+.values .gap {font-size:36px; font-weight:530; min-width:0}
+.values .streak {display:grid; grid-template-columns:repeat(12,1fr); gap:5px; height:66px; align-items:end}
+.streak i {position:relative; background:currentColor}
+.streak i.flat {color:#717e9e}
+.entry .roster {grid-column:5}
+.notice {grid-column:1/-1; margin:0; padding:18px 32px; color:var(--soft); font-size:29px; overflow-wrap:anywhere}
+.standings.arena .notice {font-size:46px; line-height:1.3; color:#dbe6fb; padding:12px 47px 0}
+.standings.arena .notice:last-child {padding-bottom:22px}
+main.standings.dense{
+  --sheet:1584px; --line:174px; --rail:113px; --score:244px; --folio:267px; --avatar:76px;
+  --sc:96px; --sh:54px; --mc:68px; --mh:91px; --gm:7px; --split:5px;
+  --pad:20px; --gap:14px; --icon:19px; --cardlv:15px; --snaplv:15px;
+}
+.dense .entry {padding-block:10px}
+.dense .rail {font-size:37px; line-height:1.18}
+.dense .rail .medal {width:71px; height:71px}
+.dense .record {grid-template-rows:42px 34px 34px 34px; row-gap:2px}
+.dense .record .name {font-size:36px}
+.dense .record .pid {font-size:26px}
+.dense .record .traits,.dense .record .local {font-size:27px}
+.dense .record .face .cardLv {font-size:15px}
+.dense .record .face .growth {--badge:20px}
+.dense .values {grid-template-rows:43px 36px 71px}
+.dense .score {font-size:45px}
+.dense .gap {font-size:33px}
+.dense .mast h1 {font-size:57px}
+main.standings:is(.cols-2,.cols-3) {
+  --sheet:3200px; display:grid; grid-template-columns:repeat(2,1584px); gap:32px;
+  background:#15162b; padding-bottom:20px
+}
+.standings:is(.cols-2,.cols-3) section {margin-top:0}
+.standings:is(.cols-2,.cols-3) .mast {grid-template-columns:auto 1fr 30%; padding:34px 50px; gap:65px}
+.standings:is(.cols-2,.cols-3) .mast .banner {grid-row:auto; width:825px}
+.standings:is(.cols-2,.cols-3) .mast .identity {align-self:center}
+.standings:is(.cols-2,.cols-3) .mast .range {grid-column:3; align-self:center; gap:27px}
+.standings:is(.cols-2,.cols-3) .mast h1 {font-size:87px}
+.standings:is(.cols-2,.cols-3) .mast :is(.spec,.epoch) {font-size:46px}
+.standings:is(.cols-2,.cols-3) .mast time {font-size:56px}
+main.standings.cols-3 {--sheet:4816px; grid-template-columns:repeat(3,1584px)}
+.standings.cols-3 .mast {padding-inline:235px; gap:150px}
+.standings.cols-3 .mast .banner {width:1080px; max-height:462px}
+.standings.cols-3 .mast h1 {font-size:117px}
+.standings.cols-3 .mast :is(.spec,.epoch) {font-size:60px}
+.standings.cols-3 .mast time {font-size:76px}
+
+/* A solo arena cutoff tracks the selected AP position, even when its owner changes. */
+.stage {
+  padding:31px 47px; display:grid; gap:22px;
+  background:linear-gradient(90deg,#1c1b33e6,transparent 56%,#1c1b33dd),
+             radial-gradient(ellipse 28% 150% at 58% -20%,#76c9fc59,#30426c48 55%,transparent),
+             linear-gradient(172deg,#344873,#1b1b33);
+}
+.stage>div {display:flex; flex-wrap:wrap; align-items:center; gap:32px}
+.stage img {width:204px; height:105px; object-fit:contain}
+.stage h1 {font-size:72px; line-height:1.2}
+.stage strong {font-size:49px; color:#8be6d7}
+.stage>div:first-child>span {font-size:42px; margin-left:auto}
+.stage .labels {justify-content:space-between; color:#c1cce6; font-size:40px}
+.stage .labels b {color:#f5f7ff; font-weight:530; font-size:42px; margin-left:12px}
+main.arena .entry {--line:222px}
+.arena .record {grid-template-rows:87px 38px 40px; grid-template-areas:"face name" "face pid" "stats stats"}
+.arena .record .local {display:none}
+.arena .record .name {white-space:normal; line-height:1.12; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical}
+.arena .streak i.plus {color:var(--band)}
+.arena .ap-plot {padding:36px 30px 15px; border-top:2px solid #444760}
+.ap-plot h2 {display:flex; justify-content:space-between; align-items:center; padding-inline:14px; font-size:50px}
+.ap-plot h2 span {font-size:40px; color:var(--soft); font-weight:465}
+.ap-plot svg {width:100%; display:block; font-size:33px; fill:#cfd9ef}

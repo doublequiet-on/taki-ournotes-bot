@@ -186,7 +186,9 @@ class Conversations:
             # A conflicting receipt cannot silently redirect an already visible message.
             return False
         self.anchors[(snapshot.scope, message_id)] = anchor
-        self.recent[(snapshot.scope, snapshot.key)] = anchor
+        # Help stays quotable but must not compete with the list it explains.
+        if len(snapshot.pages) != 1 or not snapshot.pages[0].is_help:
+            self.recent[(snapshot.scope, snapshot.key)] = anchor
         scoped = [key for key in self.anchors if key[0] == snapshot.scope]
         for key in scoped[:-20]: self.anchors.pop(key,None)
         while len(self.anchors) > self.capacity:

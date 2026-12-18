@@ -17,6 +17,7 @@ import time
 import zlib
 
 from ..domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+from ..domain.player_watch import Entry, Frame, player_detail
 from ..domain.public_queries import PublicQueryError
 from . import arena_blocks
 from .history_compression import unenvelope
@@ -184,6 +185,27 @@ def _record(db, board, key, page, now, *, sampled=False):
     return "conflict"
 
 
+def _record_decks(db, board, page, now):
+    if page.first != 1 or not any(slot.cards and slot.profile for slot in page.slots):
+        return
+    # Keep v1 players as (HMAC, top-ten name). A previous version pruning those rows
+    # must also erase the corresponding compact deck identities.
+    db.execute("""CREATE TABLE IF NOT EXISTS arena_decks (
+        board TEXT, observed INTEGER, cards TEXT, PRIMARY KEY(board,observed)) WITHOUT ROWID""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS expire_arena_decks AFTER UPDATE OF players ON observations
+        WHEN NEW.first_pos=1 AND NEW.players IS NULL BEGIN
+        DELETE FROM arena_decks WHERE board=OLD.board AND observed=OLD.observed; END""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS delete_arena_decks AFTER DELETE ON observations
+        WHEN OLD.first_pos=1 BEGIN
+        DELETE FROM arena_decks WHERE board=OLD.board AND observed=OLD.observed; END""")
+    decks = _encode([slot.cards if slot.profile else () for slot in page.slots])
+    db.execute("""INSERT INTO arena_decks SELECT board, observed, ? FROM observations
+        WHERE board=? AND first_pos=1 AND observed=? AND players IS NOT NULL AND conflict=0
+        AND received>? AND received<=?
+        ON CONFLICT(board,observed) DO UPDATE SET cards=NULL WHERE cards<>excluded.cards""",
+               (decks, board, page.observed_ms, now - _IDENTITY_MS, now))
+
+
 def record_arena_sample(path, instance, app, region, band, page, now):
     """Only the background task writes this namespace. Never persist public names or raw IDs."""
     # A background commit may wait for a foreground season read without delaying the user.
@@ -221,7 +243,7 @@ def _race_conflicts(rows, shared, aliases):
 
 def _decode(sid, first, record, positions, race, aliases=None):
     observed, snapshot, values, identities, conflict = record
-    scores = values if isinstance(values, arena_blocks.Scores) else json.loads(values)
+    scores = values if isinstance(values, arena_blocks.Scores) else json.loads(_text(values))
     players = identities if isinstance(identities, list) or identities is None else json.loads(_text(identities))
     if (not isinstance(scores, (list, arena_blocks.Scores)) or len(scores) > 100 or type(observed) is not int
             or players is not None and (not isinstance(players, list) or len(players) != len(scores))):
@@ -259,6 +281,33 @@ def _decode(sid, first, record, positions, race, aliases=None):
     return ArenaPage(sid, first, observed, snapshot, tuple(slots))
 
 
+def _player_frame(page, matches, encoded):
+    rows, seen = {}, set()
+    decks = json.loads(encoded) if encoded is not None else []
+    if not isinstance(decks, list) or decks and len(decks) != len(page.slots):
+        raise ValueError("invalid stored Arena decks")
+    for index, slot in enumerate(page.slots):
+        if slot.profile is None or slot.score is None:
+            continue
+        if slot.profile in seen:
+            rows.pop(matches.get(slot.profile), None)
+            continue
+        seen.add(slot.profile)
+        profile = matches.get(slot.profile)
+        if profile is None:
+            continue
+        detail = None
+        if decks and decks[index]:
+            if not isinstance(decks[index], list) or len(decks[index]) > 5:
+                raise ValueError("invalid stored Arena deck")
+            detail = player_detail({"cards": [
+                {"slot": pos, "memberCardId": member, "supportCardId": support}
+                for pos, member, support in decks[index]]})
+        row = slot.row
+        rows[profile] = Entry(row.position, row.rank, slot.score, row.name, detail)
+    return Frame(page.observed_ms, rows, len(seen) == 100)
+
+
 class ArenaHistory:
     def __init__(self, path, *, scope, access, enabled=False, min_free_mb=PAUSE_BYTES // 1024**2, clock=time.time):
         if (not isinstance(scope, tuple) or len(scope) != 5
@@ -270,6 +319,24 @@ class ArenaHistory:
         self._scope = (*scope, access)
         self._min_bytes = max(0, min_free_mb) * 1024 * 1024
         self._clock = clock
+
+    def player_frames(self, region, band, season, players):
+        """Resolve only requested public IDs against the scoped first-page tokens still in retention."""
+        if not self.enabled or not players or not self.path.is_file() or self.path.is_symlink():
+            return ()
+        sid = season["seasonId"]
+        now = int(self._clock() * 1000)
+        with _transaction(self.path, now, readonly=True) as (db, secret):
+            board, key = _board(secret, self._scope, region, band, sid)
+            matches = {_token(key, p): p for p in players}
+            decks = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='arena_decks'").fetchone()
+            extra = "d.cards" if decks else "NULL"
+            join = "LEFT JOIN arena_decks d USING (board,observed)" if decks else ""
+            records = db.execute(f"""SELECT o.observed,o.snapshot,o.scores,o.players,o.conflict,{extra}
+                FROM observations o {join} WHERE o.board=? AND o.first_pos=1 AND o.conflict=0
+                AND o.observed BETWEEN ? AND ? AND o.players IS NOT NULL AND o.received>? AND o.received<=?
+                ORDER BY o.observed""", (board, season["startAt"], season["endAt"], now - _IDENTITY_MS, now))
+            return tuple(_player_frame(_decode(sid, 1, rec[:5], (), True), matches, rec[5]) for rec in records)
 
     def exchange(self, region, band, seasons, positions, pages, *, race, start_ms, end_ms):
         if not self.enabled:
@@ -294,6 +361,7 @@ class ArenaHistory:
                             live[page.first] = (page.observed_ms, *_fields(key, page), False, board)
                         else:
                             _record(db, board, key, page, now)
+                            _record_decks(db, board, page, now)
                         if race:
                             # Translate only identities actually present in this trusted end page.
                             aliases = {_token(public_key, s.profile): _token(key, s.profile)

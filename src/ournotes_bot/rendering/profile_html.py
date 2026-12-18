@@ -8,7 +8,7 @@ from ..domain.regions import REGIONS
 from .html_sheet import HtmlSheet
 
 _BANDS = {1: '#3388BB', 2: '#881144', 3: '#FF7788', 4: '#AA22EE', 5: '#FFAA33'}
-_PROFILE = ('constellation', 'height', 'school', 'schoolClass', 'hobby',
+_PROFILE = ('nickname', 'constellation', 'height', 'school', 'schoolClass', 'hobby',
             'favoriteFood', 'hatedFood', 'catchCopy', 'description')
 
 

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from .attributes import ATTRIBUTE_NAMES
 from dataclasses import dataclass, field
 
 
@@ -153,7 +154,7 @@ class GachaInfo:
 
 CHALLENGE_EVENT = 1
 TRIAL_EVENT = 2
-ACTIVITY_ATTRIBUTES = {1: '红色', 2: '蓝色', 3: '绿色', 4: '黄色', 5: '紫色'}
+ACTIVITY_ATTRIBUTES = ATTRIBUTE_NAMES
 
 
 def activity_ranking_modes(row: dict) -> tuple[str, ...] | None:

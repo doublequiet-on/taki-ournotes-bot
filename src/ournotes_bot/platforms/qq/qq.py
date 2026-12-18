@@ -30,7 +30,7 @@ Route.SANDBOX_DOMAIN = "api.bot.qq.com"
 LEGACY_GATEWAY_HOSTS = frozenset({"api.sgroup.qq.com", "sandbox.api.sgroup.qq.com"})
 
 from ...ai_query import AIQueryParser, is_ai_request
-from ...commands import ALIASES, locale_for, split_commands
+from ...commands import ALIASES, HELP_HEADS, command_help, locale_for, split_commands
 from ...config import QQ_PASSIVE_REPLY_LIMIT, Settings
 from ... import config
 from ...data import SongRepository
@@ -105,7 +105,7 @@ def _is_group_query(content: object) -> bool:
         return True
     first = cleaned.split(None, 1)[0].casefold()
     return (first in ALIASES or parse_operation(cleaned) is not None
-            or first in {"帮助", "help", "ヘルプ", "数据状态", "状态", "status", "状態"}
+            or first in HELP_HEADS or first in {"数据状态", "状态", "status", "状態"}
             or any(is_no_car_question(command) for command in split_commands(cleaned)))
 
 
@@ -286,7 +286,9 @@ async def reply_commands(message, target_id, group, commands, *, gate, repositor
     key = context_key(message, target_id, group)
     operation = parse_operation(commands[0]) if len(commands) == 1 else None
     arrival_lineage = contexts.lineage(key) if key is not None and operation is not None else None
-    lease = contexts.begin(key) if key is not None and operation is None else None
+    # A help lookup must not reset the selection, restart its TTL or supersede an in-flight list.
+    help_only = len(commands) == 1 and command_help(commands[0]) is not None
+    lease = contexts.begin(key) if key is not None and operation is None and not help_only else None
     ticket = await sequencer.issue()
     image_token = PRIVATE_IMAGE_OUTPUT.set(not group)
     try:

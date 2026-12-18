@@ -125,7 +125,7 @@ def list_cards(c, record, y):
 def directory(c, view):
     sheet = view.activity_sheet
     heading = view.title.split(' · ')[-1].removesuffix('列表')
-    y = c.directory(heading, f'{len(sheet.records)} 期')
+    y = c.directory(heading, f'{len(sheet.records)} 期', date_label=sheet.date_label)
     for r, row in zip(sheet.records, view.rows, strict=True):
         schedule = row.schedule
         state = status(schedule)
@@ -155,7 +155,8 @@ def directory(c, view):
 def header(c, view, record):
     sheet = view.activity_sheet
     schedule = view.rows[0].schedule
-    lines = wrap(record.title if record else view.title, 364, 19)
+    title = record.title if record else view.title
+    lines = wrap(title + (f'  {sheet.date_label}' if sheet.date_label else ''), 364, 19)
     h = 222 + 25 * len(lines)
     c.gradient(0, 0, 390, h, '#2a335a', '#19192f', True)
     c.picture(view.hero_url, 36, 14, 318, 137, '暂无图像')

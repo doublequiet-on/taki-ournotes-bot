@@ -351,11 +351,13 @@ def make(c, *, growth_detail=False, free_sweep=False, compact_bonuses=False, ite
         icon = img("skill-icon", s["icon"])
         role = escape(s["role"])
         name_html = f'<h3>{skill_name(s,c["band"])}</h3>'
+        ident = s["skillId"]
+        number = f'<span class="skill-id">ID {ident}</span>' if type(ident) is int and ident > 0 else ""
         kind = f'<span class="kind">{role}</span>'
         if millsage:
-            heading = f'<div class="skillhead"><span class="role-label">{icon}</span><div>{kind}{name_html}</div></div>'
+            heading = f'<div class="skillhead"><span class="role-label">{icon}</span><div>{number}{kind}{name_html}</div></div>'
         else:
-            heading = f'{icon}<div class="skillhead">{kind}{name_html}</div>'
+            heading = f'{icon}<div class="skillhead">{number}{kind}{name_html}</div>'
         articles.append(f'<article data-skill-role="{role}">{heading}{effects}</article>')
     links = related(c, event_dates=band == 5 and not debut_calendar, caption_pool_ids=caption_pool_ids,
                     legacy_calendar_labels=legacy_calendar_labels)

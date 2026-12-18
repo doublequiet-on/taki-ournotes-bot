@@ -373,7 +373,8 @@ class PublicTotalHistoryTests(unittest.TestCase):
         with patch.object(self.source, 'event', return_value=replace(self.event, status='nowOn')), \
                 patch.object(self.totals, 'capture', return_value=None):
             answer = self.ask('总榜 单档 1')
-        self.assertEqual(answer.status, 'success')
+        self.assertEqual(answer.status, 'data_unavailable')
+        self.assertTrue(answer.message)
         self.assertFalse(answer.historical)
         self.assertIsNone(answer.total.score(1))
         self.assertIsNone(answer.total.fetched_ms)
@@ -644,7 +645,9 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(answer.boards[0].score(3), 0)
         self.assertEqual(self.ask('id12 活动ID=12 id0012').status, 'success')
         self.assertEqual(self.ask('hk id12').status, 'empty')
-        for text in ('id12 id13', 'id12 活动ID=13', 'id0', 'id-1', 'id1.5', 'id+1'):
+        for text in ('id12 id13', 'id12 活动ID=13', 'id12-13', '第12期、13'):
+            self.assertEqual(self.ask(text).event.event_id, '12')
+        for text in ('id0', 'id-1', 'id1.5', 'id+1', 'id13-12'):
             self.assertEqual(self.ask(text).status, 'invalid_arguments', text)
         self.assertEqual(parse_cutoff('活动="id12"').event_name, 'id12')
 
@@ -674,7 +677,10 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn('id13', ambiguous.text)
         self.assertEqual(self.ask('活动="星の 約束"').event.event_id, '12')
         self.assertEqual(self.ask('活动ID=12 活动="星の 約束 再演"').status, 'empty')
-        for text in ('活动ID=12 活动ID=13', '活动=甲 活动=乙', '活动ID=-1', '活动ID=1.5', '活动=""', '活动="___"', '活动="未闭合'):
+        choices = self.ask('活动ID=12 活动ID=13 T10').choices
+        self.assertEqual({r.command for r in choices.views[0].rows},
+                         {'/查榜线 jp id12 10', '/查榜线 jp id13 10'})
+        for text in ('活动=甲 活动=乙', '活动ID=-1', '活动ID=1.5', '活动=""', '活动="___"', '活动="未闭合'):
             self.assertEqual(self.ask(text).status, 'invalid_arguments', text)
 
     def test_pre_metadata_database_and_jp_catalog_names(self):

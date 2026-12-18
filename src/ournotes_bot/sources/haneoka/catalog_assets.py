@@ -18,6 +18,8 @@ from ..errors import ChartDataError
 from .transport import ORIGIN, public_get, public_response
 
 PREFIX = "/assets/jp/Assets/AddressableResources/"
+LOCALIZED_BANNER = re.compile(
+    r"/assets/intl/Assets/AddressableResources/Gacha/Banner/gacha_banner_[0-9]+\((?:en|ko|zh-Hant)\)\.png")
 IMAGE_PATH = re.compile(r"/assets/(?:jp|intl)/Assets/AddressableResources/"
     r"(?:Image/Jacket/(?:small/)?[A-Za-z0-9_-]+|MemberCard/[0-9]+/member_(?:full|thumbnail)|"
     r"SupportCard/[0-9]+/snap_(?:full|thumbnail)|Story/Banner/Chapter/[A-Za-z0-9_-]+|"
@@ -69,7 +71,8 @@ def record_attribute_url(record):
 
 
 def asset_url(path, release):
-    if (not isinstance(path, str) or not (IMAGE_PATH.fullmatch(path) or ICON_PATH.fullmatch(path) or MISSION_PATH.fullmatch(path))
+    if (not isinstance(path, str)
+            or not any(pattern.fullmatch(path) for pattern in (IMAGE_PATH, ICON_PATH, MISSION_PATH, LOCALIZED_BANNER))
             or not re.fullmatch(r"r-[a-f0-9]{20}", release)):
         raise ValueError("unverified Haneoka Catalog asset")
     return ORIGIN + path + "?release=" + release

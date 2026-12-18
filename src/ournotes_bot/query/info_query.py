@@ -79,12 +79,12 @@ def named_matches(records, query):
     needle = normalize(query)
     if not needle:
         raise ValueError('Information name matching requires a nonempty normalized term')
-    if needle.isdecimal():
-        return tuple(r for r in records if needle == str(r.id))
     exact = tuple(r for r in records if needle in {normalize(r.title), *(normalize(n) for n in r.names.values() if n)})
     if exact:
         return exact
-    return tuple(r for r in records if any(needle in normalize(n) for n in (r.title, *r.names.values()) if n))
+    words = tuple(normalize(word) for word in query.split() if normalize(word))
+    return tuple(r for r in records if any(all(word in normalize(n) for word in words)
+                                           for n in (r.title, *r.names.values()) if n))
 
 
 def card_rows(refs, catalog, label):

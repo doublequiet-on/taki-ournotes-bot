@@ -9,6 +9,7 @@ import re
 from ..domain.model_calls import ModelError, require
 from ..domain.meta_query import MetaError, MetaQuerySpec
 from ..domain.knowledge import KnowledgeScope
+from ..domain.regions import REGION_ALIASES
 from ..sources.json_validation import decode_json
 from ..structured_query import QuerySpec, QueryResult, answer_for, resolve_query
 from ..commands import resolve_command, handle_command
@@ -16,7 +17,7 @@ from ..query.card_catalog import LIVE, MEMBER_LIVE
 from ..query.song_metrics import parse_meta_question, execute_many
 from ..query.field_query import parse_field_question
 from ..query.song_conditions import extract_song_conditions
-from ..query.event_cutoff_query import parse_natural_cutoff, SERVER_ALIASES
+from ..query.event_cutoff_query import parse_natural_cutoff
 from .on_query import information_command
 from .query_capabilities import CAPABILITIES
 from .query_validation import EntityEvidence, validate_capability_action, OutcomeCode, message_for
@@ -34,7 +35,7 @@ def array(item,limit=16): return {'type':'array','items':item,'maxItems':limit}
 PARAMETERS={
     'query':string(),'difficulty':enum(('', 'EASY','NORMAL','HARD','EXPERT','ALL')),
     'level_operator':enum(('', 'gte','gt','lte','lt','eq')),
-    'level':{'type':['number','null'],'minimum':1,'maximum':40},
+    'level':{'type':['integer','null'],'minimum':1,'maximum':40},
     'page':{'type':'integer','minimum':1,'maximum':100},'integer_level':{'type':'boolean'},
     'skill_query':string(30),'skill_kind':enum(('', 'leader','live','gekisou')),
     'rarity':{'type':['integer','null'],'enum':[None,2,3,4]},
@@ -98,7 +99,7 @@ TOOLS.update({
     'visible_result':Tool('visible_result','解释或简化已成功发送的上一回答（说简单点、没懂）；只使用其仍有效的原始证据。新问题、纠错或切换区服应重新检索。',obj({}),'visible'),
     'conversation_reply':Tool('conversation_reply','简短致谢/告别，或确实缺少对象的指代请求才澄清。问偏好不是缺少查询对象。不能作为不会回答时的通用出口；不回答游戏事实。仅选择固定回复类型。',
         obj({'intent':enum(('thanks','goodbye','clarify'))},('intent',)),'conversation'),
-    'song_metrics':Tool('song_metrics','歌曲级末判定时长、等级、Note、NPS、BPM 的全库筛选和排序；默认日服。时长和每首歌最高谱面等级（max_level）可省略 difficulty 或填 null；指定难度的等级（level）、Note、NPS、BPM 需要明确难度。保留原句条件，不补猜。覆盖不全时只报告已知范围。',
+    'song_metrics':Tool('song_metrics','歌曲级末判定时长、等级、Note、NPS、BPM 的全库筛选和排序；默认日服。时长和每首歌最高谱面等级（max_level）可省略 difficulty 或填 null；指定难度的整数等级（level）、Note、NPS、BPM 需要明确难度。保留原句条件，不补猜。覆盖不全时只报告已知范围。',
                        obj({'queries':{**array(META_SCHEMA,4),'minItems':1}},('queries',)),'meta',('jp','intl')),
     'field_query':Tool('field_query','查询原句明确要求的单个歌曲、卡或角色字段；字段由程序解析。',obj({}),'field'),
     'event_cutoff':Tool('event_cutoff','查询原句中的活动挑战歌曲榜线观测及历史；不预测、不宣称终榜。',obj({}),'cutoff',('jp','tw','kr','en')),
@@ -378,7 +379,7 @@ def execute(tool,args,question,repository,*,entity_evidence:tuple[EntityEvidence
                 'query_entity_mismatch')
         if len(tokens)>1:
             from ..query.activity_query import CALENDAR_SERVERS
-            aliases = CALENDAR_SERVERS if expected_mode in {'日程','日程开始','下期'} else SERVER_ALIASES
+            aliases = CALENDAR_SERVERS if expected_mode in {'日程','日程开始','下期'} else REGION_ALIASES
             require(len(tokens)==2 and tokens[0].casefold() in aliases,'query_entity_mismatch')
             expected_server=aliases.get(expected[0].casefold(),'jp') if len(expected)>1 else 'jp'
             require(aliases[tokens[0].casefold()]==expected_server,'query_entity_mismatch')

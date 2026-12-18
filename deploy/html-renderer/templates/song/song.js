@@ -3,7 +3,8 @@ const sheet=document.querySelector('#print')
 const fmt=n=>n==null?"—":n.toLocaleString('en-US')
 const escapeText=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const img=(name,alt,cls='')=>`<img class="${cls}" src="assets/${name}.png" alt="${escapeText(alt)}">`
-const cover=s=>!s.cover?'<span class="cover unavailable">曲封未获取</span>':`<img class="cover" src="${s.cover}" alt="${escapeText(s.title)}">`
+const missingCover=model.locale==='ja'?'未取得':model.locale==='en'?'No cover':'曲封<br>未获取'
+const cover=s=>!s.cover?`<span class="cover unavailable">${missingCover}</span>`:`<img class="cover" src="${s.cover}" alt="${escapeText(s.title)}">`
 const badge=(a,c)=>a?img('attr'+a,c,'attr'):''
 const mission=m=>img('gekisou-'+m.toLowerCase(),m,'mission')
 const missionNo=i=>['第一段','第二段','第三段'][i]
@@ -37,7 +38,7 @@ function difficulty(name){
 function intro(s){
   const names=['作词','作曲','编曲']
   return `${songHeader(s)}
-  <div class="levels">${s.charts.map((c,i)=>`<div class="level ${tone(i)}"><strong>${difficulty(c.name)}</strong><b>${c.level}</b><span>${c.notes??"—"} <small>Note</small></span></div>`).join('')}</div>
+  <div class="levels">${s.charts.map((c,i)=>`<div class="level ${tone(i)}"><strong>${difficulty(c.name)}</strong><b>${c.level??"—"}</b><span>${c.notes??"—"} <small>Note</small></span></div>`).join('')}</div>
   <div class="credits">${s.credits.map((v,i)=>`<div><span>${names[i]}</span><b lang="ja">${escapeText(v||'未获取')}</b></div>`).join('')}</div>
   <div class="stats"><div>曲长<b>${duration(s.duration)}</b></div><div>BPM<b>${s.bpm}</b></div><div>实装时间<b>${escapeText(s.published)}</b></div></div>`
 }
@@ -100,15 +101,18 @@ function list(rows){
   const common=shared?img('attr'+rows[0].attr,rows[0].color,'lead-attr'):''
   const mark=solo?`<img src="${logo?`ratings/header/logo-${logo}.png`:crychicMark}" class="lead-band" alt="${escapeText(artist)}">`:common
   sheet.classList.toggle('solo',!!solo)
-  return `<div class="listhead">${mark}<h1>歌曲</h1><span>${rows.length} 首</span></div>`+
+  const [heading,unit]=model.locale==='ja'?['楽曲','曲']:model.locale==='en'?['Songs',rows.length===1?'song':'songs']:['歌曲','首']
+  sheet.style.setProperty('--index-width', (18+17*String(rows.length).length)+'px')
+  return `<div class="listhead">${mark}<h1>${heading}</h1>${model.dateLabel?'<small>'+escapeText(model.dateLabel)+'</small>':''}<span>${rows.length} ${unit}</span></div>`+
     rows.map(s=>`<article>
+    <span class="position">${s.number}</span>
     <div class="jacket">${cover(s)}${badge(s.attr,s.color)}</div>
     <div class="songname" lang="ja">
       <b class="songtitle${Array.from(s.title).length>11?' wide':''}">${songName(s.title)}</b>
       <span class="byline">${solo?'':`<span class="group">${escapeText(s.band)}</span>`}<span class="songid">#${s.id}</span></span>
     </div>
     <div class="order">${s.tasks.map(m=>`<span class="${m.toLowerCase()}">${mission(m)}</span>`).join('')}</div>
-    <div class="grades">${s.charts.map((c,i)=>`<div class="${tone(i)}" aria-label="${c.name} ${c.level}"><b>${c.level}</b></div>`).join('')}</div>
+    <div class="grades">${s.charts.map((c,i)=>`<div class="${tone(i)}" aria-label="${c.name} ${c.level??"—"}"><b>${c.level??"—"}</b></div>`).join('')}</div>
     </article>`).join('')
 }
 // Text replies bypass artwork generation. A missing jacket may surface only on image load.
@@ -118,7 +122,7 @@ sheet.dataset.output='image'
 if(detail)sheet.dataset.scene=detail.id
 sheet.className=detail?'detail':'list'
 sheet.innerHTML=detail
-  ? intro(detail)+play(detail)+prizes(detail)+related(detail.events)
+  ? intro(detail)+play(detail)+prizes(detail)+related(detail.events,model.attributes)
   : list(model.rows)
 if (model.notice) {
   const caption=document.createElement('div')

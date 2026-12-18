@@ -306,7 +306,7 @@ def export_cases(g):
     prepare = lambda command: q.prepare_reply(command, repo, parser)
     render = lambda result: q.render_prepared(handle_command("/查曲", repo, resolved=result), result, repo, "zh", capture_context(result, repo))
     def song_result(rows, page=1, label=""):
-        return CommandResult(("songs", label, page), song_selection=SongAnswer(SongFilter(query=label), tuple(rows), page))
+        return CommandResult(("songs", label, page), song_selection=SongAnswer(SongFilter(term=label), tuple(rows), page))
     def card_result(rows, support_mode=False, mode="list", page=1, label=""):
         request = CardRequest(support=support_mode, mode=mode, card_id=rows[0].id if mode != "list" else None, page=page, query=label)
         return CommandResult(("support_cards" if support_mode else "cards", label, page), catalog=CardAnswer(request, tuple(rows)))

@@ -109,7 +109,7 @@ _LEVEL_OPERATOR_NAMES = {">=": "gte", ">": "gt", "<=": "lte", "<": "lt"}
 def _song_condition_mismatches(arguments: dict[str, Any], question: str) -> tuple[str, ...]:
     evidence = extract_song_conditions(question)
     invalid = []
-    if evidence.level_conflict:
+    if evidence.level_conflict or evidence.decimal_level(question):
         invalid.extend(("level_operator", "level"))
     elif evidence.has_level:
         if arguments.get("level_operator", "") != _LEVEL_OPERATOR_NAMES[evidence.comparison]:
@@ -281,7 +281,7 @@ def validate_legacy_plan(data: dict[str, Any], question: str,
     if comparison:
         if (intent != "song" or comparison not in {"gte", "gt", "lte", "lt"}
                 or isinstance(level, bool) or not isinstance(level, (int, float))
-                or not 1 <= level <= 40):
+                or not 1 <= level <= 40 or int(level) != level):
             return ValidationResult(None, OutcomeCode.INVALID_ARGUMENTS)
     elif level is not None or (intent == "song" and difficulty):
         return ValidationResult(None, OutcomeCode.INVALID_ARGUMENTS)

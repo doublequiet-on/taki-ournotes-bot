@@ -250,6 +250,16 @@ def _pool(view, src, locale, offset):
                 **_lineup(pool, sheet, faces, src, locale), **_shop(pool, sheet, faces, src, locale, offset))
 
 
+def _selection_date(label, locale):
+    if locale == "ja":
+        return label.replace("截至", "～").replace("起", "～").replace("不限日期", "全期間")
+    if locale == "en":
+        label = re.sub(r"(\d+)年(?=\d)", r"\1-", label).replace("年", "").replace("月", "")
+        return (label.replace("截至", "≤ ").replace("不限日期", "All dates").replace("、", ", ")
+                .replace("起", " onward"))
+    return label
+
+
 def build_event_gacha(view: InfoView, art, locale="zh") -> HtmlSheet | None:
     """Use only this view's selection. Catalog-only pool details are text replies."""
     sheet = view.activity_sheet or view.gacha_sheet
@@ -276,7 +286,8 @@ def build_event_gacha(view: InfoView, art, locale="zh") -> HtmlSheet | None:
         return paths[url]
 
     slug = "event" if view.activity_sheet else "gacha"
-    model = dict(locale=locale, list=directory)
+    model = dict(locale=locale, list=directory, dateLabel=_selection_date(sheet.date_label, locale),
+                 missing=sheet.missing)
     if view.activity_sheet:
         model["utcOffset"] = f"{sheet.offset:+03d}:00"
     if view.gacha_sheet:
@@ -288,8 +299,14 @@ def build_event_gacha(view: InfoView, art, locale="zh") -> HtmlSheet | None:
             model.update(heading=view.title.split(" · ")[-1].removesuffix("列表"),
                          entries=[_event(view, row, r, src, locale) for r, row in entries])
         else:
-            model.update(heading=sheet.heading,
-                         entries=[_pool_header(r, row, src, locale, sheet.stale, offset) for r, row in entries])
+            faces = {(f.kind, f.id): f for f in sheet.cards}
+            pools = []
+            for r, row in entries:
+                header = _pool_header(r, row, src, locale, sheet.stale, offset)
+                header["picks"] = [_pool_face(faces, ref.resource_type, ref.id, src, locale)
+                                   for ref in sorted(set(r.pickup_cards))]
+                pools.append(header)
+            model.update(heading=sheet.heading, entries=pools)
     elif view.activity_sheet:
         model["detail"] = _event(view, view.rows[0], sheet.records[0] if sheet.records else None, src, locale)
     else:

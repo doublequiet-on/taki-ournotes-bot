@@ -60,7 +60,7 @@ class CatalogFieldClaimsTests(unittest.TestCase):
         all_levels = self.ask("100001等级")
         self.assertEqual(all_levels.code.value, "success", all_levels.text)
         self.assertIn("HARD：Lv.20", all_levels.text)
-        self.assertIn("EXPERT：Lv.25.5", all_levels.text)
+        self.assertIn("EXPERT：Lv.25", all_levels.text)
         for question, code, text in (
             ("100001 EZ 等级", "data_unavailable", "该难度暂无资料"),
             ("陌生歌曲 EX 等级", "unknown_entity", "未找到"),
@@ -202,13 +202,15 @@ class CatalogDirectoryAndSourceClaimsTests(unittest.TestCase):
         self.assertIn("角色候选", choices.text)
         self.assertEqual([row.command for row in choices.views[0].rows], ["/查角色 4", "/查角色 7"])
 
-    def test_explicit_total_region_event_and_table_survive_numeric_projection(self):
+    def test_explicit_total_region_event_and_table_ignore_legacy_numeric_flag(self):
         direct = parse_cutoff("/查榜线 hk id1 总榜 20-40")
         local = parse_natural_cutoff("查榜线 hk id1 总榜 20-40")
         self.assertEqual(direct, local)
         self.assertEqual((direct.error, direct.server, direct.event_id, direct.board_scope, direct.mode, direct.ranks),
                          ("", "tw", "1", "total", "range", tuple(range(20, 41))))
-        self.assertEqual(parse_cutoff("/查榜线 hk id1 总榜 20-40 仅数值"), replace(direct, numeric_only=True))
+        self.assertFalse(direct.numeric_only)
+        self.assertEqual(parse_cutoff("/查榜线 hk id1 总榜 20-40 仅数值"), direct)
+        self.assertEqual(parse_natural_cutoff("查榜线 hk id1 总榜 20-40 仅数值"), direct)
 
     def test_source_default_and_cache_ttl_allow_explicit_override(self):
         with patch.dict(os.environ, {}, clear=True), patch("ournotes_bot.config.load_dotenv"):
@@ -291,6 +293,66 @@ class CatalogDirectoryAndSourceClaimsTests(unittest.TestCase):
                 healthy = source.board(request, 1, thresholds)
                 self.assertEqual((healthy.fetched_at, healthy.observed_ms, fetch.call_count), (now, 1500, 3))
 
+    def test_concurrent_reads_coalesce_by_path_without_sharing_a_callers_projection(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        first, release = Event(), Event()
+        calls = []
+
+        def fetch(url, limit, timeout):
+            calls.append(url)
+            if url.endswith('/shared'):
+                first.set()
+                self.assertTrue(release.wait(5))
+            return 200, b'{"value":1}', {}
+
+        source = PublicQueries(fetch=fetch, clock=lambda: 2000)
+        with ThreadPoolExecutor(3) as threads:
+            owner = threads.submit(source.read, '/shared', project=lambda raw, data: ('en', data.pop('value')))
+            self.assertTrue(first.wait(5))
+            try:
+                waiter = threads.submit(source.read, '/shared', project=lambda raw, data: ('tw', data['value']))
+                other = threads.submit(source.read, '/another')
+                self.assertEqual(other.result(timeout=3).resource, '/another')
+            finally:
+                release.set()
+            self.assertEqual(owner.result(), ('en', 1))
+            self.assertEqual(waiter.result(), ('tw', 1))
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(source.pending)
+
+    def test_arena_batch_stops_new_transfers_on_rate_limit_or_cancellation(self):
+        from threading import Event
+        from ournotes_bot.domain.query_cancellation import thread_cancel_event
+
+        requests = [ArenaRequest(region='jp', band=b, mode='榜单', first=p, last=p+99)
+                    for p in (1, 101, 401, 901) for b in range(1, 6)]
+        for cancel in (True, False):
+            with self.subTest(cancel=cancel):
+                stop = Event()
+
+                def fetch(url, limit, timeout):
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 25)
+                    if cancel:
+                        stop.set()
+                        return 502, b'', {}
+                    return 429, b'', {'retry-after': '60'}
+
+                transport = Mock(side_effect=fetch)
+                source = PublicQueries(fetch=transport, clock=lambda: 2000)
+                token = thread_cancel_event.set(stop)
+                try:
+                    pages = source.board_pages(requests, 2)
+                finally:
+                    thread_cancel_event.reset(token)
+                self.assertEqual(len(pages), 20)
+                self.assertTrue(1 <= transport.call_count <= 3)
+                self.assertFalse(source.pending)
+                code = 'data_unavailable' if cancel else 'rate_limited'
+                self.assertTrue(all(isinstance(p, PublicQueryError) and p.status == code for p in pages.values()))
+
     def test_arena_recovers_after_wrong_release_or_malformed_directory(self):
         identity = dict(server="jp", releaseId="r-" + "e" * 20, sourceId="fixture")
         release = dict(schema="haneoka-resource-release-identity-v1", **identity)
@@ -345,7 +407,7 @@ class CatalogDirectoryAndSourceClaimsTests(unittest.TestCase):
         activities = (activity(11, "早", start=NOW - 2), activity(20, "缺日期", start=None, end=None),
                       activity(12, "同刻甲", start=NOW - 1), activity(17, "同刻乙", start=NOW - 1))
         repo = Repository(catalog(activities=activities))
-        for command in ("/查活动", "/查活动 列表"):
+        for command in ("/查活动 全部", "/查活动 列表", "/查活动ALL"):
             rows = resolve_command(command, repo).activity.views[0].rows
             self.assertEqual([row.command for row in rows], ["/查活动 17", "/查活动 12", "/查活动 11", "/查活动 20"])
 

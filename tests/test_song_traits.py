@@ -61,7 +61,7 @@ class SongTraitsTests(unittest.TestCase):
                 self.assertEqual([s.id for s in result.songs], expected)
 
     def test_invalid_conditions_never_broaden(self):
-        for query in ('颜色=黑', '激奏=ALL', '激奏=纯JUST/COMBO', '激奏=JUST COMBO=1', '蓝色 绿色', '蓝色 EX HD', '蓝色 lv>99'):
+        for query in ('颜色=黑', '激奏=ALL', '激奏=纯JUST/COMBO', '激奏=JUST COMBO=1', 'HD19 HD20', '蓝/打错了', '≥-1', '18~25以上', '18~25~27', '蓝色 lv>99'):
             with self.subTest(query=query):
                 result = resolve_command('/查曲 ' + query, self.repo)
                 self.assertTrue(result.hint)
@@ -130,10 +130,9 @@ class SongTraitsTests(unittest.TestCase):
         ]
         for aliases, canonical, ids in (
             (('25以上', '25级以上'), 'lv>=25', [100001, 100002, 100003, 100005]),
-            (('25以下', '25级以下'), 'lv<=25', [100001, 100005]),
-            (('大于25', '大于25级'), 'lv>25', [100002, 100003]),
+            (('25以下', '25级以下'), 'lv<=25', [100001, 100002, 100005]),
+            (('大于25', '大于25级'), 'lv>25', [100003]),
             (('小于25', '小于25级'), 'lv<25', []),
-            (('27.5以下', '27.5级以下'), 'lv<=27.5', [100001, 100002, 100003, 100005]),
         ):
             expected = resolve_command('/查曲 MyGO EX ' + canonical + ' 激奏=JUST', self.repo)
             for condition in (*aliases, canonical):
@@ -142,9 +141,9 @@ class SongTraitsTests(unittest.TestCase):
                     self.assertEqual([song.id for song in result.songs], ids)
                     self.assertEqual(result.song_selection.request, expected.song_selection.request)
         self.assertEqual([song.id for song in resolve_command('/song MyGO 25以下', self.repo).songs],
-                         [100001, 100004])
+                         [100001, 100002, 100004])
         self.assertEqual([song.id for song in resolve_command('/曲 MyGO EX 25以下', self.repo).songs],
-                         [100001, 100005])
+                         [100001, 100002, 100005])
         self.assertEqual([song.id for song in resolve_command('/查曲 MyGO 25', self.repo).songs],
                          [100001, 100002, 100005])
         for condition, hint in (('25以下 lv>24', '一个等级条件'), ('大于24 27级以下', '一个等级条件'),
@@ -220,6 +219,29 @@ class SongTraitsTests(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 self.assertEqual([song.id for song in resolve_command(command, self.repo).songs], expected)
+
+    def test_partial_aliases_require_enough_text_and_a_visible_target(self):
+        song = replace(self.repo.songs[0], id=100118, title="カタカナ", titles=())
+        self.repo.songs = [song]
+        aliases = {"song": {"无呼吸义务": "100118", "Unfinished": "100118", "曲": "100118"}}
+        with patch("ournotes_bot.query.entity_lexicon._aliases", return_value=aliases):
+            for word in ("无呼吸", "呼吸", "unF", "曲"):
+                with self.subTest(word=word):
+                    self.assertEqual([s.id for s in resolve_command("/查曲 " + word, self.repo).songs], [100118])
+            for word in ("无", "un"):
+                self.assertFalse(resolve_command("/查曲 " + word, self.repo).songs)
+            self.repo.songs = [replace(song, id=100119)]
+            self.assertFalse(resolve_command("/查曲 无呼吸", self.repo).songs)
+
+    def test_same_title_includes_a_version_named_for_its_own_band(self):
+        first = replace(self.repo.songs[0], title="春日影", titles=())
+        second = replace(first, title="春日影（CRYCHIC ver.）", band="CRYCHIC", id=100091)
+        third = replace(first, title="春日影 (acoustic ver.)", id=100092)
+        self.repo.songs = [first, second, third]
+        for command, expected in (("/查曲 春日影", [100001, 100091]), ("/查曲 春日影 CRYCHIC", [100091]),
+                                  ("/查谱面 春日影 EX", [100001, 100091])):
+            with self.subTest(command=command):
+                self.assertEqual([s.id for s in resolve_command(command, self.repo).songs], expected)
 
     def test_direct_song_preserves_exact_entities_before_reading_conditions(self):
         base = replace(self.repo.songs[0], title='晴空 EX 25', titles=())
@@ -349,16 +371,50 @@ class SongTraitsTests(unittest.TestCase):
                     expected = resolve_command('/查曲 ' + direct, self.repo)
                     self.assertIsNotNone(result, text)
                     self.assertEqual(result.songs, expected.songs)
-                    self.assertEqual(text, handle_command('/查曲 ' + direct, self.repo, expected))
+                    self.assertEqual(result.status, expected.status)
+                    self.assertEqual(result.song_selection.warning, expected.song_selection.warning)
+                    for song in expected.songs:
+                        self.assertIn(str(song.id), text)
             model.assert_not_called()
 
-    def test_pagination_keeps_every_condition(self):
+    def test_one_direct_result_set_with_no_page_argument(self):
         self.repo.songs = [replace(self.repo.songs[0], id=i) for i in range(100001, 100039)]
-        text = handle_command('/查曲 蓝色 MyGO EX 激奏=JUST 页2', self.repo)
-        self.assertIn('页3', text)
-        for part in ('颜色=蓝色', 'MyGO', 'EXPERT', '激奏=JUST'):
-            self.assertIn(part, text)
-        self.assertIn('页码超出', handle_command('/查曲 蓝色 页99', self.repo))
+        text = handle_command('/查曲 蓝色 MyGO EX 激奏=JUST', self.repo)
+        self.assertEqual(text.count('ID 1000'), 38)
+        self.assertNotIn('页', text)
+        self.assertIn('页2', handle_command('/查曲 蓝色 页2', self.repo))
+        self.assertFalse(resolve_command('/查曲 蓝色 页2', self.repo).songs)
+        for word in ('all', '全难度', '全部', '全曲'):
+            self.assertFalse(resolve_command('/查曲 ' + word, self.repo).songs)
+
+    def test_game_order_multi_id_and_missing_id_notice(self):
+        a, b = self.repo.songs[:2]
+        self.repo.songs = [replace(a, catalog={'sort_order': 4}), replace(b, catalog={'sort_order': 2})]
+        self.assertEqual([s.id for s in resolve_command('/查曲 蓝色 绿色', self.repo).songs], [b.id, a.id])
+        result = resolve_command('/查曲 无效条件 ＃１００００１、Id100002 / 100001,100003', self.repo)
+        self.assertEqual([s.id for s in result.songs], [a.id, b.id])
+        self.assertIn('未找到 ID 100003', result.song_selection.footer)
+        for query in ('100001,id 100002', '100001、# 100002', '100001/id: 100002'):
+            self.assertEqual([s.id for s in resolve_command('/查曲 ' + query, self.repo).songs], [a.id, b.id])
+        for query in ('id1', '#1', 'id 25', 'id 100001x', '#100001.5'):
+            self.assertIn('完整歌曲 ID', handle_command('/查曲 ' + query, self.repo))
+
+    def test_ordered_and_repeated_missions_and_level_pairs(self):
+        cases = {
+            'JJ': [100001, 100003], 'CJ': [100001, 100002], 'J?C': [100001],
+            '?jL': [100002], 'CCC': [], '纯j': [100003],
+            'HD20 EX25': [100001, 100002, 100003, 100004],
+            'HD 20 EX 24': [], 'HD 25 EX 25': [], '25 hd 25 EX': [], 'HD25 EX25': [], 'HD/EX 20': [100001, 100002, 100003, 100004],
+            'HD EX 20': [100001, 100002, 100003, 100004],
+            'HD 20 EX 25 绀碧': [100001, 100003],
+            '20 hd 25 EX Azure': [100001, 100003],
+            '<=20': [], '20-21': [100001, 100002, 100003, 100004],
+        }
+        for query, ids in cases.items():
+            with self.subTest(query=query):
+                answer = resolve_command('/查曲 ' + query, self.repo)
+                self.assertIsNone(answer.hint)
+                self.assertEqual([song.id for song in answer.songs], ids)
 
     def test_cache_validation_and_mapping_conflict(self):
         self.path.write_text(json.dumps(snapshot()), encoding='utf8')
@@ -480,14 +536,15 @@ class SongTraitsTests(unittest.TestCase):
     def test_fractional_levels_and_original_routes(self):
         self.repo.songs = [replace(self.repo.songs[0], charts=(Chart('EXPERT', 27, 27.5, 200, ''),))]
         self.assertTrue(resolve_command('/查曲 蓝色 27', self.repo).songs)
-        self.assertTrue(resolve_command('/查曲 蓝色 lv27.5', self.repo).songs)
-        self.assertFalse(resolve_command('/查曲 蓝色 lv27.4', self.repo).songs)
-        self.assertFalse(resolve_command('/查曲 蓝色 lv27.0', self.repo).songs)
-        self.assertIn('lv=27.0', parse_filter('蓝色 lv27.0').query)
-        self.assertIn('EXPERT Lv.27 · 200', handle_command('/查谱面 1 EX', self.repo))
+        for value in ('lv27.5', 'lv27.0', 'EX27.5', '27.5级以下', 'lv<=27.5'):
+            with self.subTest(value=value):
+                result = resolve_command('/查曲 蓝色 ' + value, self.repo)
+                self.assertEqual(result.status, 'invalid_arguments')
+                self.assertIn('仅支持整数等级查询', result.hint)
+        self.assertIn('EXPERT Lv.27 · 200', handle_command('/查谱面 100001 EX', self.repo))
         self.assertIn('  27\n', handle_command('/查曲 迷星叫', self.repo))
-        natural = resolve_command('/查谱面 1 EX', self.repo, direct_song_keywords=False)
-        self.assertIn('EXPERT Lv.27.5 · 200', handle_command('/查谱面 1 EX', self.repo, resolved=natural))
+        natural = resolve_command('/查谱面 100001 EX', self.repo, direct_song_keywords=False)
+        self.assertIn('EXPERT Lv.27 · 200', handle_command('/查谱面 100001 EX', self.repo, resolved=natural))
         self.assertIn('激奏', handle_command('/帮助', self.repo))
         self.assertIn('Taki', handle_command('/介绍', self.repo))
         self.assertIn('歌曲颜色', handle_command('/数据状态', self.repo))

@@ -14,7 +14,7 @@ from ..domain.regions import REGION_ALIASES, strip_query_prefix
 from ..query.entity_lexicon import known_alias_names, resolve_entity, find_anchor
 from ..query.song_identity import QueryProblem
 from ..query.song_query import parse_filter
-from ..query.song_conditions import extract_song_conditions, remove_song_conditions
+from ..query.song_conditions import DIFFICULTY_PATTERN, INTEGER_LEVEL_HINT, extract_song_conditions, remove_song_conditions
 from ..query.card_catalog import LIVE, parse_card_request
 from ..query.ranking_positions import RANK_PART
 from ..structured_query import QuerySpec
@@ -190,6 +190,35 @@ def activity_time_field(question, repository):
     return None
 
 
+_DECIMAL = re.compile(r"(?<![\d.])\d{1,2}\.\d+(?![\d.])")
+
+
+def decimal_song_question(question, repository):
+    """Recognize a decimal level before either the direct-command or model route."""
+    if not _DECIMAL.search(unicodedata.normalize("NFKC", question)):
+        return False
+    text, _ = protected_text(question, repository)
+    if re.search(r"卡|技能|SNAP|^/?(?:查谱面?|chart)\s", text, re.I):
+        return False
+    for match in _DECIMAL.finditer(text):
+        left, right = text[:match.start()].rstrip(), text[match.end():].lstrip()
+        if re.search(r"(?:日期|时间|时长|密度|NPS|BPM)\s*"
+                     r"(?:是|为|[<>=:≥≤]+|超过|大于|小于|至少|至多|不低于|不高于|等于)?$", left, re.I):
+            continue
+        if re.match(r"秒|分钟|分半|日|号|发布|首发|上线|更新|[/%]|s\b", right, re.I):
+            continue
+        if re.search(r"(?:等级|难度|lv\.?)\s*(?:是|为|[<>=:]+)?$", left, re.I) or right.startswith("级"):
+            return True
+        if re.match(r"(?:的|(?:都?有(?:哪些|什么|啥))|最(?:简单|容易|难)的?)?(?:歌曲?|乐曲|曲子|曲目|谱面)", right):
+            return True
+        if not right.rstrip("?!。呢吗") and (re.search(r"(?:歌曲?|查曲|song|曲目)(?:是|为)?$", left, re.I)
+                                         or any(m.end() == len(left) for m in DIFFICULTY_PATTERN.finditer(left))):
+            return True
+        if "哪" in left and right.startswith("最") and "首" in left:
+            return True
+    return False
+
+
 def parse_on_query(question, repository, *, include_legacy=False):
     text, saved = protected_text(question, repository)
     text = color_conditions(text)
@@ -226,10 +255,14 @@ def parse_on_query(question, repository, *, include_legacy=False):
         if not 1 <= req.page <= 100:
             return QueryProblem("页码应在 1～100 之间。")
         return QuerySpec("support_card" if support else "card", page=req.page, card_request=req)
-    # Existing range-only grammar retains its contract. New exact levels and
-    # colors/missions use SongFilter, including integer vs decimal equality.
     if not re.search(r"歌曲|乐曲|曲目|歌|谱面", text):
         return None
+    evidence = extract_song_conditions(text, include_explicit_lv=True)
+    if (evidence.decimal_level(text)
+            or re.search(r"lv\.?\s*=?\s*\d+\.\d+|\d+\.\d+\s*级", text, re.I)
+            or any(re.match(r"\s*\d+\.\d+\s*(?:的?[歌乐曲谱]|[?？]?$)", text[m.end():])
+                   for m in DIFFICULTY_PATTERN.finditer(text))):
+        return QueryProblem(INTEGER_LEVEL_HINT)
     advanced = re.search(r"[红蓝绿黄紫黑白橙青灰]色|颜色|属性|激奏|击奏|纯(?:JUST|COMBO|LUCK)|\d+(?:\.\d+)?级|lv", text, re.I)
     if not advanced:
         chart = re.fullmatch(r"(?:查一下|查询|查看|看看)?\s*(ZZENTITY\d+ZZ|\d{1,6})\s*(EXPERT|EASY|NORMAL|HARD|EX|HD|EZ|NM)?\s*的?谱面", text, re.I)
@@ -239,10 +272,8 @@ def parse_on_query(question, repository, *, include_legacy=False):
             if subject.ambiguous:
                 return QueryProblem("匹配多个歌曲，请用 ID 选择。", "ambiguous")
             if subject.entity and subject.entity.kind == "song":
-                return QuerySpec("chart", subject.entity, DIFFS.get((chart[2] or "").upper(), ""), display_name=restore(chart[1], saved))
+                return QuerySpec("chart", subject.entity, DIFFS[(chart[2] or "EX").upper()], display_name=restore(chart[1], saved))
         return None
-    # Let legacy inequalities retain their QuerySpec representation unless new
-    # dimensions, decimal/integer equality, or full difficulty are requested.
     if not re.search(r"[红蓝绿黄紫黑白橙青灰]色|颜色|属性|激奏|击奏|纯|全难度", text) and extract_song_conditions(text).has_level:
         return None
     text = trim(text)

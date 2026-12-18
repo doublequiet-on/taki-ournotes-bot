@@ -6,7 +6,45 @@
   transform:scaleX(calc(1 / 3));background:#59668f;
 }
 [data-flush] .effect {margin-inline:2px}
-/* Optical correction for the left side bearing of a tabular 1.
-   Long signed percentages keep the same baseline and cap height. */
-[data-flush] .three-digits .number {transform:translateX(calc(-1px / 3))}
-[data-flush] .wide-value .number {transform:scaleX(.90)}
+[data-flush] .skill-strip {
+  padding:6px 0 5px;
+  background:linear-gradient(180deg,#222e4f,#151932);
+}
+.skill .label {height:22px; align-items:center; gap:2px}
+.skill:nth-child(2) .label {gap:3px}
+.skill:nth-child(3) .label {gap:1px}
+.skill .stat {
+  white-space:pre; text-align:center;
+  font:860 15.5px/1 "Roboto Variable",sans-serif; letter-spacing:-.35px;
+  color:white; filter:drop-shadow(0 .5px .6px #010318);
+}
+.skill .stat.duo {font-size:12.5px; line-height:10.7px; letter-spacing:0}
+.skill .stat.all {font-size:16px; letter-spacing:.35px}
+.skill .live-tag {
+  text-align:center; width:16px; font-size:15px; line-height:20px;
+  font-weight:790; color:white; text-shadow:0 .5px .6px #010318;
+}
+.skill .live-tag.perfect {font:850 17px/20px "Roboto Variable",sans-serif}
+.skill .live-tag.life {width:auto; font-size:12px}
+[data-flush] .skill .number {height:22px; margin-top:2px}
+.inkrow {display:flex; flex:none; align-items:baseline}
+[data-flush] .number b {font:800 18px/22px "Roboto Variable",sans-serif; letter-spacing:-.6px}
+[data-flush] .number .unit {
+  font:730 13px/22px "Roboto Variable",sans-serif; margin-left:.4px;
+  letter-spacing:-.45px; color:white;
+}
+.skill:first-child .number {color:white; text-shadow:0 .6px 1px #09102bdb,0 0 2px #09102b80}
+[data-flush] .wide-value .number b {font-size:16px; letter-spacing:-.7px}
+[data-flush] .wide-value .number .unit {font-size:12px; margin-left:.2px}
+.mission[data-kind="JUST"] { --gek:#31bdd9 }
+.mission[data-kind="COMBO"] { --gek:#dc599b }
+.mission[data-kind="LUCK"] { --gek:#efa942 }
+.mission {
+  color:color-mix(in srgb,var(--gek) 76%,white);
+  font:800 16px/20px "Roboto Variable",sans-serif;
+  filter:url(#inkboost);
+}
+.mission:empty::before {
+  content:""; display:block; width:26px; height:26px;
+  background:currentColor; mask:var(--art) center/contain no-repeat;
+}

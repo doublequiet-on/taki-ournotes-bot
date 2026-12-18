@@ -149,7 +149,7 @@ def answer_field(spec, repository):
     if spec.field in {"notes", "level"}:
         if not charts:
             return result(prefix + "：该难度暂无资料。", "data_unavailable")
-        lines = [f"{c.difficulty}：{note_text(c.notes) if spec.field == 'notes' else f'Lv.{c.display_level:g}'}" for c in charts]
+        lines = [f"{c.difficulty}：{note_text(c.notes) if spec.field == 'notes' else f'Lv.{c.level:g}'}" for c in charts]
         unavailable = spec.field == "notes" and all(c.notes is None for c in charts)
         return result(prefix + "\n" + "\n".join(lines) + f"\n来源：{catalog_source} 谱面资料。",
                       "data_unavailable" if unavailable else "success", songs=(song,), chart=(song, charts))

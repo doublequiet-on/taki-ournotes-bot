@@ -4,11 +4,15 @@ import unittest
 from dataclasses import replace
 from contextlib import contextmanager, ExitStack
 from collections import Counter
+from threading import Lock
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from PIL import Image
 from ournotes_bot.data import Card, SupportCard, Skill
+from ournotes_bot.domain.skill_facts import SkillFact
+from ournotes_bot.rendering.card_list_html import build_card_list
+from ournotes_bot.rendering.card_rows import skill_slots
 from ournotes_bot.rendering import catalog_layout as layout
 from ournotes_bot.rendering.haneoka_theme import Canvas
 from ournotes_bot.query.card_catalog import parse_card_request
@@ -26,6 +30,59 @@ class ReferenceLayoutTests(unittest.TestCase):
         people=[self.person(1,2),self.person(2,1)]
         return SupportCard(51,'多人卡','角色1',('角色1',),4,1,1,1,1,'','','',
                            catalog={'people':people,'character_ids':[1,2],'detail_loaded':True})
+
+    def captured(self, card, *facts):
+        return replace(card, skills=tuple(Skill(f.kind, '', '') for f in facts),
+                       catalog={**card.catalog, 'source': 'haneoka',
+                                'skill_icons': [f'icon-{i}' for i in range(len(facts))],
+                                'skill_evidence': [dict(kind=f.kind, id=f.id, fact=f) for f in facts]})
+
+    def test_night_member_columns_use_verified_caps_and_mission(self):
+        leader = SkillFact('leaderSkill', 5, '队长', 50, 62.5, stats=('Tec', 'Vis'))
+        live = SkillFact('liveSkill', 6, '条件P', 145, 155)
+        fever = SkillFact('gekisouSkill', 7, '点数', 50, 50, 'pt', 'LUCK')
+        for family, tag in [('条件P', 'P'), ('纯P', 'P'), ('血', '血'), ('分', '')]:
+            card = self.captured(self.member(), fever, leader, replace(live, effect=family))
+            slots = skill_slots(card, 'zh')
+            self.assertEqual([(s.heading, s.reading, s.mission, s.icon) for s in slots],
+                             [('Tec\nVis', '62.5%', '', 'icon-1'), (tag, '155%', '', 'icon-2'),
+                              ('', '+50pt', 'LUCK', 'icon-0')])
+
+    def test_night_snap_effect_names_units_and_incomplete_ex_slots(self):
+        support = SkillFact('supportSkill', 7, '转G', 8, 12, '次')
+        fever = SkillFact('gekisouSupportSkill', 7, '叠分', 20, 40, '%', 'JUST')
+        card = self.captured(self.memory(), support, fever)
+        slots = skill_slots(card, 'zh')
+        self.assertEqual([(s.heading, s.reading, s.mission) for s in slots],
+                         [('转GOOD', '最多12次', ''), ('叠分', '上限40%', 'JUST')])
+        self.assertEqual(skill_slots(card, 'ja')[0].reading, '最大12回')
+        self.assertEqual(skill_slots(card, 'en')[1].reading, 'Cap 40%')
+        shield = self.captured(self.memory(), SkillFact('supportSkill', 77, '免伤', 5, 10, '秒'))
+        self.assertEqual([(s.heading, s.reading) for s in skill_slots(shield, 'zh')], [('免伤', '10秒')])
+        self.assertEqual(skill_slots(shield, 'en')[0].reading, '10s')
+        life = SkillFact('supportSkill', 8, '回血', 550, 550, '')
+        for facts in [(support, life), (life,)]:
+            card = self.captured(replace(self.memory(), rarity=10), *facts)
+            card.catalog['skill_slots'] = {'supportSkill': [7, 8], 'gekisouSupportSkill': [0, 0]}
+            first, second = skill_slots(card, 'zh')
+            self.assertEqual(first.reading, '最多12次' if len(facts) == 2 else '—')
+            self.assertEqual((second.heading, second.reading, second.mission), ('回血', '+550 LIFE', ''))
+
+    def test_night_filtered_groups_match_pillow_order_and_use_one_image(self):
+        card = self.captured(self.member(), SkillFact('gekisouSkill', 1, '纯', 2, 2, '', 'COMBO'))
+        other = replace(card, id=3, catalog={**card.catalog, 'people': [dict(self.person(2, 1), band=2)]})
+        cards = (other, replace(card, id=2, rarity=2), card)
+        def load(url, size):
+            return None
+        model = build_card_list(cards, 'zh', load=load).model
+        self.assertEqual([g['bandStart'] for g in model['groups']], [False, True])
+        entries = [c for g in model['groups'] for c in g['cards']]
+        self.assertEqual([c['id'] for c in entries], [1, 2, 3])
+        self.assertEqual(entries[0]['attributeName'], '绯红')
+        self.assertEqual([s['reading'] for s in entries[0]['skills']], ['—', '—', '+2'])
+        parts, records, ranges = layout.render_list(cards, '组合', load=load)
+        self.assertEqual([c.id for c in records], [1, 2, 3])
+        self.assertEqual((len(parts), ranges), (1, ((0, 3),)))
 
     def test_attribute_rows_left_pack_and_wrap_after_eight_without_empty_slots(self):
         base=self.member()
@@ -250,6 +307,8 @@ class PageAssetScopeTests(unittest.TestCase):
         state={'live':0,'peak':0,'bytes':0,'peak_bytes':0,'canvases':0,'loads':[],
                'page_loads':[],'game':[],'attempts':0,'owned':[],'paint_keys':[]}
         owner=self
+        # Art loads run in parallel. A delayed max() result must not overwrite a newer peak.
+        totals = Lock()
         class Owned:
             def __init__(self,key,size,canvas=False):
                 self.key,self.size,self.closed,self.canvas=key,size,False,canvas
@@ -257,15 +316,20 @@ class PageAssetScopeTests(unittest.TestCase):
                 state['owned'].append(self)
                 if canvas:state['canvases']+=1
                 else:
-                    state['live']+=1;state['bytes']+=self.cost
-                    state['peak']=max(state['peak'],state['live'])
-                    state['peak_bytes']=max(state['peak_bytes'],state['bytes'])
+                    with totals:
+                        state['live'] += 1
+                        state['bytes'] += self.cost
+                        state['peak'] = max(state['peak'], state['live'])
+                        state['peak_bytes'] = max(state['peak_bytes'], state['bytes'])
             def paste(self,*args,**kwargs):pass
             def close(self):
                 owner.assertFalse(self.closed,'owned resource closed twice')
                 self.closed=True
                 if self.canvas:state['canvases']-=1
-                else:state['live']-=1;state['bytes']-=self.cost
+                else:
+                    with totals:
+                        state['live'] -= 1
+                        state['bytes'] -= self.cost
         def load(url,size):
             owner.assertEqual(state['canvases'],0,'source access while drawing')
             state['loads'].append((url,size))

@@ -15,12 +15,14 @@ from importlib.resources import files
 from ..natural_query.parser import LocalQueryParser
 from ..natural_query.query_agent import is_ai_request, query_text
 from ..sources.chart_data import ChartDataError, load_chart_data, load_chart_score
-from ..commands import (CommandResult, handle_command, locale_for, page_notice,
+from ..commands import (HELP_HEADS, CommandResult, command_help, handle_command, locale_for, page_notice,
                        page_slice, resolve_command, split_commands, split_joined_info_head)
 from ..config import QQ_PASSIVE_REPLY_LIMIT, REPLY_ORDER_TIMEOUT_SECONDS
 from ..data import DataError, SongRepository
 from ..domain.regions import CURRENT_REGION, RANKING_HEADS, REGIONS, catalog_arguments
+from ..domain.command_help import Guide
 from ..rendering import html_sheet
+from ..rendering.help_chart import render_guide
 from ..i18n import tr
 from ..sources.haneoka.song_traits import describe as describe_song_traits
 from ..structured_query import QueryResult, query_page_notice
@@ -96,8 +98,10 @@ def command_kind(content: str) -> str:
         return 'ask'
     if parse_operation(content) is not None:
         return 'continuation'
-    head = content.split(None, 1)[0].lstrip('/').casefold()
-    return {'帮助': 'help', 'help': 'help', '查卡': 'card', '查曲': 'song',
+    head = content.split(None, 1)[0].lstrip('/／').casefold()
+    if head in HELP_HEADS:
+        return 'help'
+    return {'查卡': 'card', '查曲': 'song',
             '查谱面': 'chart', '查榜线': 'cutoff', '榜线': 'cutoff', '查榜線': 'cutoff', '榜線': 'cutoff',
             '查活动': 'event', '一图流': 'event'}.get(head, 'other')
 
@@ -107,7 +111,7 @@ def regional_command(text: str) -> bool:
     parts = text.lstrip('/／').split(None, 1)
     head = parts[0].casefold() if parts else ''
     joined = split_joined_info_head(head)
-    return (head in ALIASES or head in RANKING_HEADS or bool(joined and joined[0] == "查角色")
+    return (head in ALIASES or head in RANKING_HEADS or joined is not None
             or head in {'查角色', '查卡池', '查活动', 'event', 'イベント', '一图流'})
 
 
@@ -116,7 +120,7 @@ def catalog_command(text: str) -> bool:
     head = text.split(None, 1)[0].lstrip('/／').casefold()
     joined = split_joined_info_head(head)
     return (head in ALIASES or head in {"查角色", "查卡池", "查活动", "查竞技场", "查激奏舞台", "查激奏榜线", "event", "イベント"}
-            or bool(joined and joined[0] == "查角色") or parse_operation(text) is not None or is_ai_request(text))
+            or joined is not None or parse_operation(text) is not None or is_ai_request(text))
 
 
 def is_no_car_question(command: str) -> bool:
@@ -128,7 +132,7 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
     """Read-only entry recognition; no repository, model, quota or context access."""
     from ..commands import UNAVAILABLE_COMMANDS
     from ..domain.regions import preference_argument
-    specials = {"介绍", "about", "简介", "帮助", "help", "菜单", "指令", "ヘルプ",
+    specials = {"介绍", "about", "简介",
                 "语言", "language", "言語", "调试数据", "数据状态", "状态", "版本", "status", "状態"}
     if explicit_chat(content, allow_leading_mentions=allow_leading_mentions):
         return True
@@ -136,7 +140,8 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
         if is_no_car_question(text):
             return True
         head = text.split(None, 1)[0].casefold()
-        if preference_argument(text) is not None or catalog_command(text) or head in UNAVAILABLE_COMMANDS or head == "一图流" or text.casefold() in specials:
+        if (head in HELP_HEADS or text.casefold() in specials or head == "一图流"
+                or head in UNAVAILABLE_COMMANDS or preference_argument(text) is not None or catalog_command(text)):
             return True
     return False
 
@@ -184,6 +189,7 @@ class PreparedReply:
     parse_origin: str = 'unknown'
     processing_route: str | None = None
     visible_indices: tuple[int, ...] = ()
+    choice_lines: tuple[str, ...] = ()
     layout_version: str = 'prepared-reply/1'
     evidence: tuple = ()
     evidence_deadline: float | None = None  # Monotonic; never extended by delivery/ACK.
@@ -191,6 +197,7 @@ class PreparedReply:
     image_commands: tuple[str, ...] = ()
     infographic_name: str | None = None
     original_size: bool = False
+    is_help: bool = False
 
     @property
     def passive_slots(self):
@@ -275,6 +282,15 @@ def _line_chunks(text, limit):
 def _split_reply_text(reply, limit, *, image_already_prepared=False):
     split = _line_chunks if reply.keep_text_lines else text_chunks
     chunks = split(reply.text, limit)
+    if reply.choice_lines:
+        choices = dict(zip(reply.choice_lines, reply.visible_indices))
+        parts = []
+        for text in chunks:
+            lines = tuple(line for line in text.splitlines() if line in choices)
+            indices = tuple(choices[line] for line in lines)
+            parts.append(replace(reply, text=text, context=reply.context if indices else None,
+                                 choice_lines=lines, visible_indices=indices))
+        return tuple(parts)
     last = len(chunks) - 1
     # Candidate captions follow the matching image. They can retain its row scope.
     keep_scope = image_already_prepared and reply.keep_text_lines and bool(reply.visible_indices)
@@ -627,10 +643,26 @@ def _captured_query(repository, *, enabled=True):
         yield capture() if enabled else repository
 
 
+def _help_reply(topic: Guide | str) -> PreparedReply:
+    image = None
+    if isinstance(topic, Guide):
+        text = topic.text()
+        try:
+            image = render_guide(topic)
+        except (OSError, ValueError) as exc:
+            logger.warning("帮助图生成失败 command=%s error=%s", topic.command, type(exc).__name__)
+    else:
+        text = topic
+    return PreparedReply(text, image, complete_text=True, keep_text_lines=True, is_help=True,
+                         parse_origin='direct', processing_route='direct')
+
+
 def prepare_reply(content: str, repository: SongRepository,
                    ai_parser: LocalQueryParser, *, log_content: bool = True, outcome=None,
                    catalog_before=None) -> PreparedReply | None:
     commands = split_commands(content)
+    if len(commands) == 1 and (topic := command_help(commands[0])) is not None:
+        return _help_reply(topic)
     region, command = None, content
     if (len(commands) == 1 and regional_command(commands[0])
             and commands[0].split(None, 1)[0] not in RANKING_HEADS):
@@ -658,7 +690,8 @@ def prepare_reply(content: str, repository: SongRepository,
                 if isinstance(view, PreparedReply):
                     return view
             prepared = _prepare_reply(command, view, ai_parser, log_content=log_content,
-                                      outcome=outcome, catalog_before=catalog_before)
+                                      outcome=outcome, catalog_before=catalog_before,
+                                      date_region=region if command != commands[0] else None)
             if temporary and prepared is not None:
                 return pin_link_region(prepared, region.code)
             return prepared
@@ -691,7 +724,7 @@ def regional_view(repository, region):
                          parse_origin='direct', processing_route='direct')
 
 
-_COPYABLE = re.compile(r'(?m)(^\s*| · )(/(?:查卡池|查活动|查角色|查卡|查留影卡|查曲|查谱面|查卡面|查留影卡面)) (?=(?:角色ID=)?\d+\b)')
+_COPYABLE = re.compile(r'(?m)(^\s*| · | → )(/(?:查卡池|查活动|查角色|查卡|查留影卡|查曲|查谱面|查卡面|查留影卡面)) (?=\d+\b|角色=)')
 
 
 def pin_link_region(reply, code):
@@ -724,7 +757,7 @@ def infographic_reply(content):
                          parse_origin='direct', processing_route='direct')
 
 
-def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, catalog_before):
+def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, catalog_before, date_region=None):
     if is_ai_request(content) and CURRENT_POLICY.get().natural_query == 'off':
         outcome = ai_parser.answer_with_outcome(content, repository)
         return PreparedReply(outcome.text, business_status=outcome.code.value, parse_origin='policy',processing_route='local')
@@ -743,7 +776,7 @@ def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, cata
         else:
             origin = 'direct'
             route = 'direct'
-            result = resolve_command(content, repository)
+            result = resolve_command(content, repository, date_region=date_region)
             reply = handle_command(content, repository, resolved=result)
     except Exception as exc:
         logger.error("查询结果生成失败；错误类型=%s 耗时=%.0fms", type(exc).__name__, elapsed())
@@ -753,7 +786,7 @@ def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, cata
         return None
     candidate = capture_context(result, repository, catalog_before=before, complete=True)
     if candidate is not None:
-        candidate = replace(candidate, origin=origin)
+        candidate = replace(candidate, origin=origin, locale=locale_for(content))
     short = None
     if is_ai_request(content) and isinstance(result, CommandResult) and result.activity is not None:
         from ..natural_query.on_query import activity_time_field
@@ -763,7 +796,8 @@ def _prepare_reply(content, repository, ai_parser, *, log_content, outcome, cata
     prepared = (PreparedReply(short, complete_text=True) if short is not None else
                 render_prepared(reply, result, repository, locale_for(content), candidate))
     prepared = bind_info_expiry(prepared, result)
-    prepared = replace(prepared, business_status=getattr(result, 'status', None), parse_origin=origin,processing_route=route)
+    prepared = replace(prepared, business_status=prepared.business_status or getattr(result, 'status', None),
+                       parse_origin=origin, processing_route=route)
     logger.info("查询完成；内容=%s 文本=%d字 图片=%s 耗时=%.0fms",
                 describe(content) if log_content else '[redacted]', len(reply),
                 f"{len(prepared.image):,}B" if prepared.image else "无", elapsed())
@@ -836,15 +870,17 @@ def _prepare_selected_followup(context, operation, repository, origin):
     try:
         outcome = execute_followup(context, operation, repository)
         if isinstance(outcome, str):
-            return PreparedReply(outcome)
+            return PreparedReply(outcome, business_status=getattr(outcome, 'status', None),
+                                 parse_origin=origin, processing_route='continuation')
         result, candidate = outcome
         if candidate is not None:
             candidate = replace(candidate, origin=origin)
         if isinstance(result, QueryResult):
-            text = answer_for(result.spec, repository, result=result)
+            text = answer_for(result.spec, repository, locale=context.locale, result=result)
         else:
             text = handle_command("/查曲", repository, resolved=result)
-        return replace(render_prepared(text, result, repository, "zh", candidate), business_status=result.status,
+        prepared = render_prepared(text, result, repository, context.locale, candidate)
+        return replace(prepared, business_status=prepared.business_status or result.status,
                        parse_origin=origin,processing_route='continuation')
     except Exception as exc:
         logger.error("续查准备失败；错误类型=%s", type(exc).__name__)
@@ -878,8 +914,39 @@ def _capture(sheet, *, candidate=None, locale=None, catalog=None, chart_version=
     return html_sheet.render_html(sheet, batch=batch, identity=identity, deadline=CURRENT_CONTENT_DEADLINE.get())
 
 
-def _game_levels(result):
-    return isinstance(result, CommandResult) and result.game_levels
+def _capture_ranking(sheet, *, arena=None):
+    """A separately deployed renderer may still have the previous leaderboard templates."""
+    try:
+        return _capture(sheet)
+    except (html_sheet.HtmlRenderError, ConnectionError, FileNotFoundError) as exc:
+        from ..rendering.ranking_html_assets import artwork_time
+        if not artwork_time(1) or sheet.template not in {"cutoff", "arena-rank"}:
+            raise
+        logger.warning("榜单模板不可用，改用本地绘图，错误类型=%s", type(exc).__name__)
+        if sheet.template == "arena-rank":
+            from ..rendering.arena_layout import render_captured_panel
+            return render_captured_panel(arena, sheet)
+        if sheet.model.get("mode") == "watch":
+            from ..rendering.watch_pillow import render
+        else:
+            from ..rendering.ranking_layout import render_sheet as render
+        return render(sheet)
+
+
+def _chart_choices(result):
+    return getattr(getattr(result, "query_spec", None), "intent", None) == "chart"
+
+
+def _chart_choice_page(songs, start, locale, candidate, image=None):
+    from ..data import localized_text
+
+    indices = tuple(range(start + 1, start + len(songs) + 1))
+    lines = tuple(" ".join(
+        f"{i}. ID {song.id} {localized_text(song, 'title', locale)} · {localized_text(song, 'band', locale)}".split()
+    ) for i, song in zip(indices, songs))
+    action = tr(locale, "chart_list_actions")
+    return PreparedReply("\n".join((*lines, action)), image, context=candidate, visible_indices=indices,
+                         choice_lines=lines, keep_text_lines=True, image_commands=(action,) if image else ())
 
 
 def complete_list_reply(result,repository,locale,candidate):
@@ -895,7 +962,7 @@ def complete_list_reply(result,repository,locale,candidate):
         if answer.request.mode != 'list':return None
         cards=answer.cards;label=answer.request.query
     elif result.song_selection is not None:
-        songs=result.song_selection.songs;label=result.song_selection.request.query
+        songs=result.song_selection.songs;label=result.song_selection.label
     elif isinstance(result,QueryResult):
         if result.spec.intent == 'chart' or (result.spec.subject and result.spec.subject.kind in {'song','card','support_card'}):return None
         cards=result.cards or result.support_cards;songs=result.songs;label=result.spec.query_label()
@@ -911,14 +978,17 @@ def complete_list_reply(result,repository,locale,candidate):
         from ..rendering.catalog_layout import render_list
         characters=result.catalog.request.filters.character if result.catalog else ()
         bands=result.catalog.request.filters.band if result.catalog else ()
+        days = result.catalog.release_days if result.catalog else None
         options = dict(characters=characters, bands=bands, notice=notice,
                        live_details=bool(result.catalog and result.catalog.request.has_live_details))
+        if days is not None:
+            options.update(release_days=days, date_label=result.catalog.date_label)
         if html_sheet.enabled():
             from ..rendering.card_list_html import build_card_list
             from ..rendering.card_rows import rows
             from ..rendering.readable_pages import ImagePart
-            records = tuple(c for g in rows(cards, characters=characters, bands=bands) for c in g.cards)
-            sheet = build_card_list(cards, locale, load=_art_bytes, full_catalog=not label, **options)
+            records = tuple(c for g in rows(cards, characters=characters, bands=bands, release_days=days) for c in g.cards)
+            sheet = build_card_list(cards, locale, load=_art_bytes, **options)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
@@ -926,16 +996,17 @@ def complete_list_reply(result,repository,locale,candidate):
     elif songs:
         from ..rendering.song_layout import render_list
         records = tuple(songs)
+        dated = {'date_label': result.date_label} if getattr(result, 'date_label', '') else {}
         if html_sheet.enabled():
             from ..rendering.song_html import build_song_list
             from ..rendering.readable_pages import ImagePart
             from ..sources.haneoka.transport import public_http_scope
             sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice,
-                                    load_scope=public_http_scope)
+                                    load_scope=public_http_scope, **dated)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if notice else repository)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
-            parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice)
+            parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice, **dated)
     else:return None
     if candidate is not None and not candidate.complete:
         candidate=capture_context(result,repository,catalog_before=candidate.version[0],complete=True)
@@ -946,9 +1017,13 @@ def complete_list_reply(result,repository,locale,candidate):
     pages=[]
     from ..data import localized_text
     for part,(start,stop) in zip(parts,ranges):
+        ctx=replace(candidate,visible=candidate.visible[:stop]) if candidate else None
+        if _chart_choices(result):
+            pages.append(_chart_choice_page(records[start:stop], start, locale, ctx, part.image))
+            continue
         text='\n'.join(f'{i+1}. ID {r.id} '+localized_text(r,'title',locale)+' · '+
                        (localized_text(r,'character',locale)+'\n'+'\n'.join(localized_text(skill,'description',locale) for skill in r.skills)
-                        if hasattr(r,'skills') else localized_text(r,'band',locale)+' · '+' / '.join(f'{ch.difficulty} {ch.level if _game_levels(result) else ch.display_level:g} ({ch.notes if ch.notes is not None else "?"} Note)' for ch in r.charts)
+                        if hasattr(r,'skills') else localized_text(r,'band',locale)+' · '+' / '.join(f'{ch.difficulty} {ch.level:g} ({ch.notes if ch.notes is not None else "?"} Note)' for ch in r.charts)
                         +'\n'+describe_song_traits(r))
                        for i,r in enumerate(records[start:stop],start))
         total=len({r.id for r in records})
@@ -959,11 +1034,12 @@ def complete_list_reply(result,repository,locale,candidate):
             from ..query.card_catalog import catalog_notice
             text += catalog_notice(records)
         if notice:text+='\n'+notice
-        if songs and not cards:text+='\n'+tr(locale,'song_list_actions')
-        ctx=replace(candidate,visible=candidate.visible[:stop]) if candidate else None
+        if songs and not cards:
+            text += "\n" + tr(locale, "song_list_actions")
         indices = tuple(range(start+1,stop+1))
         candidate_list = result.catalog is not None and result.catalog.is_candidate_list
-        pages.append(PreparedReply(text,part.image,context=ctx,visible_indices=indices,keep_text_lines=candidate_list))
+        pages.append(PreparedReply(text,part.image,context=ctx,visible_indices=indices,
+                                   keep_text_lines=candidate_list))
         if result.catalog is not None:
             choices = result.catalog.candidate_choices(records[start:stop], locale)
             if choices:
@@ -1013,6 +1089,18 @@ def complete_detail_reply(result,repository,locale,candidate):
     return pages[0] if len(pages) == 1 else PreparedReply(text, pages=pages, context=candidate)
 
 
+def _chart_coverage_limits(score, skills):
+    from ..rendering.song_art import score_present
+    from ..rendering.song_detail_layout import seconds_at
+
+    if not score_present(score):
+        return ()
+    end = max((node["t"] for note in score["notes"] for node in note.get("node", [note])), default=0)
+    ticks = [*sorted(skills), end]
+    times = [seconds_at(t, score["events"]["bpm"]) for t in ticks]
+    return tuple(round(stop - start, 3) for start, stop in zip(times, times[1:]))
+
+
 def complete_chart_reply(result, repository, locale, candidate):
     if result is None:
         return None
@@ -1035,7 +1123,7 @@ def complete_chart_reply(result, repository, locale, candidate):
     from ..rendering.image_output import ImageBudgetError
     from ..rendering.labels import label as ui_label
 
-    prepared = prepare_chart_reply(song, charts, repository.chart_source, locale, game_levels=_game_levels(result),
+    prepared = prepare_chart_reply(song, charts, repository.chart_source, locale,
                                    load_score=load_chart_score, load_data=load_chart_data)
     text = prepared.text
     if mirror:
@@ -1054,11 +1142,21 @@ def complete_chart_reply(result, repository, locale, candidate):
             reason += "\n" + tr(locale, "chart_coverage_not_applied")
         return PreparedReply(text + "\n" + reason, context=candidate)
 
-    if coverage:
-        count = len(prepared.score.get('events', {}).get('skill', []))
-        if count != len(coverage):
-            reason = ui_label("此谱面有 {count} 个技能点位，无法应用五段覆盖时间。", locale).format(count=count)
-            return PreparedReply(text + "\n" + reason, context=candidate)
+    skills = prepared.score.get("events", {}).get("skill", ())
+    if coverage and len(skills) != len(coverage):
+        reason = ui_label("此谱面有 {count} 个技能点位，无法应用五段覆盖时间。", locale).format(count=len(skills))
+        return PreparedReply(text + "\n" + reason, context=candidate, business_status="data_unavailable")
+    if len(skills) == 5:
+        limits = _chart_coverage_limits(prepared.score, skills)
+        if not limits:
+            return PreparedReply(text + "\n" + tr(locale, "chart_clock_missing"), context=candidate,
+                                 business_status="data_unavailable")
+        unit = "s" if locale == "en" else "秒"
+        exceeded = [f"S{i} {limit:g}{unit}" for i, (duration, limit) in
+                    enumerate(zip(coverage or (5,) * 5, limits), 1) if duration > limit]
+        if exceeded:
+            reason = tr(locale, "chart_coverage_exceeded", limits=" / ".join(exceeded))
+            return PreparedReply(text + "\n" + reason, business_status="invalid_arguments")
     try:
         args = prepared.song, prepared.charts, prepared.score, prepared.preview, prepared.locale
         options = dict(notice=prepared.notice, mirror=mirror, skill_durations=coverage)
@@ -1080,26 +1178,30 @@ def complete_chart_reply(result, repository, locale, candidate):
 
 
 def song_detail_reply(result,repository,locale,candidate):
-    if result is None or len(result.songs)!=1 or result.catalog or result.song_selection:return None
-    from ..data import normalize
+    if result is None or len(result.songs)!=1 or result.catalog:return None
+    if result.song_selection and (not result.song_selection.direct or len(result.song_selection.request.ids) > 1):
+        return None
     song=result.songs[0]
     if isinstance(result,QueryResult):
         if result.spec.intent!='song' or result.spec.field or not result.spec.subject or result.spec.subject.kind!='song':return None
-    elif result.parsed[0]!='songs' or (result.parsed[1]!=str(song.id) and normalize(result.parsed[1]) not in {normalize(t) for t in song.titles+(song.title,)}):return None
-    from ..application.reply_preparation import prepare_song_reply
+    elif result.parsed[0] != 'songs' or _chart_choices(result):
+        return None
+    from .reply_preparation import captured_catalog_notice, prepare_song_reply
     from ..rendering.song_detail_layout import render
-    prepared=prepare_song_reply(song,repository.chart_source,locale,game_levels=_game_levels(result),
-                                load_score=load_chart_score,load_data=load_chart_data)
+    warning = captured_catalog_notice(result, locale)
+    prepared = prepare_song_reply(song, repository.chart_source, locale, catalog_notice=warning,
+                                  load_score=load_chart_score, load_data=load_chart_data)
     args = prepared.song, prepared.score, prepared.locale
     options = dict(band_logos=prepared.band_logos, notice=prepared.notice)
     if html_sheet.enabled():
         from ..rendering.song_html import build_song_detail
         sheet = build_song_detail(*args, load=_art_bytes, **options)
-        image = _capture(sheet, candidate=candidate, locale=locale, catalog=repository,
+        image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if warning else repository,
                          chart_version=prepared.chart_version) if sheet else None
     else:
         image = render(*args, load=visual_asset, **options)
-    return PreparedReply(prepared.text if image else '暂无资料',image,context=candidate)
+    unavailable = '\n'.join(filter(None, ('暂无资料', warning)))
+    return PreparedReply(prepared.text if image else unavailable, image, context=candidate)
 
 
 
@@ -1158,6 +1260,27 @@ def render_prepared(reply, result, repository, locale, candidate=None):
 def render_prepared_inner(reply, result, repository, locale, candidate=None):
     is_info = isinstance(result, CommandResult) and (result.info is not None or result.activity is not None)
     try:
+        if isinstance(result, CommandResult) and result.watch is not None:
+            from .watch_reply import render_watch
+            if result.watch.message:
+                return PreparedReply(reply, complete_text=True)
+            rendered = render_watch(result.watch, repository, load=_art_bytes,
+                                    capture=_capture_ranking if html_sheet.enabled() else None)
+            pages = tuple(PreparedReply(text, image, complete_text=True, keep_text_lines=True)
+                          for text, image in rendered)
+            if len(pages) == 1:
+                return pages[0]
+            return PreparedReply(reply, pages=pages, complete_text=True)
+        if isinstance(result, CommandResult) and result.skill_table is not None:
+            from ..rendering.skill_table import build_sheet, render
+            table = result.skill_table
+            if not table.sections:
+                return PreparedReply(reply)
+            if html_sheet.enabled():
+                image = _capture(build_sheet(table, locale, load=_art_bytes))
+            else:
+                image = render(table, load=visual_asset)
+            return PreparedReply(reply, image, complete_text=True, keep_text_lines=True)
         if isinstance(result, QueryResult) and result.meta is not None:
             from ..rendering.song_metrics_layout import render, LAYOUT_VERSION
             answer = result.meta
@@ -1185,11 +1308,13 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                                         if row.kind == 'links' and row.command.startswith('/查曲 '))
             pages = []
             options = {}
-            if answer.views and answer.views[0].arena:
+            arena = answer.views[0].arena if answer.views else None
+            if arena:
                 from ..sources.haneoka.arena_profiles import profile_thumbnail
                 options['load_profile'] = profile_thumbnail
             if html_sheet.enabled():
-                options.update(capture=_capture, art=_art_bytes, locale=locale)
+                capture = partial(_capture_ranking, arena=arena) if arena and arena.standings else _capture
+                options.update(capture=capture, art=_art_bytes, locale=locale)
             rendered = render_info(answer, load=visual_asset, **options)
             for page in rendered:
                 if result.parsed[0] == 'character':
@@ -1221,6 +1346,7 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             from ..rendering.event_cutoff_visuals import load_artwork
             from ..rendering.ranking_layout import render, captured_text
             from ..sources.haneoka.ranking_art import cards_for, bands_for
+            from ..sources.haneoka.arena_profiles import profile_thumbnail
             answer=result.cutoff
             reply=captured_text(answer)
             if answer.message or answer.request.numeric_only or not answer.event:
@@ -1233,13 +1359,18 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             catalogs=tuple({key:cls(**value) for key,value in rows.items()} for cls,rows in zip((Card,SupportCard),records))
             assets=load_artwork(repository.event_cutoffs,answer.event,(answer.event.banner,*(b.song.jacket for b in answer.boards)))
             try:
-                options = dict(assets=assets, catalogs=catalogs, song_bands=bands_for(saved, answer.event.server),
+                options = dict(assets=assets, catalogs=catalogs, load_profile=profile_thumbnail,
+                               song_bands=bands_for(saved, answer.event.server),
                                display_time=display_time, server_label=answer.total_region_label,
                                timezone_label=zone_label(answer.event.server))
                 if html_sheet.enabled():
-                    from ..rendering.cutoff_html import build_cutoff
-                    sheet = build_cutoff(answer, load=_art_bytes, **options)
-                    return PreparedReply(reply, _capture(sheet) if sheet else None, complete_text=True)
+                    from ..rendering.cutoff_html import cutoff_sheets
+                    images = tuple(_capture_ranking(sheet) for sheet in cutoff_sheets(answer, load=_art_bytes, **options))
+                    if not images or not all(images):
+                        return PreparedReply(reply, complete_text=True)
+                    if len(images) == 1:
+                        return PreparedReply(reply, images[0], complete_text=True)
+                    return PreparedReply(reply, pages=tuple(PreparedReply(reply, image) for image in images))
                 pages = render(answer, load=visual_asset, **options)
             finally:
                 for asset in assets.values():
@@ -1253,6 +1384,10 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
     except Exception as exc:
         logger.warning("图片生成失败，改用文字；错误类型=%s", type(exc).__name__)
         image = None
+        if isinstance(result, CommandResult) and (result.skill_table is not None or result.watch is not None):
+            return PreparedReply(reply, complete_text=True, keep_text_lines=True)
+        if _chart_choices(result) and result.songs:
+            return _chart_choice_page(result.songs, 0, locale, candidate)
         reply, candidate = complete_fallback(reply, result, locale, candidate, repository)
     if (image is None and result is not None and result.catalog is not None
             and result.catalog.request.mode == "art" and not result.catalog.error):
@@ -1295,7 +1430,7 @@ def complete_fallback(reply, result, locale, candidate, repository):
         songs = result.song_selection.songs
     if cards:
         from ..rendering.catalog_layout import ordered
-        records = ordered(cards)
+        records = cards if result.catalog and result.catalog.release_days is not None else ordered(cards)
         rows = [f'{i}. ID {card.id} '+localized_text(card,'title',locale)+' · '+
                 localized_text(card,'character',locale)+'\n'+'\n'.join(
                     localized_text(skill,'name',locale)+'：'+localized_text(skill,'description',locale)
@@ -1304,7 +1439,7 @@ def complete_fallback(reply, result, locale, candidate, repository):
         records = songs
         rows = [f'{i}. ID {song.id} '+localized_text(song,'title',locale)+' · '+
                 localized_text(song,'band',locale)+'\n'+' / '.join(
-                    f'{chart.difficulty} {chart.level if _game_levels(result) else chart.display_level:g} · {chart.notes if chart.notes is not None else "?"} Note'
+                    f'{chart.difficulty} {chart.level:g} · {chart.notes if chart.notes is not None else "?"} Note'
                     for chart in song.charts)+'\n'+describe_song_traits(song)
                 for i,song in enumerate(records,1)]
     else:
@@ -1325,5 +1460,5 @@ def complete_fallback(reply, result, locale, candidate, repository):
         text += '\n' + choices
     kind = result.spec.intent if isinstance(result, QueryResult) else result.parsed[0]
     if songs and not cards and kind in {'song', 'songs'}:
-        text += '\n'+tr(locale,'song_list_actions')
+        text += '\n' + tr(locale, 'song_list_actions')
     return text, candidate

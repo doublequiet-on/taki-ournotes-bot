@@ -59,7 +59,7 @@ function skillPanel(skill) {
   const braceClass = rows.length > 1 ? ' has-brace' : '';
   const tierTable = `<table class="tier-table${braceClass}">${thead}<tbody>${tbodyRows}</tbody></table>`;
   return `<article data-role="${escape(skill.role)}">
-    <div class="skillhead">${image(skill.icon,'icon')}<span class="role">${escape(skill.role)}</span><h3>${title}</h3></div>
+    <div class="skillhead">${image(skill.icon,'icon')}<span class="role">${escape(skill.role)}</span><h3>${title}</h3>${skillId(skill.skillId)}</div>
     <div class="game-copy">${copyHtml}</div>${tierTable}</article>`;
 }
 

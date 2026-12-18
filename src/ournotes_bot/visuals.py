@@ -682,7 +682,7 @@ def render_song_list(songs: list[Song], query: str, locale: str = "zh", footer: 
         charts = {chart.difficulty: chart for chart in song.charts}
         for column, difficulty in enumerate(DIFFICULTY_COLORS):
             chart = charts.get(difficulty)
-            value = f"{chart.display_level:g}" if chart else "—"
+            value = f"{chart.level:g}" if chart else "—"
             x = 680 + column * 94
             y = top + (row_height - 66) // 2
             _difficulty_badge(draw, difficulty, value, (x, y, x + 86, y + 66))
@@ -858,7 +858,7 @@ def render_chart(song: Song, charts: tuple[Chart, ...], locale: str = "zh", scor
         column_width = (width - 100) // 4
         x = 65 + index * column_width
         badge_width = column_width - 30
-        _difficulty_badge(draw, chart.difficulty, f"{chart.display_level:g}", (x, top, x + badge_width, top + 78))
+        _difficulty_badge(draw, chart.difficulty, f"{chart.level:g}", (x, top, x + badge_width, top + 78))
         note_text = f"{chart.notes} Notes" if chart.notes is not None else "Note：暂无资料"
         note_x = x + max(0, (badge_width - draw.textlength(note_text, font=_font(22))) // 2)
         _write(draw, note_text, note_x, top + 86, badge_width, 22)

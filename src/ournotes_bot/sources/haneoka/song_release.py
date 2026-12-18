@@ -98,6 +98,10 @@ _EVENT_TITLES = {
 }
 
 
+def launch_song(row, levels):
+    return _LAUNCH.get(row["musicId"]) == (row["musicTitle"][0], levels)
+
+
 def availability(row, charts, events, activities, *, zone=None, server='jp'):
     """Use only same-server links matched by ID and raw start in convert_info.
 
@@ -137,7 +141,7 @@ def availability(row, charts, events, activities, *, zone=None, server='jp'):
                            colors=colors, attribute=track.attribute))
     linked.sort(key=lambda e:e['start'], reverse=True)
     if published == 1767193200000:
-        match = _LAUNCH.get(ident) == (row['musicTitle'][0], tuple(c.level for c in charts))
+        match = launch_song(row, tuple(c.level for c in charts))
         release = '2026/09/24' if match else ''
     else:
         release = _date(first).removesuffix(' 00:00') if first else ''

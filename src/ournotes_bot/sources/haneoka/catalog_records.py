@@ -16,10 +16,10 @@ from .catalog_text import (UNKNOWN, LANGUAGES, description, effect_context, lang
 from .chart_paths import chart_asset_url
 from .live_score import LIVE_TYPES, member_live_projection
 from .card_readings import tile_reading
-from .member_list_skill import member_leader_projection, member_list_skill_copy
+from .member_list_skill import member_leader_projection, member_skill_projection
 from .song_traits import SongTraits, MISSIONS, COLORS
 from .song_release import availability
-from .support_list_skill import support_list_skill_copy
+from .support_list_skill import support_list_skill_copy, support_skill_projection
 
 
 _JUST_WINDOW_EFFECT = 4004
@@ -317,6 +317,7 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
                     levels.append((converted, valid, lang))
                     short = reviewed_summary(skill, refs) or automatic_summary(levels)
                     cat = category(kind, skill)
+                    fact = None
                     if kind == "liveSkill":
                         live_categories, live_score_bands, live_score_summary = member_live_projection(skill, refs)
                         cats["live"].extend(live_categories)
@@ -328,8 +329,9 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
                     elif kind == "leaderSkill":
                         projected = member_leader_projection(skill, refs, row, band_ids)
                         if projected is not None:
-                            member_leader_type, list_copy = projected
-                            if valid:
+                            fact, list_copy = projected
+                            member_leader_type = next((key for key, _ in fact.targets if key != "同团"), "")
+                            if valid and list_copy:
                                 list_skill_copy[kind] = list_copy
                     else:
                         cats[category_key].append(cat)
@@ -339,13 +341,15 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
                         if effect_types and all(type(value) is int and value > 0 for value in effect_types):
                             expands = _JUST_WINDOW_EFFECT in effect_types
                         just_window_by_skill.append(expands)
+                    if support and valid:
+                        fact = support_skill_projection(kind, skill, refs)
                     if support and valid and lang == "zh":
                         band = language(band_names[0]) if links_ready and len(band_names) == 1 else ""
                         list_copy = support_list_skill_copy(kind, converted.description, band)
                         if list_copy:
                             short = {**short, "list_copy": list_copy}
                     if not support and valid and kind != "leaderSkill":
-                        list_copy = member_list_skill_copy(
+                        fact, list_copy = member_skill_projection(
                             kind, skill, refs,
                             live_score_bands if live_score_summary else None,
                         )
@@ -356,7 +360,8 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
                     skill_levels.append([entry[0].localized['description'] for entry in levels])
                     skill_icons.append(asset_url(skill['icon'],release) if skill.get('icon') else '')
                     skill_languages[kind] = lang
-                    evidence.append({"kind": kind, "id": skill_id, "name_ja": language(skill["skillName"], "ja"), "category": cat})
+                    evidence.append({"kind": kind, "id": skill_id, "name_ja": language(skill["skillName"], "ja"),
+                                     "category": cat, "fact": fact if valid else None})
             for name in cats:
                 cats[name] = list(dict.fromkeys(cats[name])) or (["not_applicable"] if complete else [None])
             stats = [integer(row["stat"][name], 0, 100_000_000) for name in ("performance", "technique", "visual")]
@@ -487,7 +492,13 @@ def song_visual_fields(row, documents, release):
                 'count':integer(value['resourceCount'],0),
                 'image':asset_url(resolved['image'],release) if resolved.get('image') else '',
                 'tier':value.get('liveScoreRank',value.get('comboRateType'))}
+    categories = row.get("musicCategories")
+    if not isinstance(categories, list) or not all(type(c) is int and c > 0 for c in categories):
+        categories = []
+    order = row.get("sortOrder")
     return {'reference_metrics':song_reference_metrics(row,documents),
+            'music_categories': tuple(categories),
+            'sort_order': order if type(order) is int else None,
             'duration_ms':row.get('musicSound',{}).get('durationMs'),
             'band_logos':[asset_url(documents['bands'][str(b)]['logo'],release)
                           for b in row.get('bandIds',[]) if documents['bands'].get(str(b),{}).get('logo')],

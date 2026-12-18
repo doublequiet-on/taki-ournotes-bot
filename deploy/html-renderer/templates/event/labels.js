@@ -40,6 +40,10 @@ function renderLabels(root,locale){
     const node=walk.currentNode, text=node.textContent.trim()
     if(!text||node.parentElement.closest('.eventname,.song strong,.pool-name strong,.recruit h1,article h2,figcaption,.event-layout h3,.summary h1'))continue
     let value=Object.hasOwn(labels,text)?labels[text][index]:text
+    if(node.parentElement.matches('.query-missing')){
+      value=value.replace(/^未找到活动 ID/,index?'Event IDs not found':'見つからないイベント ID')
+      if(index)value=value.replaceAll('、',', ')
+    }
     if(node.parentElement.matches('.zone,.region')){
       value=value.replace(/^(日服|港澳台服|韩服|英服)(?= UTC)/,name=>labels[name][index])
     }

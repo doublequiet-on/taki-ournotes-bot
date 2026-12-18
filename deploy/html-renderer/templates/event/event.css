@@ -488,3 +488,8 @@ main:not(.list){container:detail / inline-size}
 .fx-type span{white-space:normal}
 html:lang(en) .fx-type span,html:lang(ja) .fx-type span{font-size:.78em}
 html:lang(en) .spoils .source>span{white-space:normal}
+
+.listhead:has(.query-date){height:auto;min-height:74px;padding-block:10px}
+.listhead:has(.query-date)>b{flex-shrink:0}
+h1 .query-date{display:inline;margin-left:.7em;color:#b4d4f2;font-size:.68em;line-height:1.3;font-weight:480;letter-spacing:0;overflow-wrap:anywhere}
+.query-missing{padding:12px 24px;font-size:19px;line-height:1.45;color:#c3d4e9;border-top:1px solid #52607c;overflow-wrap:anywhere}

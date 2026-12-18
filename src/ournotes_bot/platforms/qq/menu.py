@@ -23,16 +23,16 @@ MENU_ITEMS = [
 ]
 PANEL_ITEMS = [
     {"type": "command", "name": "查激奏舞台", "desc": "五队或单队概览与轮换"},
-    {"type": "command", "name": "查激奏榜线", "desc": "榜单、积分走势与前十竞速"},
+    {"type": "command", "name": "查激奏榜线", "desc": "五团榜线、查岗和前十竞速"},
     # QQ stores the command name without '/', then adds the slash in the client UI.
     {"type": "command", "name": "查谱面", "desc": "完整谱面、镜像和技能覆盖"},
     {"type": "command", "name": "查曲", "desc": "按颜色、激奏、乐队查歌曲"},
-    {"type": "command", "name": "查榜线", "desc": "四服榜线趋势与排名表"},
+    {"type": "command", "name": "查榜线", "desc": "歌榜、查岗和历届战绩"},
     {"type": "command", "name": "主服务器", "desc": "查看或切换个人主服"},
     {"type": "command", "name": "查活动", "desc": "当前活动、历史与加成"},
     {"type": "command", "name": "一图流", "desc": "主服当前或最近一期活动图"},
     {"type": "command", "name": "查卡池", "desc": "当前卡池、历史与 UP 卡"},
-    {"type": "command", "name": "查角色", "desc": "人物档案、乐队目录与关联卡"},
+    {"type": "command", "name": "查角色", "desc": "角色档案、乐队和担当"},
     {"type": "command", "name": "查卡", "desc": "成员卡筛选与 ID 详情"},
     {"type": "command", "name": "查留影卡", "desc": "留影卡列表与完整技能详情"},
     {"type": "command", "name": "查", "desc": "资料查询、字段短答与续查"},
@@ -40,21 +40,21 @@ PANEL_ITEMS = [
     {"type": "command", "name": "继续", "desc": "续发尚未发送的完整结果"},
     {"type": "command", "name": "详情", "desc": "查看已选择项目的详情"},
     {"type": "command", "name": "数据状态", "desc": "查看当前数据版本"},
-    {"type": "command", "name": "帮助", "desc": "查看指令说明与示例"},
+    {"type": "command", "name": "帮助", "desc": "指令目录和用法图解"},
     {"type": "command", "name": "介绍", "desc": "了解Taki与资料来源"},
 ]
 GROUP_PANEL_ITEMS = [
     {"type": "command", "name": "查激奏舞台", "desc": "五队或单队概览与轮换"},
-    {"type": "command", "name": "查激奏榜线", "desc": "榜单、积分走势与前十竞速"},
-    # Follow the Chinese /帮助 order; QQ inserts '/' before the command name.
+    {"type": "command", "name": "查激奏榜线", "desc": "五团榜线、查岗和前十竞速"},
+    # Cover the Chinese /帮助 topics. QQ inserts '/' before the command name.
     {"type": "command", "name": "查曲", "desc": "歌名、颜色、激奏、等级筛选"},
     {"type": "command", "name": "查谱面", "desc": "歌名或 ID，可选难度和镜像"},
-    {"type": "command", "name": "查榜线", "desc": "四服榜线趋势与排名表"},
+    {"type": "command", "name": "查榜线", "desc": "歌榜、查岗和历届战绩"},
     {"type": "command", "name": "主服务器", "desc": "查看或切换个人主服"},
     {"type": "command", "name": "查活动", "desc": "当前活动、历史与加成"},
     {"type": "command", "name": "一图流", "desc": "主服当前或最近一期活动图"},
     {"type": "command", "name": "查卡池", "desc": "当前卡池、历史与 UP 卡"},
-    {"type": "command", "name": "查角色", "desc": "人物档案、乐队目录与关联卡"},
+    {"type": "command", "name": "查角色", "desc": "角色档案、乐队和担当"},
     {"type": "command", "name": "查卡", "desc": "成员卡列表或 ID 详情"},
     {"type": "command", "name": "查留影卡", "desc": "留影卡列表或 ID 详情"},
     {"type": "command", "name": "查卡面", "desc": "输入成员卡ID，只看卡面"},
@@ -64,7 +64,7 @@ GROUP_PANEL_ITEMS = [
     {"type": "command", "name": "继续", "desc": "续发尚未发送的完整结果"},
     {"type": "command", "name": "详情", "desc": "查看已选择项目的详情"},
     {"type": "command", "name": "数据状态", "desc": "查看数据同步和缓存状态"},
-    {"type": "command", "name": "帮助", "desc": "全部指令、条件与示例"},
+    {"type": "command", "name": "帮助", "desc": "指令目录和用法图解"},
 ]
 
 

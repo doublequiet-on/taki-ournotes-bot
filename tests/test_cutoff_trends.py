@@ -48,7 +48,7 @@ class TrendTests(unittest.TestCase):
                 self.assertNotIn(" tw ", spec.command_label())
 
     def test_invalid_ranks_are_rejected_before_dedup(self):
-        for query in ("T0", "T-1", "T1.0", "T101", "T1 T2 T3 T4 T5 T6", "T1 2", "T1 T1 T0"):
+        for query in ("T0", "T-1", "T1.0", "T101", "T1 T2 T3 T4 T5 T6 T7", "T1 102", "T1 T1 T0"):
             with self.subTest(query=query):
                 self.assertEqual(self.query(query).status, "invalid_arguments")
         self.assertEqual(execute_cutoff(CutoffRequest(rank=True), self.repo).status, "invalid_arguments")
@@ -56,13 +56,15 @@ class TrendTests(unittest.TestCase):
 
 
 
-    def test_numeric_only_skips_history_read_and_all_drawing(self):
-        with patch.object(self.source.history, "read", side_effect=AssertionError("history read")):
-            answer = self.query("T100 仅数值")
-        with patch("ournotes_bot.rendering.event_cutoff_visuals.v._background", side_effect=AssertionError("draw")):
-            self.assertEqual(render_cutoff(answer), ())
+    def test_numeric_only_is_ignored_and_six_positions_share_one_query(self):
+        answer = self.query("T100 仅数值")
+        self.assertFalse(answer.request.numeric_only)
+        self.assertEqual(answer.request, self.query('100').request)
+        self.assertTrue(render_cutoff(answer))
         self.assertEqual(len(answer.boards), 3)
         self.assertIn("T100", answer.text)
+        for query in ('T1 T2 T3 T4 T5 T6', '1 2 T3,5、6 4 6', '6 5 4 3 2 1'):
+            self.assertEqual(self.query(query).ranks, (1, 2, 3, 4, 5, 6))
 
     def test_geometry_keeps_gaps_flat_down_and_big_integers(self):
         view = HistoryView((HistoryPoint(1000, (100,), 1000), HistoryPoint(3000, (100,), 3000),
