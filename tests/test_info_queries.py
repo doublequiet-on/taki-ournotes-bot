@@ -1180,6 +1180,44 @@ class PublicQueryContractTests(unittest.TestCase):
         now += 90
         self.assertEqual(source.arena_timeline('tw', 7, 1)[1], {})
 
+    def test_arena_timeline_maps_mixed_rows_by_declared_rank_and_rejects_bad_contracts(self):
+        import json
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.sources.haneoka.public_queries import PublicQueries
+
+        ranks = [1, 10, 50, 100, 2, 3, 4, 5, 6, 7, 8, 9, 20, 30, 40, 60, 70, 80, 90]
+        old = dict(atMs=800000, scores=['1000', '900', '500', '100'])
+        new = dict(atMs=900000, scores=[str(1001-rank) for rank in ranks])
+
+        def fetch(*args):
+            return 200, json.dumps(response).encode(), {}
+
+        for response in (
+            dict(cutoffs=[new]),
+            dict(cutoffRanks=None, cutoffs=[new]),
+            dict(cutoffRanks=ranks[:-1]+[100], cutoffs=[new]),
+            dict(cutoffRanks=ranks[:-1]+[True], cutoffs=[new]),
+            dict(cutoffRanks=[r for r in ranks if r != 100], cutoffs=[new]),
+            dict(cutoffRanks=ranks, cutoffs=[dict(new, scores=new['scores'][:-1])]),
+            dict(cutoffRanks=ranks, cutoffs=[dict(new, scores=new['scores'][:-1]+['bad'])]),
+        ):
+            with self.subTest(response=response):
+                source = PublicQueries(fetch=fetch, clock=lambda: 1000)
+                with self.assertRaises(PublicQueryError) as caught:
+                    source.arena_timeline('hk', 7, 1)
+                self.assertEqual(caught.exception.status, 'invalid_source')
+                self.assertFalse(source.cache)
+
+        for order in (ranks, list(reversed(ranks))):
+            response = dict(cutoffRanks=order, cutoffs=[
+                old, dict(new, scores=[str(1001-rank) for rank in order]),
+            ], standings=dict(atMs=950000, points=[333] * 100))
+            source = PublicQueries(fetch=fetch, clock=lambda: 1000)
+            self.assertEqual(source.arena_timeline('hk', 7, 1), {
+                1: {800000: 1000, 900000: 1000}, 10: {800000: 900, 900000: 991},
+                50: {800000: 500, 900000: 951}, 100: {800000: 100, 900000: 901},
+            })
+
     def test_arena_history_prefers_archive_and_preserves_missing_positions_and_exact_endpoints(self):
         import json
         import tempfile
@@ -1202,7 +1240,9 @@ class PublicQueryContractTests(unittest.TestCase):
         def fetch(url, *args):
             calls.append(url)
             if url.endswith('/timeline'):
-                data = dict(cutoffs=[dict(atMs=t, scores=['130', ap, None, None]) for t, ap in samples])
+                data = dict(cutoffRanks=[1, 10, 50, 100, 2, 3, 4, 5, 6, 7, 8, 9, 20, 30, 40, 60, 70, 80, 90],
+                            cutoffs=[dict(atMs=t, scores=['130', ap, None, None] + ([None] * 15 if i % 2 else []))
+                                     for i, (t, ap) in enumerate(samples)])
             else:
                 if fail:
                     raise OSError('offline')
@@ -1861,6 +1901,10 @@ class PublicQueryContractTests(unittest.TestCase):
                             rows=scores, observedAtMs=1500, serverTimeMs=1500, provider='official')
             elif url.endswith('/tw/arena/seasons/7/leagues/1/timeline'):
                 data = dict(cutoffs=[], standings=dict(atMs=1000, points=[666] * 100))
+                if extended:
+                    data['cutoffRanks'] = [1, 10, 50, 100, 2, 3, 4, 5, 6, 7, 8, 9, 20, 30, 40, 60, 70, 80, 90]
+                    data['cutoffs'] = [dict(atMs=700, scores=[None, None, None, '7']),
+                                       dict(atMs=900, scores=[None, None, None, '8'] + ['999'] * 15)]
             elif url.endswith('/tw/arena/seasons/7/leagues/1/population?thresholds=0%2C50%2C100'):
                 data = dict(region='tw', seasonId='7', bandId='1', maxRank=5,
                             tiers=[dict(threshold=0, count=0), dict(threshold=50, count=3), dict(threshold=100, count=2)])
@@ -1868,6 +1912,7 @@ class PublicQueryContractTests(unittest.TestCase):
                 self.fail('unexpected source request: ' + url)
             return 200, json.dumps(data).encode(), {}
 
+        extended = False
         source = PublicQueries(fetch=fetch, clock=lambda: 1.5)
         repo = SimpleNamespace(public_queries=source, capture_catalog=lambda: SimpleNamespace(source_snapshot=None))
         overview = execute_arena('hk MyGO', repo, now=1.5, command='查激奏舞台')
@@ -1896,6 +1941,14 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertIn('实际名次 99', also_first.text)
         self.assertIn('隐藏昵称', also_first.text)
         self.assertEqual(len(calls), 4)
+
+        extended = True
+        source.cache.clear()
+        calls.clear()
+        values = execute_arena('hk MyGO 单档 100', repo, now=1.5, command='查激奏榜线')
+        self.assertEqual(values.status, 'success')
+        self.assertIn('当前AP 0', values.text)
+        self.assertEqual(sum(url.endswith('/timeline') for url in calls), 1)
 
     def test_public_projection_preserves_positions_states_and_snapshot_times(self):
         import json
