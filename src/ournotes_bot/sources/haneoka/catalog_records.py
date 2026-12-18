@@ -152,6 +152,12 @@ def summary_skill(skill):
     return {**skill, "effects": effects}
 
 
+def thumbnail_preview(row):
+    """Keep thumbnail-only previews in the snapshot until full cards are published."""
+    return (row.get("__contentPreview") is True and "raw" not in row and "assetId" not in row
+            and set(row.get("images", {})) == {"thumbnail"})
+
+
 def convert(documents, source_identity, fetched_at, *, stale=False, activities=(), zone=None):
     server = source_identity.get("server", "jp")
     if server not in {"jp", "intl"}:
@@ -197,8 +203,13 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
             note_count = entry.get("noteCount")
             if note_count is not None:
                 integer(note_count, 0, 1_000_000)
+            # Public previews expose levels before any playable score exists.
+            if row.get("__contentPreview") is True and "file" not in entry:
+                chart_file = ""
+            else:
+                chart_file = chart_asset_url(entry.get("file"), release, server)
             charts.append(Chart(("EASY", "NORMAL", "HARD", "EXPERT")[index], integer(entry["playLevel"], 1, 99),
-                                float(display), note_count, chart_asset_url(entry["file"], release, server)))
+                                float(display), note_count, chart_file))
         if seen != {0, 1, 2, 3}:
             raise ValueError("incomplete song difficulties")
         color = row.get("musicType")
@@ -235,6 +246,8 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
         for key, row in document[resource].items():
             card_id = integer(int(key), 1)
             identity(row, id_field, card_id)
+            if thumbnail_preview(row):
+                continue
             raw = row.get("raw", {})
             if raw.get("_id") != card_id or raw.get("_assetID") != row.get("assetId"):
                 raise ValueError("card raw identity mismatch")
