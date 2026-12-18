@@ -82,28 +82,44 @@ def board_changes(frames: tuple[Frame, ...], current: Frame, region, *, end=None
     stop = min(current.stamp, end) if end else current.stamp
     yesterday = _day(stop, zone) - timedelta(days=1)
     # Post-close duplicate polls are a single endpoint, not extra days of inactivity.
-    older = [f for f in frames if f.stamp < stop]
+    history = [f for f in frames if f.stamp < current.stamp]
+    older = [f for f in history if f.stamp < stop]
     final = Frame(stop, current.rows, current.complete)
     prior = next((f for f in reversed(older) if _day(f.stamp, zone) == yesterday), None)
+    gaps = [f.stamp for f in history if f.truncated]
+    if prior and gaps and prior.stamp <= gaps[-1]:
+        prior = None
     step, edges = _sample([*older, final], stop, end)
-    rows = {}
-
-    def score(frame, player):
-        row = frame.rows.get(player) if frame else None
-        return row.comparison_score(score_limit) if row else None
-
-    peaks, earlier = {}, set()
-    for frame in (*older, final):
+    # Use the real instant when checking the final observation for interruptions.
+    edges[-1] = current
+    adjacent = [a and b and not any(a.stamp <= gap < b.stamp for gap in gaps)
+                for a, b in zip(edges, edges[1:])]
+    scores = {frame.stamp: {} for frame in edges if frame}
+    peaks, earlier, high = {}, set(), {}
+    for frame in (*history, current):
         for player, item in frame.rows.items():
-            if player in current.rows and item.rank is not None:
+            if player not in current.rows:
+                continue
+            if item.rank is not None:
                 peaks[player] = min(item.rank, peaks.get(player, item.rank))
-                if prior and frame.stamp < prior.stamp and item.position is not None and item.position <= 100:
-                    earlier.add(player)
+            if prior and frame.stamp < prior.stamp and item.position is not None and item.position <= 100:
+                earlier.add(player)
+            value = item.comparison_score(score_limit)
+            if value is None or not arena and value < high.get(player, value):
+                continue
+            high[player] = value
+            if frame.stamp in scores:
+                scores[frame.stamp][player] = value
+        if frame.truncated:
+            high.clear()
+    rows = {}
     for player, row in current.rows.items():
+        if row.position is None:
+            continue
         previous, entry = prior_movement(prior, player, row, seen_before=player in earlier)
-        values = [score(f, player) for f in edges]
-        changes = tuple(b - a if a is not None and b is not None and (arena or b >= a) else None
-                        for a, b in zip(values, values[1:]))
+        values = [scores[f.stamp].get(player) if f else None for f in edges]
+        changes = tuple(b - a if linked and a is not None and b is not None else None
+                        for linked, a, b in zip(adjacent, values, values[1:]))
         rows[row.position] = Movement(previous, peaks.get(player), entry, changes)
     return BoardChanges(stop, prior.stamp if prior else None, step, rows)
 

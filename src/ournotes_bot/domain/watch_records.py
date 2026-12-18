@@ -244,8 +244,8 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
         if item.rank is not None:
             points.append((frame.stamp, item.rank))
             best = item.rank if best is None else min(best, item.rank)
-            if first_seen is None and item.position is not None and item.position <= 100:
-                first_seen = frame.stamp
+        if first_seen is None and item.position is not None and item.position <= 100:
+            first_seen = frame.stamp
         # Keep the last comparable score across verified exits and collection gaps.
         if previous is None:
             if mode == 'records':
