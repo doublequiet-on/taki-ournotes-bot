@@ -14,7 +14,7 @@ from ..domain.regions import REGION_ALIASES, strip_query_prefix
 from ..query.entity_lexicon import known_alias_names, resolve_entity, find_anchor
 from ..query.song_identity import QueryProblem
 from ..query.song_query import parse_filter
-from ..query.song_conditions import INTEGER_LEVEL_HINT, extract_song_conditions, remove_song_conditions
+from ..query.song_conditions import DIFFICULTY_PATTERN, INTEGER_LEVEL_HINT, extract_song_conditions, remove_song_conditions
 from ..query.card_catalog import LIVE, parse_card_request
 from ..query.ranking_positions import RANK_PART
 from ..structured_query import QuerySpec
@@ -229,7 +229,10 @@ def parse_on_query(question, repository, *, include_legacy=False):
     if not re.search(r"歌曲|乐曲|曲目|歌|谱面", text):
         return None
     evidence = extract_song_conditions(text, include_explicit_lv=True)
-    if evidence.decimal_level(text) or re.search(r"(?:lv\.?\s*=?\s*\d+\.\d+|\d+\.\d+\s*级)", text, re.I):
+    if (evidence.decimal_level(text)
+            or re.search(r"lv\.?\s*=?\s*\d+\.\d+|\d+\.\d+\s*级", text, re.I)
+            or any(re.match(r"\s*\d+\.\d+\s*(?:的?[歌乐曲谱]|[?？]?$)", text[m.end():])
+                   for m in DIFFICULTY_PATTERN.finditer(text))):
         return QueryProblem(INTEGER_LEVEL_HINT)
     advanced = re.search(r"[红蓝绿黄紫黑白橙青灰]色|颜色|属性|激奏|击奏|纯(?:JUST|COMBO|LUCK)|\d+(?:\.\d+)?级|lv", text, re.I)
     if not advanced:
