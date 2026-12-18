@@ -13,7 +13,7 @@ from ..query.song_query import parse_filter
 from ..structured_query import QuerySpec
 from .on_query import parse_on_query
 
-EXTENDED = ("colors", "mission_mode", "missions", "integer_level", "rarities",
+EXTENDED = ("colors", "mission_mode", "missions", "rarities",
             "live_categories", "gekisou_categories", "tags", "characters", "bands")
 
 

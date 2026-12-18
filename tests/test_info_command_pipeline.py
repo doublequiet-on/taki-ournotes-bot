@@ -63,6 +63,18 @@ class InfographicPipelineTests(unittest.TestCase):
         self.assertEqual((normal.first, normal.last, normal.plays[0].song_id), (1, 2, 2))
         self.assertEqual([(p.song_id, p.trial) for p in ex.plays], [(1, True), (2, False)])
         self.assertEqual(ex.plays[0].conditions, ('FC', 'LIFE ≥ 1,000'))
+        master['songs']['4'] = song(4, 15, 990)
+        other = master['songs']['4']['difficulty'][0]
+        other['noteCount'] = None
+        self.assertEqual(trial_steps(master, event), (normal, ex))
+        del other['noteCount']
+        self.assertEqual(trial_steps(master, event), (normal, ex))
+        judgement = next(r for r in master['trialMissions']
+                         if r['ex'] and r['objective']['kind'] == 'judgement')
+        judgement['mode'] = 'trial'
+        for grade, text in ((2, 'BAD及以下≤1'), (3, 'GOOD及以下≤1')):
+            judgement['objective']['judgement'] = grade
+            self.assertIn(text, trial_steps(master, event)[1].plays[0].conditions)
         master['songs']['2']['gekisou']['missionTypes'] = [1, 1, 3]
         self.assertFalse(trial_steps(master, event))
         master['trialMissions'].pop()

@@ -158,6 +158,10 @@ class InformationQueryTests(unittest.TestCase):
                     self.assertEqual([row.title for row in view.rows], ['夜空', '盛夏 星空 告白', '星空 告白'])
                     self.assertIn('未找到', answer.text)
                     self.assertIn('777', (view.activity_sheet or view.gacha_sheet).missing[0])
+            by_id = execute('1/5', repo, now=NOW)
+            self.assertEqual([row.title for row in by_id.views[0].rows], ['星空 告白', '盛夏 星空 告白'])
+            self.assertEqual(execute('1/5 至 9/24', repo, now=NOW), execute('1月5日至9月24日', repo, now=NOW))
+            self.assertEqual(execute('日期= 1/5', repo, now=NOW).status, 'no_results')
             self.assertEqual(execute('星空 告白', repo, now=NOW).views[0].title, '星空 告白')
             self.assertEqual(execute('“13月”', repo, now=NOW).views[0].title, '13月')
             self.assertEqual(execute('"13月" 9月', repo, now=NOW).views[0].title, '13月')
@@ -1108,6 +1112,508 @@ class ActivityAnnouncementTests(unittest.TestCase):
 
 class PublicQueryContractTests(unittest.TestCase):
 
+    def test_arena_timeline_validates_all_four_scores_before_caching(self):
+        import json
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.sources.haneoka.public_queries import PublicQueries
+
+        calls, now = [], 1000
+        values = ['123', '110', None, '0']
+        sample = dict(atMs=900000, scores=values)
+
+        def fetch(url, limit, timeout):
+            calls.append(url)
+            if response == 429:
+                return 429, b'{}', {'retry-after': '90'}
+            return 200, json.dumps(response).encode(), {}
+
+        source = PublicQueries(fetch=fetch, clock=lambda: now)
+        for response in ({}, {'cutoffs': [sample, sample]}, {'cutoffs': [sample, dict(sample, atMs=800000)]},
+                         {'cutoffs': [sample], 'region': 'jp'}, {'cutoffs': [sample], 'seasonId': 8},
+                         {'cutoffs': [dict(sample, atMs=True)]}, {'cutoffs': [dict(sample, scores=values[:-1])]},
+                         *({'cutoffs': [dict(sample, scores=values[:3]+[bad])]}
+                           for bad in (-1, True, 100, '-1', '00', '1.0', '9007199254740992'))):
+            with self.subTest(response=response), self.assertRaises(PublicQueryError) as caught:
+                source.arena_timeline('hk', 7, 1)
+            self.assertEqual(caught.exception.status, 'invalid_source')
+            self.assertFalse(source.cache)
+        response = dict(cutoffs=[sample], standings={'atMs': 950000, 'points': [444]*100})
+        self.assertEqual(source.arena_timeline('hk', 7, 1),
+                         {1: {900000: 123}, 10: {900000: 110}, 50: {900000: None}, 100: {900000: None}})
+        self.assertTrue(calls[-1].endswith('/tw/arena/seasons/7/leagues/1/timeline'))
+        count = len(calls)
+        response = 429
+        now += 179
+        self.assertEqual(source.arena_timeline('tw', 7, 1)[10], {900000: 110})
+        self.assertEqual(len(calls), count)
+        now += 1
+        for _ in range(2):
+            with self.assertRaises(PublicQueryError) as caught:
+                source.arena_timeline('tw', 7, 1)
+            self.assertEqual((caught.exception.status, caught.exception.retry_after), ('rate_limited', 90))
+        self.assertEqual(len(calls), count + 1)
+        response = dict(cutoffs=[])
+        now += 90
+        self.assertEqual(source.arena_timeline('tw', 7, 1)[1], {})
+
+    def test_arena_history_prefers_archive_and_preserves_missing_positions_and_exact_endpoints(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.query.arena_history import read_arena
+        from ournotes_bot.sources.arena_store import ArenaHistory
+        from ournotes_bot.sources.haneoka.public_queries import PublicQueries
+
+        hour = 3_600_000
+        now = 500000 * hour + 125
+        season = dict(seasonId=2, startAt=now-30*24*hour, endAt=now+hour, leagues=[dict(bandId=1)])
+        calls = []
+        at, tie, fail, edge = now, False, False, None
+        samples = [
+            (now-16*24*hour, '60'), (now-24*hour, '68'), (now-5*hour, '70'),
+            (now-4*hour, None), (now-2*hour, '80'), (now-hour+123, '86'), (now, '100'),
+        ]
+
+        def fetch(url, *args):
+            calls.append(url)
+            if url.endswith('/timeline'):
+                data = dict(cutoffs=[dict(atMs=t, scores=['130', ap, None, None]) for t, ap in samples])
+            else:
+                if fail:
+                    raise OSError('offline')
+                first = int(url.rsplit('=', 1)[-1])
+                rows = [dict(rank=p, point=110-p if p <= 100 else 2, name='fixture')
+                        for p in range(first, first+100)]
+                if first == 1 and tie:
+                    rows[9].update(rank=9, point=101)
+                if edge == 'absent':
+                    rows = rows[:9]
+                elif edge == 'zero':
+                    rows = rows[:10]
+                    rows[9]['point'] = 0
+                data = dict(region='jp', seasonId='2', bandId=1, start=first, end=first+99, rows=rows,
+                            observedAtMs=at, serverTimeMs=at, provider='official')
+            return 200, json.dumps(data).encode(), {}
+
+        source = PublicQueries(fetch=fetch, clock=lambda: now/1000)
+        with tempfile.TemporaryDirectory() as folder:
+            store = ArenaHistory(Path(folder)/'arena.db', scope=('bot','app','qq','group','x'), access='public',
+                                 enabled=True, clock=lambda: now/1000, min_free_mb=0)
+
+            def query(*positions, view='lines', **options):
+                source.cache.clear()
+                calls.clear()
+                return read_arena(source, region='jp', band=1, season=season, view=view, positions=positions,
+                                  now_ms=now, store=store, max_gap_ms=hour, **options)
+
+            # Local evidence remains complete, including position 2 on the same page as T10.
+            for at in (now-16*24*hour+hour, now-5*hour+60000, now-4*hour, now-3*hour, now-hour, now):
+                query(2, 300)
+                self.assertFalse(any(url.endswith('/timeline') for url in calls))
+            result = query(2, 10, 300)
+            self.assertEqual(sum(url.endswith('/timeline') for url in calls), 1)
+            self.assertEqual(result.archive_ranks, (10,))
+            self.assertEqual((result.rows[1].ap, result.rows[1].delta_1h, result.rows[1].delta_24h), (100, 0, 32))
+            series = {t.position: t.points for t in result.trends if t.kind == 'season'}
+            self.assertEqual([len(series[p]) for p in (2, 300)], [6, 6])
+            self.assertEqual([(p.observed_ms, p.ap) for p in series[10]], [
+                (now-16*24*hour, 60), (now-24*hour, 68), (now-5*hour, 70), (now-4*hour, 100),
+                (now-3*hour, 100), (now-2*hour, 80), (now-hour, 100), (now-hour+123, 86), (now, 100)])
+            self.assertTrue(series[10][2].break_before)
+            self.assertFalse(series[10][-1].break_before)
+            for view, positions, args in (('race', (), {}), ('near', (9, 10, 11), {'target': 10}),
+                                          ('board', (1, 2, 3), {}), ('lines', (300, 800), {})):
+                query(*positions, view=view, **args)
+                self.assertFalse(any(url.endswith('/timeline') for url in calls))
+            samples[-1] = now, '99'
+            disputed = query(2, 10)
+            self.assertEqual(disputed.disputed_ranks, (10,))
+            self.assertEqual([r.state for r in disputed.rows], ['value', 'conflict'])
+            self.assertTrue(all(p.observed_ms != now for t in disputed.trends if t.position == 10 for p in t.points))
+            # Archive conflicts do not poison the stored page or the player's race evidence.
+            samples.clear()
+            local = query(10)
+            self.assertEqual(local.rows[0].ap, 100)
+            self.assertEqual(len(local.trends[0].points), 6)
+            self.assertEqual(local.rows[0].delta_24h, None)
+            samples.extend([(now-hour, '80'), (now, '100')])
+            fail = True
+            saved = query(10)
+            self.assertEqual((saved.rows[0].state, saved.rows[0].ap), ('historical', None))
+            self.assertTrue(any(t.points for t in saved.trends))
+
+        tie, fail = True, False
+        source.cache.clear()
+        tied = read_arena(source, region='jp', band=1, season=season, view='lines', positions=(10,), now_ms=now)
+        self.assertEqual((tied.rows[0].rank, tied.rows[0].ap, tied.rows[0].delta_1h), (9, 101, None))
+        self.assertEqual(tied.unmatched_ranks, (10,))
+        self.assertEqual([p.ap for p in tied.trends[0].points], [80])
+        tie = False
+        for edge in ('zero', 'absent'):
+            source.cache.clear()
+            disputed = read_arena(source, region='jp', band=1, season=season, view='lines',
+                                  positions=(10,), now_ms=now)
+            self.assertEqual(disputed.errors, ())
+            self.assertEqual((disputed.rows[0].state, disputed.disputed_ranks), ('conflict', (10,)))
+            self.assertEqual([p.ap for p in disputed.trends[0].points], [80])
+        edge, tie = None, True
+        source.cache.clear()
+
+        def limited(*args):
+            raise PublicQueryError('rate_limited', 'later', 90)
+
+        source.arena_timeline = limited
+        fallback = read_arena(source, region='jp', band=1, season=season, view='lines', positions=(10,), now_ms=now)
+        self.assertEqual((fallback.archive_errors, fallback.rows[0].ap), (((2, 'rate_limited'),), 101))
+
+    def test_arena_archived_seasons_use_exact_elapsed_times_without_post_season_points(self):
+        import json
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.query.arena_history import read_arena
+        from ournotes_bot.sources.haneoka.public_queries import PublicQueries
+
+        seasons = [dict(seasonId=s, startAt=s*100000, endAt=s*100000+90000, leagues=[dict(bandId=1)])
+                   for s in range(1, 5)]
+        lookups = []
+        now = 480000
+        offline = False
+        observed = now
+
+        def fetch(url, *args):
+            if offline:
+                raise OSError('offline')
+            return 200, json.dumps(dict(region='kr', seasonId=4, bandId=1, start=1, end=100,
+                                         observedAtMs=observed, serverTimeMs=now, provider='official',
+                                         rows=[dict(name='fixture', rank=1, point=345)])).encode(), {}
+
+        def timeline(region, sid, band):
+            lookups.append((region, sid, band))
+            start = sid*100000
+            return {1: {start-1: 33, start+1200: 100, start+80000-(sid == 2): 321 if sid != 4 else 345,
+                        start+80500: 323, start+90001: 999}}
+
+        source = PublicQueries(fetch=fetch)
+        source.arena_timeline = timeline
+
+        def query():
+            source.cache.clear()
+            return read_arena(source, region='kr', band=1, season=seasons[-1], seasons=seasons,
+                              view='seasons', positions=(1,), now_ms=now, max_gap_ms=3600000)
+
+        records = query()
+        self.assertEqual(lookups, [('kr', 4, 1), ('kr', 3, 1), ('kr', 2, 1)])
+        self.assertEqual([(s.season_id, s.last_ap, s.same_ap, s.gap) for s in records.comparisons],
+                         [(4, 345, 345, None), (3, 323, 321, -24), (2, 323, None, None)])
+        self.assertEqual([len(t.points) for t in records.trends], [2, 3, 3])
+        offline = True
+        saved = query()
+        self.assertEqual((saved.status, saved.rows[0].ap, saved.rows[0].state), ('partial', None, 'historical'))
+        self.assertTrue(all(s.same_ap is None and s.gap is None for s in saved.comparisons))
+
+        offline, observed = False, None
+        undated = query()
+        self.assertIsNone(undated.rows[0].observed_ms)
+        self.assertIsNone(undated.rows[0].delta_1h)
+        self.assertTrue(all(s.same_ap is None and s.gap is None for s in undated.comparisons))
+        self.assertEqual([p.observed_ms for p in undated.trends[0].points], [401200, now])
+
+        def limited(region, sid, band):
+            lookups.append((region, sid, band))
+            raise PublicQueryError('rate_limited', 'later', 90)
+
+        observed = now
+        lookups.clear()
+        source.arena_timeline = limited
+        self.assertEqual(query().rows[0].ap, 345)
+        self.assertEqual(lookups, [('kr', 4, 1)])
+
+    def test_arena_partial_round_resumes_and_changes_season_without_losing_slow_pages(self):
+        import json
+        from collections import Counter
+        from threading import Event
+        from unittest.mock import patch
+        from ournotes_bot.application.arena_sampling import ArenaSampler
+        from ournotes_bot.domain.public_queries import PublicQueryError, PublicSnapshot
+
+        seen = []
+        now = 1800000000
+        season = dict(seasonId=7, startAt=1, endAt=now*1000+86400000, leagues=[dict(bandId=1)])
+
+        def board(request, sid):
+            seen.append(request.first)
+            if len(seen) == 3:
+                raise PublicQueryError('rate_limited', 'later', 60)
+            raise PublicQueryError('data_unavailable', 'offline')
+
+        sampler = ArenaSampler(None, 'bot', 'app', ('jp',), 300, clock=lambda: now)
+        sampler.sources['jp'] = SimpleNamespace(board=board, arena=lambda region: PublicSnapshot(
+            json.dumps({'entries': {str(season['seasonId']): season}}).encode(), now, 'arena'))
+        stop = Event()
+        with patch.object(stop, 'wait', return_value=False):
+            self.assertEqual(sampler._region('jp', stop, float('inf'))['rate_limited'], 1)
+            self.assertTrue(stop.is_set())
+            stop.clear()
+            self.assertEqual(sampler._region('jp', stop, float('inf')), {'rate_limit_wait': 1})
+            now += 60
+            self.assertEqual(sampler._region('jp', stop, 0), Counter(overrun=1))
+            self.assertEqual(seen, [1, 101, 401])
+            for _ in range(3):
+                sampler._region('jp', stop, float('inf'))
+            self.assertEqual(seen[3], 901)
+            self.assertEqual(sorted(set(seen)), list(range(1, 1001, 100)))
+            season['seasonId'] = 8
+            sampler._region('jp', stop, float('inf'))
+            self.assertEqual(seen[-6:], [1, 101, 401, 901, 201, 601])
+
+    def test_first_arena_query_reads_public_samples_but_not_other_conversations(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.application.arena_sampling import ArenaSampler
+        from ournotes_bot.domain.public_queries import PublicQueryError, PublicSnapshot
+        from ournotes_bot.query.arena_history import read_arena
+        from ournotes_bot.sources import arena_store
+        from ournotes_bot.sources.arena_store import ArenaHistory
+
+        now = 1_800_000_000_123
+        season = dict(seasonId=7, startAt=now-172800000, endAt=now+86400000, leagues=[dict(bandId=1)])
+        catalog = PublicSnapshot(json.dumps({'entries': {'7': season}}).encode(), now/1000, 'arena')
+        starts = []
+
+        def board(request, sid):
+            starts.append(request.first)
+            rows = [dict(position=p, rank=p, point=20000-p, pointState='value')
+                    for p in range(request.first, request.last+1)]
+            data = dict(region=request.region, seasonId=sid, bandId=1, provider='official',
+                        start=request.first, end=request.last, rows=rows, observedAtMs=now)
+            return PublicSnapshot(json.dumps(data).encode(), now/1000, 'board', provider='official',
+                                  game_region=request.region, observed_ms=now, server_ms=now,
+                                  snapshot_id=str(now), time_kind='source_observed', freshness='fresh')
+
+        source = SimpleNamespace(arena=lambda region: catalog, board=board)
+        space = SimpleNamespace(free=5*1024**3)
+        with (tempfile.TemporaryDirectory() as folder,
+              patch('ournotes_bot.application.arena_sampling.Event') as stop,
+              patch.object(arena_store.shutil, 'disk_usage', return_value=space)):
+            stop.return_value.is_set.return_value = stop.return_value.wait.return_value = False
+            path = Path(folder)/'arena-history-v1.sqlite3'
+            sampler = ArenaSampler(path, 'bot', 'app', ('jp',), 300, clock=lambda: now/1000)
+            sampler.sources['jp'] = source
+            rounds = [[1, 101, 401, 901, 201, 601], [1, 101, 401, 901, 301, 701],
+                      [1, 101, 401, 901, 501, 801]]
+            self.assertEqual(sampler.sample_arena()['pages'], {'stored': 6})
+            for _ in range(2):
+                self.assertEqual(sampler.sample_arena()['pages'], {'duplicate': 4, 'stored': 2})
+            self.assertEqual(starts, sum(rounds, []))
+            for windows in rounds:
+                now += 300000
+                self.assertEqual(sampler.sample_arena()['pages'], {'stored': 6})
+                self.assertEqual(starts[-6:], windows)
+
+            def query(chat, app='app'):
+                history = ArenaHistory(path, scope=('bot', app, 'qq', 'group', chat), access='public',
+                                       enabled=True, clock=lambda: now/1000)
+                return read_arena(source, region='jp', band=1, season=season, store=history,
+                                  view='lines', positions=(300, 800), max_gap_ms=3600000)
+
+            now += 300000
+            first = query('a')
+            self.assertEqual([(t.kind, t.position) for t in first.trends], [('day', 300), ('day', 800)])
+            for trend in first.trends:
+                self.assertEqual([p.break_before for p in trend.points], [True, False, False])
+            now += 300000
+            self.assertEqual(len(query('b').trends[0].points), 3)
+            self.assertEqual(len(query('a').trends[0].points), 4)
+            self.assertEqual(len(query('a', 'other').trends[0].points), 1)
+            with patch.object(source, 'board', side_effect=PublicQueryError('data_unavailable', 'offline')):
+                saved = query('c')
+            self.assertEqual([len(t.points) for t in saved.trends], [2, 2])
+            self.assertTrue(all(row.ap is None and row.state == 'historical' for row in saved.rows))
+
+            space.free -= 1
+            with self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING'):
+                warning = sampler.sample_arena()
+            self.assertTrue(warning['disk_warning'])
+            self.assertEqual(warning['pages'], {'stored': 6})
+            now += 300000
+            space.free = 4*1024**3 - 1
+            before, count = path.read_bytes(), len(starts)
+            with self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING'):
+                self.assertEqual(sampler.sample_arena()['code'], 'low_disk')
+            self.assertEqual(len(starts), count)
+            self.assertEqual(len(query('c').trends[0].points), 4)
+            self.assertEqual(path.read_bytes(), before)
+            space.free += 1
+            with self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING'):
+                self.assertEqual(sampler.sample_arena()['pages'], {'stored': 6})
+            space.free = 5*1024**3
+            self.assertFalse(sampler.sample_arena()['disk_warning'])
+            now += 300000
+            with (patch.object(arena_store, 'arena_free_bytes', side_effect=[space.free, 4*1024**3-1]),
+                  self.assertLogs('ournotes_bot.application.arena_sampling', level='WARNING')):
+                stopped = sampler.sample_arena()
+            self.assertEqual(stopped['code'], 'low_disk')
+            self.assertEqual(stopped['pages'], {'stored': 1, 'low_disk': 1})
+            self.assertEqual(sampler.sample_arena()['pages'], {'stored': 5, 'duplicate': 1})
+            self.assertEqual(starts[-6:], rounds[0][2:] + rounds[1][:2])
+
+    def test_arena_observation_time_and_contents_take_precedence_over_snapshot_ids(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.query.arena_history import _merge
+        from ournotes_bot.sources import arena_store as store
+
+        start = 1_800_000_000_000
+        end = start + 3600_000
+        seasons = [dict(seasonId=1, startAt=start, endAt=end)]
+
+        def page(stamp, snapshot, name='first', ap=100, player='111'):
+            slot = ArenaSlot(ArenaRow(1, 1, name, ap, stamp, 'value'), player)
+            return ArenaPage(1, 1, stamp, snapshot, (slot,))
+
+        direct = [page(start, 'A'), page(end, 'A')]
+        self.assertEqual([frame[1].score for frame in _merge(direct, seasons, (1,), True)[1].values()], [100, 100])
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, 'arena_free_bytes', return_value=6*1024**3):
+            path = Path(folder)/'history.sqlite3'
+            history = store.ArenaHistory(path, enabled=True, clock=lambda: end/1000,
+                                         scope=('bot', 'app', 'qq', 'group', 'one'), access='public')
+
+            def race(current):
+                frames = history.exchange('jp', 1, seasons, (1,), [current], race=True, start_ms=start, end_ms=end)
+                return _merge(frames, seasons, (1,), True)[1]
+
+            race(page(start, 'A', player=None))
+            self.assertEqual(store.record_arena_sample(
+                path, 'bot', 'app', 'jp', 1, page(start, None, player=None), start), 'stored')
+            for stamp, snapshot in ((start, None), (end, 'C')):
+                state = store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(stamp, snapshot), stamp)
+                self.assertEqual(state, 'duplicate' if stamp == start else 'stored')
+            # Earlier foreground evidence lacks the ID. The public observation can supply it.
+            result = race(direct[1])
+            self.assertEqual([frame[1].score for frame in result.values()], [100, 100])
+            self.assertEqual(result[start][1].profile, result[end][1].profile)
+            self.assertIsNotNone(result[end][1].profile)
+            race(direct[0])
+            race(page(start, 'B', name='renamed'))
+            self.assertEqual(race(direct[1])[start][1].profile, result[end][1].profile)
+            self.assertEqual(race(page(end, 'D', player='222'))[end][1].row.state, 'conflict')
+            self.assertEqual(race(page(start, 'A', ap=101))[start][1].row.state, 'conflict')
+
+    def test_arena_race_does_not_reuse_a_disputed_start(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.sources import arena_store as store
+
+        start = 1_800_000_000_000
+        end = start + 3600_000
+        seasons = [dict(seasonId=1, startAt=start, endAt=end)]
+        def page(stamp, ap, player='111'):
+            row = ArenaRow(1, 1, 'player', ap, stamp, 'value')
+            return ArenaPage(1, 1, stamp, None, (ArenaSlot(row, player),))
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, 'arena_free_bytes', return_value=6*1024**3):
+            path = Path(folder)/'history.sqlite3'
+            history = store.ArenaHistory(path, enabled=True, clock=lambda: end/1000,
+                                         scope=('bot', 'app', 'qq', 'group', 'one'), access='public')
+            def race(pages):
+                return [slot.row.state for frame in history.exchange(
+                    'jp', 1, seasons, (1,), pages, race=True, start_ms=start, end_ms=end)
+                    if frame.observed_ms == start for slot in frame.slots if slot.row.position == 1]
+
+            race([page(start, 100)])
+            self.assertEqual(store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(start, 100), start), 'stored')
+            self.assertEqual(race([page(end, 150)]), ['value'])
+            self.assertEqual(store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(start, 101), start), 'conflict')
+            for pages in ([page(end, 150)], []):
+                self.assertEqual(set(race(pages)), {'conflict'})
+
+            # Equal AP from a different player cannot establish this finisher's gain.
+            other = store.ArenaHistory(path, enabled=True, clock=lambda: end/1000,
+                                       scope=('bot', 'app', 'qq', 'group', 'two'), access='public')
+            t = start + 60_000
+            self.assertEqual(store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page(t, 100, '222'), t), 'stored')
+            frames = other.exchange('jp', 1, seasons, (1,), [page(t, 100), page(end, 150)],
+                                    race=True, start_ms=t, end_ms=end)
+            self.assertEqual({s.row.state for f in frames if f.observed_ms == t for s in f.slots}, {'conflict'})
+
+    def test_arena_hour_blocks_preserve_times_states_conflicts_and_expire_only_due_tokens(self):
+        from contextlib import closing
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
+        from ournotes_bot.domain.public_queries import PublicQueryError
+        from ournotes_bot.sources import arena_store as store
+
+        start = 1_800_000_000_000
+        ttl = 30 * 86_400_000
+        season = dict(seasonId=2, startAt=start, endAt=start + 7200000)
+        with tempfile.TemporaryDirectory() as folder, patch.object(store, 'arena_free_bytes', return_value=6*1024**3):
+            path = Path(folder)/'history.sqlite3'
+            now = start + 7200000
+            history = store.ArenaHistory(path, enabled=True, clock=lambda: now/1000,
+                                         scope=('bot', 'app', 'qq', 'group', 'one'), access='public')
+
+            def write(i, snap=None, ap=2**53-1):
+                t = start + i*60000
+                values = [(1, ap, 'value'), (1, ap, 'value'), (None, None, 'missing'),
+                          (4, 0, 'source_zero'), (5, None, 'null')] if i != 6 else []
+                slots = tuple(ArenaSlot(ArenaRow(j, rank, 'private', score, t, state), str(j) if j<=2 else None)
+                              for j, (rank, score, state) in enumerate(values, 1))
+                page = ArenaPage(2, 1, t, snap or str(i), slots)
+                return store.record_arena_sample(path, 'bot', 'app', 'jp', 1, page, t+1000)
+
+            def read(lo=0, hi=120):
+                return sorted(history.exchange('jp', 1, [season], (1, 2, 3, 4, 5), (), race=True,
+                                               start_ms=start + lo*60000, end_ms=start + hi*60000),
+                              key=lambda p: p.observed_ms)
+
+            for i in (2, 0, 1, *range(3, 14), 60):
+                self.assertEqual(write(i), 'stored')
+            self.assertEqual(write(0), 'duplicate')
+            with closing(sqlite3.connect(path)) as db, db:
+                self.assertEqual(db.execute('SELECT count(*) FROM arena_windows').fetchone()[0], 3)
+            # A pure historical read must remain available during a separate write transaction.
+            with closing(sqlite3.connect(path)) as writer:
+                writer.execute('BEGIN IMMEDIATE')
+                pages = read(1, 12)
+                writer.rollback()
+            self.assertEqual([p.observed_ms for p in pages], [start + i*60000 for i in range(1, 13)])
+            self.assertEqual(pages[5].slots, ())
+            self.assertEqual([s.row.state for s in pages[0].slots],
+                             ['value', 'value', 'missing', 'source_zero', 'null'])
+            self.assertEqual(pages[0].slots[1].row.rank, 1)
+            self.assertEqual(pages[0].slots[0].score, 2**53-1)
+            self.assertIsNone(pages[0].slots[0].row.name)
+            self.assertEqual(len(pages[0].slots[0].profile), 64)
+            # A composite ID can rotate without a new observation, or span multiple timestamps.
+            self.assertEqual(write(1, snap='rotated'), 'duplicate')
+            self.assertEqual(write(61, snap='1'), 'stored')
+            for i in (1, 61):
+                self.assertEqual(read(i, i)[0].slots[0].score, 2**53-1)
+            self.assertEqual(write(13, ap=9), 'conflict')
+            self.assertEqual(write(13, snap='rotated'), 'conflict')
+            self.assertEqual(read(13, 13)[0].slots[0].row.state, 'conflict')
+            now = start + ttl + 1000
+            old, _, fresh = read(0, 2)
+            self.assertIsNone(old.slots[0].profile)
+            self.assertEqual(fresh.slots[0].profile, pages[0].slots[0].profile)
+            self.assertEqual(old.slots[0].score, 2**53-1)
+            store.expire_arena_players(path, (now+7200000)/1000)
+            with closing(sqlite3.connect(path)) as db, db:
+                self.assertEqual(db.execute('SELECT count(players) FROM observations').fetchone()[0], 0)
+                db.execute("UPDATE arena_windows SET scores=x'1234'")
+            with self.assertRaises(PublicQueryError) as caught:
+                read()
+            self.assertEqual(caught.exception.status, 'storage_error')
+
     def test_arena_stage_and_cutoff_have_distinct_modes_and_preserve_rank_scope(self):
         from types import SimpleNamespace
         from ournotes_bot.query.public_queries import execute_arena, parse_arena
@@ -1168,6 +1674,8 @@ class PublicQueryContractTests(unittest.TestCase):
                 scores.append(dict(rank=99, point=0, name='隐藏昵称', profileId='21234567890'))
                 data = dict(region='tw', seasonId='7', bandId='1', start=1, end=100, maxRank=200,
                             rows=scores, observedAtMs=1500, serverTimeMs=1500, provider='official')
+            elif url.endswith('/tw/arena/seasons/7/leagues/1/timeline'):
+                data = dict(cutoffs=[], standings=dict(atMs=1000, points=[666] * 100))
             elif url.endswith('/tw/arena/seasons/7/leagues/1/population?thresholds=0%2C50%2C100'):
                 data = dict(region='tw', seasonId='7', bandId='1', maxRank=5,
                             tiers=[dict(threshold=0, count=0), dict(threshold=50, count=3), dict(threshold=100, count=2)])
@@ -1197,11 +1705,11 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertFalse(values.views)
         self.assertIn('当前AP 0', values.text)
         self.assertNotIn('隐藏昵称', values.text)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
         also_first = execute_arena('hk MyGO T1 T100', repo, now=1.5, command='查激奏榜线')
         self.assertIn('实际名次 99', also_first.text)
         self.assertIn('隐藏昵称', also_first.text)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 4)
 
     def test_public_projection_preserves_positions_states_and_snapshot_times(self):
         import json

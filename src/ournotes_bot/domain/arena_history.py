@@ -6,6 +6,10 @@
 from dataclasses import dataclass, field
 
 
+# Haneoka's cutoffs[].scores follows displayed ranks, not row offsets.
+ARENA_HISTORY_RANKS = (1, 10, 50, 100)
+
+
 @dataclass(frozen=True, repr=False)
 class ArenaPlayer:
     """Same-row public display data only. Never stored in ArenaHistory."""
@@ -84,6 +88,10 @@ class ArenaResult:
     end_ms: int | None = None
     target: int | None = None
     errors: tuple[tuple[int, str], ...] = ()
+    archive_ranks: tuple[int, ...] = ()
+    archive_errors: tuple[tuple[int, str], ...] = ()
+    unmatched_ranks: tuple[int, ...] = ()
+    disputed_ranks: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
