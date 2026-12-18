@@ -159,6 +159,7 @@ class ReplyPreparationTests(unittest.TestCase):
                     with self.subTest(locale=locale, command=guide.command):
                         with patch.object(Statechart, "command", autospec=True, side_effect=draw_command) as draw:
                             chart = _DRAW[guide.topic](guide)
+                            chart.add_options(guide)
                         with chart.image:
                             self.assertEqual(chart.width, 1080)
                             self.assertLessEqual(chart.height, 1600)
@@ -189,6 +190,10 @@ class ReplyPreparationTests(unittest.TestCase):
         self.assertIsNone(reply.image)
         self.assertEqual(reply.text, handle_command("/帮助 查曲", None))
         self.assertIn("整数", reply.text)
+        self.assertIn("条件可乱序，英文不分大小写", reply.text)
+        self.assertIn("/查曲 ex24 绿 mygo", reply.text)
+        self.assertIn("25-27", reply.text)
+        self.assertIn("11月", reply.text)
         self.assertIn("/查曲 迷 叫", reply.text)
 
     def test_shared_entry_recognition_is_read_only_and_leaves_other_plugins(self):

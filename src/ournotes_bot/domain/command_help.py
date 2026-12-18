@@ -3,7 +3,7 @@
 # Output: 二级帮助目录，图文共用相同的指令示例。
 # Pos: Domain / Command help.
 # Effects: 不访问图鉴、网络或对话上下文。
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -16,7 +16,77 @@ class Guide:
     show_watch: bool = False
 
     def text(self) -> str:
-        return "\n".join((*self.examples, self.hint))
+        if self.show_watch:
+            return replace(self, show_watch=False).text()
+        lines = [*self.examples, self.hint]
+        options = self.options
+        if options:
+            lines.append(self.rule)
+            lines.extend(f"{label}  {values}" for label, values in options)
+        return "\n".join(lines)
+
+    @property
+    def rule(self):
+        t = self.label
+        if self.topic in ("查曲", "查谱面", "查卡", "查留影卡", "查角色", "查活动", "查卡池", "2"):
+            return t("条件可乱序，英文不分大小写", "Any order, case-insensitive",
+                     "条件は順不同、英字の大小は不問")
+        if self.show_watch:
+            return t("查岗紧跟指令名", "Put 查岗 after the command", "コマンドの直後に 查岗")
+        return t("可选参数", "Options", "オプション")
+
+    @property
+    def options(self):
+        """Examples in the right column are literal input, including Chinese keywords."""
+        t = self.label
+        server = (t("区服", "Server", "サーバー"), "jp    hk    kr    en")
+        release = (t("首发日期", "Release", "初登場"), "11月    9月2日    jp 2026-11")
+        colors = (t("属性", "Color", "属性"), t("红    蓝    绿    黄    紫", "red  blue  green  yellow  purple",
+                                              "绯红   绀碧   翡翠   琉金   紫苑"))
+        source = (t("获取", "Source", "入手"), "限定   常驻   活动   通行证")
+        roster = (t("角色 / 团", "Cast", "メンバー"), "灯    tomori    MyGO")
+        song = (t("歌曲", "Song", "楽曲"), "迷星叫    #100001    MyGO")
+        difficulty = (t("难度", "Difficulty", "難易度"), "EZ    NM    HD    EX")
+        mirror = (t("镜像", "Mirror", "ミラー"), "镜像    mirror    -m")
+        seconds = (t("技能秒数", "Skill (s)", "スキル秒数"), "6.5    5/6.5/8/5/5")
+        period = (t("开放时间", "Open", "開催期間"), "当前    历史    全部    11月")
+        rank = (t("名次", "Ranks", "順位"), "T50    1-20    T1 T10 T50")
+        watch = (t("查玩家", "Player", "プレイヤー"), "查岗 T10    查岗 T10 记录")
+        if self.show_watch:
+            return (server, (t("选手", "Player", "プレイヤー"), t("T10    玩家 ID", "T10    Player ID", "T10    プレイヤーID")),
+                    (t("变动", "Changes", "変動"), "T10 记录"),
+                    (t("战绩", "Results", "戦績"), "T10 历史 11月"))
+        return {
+            "查曲": (song, colors, (t("曲种", "Genre", "曲種"), "原创   翻唱   J-POP   动画"),
+                     difficulty, (t("整数等级", "Level", "整数Lv"), "EX24    25-27    25以下"),
+                     (t("激奏", "Arena", "激奏"), "JUST   COMBO   LUCK   J?L"), release),
+            "查谱面": (song, release, difficulty, mirror, seconds),
+            "2": (difficulty, mirror, seconds),
+            "查角色": (roster, (t("编号", "ID", "ID"), "#2    ID=2"),
+                      (t("担当", "Part", "パート"), "Vo   Gt   Ba   Dr   Key   DJ   MP")),
+            "查卡": (roster, (t("卡牌", "Card", "カード"), "65    卡名=流星"),
+                    (t("稀有度", "Rarity", "レア度"), "R    SR    SSR    BD"), colors, source, release,
+                    (t("技能", "Skills", "スキル"), "队长 同色   150%   技能id1")),
+            "查留影卡": ((t("任选", "Either", "いずれか"), "灯 爱音"),
+                       (t("同框", "Together", "共演"), "灯+爱音    同团    跨团"),
+                       (t("卡牌", "Card", "カード"), "51    卡名=流星"),
+                       (t("稀有度", "Rarity", "レア度"), "R    SR    SSR    EX"),
+                       colors, source, release, (t("支援", "Support", "サポート"), "延长   扩判   保连   技能id1")),
+            "查活动": (server, period, (t("期数", "Event ID", "開催回"), "7    ID 2到5    5 2 7"),
+                      (t("加成", "Boost", "ボーナス"), "MyGO    灯    红 蓝"),
+                      (t("类型", "Type", "種類"), "挑战    试炼")),
+            "查卡池": (server, period, (t("卡池", "Pool", "ガチャ"), "#30   星钻   票券   广告"),
+                      (t("任选", "Either", "いずれか"), "灯 爱音"), (t("同池", "Both", "同時"), "灯+爱音"),
+                      (t("UP 卡", "Pickup", "対象カード"), "成员卡86    留影卡89")),
+            "查榜线": (server, (t("活动", "Event", "イベント"), "id7    id3-7    11月"),
+                      (t("榜别", "Board", "対象"), "总榜    单曲"), rank, watch),
+            "查激奏榜线": (server, (t("赛季", "Season", "シーズン"), "赛季=2    11月"),
+                         rank, (t("走势", "Trend", "推移"), "单档 100    单档 100 历史"),
+                         (t("竞速", "Race", "競争"), "前十竞速 30分 对比 T3"), watch),
+            "查激奏舞台": (server, (t("乐队", "Band", "バンド"), "MyGO    Ave Mujica")),
+            "查竞技场": (server, (t("模式", "Mode", "モード"), "总览    榜单")),
+            "一图流": (server,), "主服务器": (server,),
+        }.get(self.topic, ())
 
     def label(self, zh, en, ja):
         return {"zh": zh, "en": en, "ja": ja}[self.locale]
@@ -46,7 +116,7 @@ def _build(locale: str) -> tuple[str, dict[str, Guide | str]]:
     add("查曲", song,
         t("空格隔开，条件同时生效。等级用整数。", "Combine filters with spaces. Use whole levels.",
           "空白区切りで条件を追加。レベルは整数です。"),
-        filters, f"{song} 迷 叫")
+        filters, f"{song} ex24 {t('绿', 'green', '翡翠')} mygo", f"{song} 迷 叫")
     add("查谱面", chart,
         t("HARD 镜像，每段 6.5 秒。多首时用 /2 选第二首。", "Mirrored HARD, 6.5s per skill. After a list, /2 picks song 2.", "HARDのミラー、各6.5秒。候補一覧の後は /2 で2曲目。"),
         f"{chart} 迷星叫 HD {t('镜像', 'mirror', 'mirror')} 6.5", "/2")

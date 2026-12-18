@@ -4,45 +4,16 @@
 # Pos: Rendering / Core. State, transition, label and icon drawing.
 # Effects: Reads packaged fonts and optional verified night artwork. No network.
 from contextlib import ExitStack, contextmanager
-from functools import lru_cache
-from math import cos, pi, sin
 
 from PIL import Image, ImageDraw
 
 from .haneoka_theme import Canvas, font
 from .night_assets import icon
-from .song_art import NIGHT, SOFT, TEXT, mix, wash
+from .song_art import NIGHT, SOFT, TEXT
 
 ICE, MINT, GOLD = '#a9ebff', '#9cebdc', '#ffda90'
 TRACK, BORDER = '#9eb3d6', '#506186'
 BAND, MID = 232, 116
-
-
-@lru_cache(maxsize=1)
-def _header():
-    """The song list's two-tone masthead and partially exposed record."""
-    c = Canvas(1080, BAND)
-    wash(c, (0, 0, 1080, BAND), ('#44669d', '#2c416e', '#252d50', '#40355b'))
-    for x, color in ((402, '#405985'), (453, '#324874')):
-        c.draw.polygon((x, 0, x + 58, 0, x - 58, BAND, x - 116, BAND), color)
-    cx, cy, radius = 825, 244, 324
-
-    def disc(r):
-        return cx - r, cy - r, cx + r, cy + r
-
-    c.draw.ellipse(disc(radius + 6), '#1a2345', '#536187', 2)
-    for i in range(720):
-        angle = pi * i / 360
-        shine = abs(cos(angle + .21)) ** 12
-        c.draw.line((cx, cy, cx + radius * cos(angle), cy + radius * sin(angle)),
-                    mix('#242b50', '#50638a', shine), 4)
-    for r in range(105, radius, 10):
-        c.draw.ellipse(disc(r), outline='#354265')
-    c.draw.ellipse(disc(96), '#2c3961', '#4a5981', 3)
-    wash(c, (0, BAND - 3, 1080, 3), ('#6887af', '#b6d2ec', '#4b587b', '#393b5b'))
-    c.draw.polygon((0, 0, 192, 0, 76, BAND, 0, BAND), NIGHT)
-    c.draw.line((192, 0, 76, BAND), BORDER, 3)
-    return c.image
 
 
 def _fit(parts, limit, size, gap):
@@ -74,9 +45,32 @@ class Statechart(Canvas):
         super().__init__(1080, height)
         self.label = guide.label
         self.image.paste(NIGHT, (0, 0, self.width, height))
-        self.image.paste(_header(), (0, 0))
+        self.draw.rounded_rectangle((100, 16, 1054, BAND - 1), 26, '#30375a', BORDER, 3)
         self.draw.ellipse((34, 100, 66, 132), TEXT)
-        self.edge(66, MID, 131, MID, color=TEXT)
+        self.edge(66, MID, 98, MID, color=TEXT)
+
+    def add_options(self, guide):
+        """Extend the input state above the artwork without moving the transitions."""
+        rows = guide.options
+        if not rows:
+            return
+        step = min(68, (1600 - self.height - 100) // len(rows))
+        extra = 100 + step * len(rows)
+        self.height += extra
+        with self.image as body:
+            self.image = Image.new('RGB', (self.width, self.height), NIGHT)
+            self.image.paste(body, (0, extra))
+        self.draw = ImageDraw.Draw(self.image)
+        self.draw.rounded_rectangle((100, 16, 1054, extra + 42), 26, '#30375a', BORDER, 3,
+                                    corners=(True, True, False, False))
+        self.draw.rectangle((103, extra, 1051, extra + 43), '#30375a')
+        self.word(578, 66, guide.rule, 52, ICE, limit=896)
+        self.draw.rectangle((103, 112, 1051, extra + 22), '#222741')
+        for i, (label, values) in enumerate(rows):
+            y = 117 + step * i + step // 2
+            self.word(128, y, label, 48, SOFT, align='left', limit=224)
+            self.word(386, y, values, 50, align='left', limit=642)
+        self.draw.line((364, 128, 364, extra + 6), BORDER, 3)
 
     def final(self, x, y):
         self.draw.ellipse((x - 26, y - 26, x + 26, y + 26), NIGHT, TEXT, 4)

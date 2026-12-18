@@ -9,7 +9,7 @@ from ..domain.command_help import Guide
 from .haneoka_theme import font
 from .help_diagram import BAND, GOLD, ICE, MID, MINT, TRACK, Statechart
 from .image_output import encode_image, reclaim_after_render
-from .song_art import NIGHT, SOFT, TEXT
+from .song_art import SOFT
 
 
 def _filters(c, g):
@@ -23,8 +23,8 @@ def _filters(c, g):
     if g.topic == '查曲':
         c.band(a)
         c.attribute(b, 3)
-        c.difficulty(d, MID - 42, 'EXPERT')
-        c.word(d, MID + 43, '24', 70)
+        c.difficulty(d, MID - 30, 'EXPERT')
+        c.word(d, MID + 48, '24', 70)
     elif g.topic == '查活动':
         c.band(a)
         c.boost_colors(b)
@@ -61,7 +61,7 @@ def _matches(c, g, unit):
     c.word(252, 449, f'[{empty}]', 48, SOFT)
     for side, label in ((-1, single), (1, many)):
         x = 540 + side * 249
-        end = 1057 if g.topic == '查谱面' and side == -1 else 718
+        end = 1001 if g.topic == '查谱面' and side == -1 else 718
         c.edge(540 + side * 16, 520, 540 + side * 76, 580, x, 580, x, end, color=MINT)
         c.word(x - side * 115, 647, f'[{label}]', 51, MINT, limit=180)
 
@@ -94,29 +94,8 @@ def _catalog(g):
     return c
 
 
-def _lanes(c, x, direction):
-    """A schematic reflection on twelve lanes, including the swipe direction."""
-    y, step = 1164, 34
-    c.draw.rectangle((x, y, x + 12 * step, y + 240), NIGHT)
-    for i in range(13):
-        at = x + i * step
-        c.draw.line((at, y, at, y + 240), '#464e70' if i % 3 == 0 else '#2f3554', 2)
-    for dy in (0, 60, 120, 180, 240):
-        c.draw.line((x, y + dy, x + 12 * step, y + dy), '#404869', 2)
-
-    def lane(i):
-        return x + (6 + direction * (i - 6)) * step
-
-    a, b = lane(3), lane(5)
-    c.draw.polygon((a - 37, y + 195, b - 37, y + 65, b + 37, y + 65, a + 37, y + 195), '#31626d')
-    for i, dy, color in ((3, 195, MINT), (5, 65, MINT), (9, 195, ICE), (8, 130, ICE), (9, 65, '#ff9a98')):
-        at = lane(i)
-        c.draw.rounded_rectangle((at - 47, y + dy - 10, at + 47, y + dy + 10), 6, color)
-    c.edge(lane(8), y + 28, lane(10), y + 28, color='#ff9a98')
-
-
 def _chart(g):
-    c = Statechart(1552, g)
+    c = Statechart(1160, g)
     a, b, d, e = c.inputs(4)
     c.word(a, MID, '迷星叫', 53, limit=166)
     c.difficulty(b, MID, 'HARD', 157)
@@ -126,16 +105,9 @@ def _chart(g):
     c.word(e, MID, '6.5s', 68)
     _matches(c, g, '首')
     _result(c, 789, 798, g.label('候选列表', 'Song list', '候補一覧'), many=True)
-    c.edge(789, 875, 789, 1057)
-    c.command(961, g.examples[1], center=891, size=67, limit=145)
-    c.state(540, 1244, 994, 368)
-    c.word(279, 1116, g.label('原谱示意', 'Example', '通常の例'), 49)
-    c.word(801, 1116, g.label('镜像', 'Mirrored', 'ミラー'), 49, MINT)
-    _lanes(c, 75, 1)
-    _lanes(c, 597, -1)
-    c.edge(505, 1284, 575, 1284)
-    c.edge(540, 1428, 540, 1467)
-    c.final(540, 1498)
+    c.edge(789, 875, 789, 1001)
+    c.command(937, g.examples[1], center=891, size=67, limit=145)
+    c.state(540, 1064, 924, 122, g.label('HARD 镜像谱面', 'Mirrored HARD chart', 'HARD ミラー譜面'))
     return c
 
 
@@ -294,4 +266,5 @@ _DRAW = {
 @reclaim_after_render
 def render_guide(guide: Guide) -> bytes:
     chart = _direct(guide) if guide.show_watch else _DRAW[guide.topic](guide)
+    chart.add_options(guide)
     return encode_image(chart.image, close_input=True, preserve_size=True, strategy='png-first')
