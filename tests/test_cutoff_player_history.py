@@ -172,6 +172,43 @@ class PlayerHistoryTests(unittest.TestCase):
                             module.run(invalid_cache, store.path, 'haneoka')
                         path.unlink()
 
+    def test_tracker_watch_keeps_saved_players_when_official_index_lists_the_same_event(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.sources.cutoff_history import configure_sources
+        from ournotes_bot.sources.moenotes_events import EventCutoffRepository
+
+        source = EventCutoffRepository(self.root / 'cache', clock=lambda: NOW / 1000, monotonic=lambda: 0)
+        repo = SimpleNamespace(event_cutoffs=source)
+        configure_sources(repo, SimpleNamespace(
+            cutoff_source='tracker', cache_file=self.root / 'data.json', cutoff_history_file=None,
+            moenotes_open_history_file=None, cutoff_history_enabled=True, cutoff_history_min_free_mb=0,
+            cutoff_score_display_limit=30_000_000))
+        sample = replace(event(ident='7'), start_ms=NOW - 600000, end_ms=NOW + 600000)
+        saved = board(sample, scores=(100,), player_ids=('55094686404',))
+        self.assertEqual(source.history.writer.record(sample, saved), 'valid')
+        reader = source.player_observations
+        official = replace(sample, source='haneoka', provider='official')
+        reader.archive.player_events = Mock(return_value=(official, replace(official, event_id='8')))
+        reader.archive.player_snapshots = Mock(return_value=())
+        indexed = {e.event_id: e.source for e in reader.events('jp', 10)}
+        self.assertEqual(indexed, {'7': 'tracker', '8': 'haneoka'})
+        answer = resolve_command('/查榜线 查岗 id7 单曲 T1', repo).watch
+        self.assertEqual(answer.status, 'success')
+        self.assertEqual(answer.sections[0].entry.score, 100)
+        reader.archive.player_snapshots.assert_not_called()
+        from ournotes_bot.query.event_cutoff_query import execute_cutoff, parse_cutoff
+        for total in (True, False):
+            reader.archive.event = Mock(return_value=replace(official, event_id='8', total_ranking_enabled=total))
+            with self.subTest(total=total):
+                unavailable = execute_cutoff(parse_cutoff('id8 单曲'), repo)
+                self.assertEqual(unavailable.status, 'data_unavailable')
+                self.assertIn('未采集或无法核对该曲的历史', unavailable.message)
+        reader.archive.player_snapshots.assert_not_called()
+        reader.archive.player_events.return_value = (replace(official, start_ms=NOW - 1),)
+        self.assertFalse(reader.events('jp', 10))
+
     def test_player_frames_filter_without_reassigning_rank_or_playing_gaps(self):
         self.store.record(self.event, self.board)
         records = self.store.player_frames(self.event, self.event.songs[0], players={'12345678901234567890'},
