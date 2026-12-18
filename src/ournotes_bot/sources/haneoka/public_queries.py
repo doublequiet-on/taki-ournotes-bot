@@ -320,20 +320,32 @@ class PublicQueries:
                 if key in value and str(value[key]) != str(expected):
                     raise PublicQueryError('invalid_source', '激奏历史榜线身份不一致。')
             series = {rank: {} for rank in ARENA_HISTORY_RANKS}
+            ranks = ARENA_HISTORY_RANKS
+            if 'cutoffRanks' in value:
+                declared = value['cutoffRanks']
+                if (not isinstance(declared, list)
+                        or any(type(rank) is not int or rank < 1 for rank in declared)
+                        or len(set(declared)) != len(declared)
+                        or not series.keys() <= set(declared)):
+                    raise PublicQueryError('invalid_source', '激奏历史榜线档位声明无效。')
+                ranks = tuple(declared)
             previous = 0
             for item in objects(value.get('cutoffs')):
                 at = integer(item.get('atMs'), minimum=1)
                 timestamp(at)
                 scores = item.get('scores')
-                if at <= previous or not isinstance(scores, list) or len(scores) != len(series):
+                if at <= previous or not isinstance(scores, list) or len(scores) not in (len(series), len(ranks)):
                     raise PublicQueryError('invalid_source', '激奏历史榜线顺序或档位异常。')
                 previous = at
-                for rank, score in zip(ARENA_HISTORY_RANKS, scores):
+                # Older compact rows keep their fixed four-column order even in a mixed response.
+                row_ranks = ranks if len(scores) == len(ranks) else ARENA_HISTORY_RANKS
+                for rank, score in zip(row_ranks, scores):
                     if score is not None:
                         if not isinstance(score, str) or not re.fullmatch(r'0|[1-9][0-9]{0,15}', score):
                             raise PublicQueryError('invalid_source', '激奏历史 AP 格式异常。')
                         score = integer(int(score)) or None
-                    series[rank][at] = score
+                    if rank in series:
+                        series[rank][at] = score
             return series
 
         # Optional history must not consume a full board timeout for every season.
