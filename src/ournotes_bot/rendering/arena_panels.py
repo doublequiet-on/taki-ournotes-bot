@@ -45,6 +45,8 @@ def _change(value):
 
 def _position_change(row, trend, end, region):
     # The table compares the same position, irrespective of who occupied it.
+    if trend and (not trend.points or trend.points[-1].observed_ms != row.observed_ms):
+        return None, ()
     now = min(row.observed_ms, end) if end else row.observed_ms
     zone = REGIONS[region].tz
     yesterday = datetime.fromtimestamp(now / 1000, zone).date() - timedelta(days=1)
@@ -56,7 +58,9 @@ def _position_change(row, trend, end, region):
 
 
 def _ap(row, trend, end, region):
-    if row is None or row.ap is None or row.state == 'conflict':
+    if row is not None and row.state == 'conflict':
+        return dict(_cell('—', MUTED), change=_cell('来源冲突', MUTED)), None
+    if row is None or row.ap is None:
         return _cell('—', MUTED), None
     if row.state != 'value' or row.observed_ms is None:
         label = {'stale': '旧快照', 'source_zero': '来源零值'}.get(row.state, '未确认')
@@ -116,14 +120,18 @@ def _five(sheet):
                 colors=BAND_COLORS)
 
 
-def _race_history(sheet):
-    # Without a trusted finish, only compare actual observations of the same player.
-    result = sheet.standings
+def _race_samples(result):
     values = {t.position: {p.observed_ms: p.ap for p in t.points} for t in result.trends if t.kind == 'race'}
     stamps = sorted({t for points in values.values() for t in points})
-    if not stamps:
-        return None
     shown = stamps if len(stamps) <= 3 else [stamps[0], stamps[len(stamps) // 2], stamps[-1]]
+    return values, shown
+
+
+def _race_history(sheet):
+    result = sheet.standings
+    values, shown = _race_samples(result)
+    if not shown:
+        return None
     names = any(r.name for r in result.rows)
     columns = [('末次位置', 190)]
     if names:
@@ -157,8 +165,13 @@ def _race(sheet):
     columns = [('名次', 125)]
     if names:
         columns.append(('玩家', 480))
+    earlier = []
     if timed:
         columns.append(('起始 AP', 205))
+    elif any(t.has_history for t in result.trends):
+        scores, samples = _race_samples(result)
+        earlier = [t for t in samples if t < result.end_ms][:2]
+        columns.extend((stamp(t, sheet.region, '%m/%d %H:%M:%S'), 316) for t in earlier)
     columns.append(('当前 AP', 220))
     if timed:
         columns.extend((('净增', 187), ('净增排名', 199)))
@@ -170,6 +183,8 @@ def _race(sheet):
             values.append(_cell(r.name or ('新进前十' if r.entry == 'new' else '—')))
         if timed:
             values.append(_cell(number(r.start_ap, '缺起点'), MUTED))
+        elif earlier:
+            values.extend(_cell(number(scores[r.position].get(t), '—'), MUTED) for t in earlier)
         values.append(_cell(number(r.ap, '—') if r.state == 'value' else '—'))
         if timed:
             tied = ranks[r.net_rank] > 1
@@ -181,7 +196,8 @@ def _race(sheet):
     if timed:
         times = [('竞速时段', _span((result.start_ms, result.end_ms), sheet.region, seconds=True))]
     else:
-        times = [('观测', stamp(result.end_ms, sheet.region, '%m/%d %H:%M:%S')), ('', '暂无历史')]
+        status = '缺少起点' if earlier else '暂无历史'
+        times = [('观测', stamp(result.end_ms, sheet.region, '%m/%d %H:%M:%S')), ('', status)]
     if gains:
         times.append(('净增最高', _delta(max(gains)) + ' AP'))
     return dict(panel='race', title='前十竞速', times=times, target=result.target,
@@ -198,6 +214,11 @@ def _duration(elapsed):
 def _axis_step(rough):
     unit = 10 ** (len(str(max(1, int(rough)))) - 1)
     return next(unit * n for n in (1, 2, 4, 5, 8, 10) if unit * n >= rough)
+
+
+def _segments(points):
+    cuts = [0, *(i for i, point in enumerate(points) if i and point.break_before), len(points)]
+    return list(zip(cuts, cuts[1:]))
 
 
 def _season_plot(result, colors):
@@ -224,7 +245,8 @@ def _season_plot(result, colors):
     lines = []
     for trend in series:
         points = [(x(p.elapsed_ms), y(p.ap)) for p in trend.points]
-        lines.append(dict(name=f'第 {trend.season_id} 赛季', color=colors[trend.season_id], points=points))
+        lines.append(dict(name=f'第 {trend.season_id} 赛季', color=colors[trend.season_id],
+                          points=points, segments=_segments(trend.points)))
     return dict(x=[(x(day * DAY), f'{day} 天') for day in range(0, stop + 1, step)],
                 y=[(y(v), number(v)) for v in range(base, top + 1, tick)], lines=lines)
 
@@ -281,24 +303,20 @@ def arena_panel(sheet):
     return panel
 
 
-def _single_plots(result, region, prior):
+def _single_plots(result, region):
     out = []
     for trend in result.trends:
         if trend.kind not in ('season', 'day') or not trend.points:
             continue
         day = trend.kind == 'day'
-        start = prior[0] if day and prior else None
-        if day and not start:
-            local = datetime.fromtimestamp(trend.points[-1].observed_ms / 1000, REGIONS[region].tz)
-            start = int(local.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()) * 1000
-        points = [(p.observed_ms, p.ap) for p in trend.points if not start or p.observed_ms >= start]
-        if not points or out and points == out[0]['points']:
+        points = [(p.observed_ms, p.ap) for p in trend.points]
+        if out and points == out[0]['points']:
             continue
         first, last = points[0][0], points[-1][0]
         extent = _span((first, last), region) if day else '–'.join(dict.fromkeys(
             stamp(t, region, '%m/%d') for t in (first, last)))
-        out.append(dict(title='今日 AP' if day else '本季 AP', range=extent,
-                        color=RISE if day else '#80caff', points=points))
+        out.append(dict(title='昨日以来 AP' if day else '本季 AP', range=f'{len(points)} 个观测点　{extent}',
+                        color=RISE if day else '#80caff', points=points, segments=_segments(trend.points)))
     return out
 
 
@@ -309,7 +327,6 @@ def solo_summary(sheet):
     compare = result.view == 'overview' or singles
     trends = {t.position: t for t in result.trends if t.kind == 'day'}
     observed, comparisons, rows = [], [], {}
-    prior = None
     for row in result.rows:
         if row.observed_ms and row.ap is not None and row.state != 'conflict':
             observed.append(row.observed_ms)
@@ -338,5 +355,5 @@ def solo_summary(sheet):
         labels.append(('分差基准', base))
     if observed:
         labels.append(('观测', _span(observed, region)))
-    return dict(title=title, labels=labels, plots=_single_plots(result, region, prior) if singles else [],
+    return dict(title=title, labels=labels, plots=_single_plots(result, region) if singles else [],
                 color=BAND_COLORS[result.band - 1]), rows

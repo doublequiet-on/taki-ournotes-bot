@@ -1,6 +1,8 @@
 """Catalog publication must not make hot status reads wait for source I/O."""
 
+import asyncio
 import copy
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -19,6 +21,9 @@ from ournotes_bot.query.continuation import capture_context, Operation, CHANGED
 from ournotes_bot.query.entity_lexicon import alias_version
 from ournotes_bot.sources.haneoka import catalog
 from ournotes_bot.application import replies
+from ournotes_bot.application.runtime_tasks import RuntimeTasks
+from ournotes_bot.domain.query_cancellation import thread_cancel_event
+from ournotes_bot.domain.query_policy import CURRENT_POLICY
 from ournotes_bot.query import card_catalog
 
 
@@ -51,6 +56,7 @@ class CatalogConcurrencyTests(unittest.TestCase):
             doc.setdefault('events', {'entries': {}})
             doc.setdefault('gacha', {'entries': {}})
         self.now = 1100.
+        self.visibility = {"version": 1, "group": "guest"}
         self.catalog_calls, self.meta_calls = [], []
         self.source = catalog.CatalogRepository(Path(self.temp.name) / "catalog.json",
                                                 fetch=self.fetch_catalog, clock=lambda: self.now)
@@ -60,6 +66,8 @@ class CatalogConcurrencyTests(unittest.TestCase):
 
     def fetch_catalog(self, url, limit, timeout):
         self.catalog_calls.append(url)
+        if urlsplit(url).path == "/api/v1/content-visibility":
+            return catalog.encoded(self.visibility), {}
         server, resource = urlsplit(url).path.split("/")[-2:]
         identity = self.saved["identities"][server]
         value = identity if resource == "release" else self.saved["documents"][server][resource]
@@ -69,6 +77,143 @@ class CatalogConcurrencyTests(unittest.TestCase):
         return catalog.encoded(value), {"x-haneoka-release-id": identity["releaseId"],
                                         "x-haneoka-source-id": identity["sourceId"]}
 
+
+    def test_scheduled_reuse_preserves_persistence_and_forced_refresh(self):
+        self.repo.refresh(scheduled=True)
+        published = self.source.saved_publication
+        before = self.repo.capture_catalog()
+        disk = self.source.path.read_bytes()
+        self.catalog_calls.clear()
+        self.now += 1760
+        with patch.object(self.source, '_collect', side_effect=AssertionError), \
+                patch.object(self.source, '_read', side_effect=AssertionError), \
+                patch.object(self.source, '_write', side_effect=AssertionError):
+            self.repo.refresh(scheduled=True)
+        after = self.repo.capture_catalog()
+        self.assertIs(self.source.saved_publication, published)
+        self.assertIs(before.songs, after.songs)
+        self.assertEqual(after.cache_state, 'cached')
+        self.assertEqual(after.metadata['identity_checked_at'], self.now)
+        self.assertNotIn('identity_checked_at', before.metadata)
+        self.assertEqual(after.last_successful_sync_at, before.last_successful_sync_at)
+        self.assertEqual(self.source.path.read_bytes(), disk)
+        self.assertEqual([urlsplit(u).path for u in self.catalog_calls], [
+            '/api/v1/content-visibility', '/api/v1/servers/jp/release', '/api/v1/servers/intl/release'])
+        self.now += 1800
+        self.repo.refresh(scheduled=True)
+        self.assertIsNot(self.source.saved_publication, published)
+        self.assertEqual(self.repo.cache_state, 'fresh')
+        current = self.source.saved_publication
+        self.repo.refresh()
+        self.assertIsNot(self.source.saved_publication, current)
+
+    def test_scheduled_reuse_needs_a_live_proof_and_obeys_shorter_ttl(self):
+        self.repo.refresh(scheduled=True)
+        cold = catalog.CatalogRepository(self.source.path, ttl_hours=0.25, fetch=self.fetch_catalog,
+                                         clock=lambda: self.now)
+        self.repo._catalog_repository = cold
+        self.repo.load(prefer_public_cache=True)
+        disk_copy = cold.saved_publication
+        self.assertIsNotNone(disk_copy)
+        self.repo.refresh(scheduled=True)
+        self.assertIsNot(cold.saved_publication, disk_copy)
+        self.now += 901
+        self.repo.refresh(scheduled=True)
+        self.assertEqual(cold.state, 'fresh')
+        cold.ttl = 0
+        self.repo.refresh(scheduled=True)
+        self.assertEqual(cold.state, 'fresh')
+
+    def test_full_refresh_releases_borrowed_query_slot_without_mutating_readers(self):
+        self.repo.refresh(scheduled=True)
+        borrowed, result = self.source.current_query_publication()
+        self.assertIs(borrowed, self.source.saved_publication)
+        self.repo.refresh()
+        self.assertIsNot(self.source.saved_publication, borrowed)
+        self.assertEqual(self.source.cache_metrics()['publications'], 1)
+        self.assertIs(self.source.metrics_documents('jp', borrowed.snapshot['identities']['jp']),
+                      self.source.saved['documents']['jp'])
+        self.assertEqual(result[0][0], self.repo.songs)
+        self.assertIsNot(result[0][0], self.repo.songs)
+
+    def test_admin_same_version_checks_file_and_access_without_redecoding(self):
+        self.repo.haneoka_token_file = self.source.token_file = self.source.path.with_name('dummy')
+        access = SimpleNamespace(key=(1, 'member', b'fixture'), fetcher=lambda: self.fetch_catalog)
+        with patch.object(self.source, '_access', return_value=access) as check:
+            self.repo.refresh()
+            before = self.source.authorized_catalog()
+            self.now += 12
+            with patch.object(self.source, '_read', side_effect=AssertionError), \
+                    patch.object(self.source, '_collect', side_effect=AssertionError), \
+                    patch.object(self.source, '_write', side_effect=AssertionError):
+                self.assertEqual(self.repo.synchronize_catalog()['code'], 'upstream_unchanged')
+            self.assertIs(self.source.authorized_catalog(), before)
+            self.assertEqual(check.call_count, 2)
+            self.repo.synchronize_catalog(force=True)
+            self.assertIsNot(self.source.authorized_catalog(), before)
+
+    def test_schedule_rechecks_public_scope_disk_and_both_servers(self):
+        self.repo.refresh(scheduled=True)
+        def full():
+            self.now += 5
+            previous = self.source.saved_publication
+            self.repo.refresh(scheduled=True)
+            self.assertEqual(self.repo.cache_state, 'fresh')
+            self.assertIsNot(self.source.saved_publication, previous)
+        self.saved['identities']['intl']['releaseId'] = 'r-' + 'a' * 20
+        full()
+        self.saved['identities']['jp']['sourceId'] = 'updated-jp'
+        self.saved['documents']['jp']['catalog']['sourceId'] = 'updated-jp'
+        full()
+        self.visibility['version'] += 1
+        full()
+        raw = self.source.path.read_bytes()
+        self.source.path.write_bytes(raw[:-1] + b'?')
+        full()
+        self.assertEqual(self.source._read()['fetched_at'], self.now)
+        self.visibility['group'] = 'not-guest'
+        full()
+        self.visibility['group'] = 'guest'
+        full()
+        with patch.object(self.source, 'probe_identities', side_effect=OSError('offline')), \
+                patch.object(self.source, '_collect', side_effect=OSError('offline')):
+            self.repo.refresh(scheduled=True)
+        self.assertEqual(self.repo.cache_state, 'stale')
+        full()
+
+    def test_scheduled_reuse_revalidates_authorization_and_expires(self):
+        self.source.ttl = 1800
+        self.repo.cache_ttl_hours = 0.5
+        policy = CURRENT_POLICY.set(SimpleNamespace(haneoka_unpublished=True))
+        self.addCleanup(CURRENT_POLICY.reset, policy)
+        self.repo.haneoka_token_file = self.source.token_file = self.source.path.with_name('dummy')
+        access = SimpleNamespace(key=(1, 'member', b'fixture'), fetcher=lambda: self.fetch_catalog)
+        with patch.object(self.source, '_access', return_value=access) as check:
+            self.repo.refresh(scheduled=True)
+            auth = self.source.authorized_catalog()
+            self.assertIsNotNone(auth)
+            self.assertIsNot(self.source.saved_publication, auth.publication)
+            self.now += 1760
+            self.repo.refresh(scheduled=True)
+            self.assertIs(self.source.authorized_catalog().publication, auth.publication)
+            self.now += 41
+            self.assertIs(self.source.authorized_catalog().publication, auth.publication)
+            view = self.repo.for_query_access(True).capture_catalog()
+            self.assertEqual(view.cache_state, 'fresh')
+            self.assertEqual(view.metadata['identity_checked_at'], self.now - 41)
+            self.assertNotIn('identity_checked_at', auth.result[1])
+            self.assertNotIn('authorized_snapshot', self.repo.for_query_access(False).metadata)
+            self.now += 1760
+            self.assertIsNone(self.source.authorized_catalog())
+            self.repo.refresh(scheduled=True)
+            prior = self.source.authorized_catalog()
+            access.key = (2, 'member', b'rotated')
+            self.repo.refresh(scheduled=True)
+            self.assertIsNot(self.source.authorized_catalog().publication, prior.publication)
+            check.return_value = None
+            self.repo.refresh(scheduled=True)
+            self.assertIsNone(self.source.authorized_catalog())
+            self.assertEqual(check.call_count, 5)
 
     def advance(self):
         self.saved = copy.deepcopy(self.saved)
@@ -522,6 +667,66 @@ class CatalogConcurrencyTests(unittest.TestCase):
             self.assertEqual(factory.call_count, 1)
         self.assertEqual(self.repo.cache_state, "cached")
         self.assertEqual(len(self.repo.songs), 2)
+
+
+class CatalogWorkerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_and_recurring_refresh_share_one_worker_and_copy_context(self):
+        marker = ContextVar('catalog_test')
+        seen = []
+        def record():
+            seen.append((threading.current_thread(), marker.get()))
+            marker.set('worker-local')
+        repo = SimpleNamespace(data_source='haneoka', refresh_song_traits=lambda: None,
+                               synchronize_catalog=lambda *args: record(),
+                               capture_catalog=lambda: SimpleNamespace(cache_state='cached', songs=[],
+                                                                       metadata={}, last_successful_sync_at=None))
+        owner = RuntimeTasks(repo, SimpleNamespace(cutoff_sampling_enabled=False))
+        loop = asyncio.get_running_loop()
+        completed = asyncio.Event()
+        def refresh(*, scheduled):
+            self.assertTrue(scheduled)
+            record()
+            loop.call_soon_threadsafe(completed.set)
+        repo.refresh = refresh
+        try:
+            marker.set('scheduled')
+            task = asyncio.create_task(owner.loop(owner.refresh_catalog, 1800, True, immediate=True))
+            owner.tasks.append(task)
+            await asyncio.wait_for(completed.wait(), 3)
+            marker.set('manual')
+            await asyncio.to_thread(owner.synchronize_catalog, True, None)
+            self.assertEqual(owner.observations['refresh_catalog']['consecutive_failures'], 0)
+            self.assertIs(seen[0][0], seen[1][0])
+            self.assertEqual([value for _, value in seen], ['scheduled', 'manual'])
+            self.assertEqual(marker.get(), 'manual')
+        finally:
+            await owner.close()
+        with self.assertRaises(RuntimeError):
+            owner.synchronize_catalog(False, None)
+
+    async def test_shutdown_waits_for_worker_and_signals_cancellation(self):
+        started, release, done = threading.Event(), threading.Event(), threading.Event()
+        signals = []
+        def refresh(*, scheduled):
+            signals.append(thread_cancel_event.get())
+            started.set()
+            release.wait(5)
+            done.set()
+        repo = SimpleNamespace(data_source='haneoka', refresh=refresh, refresh_song_traits=lambda: None,
+                               capture_catalog=lambda: SimpleNamespace(cache_state='fresh', songs=[],
+                                                                       metadata={}, last_successful_sync_at=None))
+        owner = RuntimeTasks(repo, SimpleNamespace(cutoff_sampling_enabled=False), refresh_catalog_on_start=True)
+        owner.start()
+        try:
+            self.assertTrue(await asyncio.to_thread(started.wait, 3))
+            owner.request_stop()
+            self.assertTrue(await asyncio.to_thread(signals[0].wait, 2))
+            self.assertFalse(done.is_set())
+            self.assertFalse(owner.named_tasks['catalog'].done())
+        finally:
+            release.set()
+            await owner.close()
+        self.assertTrue(done.is_set())
 
 
 if __name__ == "__main__":

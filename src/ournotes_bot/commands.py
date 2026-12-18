@@ -17,7 +17,7 @@ from .data import Card, CatalogView, Skill, Song, SongRepository, SupportCard, c
 from .query.entity_lexicon import alias_status, band_id, resolve_exact_alias, unverified_alias_count
 from .query.chart_parameters import parse_chart_parameters
 from .query.release_query import release_query, split_dated_head, unquote_title
-from .query.song_parameters import SongFilter
+from .query.song_parameters import SongFilter, decimal_levels
 from .i18n import tr
 from .natural_query.query_debug import QUERY_DEBUG_COUNTERS
 from .query.song_query import SongAnswer, parse_filter, execute as execute_song_filter, song_order
@@ -758,7 +758,7 @@ def resolve_command(content: str, repository: SongRepository, *,
         query = parts[1].strip()
         parsed = ("songs", query, 1)
         try:
-            release = release_query(query, repository.songs, date_region)
+            release = release_query(query, repository.songs, date_region, protect_numbers=decimal_levels)
             if release:
                 parsed = ("songs", release.description, 1)
             query = unquote_title(release.text if release else query)

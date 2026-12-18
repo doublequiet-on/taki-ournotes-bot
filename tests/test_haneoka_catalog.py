@@ -1060,6 +1060,23 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(query(f"{head} 英服 20260924 日服").status, "invalid_arguments")
         self.assertEqual(query("查卡 20261003 英服 64").cards[0].id, 64)
         self.assertEqual(query("查卡 日服 20261003 64").status, "empty")
+        for head in ("查卡", "查留影卡"):
+            self.assertEqual({c.id for c in query(f"{head} 1/26 20260924").catalog.cards}, {1, 26})
+            self.assertEqual(query(f"{head} 日期= 1/26").status, "empty")
+            self.assertEqual(query(f"{head} 1/26 至 9/24"), query(f"{head} 1月26日至9月24日"))
+        self.assertEqual(query("查卡 1/26 202610").status, "empty")
+        self.assertEqual([c.id for c in query("查留影卡 基础延时2.5 202609").support_cards], [62, 51])
+        self.assertEqual(query("查留影卡 延长3.5 202609").status, "empty")
+        for term in ('9.2', '９．２', 'EX 9.2', '9.2 EX', 'lv 9.2', '9.2以上', '等级25.5', '25.5及以上',
+                     'EX 25.0', '9.2 20260924', 'EX 9.24级'):
+            with self.subTest(term=term):
+                result = query('查曲 ' + term)
+                self.assertEqual((result.status, result.hint), ('invalid_arguments', '仅支持整数等级查询。'))
+        self.assertEqual(query('song9.2 jp').hint, '仅支持整数等级查询。')
+        for term in ('9/24', '日期=9.24', '日期= 9.24'):
+            with self.subTest(date=term):
+                self.assertEqual(query('查曲 ' + term).date_label, query('查曲 9月24日').date_label)
+        self.assertEqual(query('查曲 2026.9.24').date_label, query('查曲 20260924').date_label)
         self.assertEqual(query("查卡 20261004 64").cards[0].id, 64)
         self.assertEqual(query("查卡 日服 2026年9月 英服").status, "invalid_arguments")
         self.assertEqual(len(query("查留影卡20260924").support_cards), 5)

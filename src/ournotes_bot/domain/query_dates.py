@@ -53,6 +53,7 @@ _PROTECTED_ID = re.compile(
     r"\d+(?:[ \t]*[-−–—~至到][ \t]*\d+)?(?![\d月日号號年])",
     re.I,
 )
+_ID_PAIR = re.compile(r"(?<![^\s,、|或])([1-9]\d?)/([1-9]\d?)(?=[\s,、|或]|$)")
 _PROTECTED_SLASH_CHAIN = re.compile(r"(?<![A-Za-z0-9_])\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?){2,}(?![A-Za-z0-9_])")
 _PROTECTED_DOT_CHAIN = re.compile(r"(?<![A-Za-z0-9_])\d+(?:\.\d+){2,}(?![A-Za-z0-9_])")
 _NUMERIC_YMD_SLASH = re.compile(r"(?:19|20|21)\d{2}/\d{1,2}/\d{1,2}")
@@ -331,6 +332,7 @@ def _match_date_expression(
     pos: int,
     today: date,
     reserved: frozenset[int],
+    id_pairs: bool,
 ) -> tuple[DateRange | None, int] | None:
     field_m = _FIELD_PREFIX.match(seg, pos)
     cursor = field_m.end() if field_m else pos
@@ -366,6 +368,11 @@ def _match_date_expression(
         if _ANY_SUFFIX_CHECK.match(seg, end_pos):
             raise ValueError("日期范围修饰词冲突。")
         return (start, end), end_pos
+
+    if id_pairs and (pair := _ID_PAIR.match(seg, pos)):
+        if (int(pair[1]) in reserved and int(pair[2]) in reserved
+                and not _RANGE_SEP.match(seg, pair.end()) and not _SUFFIX_MOD.match(seg, pair.end())):
+            return None, pair.end()
 
     first = _match_endpoint(seg, body_pos, today, reserved)
     if first is None:
@@ -430,7 +437,8 @@ def _protected_spans(text, chart):
 
 
 def extract_dates(text: str, today: date, *, reserved_ids: Collection[int] = (),
-                  chart: bool = False) -> tuple[str, DateFilter | None]:
+                  chart: bool = False, id_pairs: bool = False,
+                  protect_numbers=None) -> tuple[str, DateFilter | None]:
     """Leave original spelling, quote contents and non-calendar tokens intact."""
     if len(text) > 1024:
         raise ValueError("筛选条件过长，请精简后再查询。")
@@ -440,12 +448,15 @@ def extract_dates(text: str, today: date, *, reserved_ids: Collection[int] = (),
     chars = list(normalized)
     for m in _protected_spans(normalized, chart):
         chars[m.start():m.end()] = ["\0"] * len(m[0])
+    if protect_numbers and "." in normalized:
+        for m in protect_numbers("".join(chars)):
+            chars[m.start():m.end()] = ["\0"] * len(m[0])
     normalized = "".join(chars)
     reserved = frozenset(reserved_ids)
     ranges, parts = [], []
     pos = last = 0
     while pos < len(normalized):
-        found = _match_date_expression(normalized, pos, today, reserved)
+        found = _match_date_expression(normalized, pos, today, reserved, id_pairs)
         if not found:
             pos += 1
             continue

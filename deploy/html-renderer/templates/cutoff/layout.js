@@ -82,7 +82,7 @@ function apPlot(data){
  const unit=([1,2,5].find(n=>n*power>=step)||10)*power
  low=Math.floor(low/unit)*unit; high=Math.ceil(high/unit)*unit
  if(high===low){high+=unit;low=Math.max(0,low-unit)}
- const x=t=>Math.round(201+(t-start)*1320/Math.max(1,end-start))
+ const x=t=>end===start?861:Math.round(201+(t-start)*1320/(end-start))
  const y=v=>Math.round(34+363*(high-v)/(high-low))
  const axes=[]
  for(let tick=0;tick<=Math.round((high-low)/unit);tick++){
@@ -97,12 +97,17 @@ function apPlot(data){
    const label=time(t,elapsed>2*day?'date':'clock')
    axes.push('<text x="'+x(t)+'" y="464" text-anchor="middle">'+label+'</text>')
  }
- const line=points.map(([t,v])=>x(t)+','+y(v)).join(' ')
+ const parts=data.segments.map(([a,b])=>{
+   const part=points.slice(a,b)
+   const left=x(part[0][0]),right=x(part.at(-1)[0])
+   if(part.length===1)return '<circle cx="'+left+'" cy="'+y(part[0][1])+'" r="6" fill="'+data.color+'"/>'
+   const line=part.map(([t,v])=>x(t)+','+y(v)).join(' ')
+   return '<polygon points="'+left+',397 '+line+' '+right+',397" fill="'+data.color+'" opacity=".065"/>'+
+     '<polyline points="'+line+'" stroke="'+data.color+'" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'
+ }).join('')
  const [t,last]=points.at(-1)
  return '<div class="ap-plot"><h2>'+esc(data.title)+'<span>'+esc(data.range)+'</span></h2>'+
-   '<svg viewBox="0 0 1620 490">'+axes.join('')+
-   '<polygon points="201,397 '+line+' '+x(t)+',397" fill="'+data.color+'" opacity=".065"/>'+
-   '<polyline points="'+line+'" stroke="'+data.color+'" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'+
+   '<svg viewBox="0 0 1620 490">'+axes.join('')+parts+
    '<circle cx="'+x(t)+'" cy="'+y(last)+'" r="13" stroke="#1b1a33" stroke-width="4" fill="'+data.color+'"/></svg></div>'
 }
 function boardTitle(b){

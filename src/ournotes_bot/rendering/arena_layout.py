@@ -4,7 +4,7 @@
 # Pos: Rendering / Arena command family.
 # Effects: Reads approved artwork only. No standings, player-profile or history queries.
 from .arena_stage import stage
-from .arena_panels import arena_panel
+from .arena_rank_html import build_arena_panel, build_arena_rank
 from .arena_panels_pillow import render_panel
 from .haneoka_theme import frame
 
@@ -50,9 +50,8 @@ def render_arena(view, load, load_profile):
     r = sheet.standings
     if r is None:
         return stage(sheet)
-    panel = arena_panel(sheet)
+    panel = build_arena_panel(view)
     if panel is not None:
         return render_panel(sheet, panel, load, _portrait)
-    from .arena_rank_html import build_arena_rank
     from .ranking_layout import render_sheet
     return render_sheet(build_arena_rank(view, load, load_profile))

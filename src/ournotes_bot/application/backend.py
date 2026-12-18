@@ -109,6 +109,8 @@ class Work:
     continuation: bool = False
     just_clarification: dict | None = None
     chat_task: object = None
+    analysis_anchor: object = None
+    analysis_text: str = ''
     chat_task_generation: int = 0
     chat_task_pending: object = None
     chat_additions: tuple = ()

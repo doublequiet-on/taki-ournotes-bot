@@ -142,8 +142,8 @@ def _difficulty(charts, scope, hardest, incomplete):
     else:
         density, amount = ('高', '多') if hardest else ('低', '少')
         tie = '并列' if sum(c.values['nps'] == nps for c in candidates) > 1 else ''
-        line = (f'{scope}这 {len(candidates)} 张谱里，我会选{pick.label}。'
-                f'平均每秒约 {nps:.2f} 个音符，密度{tie}最{density}。')
+        line = (f'{scope}这 {len(candidates)} 张谱里，{pick.label} 平均每秒约 {nps:.2f} 个音符，'
+                f'全曲密度{tie}最{density}。')
         other = best('notes', 'nps')
         notes = other.values['notes']
         notes_tie = '并列' if sum(c.values['notes'] == notes for c in candidates) > 1 else ''
@@ -154,7 +154,7 @@ def _difficulty(charts, scope, hardest, incomplete):
             picks.append(other.identity)
         if pick.peak:
             line += f'\n{pick.label} {_peak_text(pick)}。'
-        line += '实际打起来还得看局部爆发和手法。'
+        line += '密度只能作参考，实际难度还看局部爆发和手法。'
     return prefix + line, incomplete, tuple(picks)
 
 
@@ -334,7 +334,8 @@ def execute_analysis(request: SongAnalysis, repository):
         source = snapshot.source
         footer = f'\nHaneoka · {source.server} · {source.release_id}'
         fc = request.focus in ('fc', 'fc_high')
-        snapshot, rates = metrics.analysis(snapshot, references=fc or 'gekisou' in request.modes, rates=not fc)
+        snapshot, rates = metrics.analysis(snapshot, references=fc or 'gekisou' in request.modes,
+                                           rates=not (fc or request.efficiency_only))
         charts, incomplete = _select(snapshot, request, rates)
     except MetaError as exc:
         return InfoAnswer(str(exc) + footer, exc.status)
@@ -360,11 +361,20 @@ def execute_analysis(request: SongAnalysis, repository):
     elif not request.titles:
         scope += f' · {len(charts)} 张谱'
         lines, missing, picks = _rank(charts, request)
+    elif request.efficiency_only:
+        chart = charts[0]
+        lines, missing = [chart.label], False
+        for mode in request.modes:
+            label, value = (('普通', chart.ref.efficiency) if mode == 'normal'
+                            else ('激奏', chart.ref.gekisou_efficiency))
+            lines.append(f'{label}效率 {_percent(value)}。')
+            missing |= value is None
     else:
         lines, missing = _describe(charts, request, snapshot.songs)
     if 'normal' in request.modes:
-        lines.append(_deck_caption(request.deck))
-        if request.deck != Deck():
+        if not request.efficiency_only:
+            lines.append(_deck_caption(request.deck))
+        if request.efficiency_only or request.deck != Deck():
             lines.append('网站倍率和效率仍按固定参考配置（局间 30 秒）。')
     if 'gekisou' in request.modes:
         lines.append('激奏按三段均第 3 名参考，倍率和效率不能换算成你的实得分。')

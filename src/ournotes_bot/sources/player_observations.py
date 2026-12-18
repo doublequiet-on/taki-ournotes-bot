@@ -154,6 +154,8 @@ class PlayerObservations:
             else:
                 board = self.source.board(event, song, deadline)
                 stamp = board.fetched_ms
+                if board.provider == 'official' and board.observed_ms is not None:
+                    stamp = board.observed_ms
             if board and board.quality == 'valid' and stamp and board.scores:
                 return project(stamp, board, details=True)
         except SourceError as exc:
@@ -213,6 +215,6 @@ class PlayerObservations:
                     frames[current.stamp] = current
         except SourceError as exc:
             _LOG.info('player history incomplete: %s', exc.code)
-            if not latest and last_public in frames and last_public == max(frames):
+            if not latest and last_public in frames:
                 frames[last_public] = replace(frames[last_public], truncated=True)
         return tuple(frames[k] for k in sorted(frames))

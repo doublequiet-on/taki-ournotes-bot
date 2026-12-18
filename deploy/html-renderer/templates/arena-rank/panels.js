@@ -81,8 +81,15 @@ function drawArenaPanel(d, main) {
       safe(label) + '</text>').join('')
     const lines = p.lines.map(s => {
       const [px, py] = s.points[s.points.length - 1]
-      return '<polyline fill="none" stroke="' + s.color + '" stroke-width="6" stroke-linejoin="round" points="' +
-        s.points.map(pt => pt.join(',')).join(' ') + '"/><circle cx="' + px + '" cy="' + py +
+      const parts = s.segments.map(([start, stop]) => {
+        const points = s.points.slice(start, stop)
+        if (points.length === 1) {
+          return '<circle cx="' + points[0][0] + '" cy="' + points[0][1] + '" r="6" fill="' + s.color + '"/>'
+        }
+        return '<polyline fill="none" stroke="' + s.color + '" stroke-width="6" stroke-linejoin="round" points="' +
+          points.map(pt => pt.join(',')).join(' ') + '"/>'
+      }).join('')
+      return parts + '<circle cx="' + px + '" cy="' + py +
         '" r="12" fill="' + s.color + '" stroke="#1c1b33" stroke-width="4"/>'
     }).join('')
     return '<div class="av-keys"><strong>开季后 AP</strong>' + legend + '</div>' +

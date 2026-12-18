@@ -6,6 +6,7 @@ from PIL import Image
 
 from ..data import Card, localized_text
 from ..domain.regions import CURRENT_REGION
+from ..domain.skill_facts import skill_entries
 from ..sources.haneoka.catalog_assets import asset_url
 from ..sources.haneoka.catalog_records import skill_record
 from ..sources.haneoka.catalog_text import references
@@ -18,8 +19,7 @@ _CATEGORY = {"limited": "限定", "permanent": "常驻", "birthday": "生日限�
 _ROLES = (("leader", "队长"), ("live", "演出"), ("gekisou", "激奏"))
 
 
-def _skill(kind, role, row, peer, refs, locale, band, asset):
-    raw = row["resolvedSkills"][kind]
+def _skill(kind, role, raw, peer, refs, locale, band, asset):
     translated = peer.get("resolvedSkills", {}).get(kind)
     texts = []
     for level in range(1, 6):
@@ -63,7 +63,14 @@ def _member(card, snapshot, locale, asset):
         raise ValueError("unknown member template")
     stats, cultivation, curve = growth(row, document["progression"])
     refs = [references(doc["skill-reference"]) for doc in (document, intl)]
-    skills = [_skill(kind, role, row, peer, refs, locale, band, asset) for kind, role in _ROLES]
+    verified = {(entry["kind"], entry["id"]) for entry in skill_entries(card) if entry}
+    skills = []
+    for kind, role in _ROLES:
+        raw = row["resolvedSkills"].get(kind)
+        if raw and (kind + "Skill", raw["id"]) in verified:
+            skills.append(_skill(kind, role, raw, peer, refs, locale, band, asset))
+    if not skills:
+        raise ValueError("no verified member skills")
     relations = {"events": [], "gachas": []}
     local = server == CURRENT_REGION.get().catalog
     if local:

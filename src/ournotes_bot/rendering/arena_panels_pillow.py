@@ -88,8 +88,13 @@ def _chart(c, plot, y):
         c.text(x, y + 542, label, 33, MUTED, align='center', width=149)
     for line in plot['lines']:
         points = [c.xy(x, y + dy) for x, dy in line['points']]
-        if len(points) > 1:
-            c.draw.line(points, line['color'], c.px(6), joint='curve')
+        for first, stop in line['segments']:
+            if stop - first > 1:
+                c.draw.line(points[first:stop], line['color'], c.px(6), joint='curve')
+            elif stop < len(points):
+                x, py = points[first]
+                r = c.px(6)
+                c.draw.ellipse((x - r, py - r, x + r, py + r), line['color'])
         x, dy = line['points'][-1]
         c.draw.ellipse(c.xy(x - 12, y + dy - 12, x + 12, y + dy + 12),
                        line['color'], '#1c1b33', c.px(4))
@@ -144,7 +149,8 @@ def render_panel(sheet, model, load, portrait):
         height = 84 + count * model['rowHeight']
         if plot := model.get('plot'):
             height += 571 + 61 * (ceil(len(plot['lines']) / 4) - 1)
-    c = Sheet(body + height + 22, width=WIDTH)
+    notes = [line for note in model['notes'] for line in wrap(note, WIDTH - 94, 33)]
+    c = Sheet(body + height + len(notes) * 48 + 22, width=WIDTH)
     _heading(c, model, sheet.region)
     if five:
         _five(c, model, sheet.region, body)
@@ -154,4 +160,6 @@ def render_panel(sheet, model, load, portrait):
                     for url, size in ((a.avatar, (260, 260)), (a.attribute, (68, 68))) if url}
         with prepared_render_assets(requests, load or (lambda *_: None)) as art:
             _table(c, model, body, portrait, players, art)
+    for i, note in enumerate(notes):
+        c.text(47, body + height + 29 + i * 48, note, 33, MUTED, width=WIDTH - 94)
     return c.encode()

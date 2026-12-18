@@ -217,13 +217,15 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
     limit = score_limit if board.music_id and not arena else None
     prior = first_seen = None
     crossed = False
-    interrupted = False
-    for frame in frames:
-        gap, interrupted = interrupted, frame.truncated
-        if gap:
-            # A trailing current snapshot is useful, but a truncated prefix does
-            # not establish the last change immediately before that snapshot.
+    gap = False
+    for index, frame in enumerate(frames):
+        if index and frames[index - 1].truncated:
+            gap = True
             previous_score = None
+            prior_day = (min(frames[index - 1].stamp, end) + offset) // _DAY
+            daily.pop(prior_day, None)
+            if prior_day == today - 1:
+                prior = None
         item = frame.rows.get(profile)
         day = (min(frame.stamp, end) + offset) // _DAY
         # Compare each day at its last board observation, even if the player is
@@ -231,6 +233,8 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
         if day == today - 1:
             prior = frame
         comparable = item.comparison_score(limit) if item else None
+        if not arena and comparable is not None and previous_score is not None and comparable < previous_score:
+            comparable = None
         daily[day] = frame.stamp, comparable
         if not item:
             if frame.complete:
@@ -240,7 +244,7 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
         if item.rank is not None:
             points.append((frame.stamp, item.rank))
             best = item.rank if best is None else min(best, item.rank)
-            if first_seen is None and item.position <= 100:
+            if first_seen is None and item.position is not None and item.position <= 100:
                 first_seen = frame.stamp
         # Keep the last comparable score across verified exits and collection gaps.
         if previous is None:
@@ -254,7 +258,7 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
                 changes.append(Change(frame.stamp, item, delta, previous.rank, crossed, swapped))
         if comparable is not None:
             previous_score = comparable
-        previous, visible, crossed = item, frame.stamp, False
+        previous, visible, crossed, gap = item, frame.stamp, False, False
     if previous is None:
         return placement(board, last, profile)
     prior_at = prior.stamp if prior else None

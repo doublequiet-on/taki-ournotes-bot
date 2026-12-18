@@ -66,7 +66,8 @@ def parse_watch(arguments, *, arena=False, default='jp', now=None):
     if len(anchors) > 1 or anchors and anchors[0][0] != anchors[0][1]:
         raise ValueError('锁定玩家只需一个 ID。多期筛选请写在「历史」后面。')
     anchor = anchors[0][0] if anchors else None
-    has_target = bool(re.search(r'(?:^|\s)[tT]?\d+(?=\s|$)', before))
+    has_target = any(not re.fullmatch(r'\d{6}(?:\d{2})?', token)
+                     for token in re.findall(r'(?<!\S)[tT]?\d+(?!\S)', before))
     after, ranges = extract_period_ids(after, arena=arena, adjacent=has_target)
     rest = ' '.join((before, after))
     reserved = ()
@@ -78,7 +79,9 @@ def parse_watch(arguments, *, arena=False, default='jp', now=None):
             reserved = (int(values[0]),)
     anchor_dates = None
     if mode == 'history' and re.search(r'(?<![0-9])[1-9][0-9]{9,19}(?![0-9])', rest):
-        # Looking up a public ID has no seasonal qualification requirement.
+        # A public ID already identifies the player. All periods filter the history.
+        ranges = tuple(sorted(set(anchors + ranges)))
+        anchor = None
         rest, dates = extract_dates(rest, today, reserved_ids=reserved)
     else:
         before, anchor_dates = extract_dates(before, today, reserved_ids=reserved)

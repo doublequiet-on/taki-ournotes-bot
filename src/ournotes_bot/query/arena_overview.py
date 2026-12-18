@@ -69,21 +69,59 @@ def has_ap(result):
     return any(row.ap is not None and row.state != 'conflict' for row in result.rows)
 
 
+def arena_notes(result, *, table=False):
+    if result.errors:
+        reasons = {'rate_limited': '来源限流', 'not_found': '没有取得对应榜页',
+                   'invalid_source': '数据未通过校验', 'data_unavailable': '暂时无法取数'}
+        yield InfoRow('部分取数失败', tuple(
+            (f'T{first}～T{first+99}' if first else '历史库') + ' · ' + reasons.get(code, '暂不可用')
+            for first, code in result.errors))
+    if result.archive_errors:
+        reasons = {'rate_limited': '来源限流', 'invalid_source': '数据未通过校验'}
+        yield InfoRow('部分取数失败', tuple(
+            f'第{sid}季 Haneoka 历史{reasons.get(code, "暂不可用")}，仅展示已有榜页观测。'
+            for sid, code in result.archive_errors))
+    if result.archive_ranks:
+        ranks = ' / '.join(f'T{p}' for p in result.archive_ranks)
+        yield InfoRow('走势说明', (f'{ranks} 优先用 Haneoka 按小时或按日归档的名次记录。',))
+    if result.unmatched_ranks:
+        ranks = ' / '.join(f'T{p}' for p in result.unmatched_ranks)
+        yield InfoRow('走势说明', (f'{ranks} 有并列或名次未知，榜单位置与名次无法对应的点已断开。',))
+    if result.disputed_ranks:
+        ranks = ' / '.join(f'T{p}' for p in result.disputed_ranks)
+        yield InfoRow('走势说明', (f'{ranks} 同一时刻的观测有冲突，已排除冲突点。',))
+    if any(p.break_before for t in result.trends for p in t.points[1:]):
+        yield InfoRow('走势说明', ('缺测或相隔超过 1 小时的观测已断开。',))
+    if any(row.state == 'historical' for row in result.rows) and result.view != 'race':
+        message = '未取得当前榜页的档位留空。' if table else '未取得当前榜页的档位只显示历史走势。'
+        yield InfoRow('走势说明', (message,))
+    if result.view == 'race' and result.start_ms is None and any(t.has_history for t in result.trends):
+        yield InfoRow('走势说明', ('缺少时段起点的观测，只显示已有走势。',))
+
+
 def _rows(records, positions, target):
     columns = {result.band: {r.position: r for r in result.rows} for result in records}
     header = ('档位', *(BANDS[b] for b in columns))
     for position in positions:
         cells = [col.get(position) for col in columns.values()]
-        values = (f'T{position}', *(str(r.ap) if r and r.ap is not None else '—' for r in cells))
+        values = (f'T{position}', *(str(r.ap) if r and r.ap is not None and r.state != 'conflict' else '—' for r in cells))
         content = '　'.join(f'{name} {value}' for name, value in zip(header[1:], values[1:]))
         yield InfoRow(values[0], (content,), kind='standing', position=position, table=(header, values),
                       highlight=position == target)
     missing = [BANDS[r.band] for r in records if not has_ap(r)]
     if missing:
         yield InfoRow('暂无可用观测', ('、'.join(missing),))
+    notes = {}
+    for result in records:
+        for row in arena_notes(result, table=True):
+            for message in row.body:
+                notes.setdefault((row.title, message), []).append(BANDS[result.band])
+    for (title, message), names in notes.items():
+        label = '五团' if len(names) == len(BANDS) else '、'.join(names)
+        yield InfoRow(title, (f'{label} · {message}',))
 
 
-def five_bands(request, repository, season):
+def five_bands(request, repository, season, *, now_ms):
     """Parallelize independent public page reads, then persist and evaluate one band at a time."""
     source = repository.public_queries
     sid = season['seasonId']
@@ -104,11 +142,11 @@ def five_bands(request, repository, season):
         result = read_arena(source, region=request.region, band=band, season=season, view=request.view,
                             positions=() if request.view == 'overview' else positions, target=request.target,
                             store=getattr(repository, 'arena_history', None), max_gap_ms=3_600_000,
-                            prefetched=prefetched)
+                            prefetched=prefetched, now_ms=now_ms)
         results.append(result)
     results = tuple(results)
     if not any(map(has_ap, results)):
-        codes = {code for result in results for _, code in result.errors}
+        codes = {code for result in results for _, code in (*result.errors, *result.archive_errors)}
         if 'rate_limited' in codes:
             raise PublicQueryError('rate_limited', '激奏榜线来源限流，请稍后重试。')
         if codes-{'not_found'}:

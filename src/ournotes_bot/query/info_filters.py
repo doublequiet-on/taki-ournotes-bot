@@ -132,11 +132,8 @@ def select(term, records, now, kind):
         raise ValueError(f'请提供{kind}名称。')
     term = QUOTED.sub(' ', term)
     term = _TYPED_NUMBER.sub(lambda m: ' '.join(m[1] + n for n in re.split(r'\s*[,、/]\s*', m[2])), term)
-    # A slash between two existing catalog IDs retains its old ID meaning.
-    term = re.sub(r'(?<![^\s,、])([1-9]\d?)/([1-9]\d?)(?=[\s,、]|$)',
-                  lambda m: m[1] + ' ' + m[2] if {int(m[1]), int(m[2])} <= reserved else m[0], term)
     tz = CURRENT_REGION.get().tz
-    rest, dates = extract_dates(term, datetime.fromtimestamp(now, tz).date(), reserved_ids=reserved)
+    rest, dates = extract_dates(term, datetime.fromtimestamp(now, tz).date(), reserved_ids=reserved, id_pairs=True)
     # A date can surround a full title containing a number like "26-27".
     # Reserve that title before treating any of its words as a pool ID range.
     if dates and not quoted and full_title(normalize(rest)):

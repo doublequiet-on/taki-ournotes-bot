@@ -943,10 +943,19 @@ def execute_card_request(req, repository, *, days=None):
     return CardAnswer(req, tuple(selected), cache_state=cache_state)
 
 
+def _decimal_skills(text):
+    for word in _WORD.finditer(text):
+        if "." in word[0] and parse_skill_term(word[0], support=True):
+            yield word
+
+
 def query_cards(query, repository, *, support=False, art=False, direct_command=False, date_region=None):
     try:
         records = repository.support_cards if support else repository.cards
-        release = release_query(query, records, date_region) if direct_command else None
+        release = None
+        if direct_command:
+            release = release_query(query, records, date_region, id_pairs=not art,
+                                    protect_numbers=_decimal_skills if support and not art else None)
         if not release:
             req = parse_card_request(query, repository, support=support, art=art, direct_command=direct_command)
             return execute_card_request(req, repository)

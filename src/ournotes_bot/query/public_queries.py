@@ -246,7 +246,7 @@ def _race_times(request, season):
     return candidates[0]
 
 
-def _arena_records(request, repository, season, catalog, capture):
+def _arena_records(request, repository, season, catalog, capture, now):
     from .arena_history import read_arena
 
     options = {}
@@ -264,7 +264,7 @@ def _arena_records(request, repository, season, catalog, capture):
     return read_arena(repository.public_queries, region=request.region, band=request.band,
                       season=season, view=request.view, positions=positions, target=request.target,
                       store=getattr(repository, 'arena_history', None), capture=capture,
-                      max_gap_ms=3_600_000, **options)
+                      max_gap_ms=3_600_000, now_ms=int(now), **options)
 
 
 def _plots(result):
@@ -276,7 +276,6 @@ def _plots(result):
         title = '前十竞速 · 暂无历史'
         yield InfoRow(title, plot=RankingPlot(title, result.region, (), None, None))
         return
-    previous = None
     for kind, title in titles.items():
         trends = [t for t in result.trends if t.kind == kind]
         if not trends:
@@ -294,20 +293,23 @@ def _plots(result):
         start = 0 if elapsed else min((t.start_ms for t in trends if t.start_ms is not None), default=None)
         end = (max((p[0] for line in curves for p in line.points), default=None) if elapsed else
                max((t.end_ms for t in trends if t.end_ms is not None), default=None))
-        if kind == 'day' and previous == (start, end) and start is not None:
-            continue
-        previous = (start, end)
-        if not any(t.has_history for t in trends):
+        has_history = any(t.has_history for t in trends)
+        if has_history and (kind in ('season', 'day') or kind == 'race' and result.start_ms is None):
+            # An unobserved prefix can otherwise squeeze a new history into a single pixel.
+            start = min(line.points[0][0] for line in curves if line.points)
+        if not has_history:
             title += ' · 暂无历史'
         # Text replies cannot show the surviving points on a historical-only plot.
         details = ()
-        if kind == 'race' and any(row.state == 'stale' for row in result.rows):
+        if kind == 'race' and any(row.state in ('stale', 'historical') for row in result.rows):
             details = tuple(f'T{t.position} · 末次观测 {stamp(t.points[-1].observed_ms, result.region)}'
                             f' · AP {t.points[-1].ap}' for t in trends if t.points)
         yield InfoRow(title, details, plot=RankingPlot(title, result.region, tuple(curves), start, end, elapsed))
 
 
 def _arena_standings(request, result):
+    from .arena_overview import arena_notes
+
     def local(value):
         return stamp(value, request.region)
 
@@ -357,12 +359,7 @@ def _arena_standings(request, result):
             yield InfoRow(position, (detail, f'来源观测：{clock} · {row.state}'), kind='standing',
                           position=row.position, point_state=row.state, table=(header, values),
                           highlight=row.position == request.target)
-    if result.errors:
-        reasons = {'rate_limited': '来源限流', 'not_found': '没有取得对应榜页',
-                   'invalid_source': '数据未通过校验', 'data_unavailable': '暂时无法取数'}
-        yield InfoRow('部分取数失败', tuple(
-            (f'T{first}～T{first+99}' if first else '历史库') + ' · ' + reasons.get(code, '暂不可用')
-            for first, code in result.errors))
+    yield from arena_notes(result)
     if result.rows and result.view != 'seasons':
         groups = {}
         for row in result.rows:
@@ -425,7 +422,7 @@ def execute_arena(query, repository, *, now=None, command=None):
         records = None
         all_bands, card_catalogs = (), ()
         if live and request.band is None:
-            all_bands, table, status = five_bands(request, repository, season)
+            all_bands, table, status = five_bands(request, repository, season, now_ms=int(now))
             records = all_bands[0]
             rows.extend(table)
             section = '五团总览' if request.view == 'overview' else '五团榜线'
@@ -448,7 +445,7 @@ def execute_arena(query, repository, *, now=None, command=None):
             def capture(page, positions):
                 players.update(project(page, positions, saved, True))
 
-            records = _arena_records(request, repository, season, catalog, capture if enrich else None)
+            records = _arena_records(request, repository, season, catalog, capture if enrich else None, now)
             players = {row.position: players[row.position] for row in records.rows
                        if row.position in players and row.state != 'conflict'
                        and (records.view != 'race' or row.observed_ms == records.end_ms)}
@@ -459,7 +456,8 @@ def execute_arena(query, repository, *, now=None, command=None):
                 if any(code == 'rate_limited' for _, code in records.errors):
                     raise PublicQueryError('rate_limited', '激奏榜线来源限流，请稍后重试。')
                 raise PublicQueryError(status, '所选激奏榜暂未取得有效观测，请稍后重试。')
-            if records.view not in {'race', 'seasons'} and not has_ap(records):
+            if (records.view not in {'race', 'seasons'} and not has_ap(records)
+                    and not any(trend.points for trend in records.trends)):
                 raise PublicQueryError('not_found', '所选乐队和名次暂无激奏榜线观测。')
             if leagues[0].get('image'):
                 rows[0] = replace(rows[0], image_url=leagues[0]['image'])

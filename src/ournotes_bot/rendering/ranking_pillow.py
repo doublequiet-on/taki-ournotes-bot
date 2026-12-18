@@ -169,7 +169,7 @@ def _arena_head(c, page, board, art):
 
 
 def _arena_plot(c, page, plot, y):
-    samples = [(t, int(v)) for t, v in plot['points'] if v is not None]
+    samples = plot['points']
     color = plot['color']
     left, right, top, bottom = 187, c.width - 118, y + 132, y + 516
     c.text(45, y + 57, plot['title'], 43, INK, True, width=480)
@@ -184,13 +184,13 @@ def _arena_plot(c, page, plot, y):
     def ordinate(ap):
         return bottom - (bottom - top) * (ap - low) / (high - low)
 
-    # Use timestamps for horizontal distance. A missing observation opens no
-    # new segment and is never drawn as a zero score.
     points = [c.xy(coord(t), ordinate(ap)) for t, ap in samples]
-    if len(points) > 1:
-        shade = tuple(round(a * .925 + b * .075)
-                      for a, b in zip(ImageColor.getrgb(_BASE), ImageColor.getrgb(color)))
-        c.draw.polygon([(points[0][0], c.px(bottom)), *points, (points[-1][0], c.px(bottom))], shade)
+    shade = tuple(round(a * .925 + b * .075)
+                  for a, b in zip(ImageColor.getrgb(_BASE), ImageColor.getrgb(color)))
+    for first_index, stop in plot['segments']:
+        part = points[first_index:stop]
+        if len(part) > 1:
+            c.draw.polygon([(part[0][0], c.px(bottom)), *part, (part[-1][0], c.px(bottom))], shade)
     for ap in range(low, high + 1, step):
         py = ordinate(ap)
         c.line(left, py, right, '#414762', 2)
@@ -201,12 +201,14 @@ def _arena_plot(c, page, plot, y):
     for i in range(count + 1):
         t = first + span * i // max(count, 1)
         c.text(coord(t), bottom + 54, _date(page, t, fmt), 33, MUTED, align='center', width=204)
-    if len(points) > 1:
-        c.draw.line(points, color, c.px(7), joint='curve')
-    if len(points) < 42:
-        r = c.px(4)
-        for x, py in points[:-1]:
-            c.draw.ellipse((x - r, py - r, x + r, py + r), color)
+    for first_index, stop in plot['segments']:
+        part = points[first_index:stop]
+        if len(part) > 1:
+            c.draw.line(part, color, c.px(7), joint='curve')
+        if len(part) == 1 or len(points) < 42:
+            r = c.px(5)
+            for x, py in part:
+                c.draw.ellipse((x - r, py - r, x + r, py + r), color)
     x, py = points[-1]
     r = c.px(11)
     c.draw.ellipse((x - r, py - r, x + r, py + r), color, _BASE, c.px(3))
