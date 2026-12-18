@@ -537,7 +537,10 @@ class CutoffHistory:
                             board = replace(board, player_details=tuple(data[:len(board.scores)]))
                         except (ValueError, TypeError):
                             self.last_error = 'invalid_player_details'
-                    result.append(project(stamp, board, players=players, details=details))
+                    frame = project(stamp, board, players=players, details=details)
+                    # HTTP Date rounding can save the same observation under two curve times.
+                    if not result or frame != result[-1]:
+                        result.append(frame)
                     if latest:
                         break
             return tuple(reversed(result))
