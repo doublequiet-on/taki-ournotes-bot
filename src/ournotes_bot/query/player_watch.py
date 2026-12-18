@@ -161,6 +161,8 @@ class _Reader:
             frames = ()
         if latest is None:
             return frames
+        if any(f.stamp == latest.stamp and f.truncated for f in frames):
+            latest = replace(latest, truncated=True)
         # A position locks the foreground observation. A profile lookup can lag local history.
         newer = tuple(f for f in frames if f.stamp > latest.stamp) if r.arena and r.profile else ()
         return tuple(f for f in frames if f.stamp < latest.stamp) + (latest,) + newer
@@ -242,7 +244,11 @@ class _Reader:
             incomplete |= any(f.truncated for f in series)
             if not key and series:
                 key = _identity(series[-1], r)
-            sections.append(summarize(board, series, key, period, mode=r.mode, region=r.region, arena=r.arena,
+            window = period
+            if target and not r.arena:
+                window = replace(period, start=target.effective_start_ms or period.start,
+                                 end=target.effective_end_ms or period.end)
+            sections.append(summarize(board, series, key, window, mode=r.mode, region=r.region, arena=r.arena,
                                       score_limit=getattr(self.source, 'score_display_limit', 30_000_000)))
         if not any(s.entry for s in sections):
             if r.profile:
