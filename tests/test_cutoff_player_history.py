@@ -454,6 +454,38 @@ class PersonalStandingTests(unittest.TestCase):
         self.assertFalse(duplicate.complete)
         self.assertNotIn('10', duplicate.rows)
 
+    def test_arena_watch_keeps_response_positions_and_newer_local_observations(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.public_queries import PublicSnapshot
+        from ournotes_bot.sources.haneoka.arena_profiles import arena_entry
+
+        key = '55094686404'
+        season = dict(seasonId=2, startAt=NOW-10000, endAt=NOW+10000, leagues=[dict(bandId=1)])
+        snapshot = PublicSnapshot(json.dumps({'entries': {'2': season}}).encode(), NOW/1000, 'jp', game_region='jp')
+        public = SimpleNamespace(arena=lambda *args, **kw: snapshot, clock=lambda: NOW/1000,
+                                 arena_entry=arena_entry, arena_player=Mock(return_value=None))
+        repository = SimpleNamespace(public_queries=public)
+        selected = Frame(NOW, {key: Entry(150, 148, 100, 'A')}, False)
+        with patch('ournotes_bot.query.watch_arena._current', return_value=selected) as read:
+            result = resolve_command('/查激奏榜线 查岗 MyGO T150 历史', repository).watch
+            row = result.histories[0].periods[0][1][0]
+            self.assertEqual((row.entry.position, row.entry.rank), (150, 148))
+            self.assertEqual([call.args[4] for call in read.call_args_list], [101])
+        recent = Frame(NOW+20, {key: Entry(1, 1, 200, 'A')}, False)
+        public.arena_player.return_value = (NOW+5, dict(rank=148, profileId=key, point=100, name='A'))
+        command = '/查激奏榜线 查岗 MyGO ' + key
+        with patch('ournotes_bot.query.watch_arena._current', return_value=Frame(NOW, {}, True)):
+            row = resolve_command(command, repository).watch.sections[0]
+            self.assertEqual((row.entry.position, row.entry.rank), (None, 148))
+            with patch('ournotes_bot.query.player_watch.arena_frames', return_value=(recent,)):
+                for suffix in ('', ' 记录', ' 历史'):
+                    result = resolve_command(command + suffix, repository).watch
+                    row = result.sections[0] if result.sections else result.histories[0].periods[0][1][0]
+                    self.assertEqual(row.entry.score, 200)
+
     def test_arena_changes_expire_with_scope_tokens_and_preserve_position_scores(self):
         from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot
         from ournotes_bot.domain.watch_records import Board, Period, summarize
