@@ -431,7 +431,7 @@ def _protected_spans(text, chart):
 
 def extract_dates(text: str, today: date, *, reserved_ids: Collection[int] = (),
                   chart: bool = False, id_pairs: bool = False,
-                  protect_skills=None) -> tuple[str, DateFilter | None]:
+                  protect_numbers=None) -> tuple[str, DateFilter | None]:
     """Leave original spelling, quote contents and non-calendar tokens intact."""
     if len(text) > 1024:
         raise ValueError("筛选条件过长，请精简后再查询。")
@@ -441,8 +441,8 @@ def extract_dates(text: str, today: date, *, reserved_ids: Collection[int] = (),
     chars = list(normalized)
     for m in _protected_spans(normalized, chart):
         chars[m.start():m.end()] = ["\0"] * len(m[0])
-    if protect_skills and "." in normalized:
-        for m in protect_skills("".join(chars)):
+    if protect_numbers and "." in normalized:
+        for m in protect_numbers("".join(chars)):
             chars[m.start():m.end()] = ["\0"] * len(m[0])
     normalized = "".join(chars)
     reserved = frozenset(reserved_ids)
