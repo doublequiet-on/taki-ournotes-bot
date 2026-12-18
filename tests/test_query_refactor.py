@@ -515,6 +515,7 @@ class QueryRefactorTests(unittest.TestCase):
                 ('Taki，请问 Our Notes 日服 EX 28 里哪张谱最难？', LevelComparison('jp', 'EXPERT', '28', True)),
                 ('立希，日服最简单的 HARD 21 是哪首？', LevelComparison('jp', 'HARD', '21', False)),
                 ('28.0级里最简单的是哪首', LevelComparison('intl', '', '28.0', False)),
+                ('哪首25.50最简单', LevelComparison('intl', '', '25.50', False)),
             ):
                 self.assertEqual(parse_chat_ranking_question(text), expected, text)
         finally:
