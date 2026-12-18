@@ -31,6 +31,42 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_thumbnail_previews_are_not_complete_cards(self):
+        for resource, index in (("cards", 1), ("support-cards", 2)):
+            key, row = next(iter(self.saved["documents"]["jp"][resource].items()))
+            row["__contentPreview"] = True
+            del row["raw"], row["assetId"]
+            row["images"] = {"thumbnail": row["images"]["thumbnail"]}
+            records, _ = source.validate(self.saved, self.now)
+            self.assertNotIn(int(key), [card.id for card in records[index]])
+            row["__contentPreview"] = False
+            with self.assertRaisesRegex(ValueError, "card raw identity mismatch"):
+                source.validate(self.saved, self.now)
+            row["__contentPreview"] = True
+
+    def test_public_preview_retains_levels_without_a_playable_chart(self):
+        from ournotes_bot.sources.errors import ChartDataError
+        from ournotes_bot.sources.haneoka.chart_data import load_chart
+
+        row = next(iter(self.saved["documents"]["jp"]["songs"].values()))
+        row["__contentPreview"] = True
+        for entry in row["difficulty"]:
+            for key in ("scoreId", "noteCount", "file"):
+                entry.pop(key, None)
+        records, _ = source.validate(self.saved, self.now)
+        song = next(s for s in records[0] if s.id == row["musicId"])
+        self.assertEqual([c.level for c in song.charts], [e["playLevel"] for e in row["difficulty"]])
+        self.assertTrue(all(c.notes is None and not c.chart_file for c in song.charts))
+        with patch("socket.socket.connect", side_effect=AssertionError("unexpected request")), self.assertRaises(ChartDataError):
+            load_chart(song, song.charts[-1], Path(self.temp.name))
+        row["difficulty"][0]["file"] = "/invalid"
+        with self.assertRaises(ChartDataError):
+            source.validate(self.saved, self.now)
+        del row["difficulty"][0]["file"]
+        del row["__contentPreview"]
+        with self.assertRaises(ChartDataError):
+            source.validate(self.saved, self.now)
+
     def test_public_song_analysis_pins_profiles_rates_and_preserves_independent_fallbacks(self):
         import gzip
         import base64
