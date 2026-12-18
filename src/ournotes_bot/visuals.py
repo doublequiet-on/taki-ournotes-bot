@@ -28,7 +28,7 @@ import aiohttp
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .config import haneoka_token_file, runtime_data_dir
-from .domain.query_policy import CURRENT_POLICY
+from .domain.query_policy import CURRENT_POLICY, prepared_resource
 from .data import Card, Chart, Skill, Song, SupportCard, localized_text
 from .i18n import tr
 from .sources.yatta import ASSETS, BASE
@@ -425,6 +425,10 @@ def _asset(url: str, size: tuple[int, int], *, contain: bool = False, native: bo
                 return ImageOps.contain(image.convert("RGBA"), size, method=Image.Resampling.LANCZOS)
             return ImageOps.fit(image.convert("RGB"), size, method=Image.Resampling.LANCZOS)
     try:
+        if catalog_asset and fetch is None:
+            prepared = prepared_resource(url)
+            if prepared is not None:
+                return decode(prepared)
         cache = runtime_data_dir() / ("haneoka-asset-cache" if catalog_asset else "asset-cache")
         cache.mkdir(parents=True, exist_ok=True)
         path = cache / (hashlib.sha256(url.encode()).hexdigest() + ".png")
