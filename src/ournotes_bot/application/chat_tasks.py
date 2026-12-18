@@ -1,4 +1,4 @@
-# L3: Short-lived, actor-local research plans and host-observed field coverage.
+# L3: Short-lived actor-local research plans and public group song references.
 # Effects: Bounded memory only; delivery ACK publishes a plan, never source facts.
 from collections import OrderedDict
 from copy import deepcopy
@@ -7,7 +7,7 @@ import time
 import re
 
 from ..query.entity_lexicon import EntityRef, find_anchor, named_song_versions
-from ..query.song_analysis_intent import SongAnalysis
+from ..query.song_analysis_intent import Deck, SongAnalysis
 from ..structured_query import QuerySpec, resolve_query
 
 
@@ -57,6 +57,17 @@ class ResearchTask:
                     coverage=self.coverage(), note='上轮任务记录；对象身份可续用，字段事实本轮重新读取，当前用户修改优先。')
 
 
+@dataclass(frozen=True)
+class GroupAnalysis:
+    """Only the scope and displayed order of an acknowledged public comparison."""
+    source_id: str
+    delivery: str
+    speaker: str
+    updated: float
+    analysis: SongAnalysis
+    sources: tuple[str, ...]
+
+
 class TaskContexts:
     def __init__(self, *, clock=time.monotonic, window=900, capacity=1024):
         self.clock, self.window, self.capacity = clock, window, capacity
@@ -64,6 +75,7 @@ class TaskContexts:
         self.paused = {}
         self.topic_cutoffs = {}
         self.generations = OrderedDict()
+        self.group_analyses = OrderedDict()
 
     @staticmethod
     def key(request):
@@ -71,6 +83,9 @@ class TaskContexts:
 
     def sweep(self):
         now = self.clock()
+        for key, ref in list(self.group_analyses.items()):
+            if now - ref.updated >= min(300, self.window):
+                self.group_analyses.pop(key, None)
         for tasks in (self.tasks, self.paused):
             for key, task in list(tasks.items()):
                 if now - task.updated >= self.window: tasks.pop(key, None)
@@ -95,6 +110,34 @@ class TaskContexts:
                 and len(task.source_messages) < 40
                 and all(valid_source(mid, stamp) for mid, stamp in task.source_messages.items())):
             return task.analysis
+
+    def close_group_analysis(self, request):
+        self.group_analyses.pop(self.key(request)[0], None)
+
+    def group_analysis(self, request):
+        if request.kind == 'group':
+            ref = self.group_analyses.get(self.key(request)[0])
+            # A stand-alone song can be someone's personal drill. Only an
+            # explicit comparison/ranking can be continued by another speaker.
+            if (ref and self.clock() - ref.updated < min(300, self.window)
+                    and (ref.speaker == request.user_id or len(ref.analysis.titles) != 1)):
+                return ref
+
+    def delivered_analysis(self, request, delivery, analysis, previous=None):
+        if request.kind != 'group':
+            return
+        scope = self.key(request)[0]
+        self.group_analyses.pop(scope, None)
+        if not analysis or analysis.deck != Deck() or not analysis.picks:
+            return
+        sources = previous.sources if previous else ()
+        if len(sources) >= 40:
+            return
+        self.group_analyses[scope] = GroupAnalysis(
+            request.message_id, delivery, request.user_id, self.clock(), analysis,
+            (*sources, request.message_id, delivery))
+        while len(self.group_analyses) > self.capacity:
+            self.group_analyses.popitem(last=False)
 
     def begin(self, request, valid_source, *, inherit=True, transition=''):
         self.sweep()
@@ -154,6 +197,9 @@ class TaskContexts:
 
     def clear(self, scope, user_id=None, *, clear_topic=True):
         scope = tuple(scope.values()) if isinstance(scope, dict) else scope
+        ref = self.group_analyses.get(scope)
+        if ref is not None and (user_id is None or ref.speaker == user_id):
+            self.group_analyses.pop(scope, None)
         for key in list(self.generations):
             if key[0] == scope and (user_id is None or key[1] == user_id):
                 self.generations[key] += 1

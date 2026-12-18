@@ -13,6 +13,7 @@ from ..sources.cutoff_history import configure_sources
 from .backend import Backend, create_app
 from .data_owner import DataOwner
 from .runtime_tasks import RuntimeTasks
+from .arena_sampling import ArenaSampler
 from .activity_infographic import ActivityInfographic
 from .operations_sources import SourceOperations
 from .operations_runtime import RuntimeOperations
@@ -78,7 +79,12 @@ def _build_backend(args, settings, *, query_only, assert_recovery_current=None):
             configure_personal(backend, args, settings)
         infographic = ActivityInfographic(repository) if not query_only and settings.data_source == 'haneoka' else None
         authorized_catalog = settings.data_source == 'haneoka' and settings.haneoka_token_file is not None
+        arena_sampler = None
+        if settings.arena_sampling_enabled and backend.arena_history_path is not None:
+            arena_sampler = ArenaSampler(backend.arena_history_path, backend.instance_id, backend.app_id,
+                                         settings.arena_sampling_servers, settings.arena_sampling_interval)
         backend.runtime_tasks = RuntimeTasks(repository, settings, backend.knowledge, infographic,
+                                             arena_sampler=arena_sampler,
                                              refresh_catalog_on_start=authorized_catalog)
         SourceOperations(backend).register()
         RuntimeOperations(backend).register()

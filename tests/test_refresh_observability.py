@@ -18,11 +18,17 @@ class RefreshObservabilityTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
         self.repo = SongRepository('', root / 'cache.json', data_source='haneoka')
-        self.source = CatalogRepository(root / 'catalog.json', clock=lambda: 1100)
+        self.source = CatalogRepository(root / 'catalog.json', clock=lambda: 1100,
+                                        fetch=lambda *args: (b'{"group":"guest","version":1}', {}))
         self.saved = json.loads((Path(__file__).parent / 'fixtures/haneoka_catalog.json').read_bytes())['snapshot']
         self.source.saved = copy.deepcopy(self.saved)
         self.repo._catalog_repository = self.source
         self.repo.load()
+
+    async def test_haneoka_uses_scheduled_revalidation(self):
+        with patch.object(self.repo, 'refresh') as refresh:
+            await _refresh_catalog(self.repo)
+        refresh.assert_called_once_with(scheduled=True)
 
     async def test_real_source_states_match_status_command(self):
         for mode, expected, log_text, status_text in (
