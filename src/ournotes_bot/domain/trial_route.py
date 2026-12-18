@@ -31,7 +31,7 @@ def _condition(goal):
     amount = objective['target']
     if objective['kind'] == 'judgement':
         grade = {2: 'BAD', 3: 'GOOD'}[objective['judgement']]
-        return f'{grade} ≤ {amount:,}'
+        return f'{grade}及以下≤{amount:,}'
     return {
         'life': f'LIFE ≥ {amount:,}',
         'score': f'分数 ≥ {amount:,}',
@@ -64,7 +64,8 @@ def _charts(master, event, trial):
                 opened = source_date(chart.get('publishedAt'))
                 if not opened or opened > source_date(event['startAt']):
                     continue
-            if type(chart['playLevel']) is int and 1 <= chart['playLevel'] <= 99:
+            if (type(chart['playLevel']) is int and 1 <= chart['playLevel'] <= 99
+                    and type(chart.get('noteCount')) is int and chart['noteCount'] > 0):
                 yield song, chart
 
 

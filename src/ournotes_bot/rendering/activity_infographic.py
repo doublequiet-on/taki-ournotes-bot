@@ -58,9 +58,10 @@ def _route(c):
         for play in step.plays:
             song = c.data.master['songs'][str(play.song_id)]
             title = source_name(song['musicTitle'])
-            names = lines(title, 327, 32) if font(32).getlength(title) > 381 else (title,)
+            title_width = 266 if play.trial else 326
+            names = lines(title, title_width, 32) if font(32).getlength(title) > title_width+55 else (title,)
             height = max(109, len(names)*39+58, len(play.conditions)*34+36)
-            rows.append((play, song, names, height))
+            rows.append((play, song, names, title_width, height))
         h = sum(row[-1] for row in rows)+12*(len(rows)-1)
         c.reserve(h)
         cy = c.y+h//2
@@ -70,7 +71,7 @@ def _route(c):
         label = prefix+str(step.first)+(f'–{step.last}' if step.last != step.first else '')
         c.box((LEFT, c.y, 179, c.y+h-1), bg, 0)
         fit(c, 110, cy, label, 129, 31, TEXT, True, 'center')
-        for j, (play, song, names, height) in enumerate(rows):
+        for j, (play, song, names, title_width, height) in enumerate(rows):
             if j:
                 c.text(239, c.y+6, '+', 46, MINT, True, 'center')
                 c.line(290, c.y+6, RIGHT, LINE)
@@ -80,14 +81,14 @@ def _route(c):
             band = source_name(song.get('bandName')) or source_name(song.get('artistName'))
             band_mark(c, band, 291, cy, 131, 76, song.get('bandId'))
             for n, title in enumerate(names):
-                fit(c, 437, cy-19+(n-(len(names)-1)/2)*39, title, 326, 32)
+                fit(c, 437, cy-19+(n-(len(names)-1)/2)*39, title, title_width, 32)
             baseline = cy+23+(len(names)-1)*19
             c.text(437, baseline, f'#{play.song_id}', 28, SOFT)
             c.text(569, baseline, '试炼曲' if play.trial else '激奏模式', 28, MINT if play.trial else SOFT, True)
-            c.level(778, cy, play.difficulty, play.level)
+            c.level(452+title_width, cy, play.difficulty, play.level)
             if play.trial:
                 for n, text in enumerate(play.conditions):
-                    fit(c, 952, cy+(n-(len(play.conditions)-1)/2)*35, text, 165, 29, MINT, True, 'center')
+                    fit(c, 922, cy+(n-(len(play.conditions)-1)/2)*35, text, 225, 29, MINT, True, 'center')
             else:
                 for n, goal in enumerate(song['gekisou']['missionTypes']):
                     name, tint = {1: ('combo', '#87416b'), 2: ('luck', '#815942'), 3: ('just', '#30647e')}[goal]
