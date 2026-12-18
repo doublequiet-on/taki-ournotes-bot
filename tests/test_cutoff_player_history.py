@@ -376,6 +376,51 @@ class PersonalStandingTests(unittest.TestCase):
         self.assertEqual(result.entry.score, 130)
         self.assertEqual([item.delta for item in result.records], [1, None])
 
+    def test_partial_archive_does_not_bridge_newer_local_records(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        from ournotes_bot.sources.moenotes_events import SourceError
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        day = 86_400_000
+        player = '55094686404'
+        def frame(at, score, member):
+            cards = [dict(slot=i, memberCardId=member, supportCardId=1) for i in range(5)]
+            return Frame(at, {player: Entry(1, 1, score, 'A', dict(cards=cards))}, True)
+
+        def interrupted(*args, **kwargs):
+            yield frame(NOW, 100, 1)
+            raise SourceError('player_history_incomplete')
+
+        source = SimpleNamespace(history=None, monotonic=lambda: 0,
+                                 total_rankings=SimpleNamespace(archive=SimpleNamespace(player_snapshots=interrupted)))
+        reader = PlayerObservations(source)
+        local = (Frame(NOW + 10, {}, False), frame(NOW + day, 300, 2), frame(NOW + day + 10, 310, 2))
+        sample = replace(event(), source='haneoka', provider='official')
+        with patch.object(reader, '_local', return_value=local), patch(
+                'ournotes_bot.sources.player_observations._public_frame', side_effect=lambda *args: args[2]):
+            frames = reader.read(sample, deadline=10)
+        self.assertTrue(frames[0].truncated)
+        result = summarize(Board('总榜'), frames, player, Period(7, '一期', NOW, NOW + 2*day),
+                           mode='records', region='jp', arena=False)
+        self.assertEqual([r.delta for r in result.records], [10, None])
+        self.assertIsNone(result.gains[-1][1])
+        self.assertIsNone(result.prior)
+        self.assertFalse(result.deck_changed)
+
+    def test_song_score_corrections_do_not_report_a_false_gain(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        key = '55094686404'
+        frames = tuple(Frame(NOW+i, {key: Entry(1, 1, score, 'A')}, True)
+                       for i, score in enumerate((200, 150, 180, 220)))
+        for arena, expected in ((False, [20, None]), (True, [40, 30, -50, None])):
+            result = summarize(Board('榜'), frames, key, Period(7, '一期', NOW, NOW + 100),
+                               mode='records', region='jp', arena=arena)
+            self.assertEqual([r.delta for r in result.records], expected)
+
     def test_player_deltas_skip_source_zeros_and_outliers_without_hiding_rows(self):
         from ournotes_bot.domain.player_watch import project
         from ournotes_bot.domain.watch_records import Board, Period, summarize
