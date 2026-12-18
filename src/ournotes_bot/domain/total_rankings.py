@@ -3,7 +3,10 @@
 # Output: Independent same-position total scores and public player identities.
 # Pos: Domain / Total rankings; see sources/L2-2.md.
 # Effects: None; no source, storage or platform imports.
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+
+
+ARCHIVE_UNVERIFIED_WINDOW = '已有历史缺少可核对的完整活动时间'
 
 
 def archive_join_issue(songs, total, *, sampled=True):
@@ -19,14 +22,25 @@ def archive_join_issue(songs, total, *, sampled=True):
             return '单曲榜与综合榜保存的活动时间不同'
         if None not in left and left == right and left[0] < left[1]:
             verified_window = True
-    if not verified_window:
-        return '已有历史缺少可核对的完整活动时间'
+    if (songs.total_ranking_enabled is not None and total.total_ranking_enabled is not None
+            and songs.total_ranking_enabled != total.total_ranking_enabled):
+        return '单曲榜与综合榜保存的总榜开放状态不同'
     # A legacy song archive may have captured only some of the full event's challenges.
     known = {(song.challenge_id, song.music_id) for song in total.songs}
     recorded = {(song.challenge_id, song.music_id) for song in songs.songs}
     if not recorded.issubset(known) or not sampled and recorded != known:
         return '单曲榜与综合榜保存的挑战曲关联不同'
-    return ''
+    return '' if verified_window else ARCHIVE_UNVERIFIED_WINDOW
+
+
+def matches_public_archive(saved, remote):
+    # A published event window may validate either saved representation, but is never
+    # written back into the saved event. Partial known challenge mappings are allowed.
+    if (remote.source != 'haneoka' or type(remote.start_ms) is not int or type(remote.end_ms) is not int
+            or not 0 < remote.start_ms < remote.end_ms):
+        return False
+    canonical = replace(remote, api_start_ms=remote.start_ms, api_end_ms=remote.end_ms)
+    return archive_join_issue(saved, canonical) in ('', ARCHIVE_UNVERIFIED_WINDOW)
 
 
 @dataclass(frozen=True)

@@ -29,6 +29,7 @@ class Frame:
     rows: dict[str, Entry]
     complete: bool
     truncated: bool = False  # More archive pages were expected after this frame.
+    legacy_archive: bool = False  # Isolated Haneoka legacy observation, not a verified final.
 
 
 def player_detail(row):

@@ -228,7 +228,9 @@ class TotalArchive:
         if key != event_key(archived):
             raise SourceError('invalid_total_identity')
         cid = identifier(song.challenge_id) if song else ''
-        if song and not any(s.challenge_id == cid and s.music_id == song.music_id for s in archived.songs):
+        archived_song = next((s for s in archived.songs
+                              if song and s.challenge_id == cid and s.music_id == song.music_id), None)
+        if song and archived_song is None:
             raise SourceError('invalid_identity')
         if not song and archived.total_ranking_enabled is False:
             return
@@ -237,7 +239,13 @@ class TotalArchive:
         if latest:
             endpoint = 'ranking' if cid else 'latest'
             data, headers, received = self._get(f'/api/v2/{path}/{endpoint}', deadline)
-            if data.get('provider') == 'official':
+            # Old Haneoka challenge archives have a real ranking page, but no
+            # provider or snapshot identifier. Never feed them into official history.
+            legacy_challenge = (archived_song is not None and archived_song.enabled
+                                and archived_song.collect_status == 'archived'
+                                and archived.status in {'result', 'end'}
+                                and data.get('provider') is None and data.get('snapshotId') is None)
+            if data.get('provider') == 'official' or legacy_challenge:
                 yield data, headers, received
             return
         cursor = 0

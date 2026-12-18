@@ -150,6 +150,8 @@ class _Reader:
         return self.cache[key]
 
     def series(self, data, target, profile, latest):
+        if latest and latest.legacy_archive:
+            return (latest,)  # An old observation is not part of the official change series.
         r = self.request
         players = {profile} if profile else None
         if r.arena:
@@ -178,6 +180,7 @@ class _Reader:
         periods.sort(key=lambda p: (p[0].start or 0, p[0].identity), reverse=True)
         rows = {key: [] for key in subjects}
         profiles = dict(subjects)
+        legacy = False
         for period, data in periods:
             data = self.decorated(data)
             period = _period(data, r.arena)
@@ -187,6 +190,7 @@ class _Reader:
                 current = []
                 for board, target in boards:
                     frame = self.latest(data, target, profile=key)
+                    legacy |= bool(frame and frame.legacy_archive)
                     row = placement(board, frame, key)
                     current.append(row)
                     if row.entry and profiles[key] is None:
@@ -197,6 +201,8 @@ class _Reader:
                                         tuple((origins or {}).get(key, ()))) for key in subjects)
         if not any(row.observed for player in histories for _, items in player.periods for row in items):
             raise PublicQueryError('data_unavailable', '暂无可核对的历届战绩。')
+        if legacy:
+            answer = replace(answer, filter_label=(answer.filter_label + '  含旧档观测（非终榜）').strip())
         return replace(answer, histories=histories)
 
     def execute(self):
@@ -256,6 +262,8 @@ class _Reader:
             raise PublicQueryError('data_unavailable', '暂无该名次可核对的玩家记录。')
         if incomplete:
             answer = replace(answer, filter_label=(answer.filter_label + '  部分记录').strip())
+        if any(frame and frame.legacy_archive for _, _, frame in latest):
+            answer = replace(answer, filter_label=(answer.filter_label + '  含旧档观测（非终榜）').strip())
         return replace(answer, period=period, sections=tuple(sections))
 
 
