@@ -182,6 +182,6 @@ class PlayerObservations:
                     frames[current.stamp] = current
         except SourceError as exc:
             _LOG.info('player history incomplete: %s', exc.code)
-            if not latest and last_public in frames and last_public == max(frames):
+            if not latest and last_public in frames:
                 frames[last_public] = replace(frames[last_public], truncated=True)
         return tuple(frames[k] for k in sorted(frames))
