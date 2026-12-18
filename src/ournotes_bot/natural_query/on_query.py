@@ -202,7 +202,8 @@ def decimal_song_question(question, repository):
         return False
     for match in _DECIMAL.finditer(text):
         left, right = text[:match.start()].rstrip(), text[match.end():].lstrip()
-        if re.search(r"(?:日期|时间|时长|密度|NPS|BPM)\s*(?:是|为|[<>=:]+|超过|大于|小于)?$", left, re.I):
+        if re.search(r"(?:日期|时间|时长|密度|NPS|BPM)\s*"
+                     r"(?:是|为|[<>=:≥≤]+|超过|大于|小于|至少|至多|不低于|不高于|等于)?$", left, re.I):
             continue
         if re.match(r"秒|分钟|分半|日|号|发布|首发|上线|更新|[/%]|s\b", right, re.I):
             continue
