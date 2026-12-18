@@ -552,6 +552,19 @@ class ReplyPipelineTests(unittest.TestCase):
         )
         return SimpleNamespace(id="fake-message", _api=api)
 
+    def test_help_delivers_one_chart_or_its_matching_text(self):
+        reply = _prepare_reply("/帮助 查激奏榜线", None, None)
+        for group, failure in ((False, None), (True, TimeoutError("offline"))):
+            with self.subTest(group=group):
+                message = self.message(upload_error=failure)
+                asyncio.run(_deliver_reply(message, "target", group, reply))
+                send = message._api.post_group_message if group else message._api.post_c2c_message
+                send.assert_awaited_once()
+                self.assertEqual(send.await_args.kwargs["msg_type"], 0 if failure else 7)
+                if failure:
+                    self.assertEqual(send.await_args.kwargs["content"], reply.text)
+                    self.assertIn("/查激奏榜线 MyGO T10", reply.text)
+
     def test_upload_failure_sends_only_one_text_fallback(self):
         message = self.message(upload_error=TimeoutError("Bearer secret-value"))
         with self.assertLogs("ournotes_bot.qq", level="WARNING") as log:

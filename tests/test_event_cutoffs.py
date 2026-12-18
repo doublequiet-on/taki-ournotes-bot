@@ -152,7 +152,12 @@ class CutoffTests(unittest.TestCase):
         label = QuerySpec("event_cutoff", cutoff_request=direct.request).command_label()
         self.assertEqual(label, '查榜线 jp 37')
         help_text = handle_command("/帮助", self.repo)
-        self.assertIn("/查榜线 [jp/hk/kr/en]", help_text)
+        self.assertIn("/查榜线", help_text.split())
+        guide = handle_command("/帮助 查榜线", self.repo)
+        self.assertIn("/查榜线 总榜 T50", guide)
+        self.assertIn("/查榜线 总榜 单档 50", guide)
+        for server in ("jp", "hk", "kr", "en"):
+            self.assertIn(server, guide)
         self.assertNotIn("/榜线 ", help_text)
 
     def test_servers_aliases_and_no_fallback(self):  # A02/A03

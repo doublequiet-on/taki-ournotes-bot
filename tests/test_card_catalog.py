@@ -465,8 +465,11 @@ class CardCatalogTests(unittest.TestCase):
         from ournotes_bot.commands import COMMAND_HELPS, HELP_TEXTS
 
         general = handle_command("/帮助", self.repo)
-        snap = next(line for line in general.splitlines() if line.startswith("/查留影卡 "))
-        self.assertIn("灯+爱音", snap)
+        self.assertIn("/查留影卡", general.split())
+        self.assertNotIn("灯+爱音", general)
+        snap = handle_command("/帮助 查留影卡", self.repo)
+        self.assertIn("/查留影卡 灯+爱音", snap)
+        self.assertIn("/查留影卡 EX 延长", snap)
         self.assertNotIn("页N", snap)
         for command in ("/查留影卡76", "/查支援卡76"):
             with self.subTest(command=command):
@@ -480,7 +483,10 @@ class CardCatalogTests(unittest.TestCase):
                 help_text = COMMAND_HELPS[locale]["support_cards"]
                 self.assertNotIn("/继续", help_text)
                 self.assertNotIn(old_page, help_text)
-                entry = next(line for line in HELP_TEXTS[locale].splitlines() if line.startswith(command))
+                self.assertIn(command.strip(), HELP_TEXTS[locale].split())
+                head = "/help" if locale == "en" else "/ヘルプ"
+                entry = handle_command(f"{head} {command.strip()}", self.repo)
+                self.assertIn(command + ("tomori+anon" if locale == "en" else "燈+愛音"), entry)
                 self.assertNotIn("/继续", entry)
                 self.assertNotIn(old_page, entry)
 

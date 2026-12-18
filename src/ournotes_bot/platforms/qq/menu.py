@@ -40,13 +40,13 @@ PANEL_ITEMS = [
     {"type": "command", "name": "继续", "desc": "续发尚未发送的完整结果"},
     {"type": "command", "name": "详情", "desc": "查看已选择项目的详情"},
     {"type": "command", "name": "数据状态", "desc": "查看当前数据版本"},
-    {"type": "command", "name": "帮助", "desc": "查看指令说明与示例"},
+    {"type": "command", "name": "帮助", "desc": "指令目录和用法图解"},
     {"type": "command", "name": "介绍", "desc": "了解Taki与资料来源"},
 ]
 GROUP_PANEL_ITEMS = [
     {"type": "command", "name": "查激奏舞台", "desc": "五队或单队概览与轮换"},
     {"type": "command", "name": "查激奏榜线", "desc": "五团榜线、查岗和前十竞速"},
-    # Follow the Chinese /帮助 order; QQ inserts '/' before the command name.
+    # Cover the Chinese /帮助 topics. QQ inserts '/' before the command name.
     {"type": "command", "name": "查曲", "desc": "歌名、颜色、激奏、等级筛选"},
     {"type": "command", "name": "查谱面", "desc": "歌名或 ID，可选难度和镜像"},
     {"type": "command", "name": "查榜线", "desc": "歌榜、查岗和历届战绩"},
@@ -64,7 +64,7 @@ GROUP_PANEL_ITEMS = [
     {"type": "command", "name": "继续", "desc": "续发尚未发送的完整结果"},
     {"type": "command", "name": "详情", "desc": "查看已选择项目的详情"},
     {"type": "command", "name": "数据状态", "desc": "查看数据同步和缓存状态"},
-    {"type": "command", "name": "帮助", "desc": "全部指令、条件与示例"},
+    {"type": "command", "name": "帮助", "desc": "指令目录和用法图解"},
 ]
 
 

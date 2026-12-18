@@ -286,6 +286,17 @@ class ContinuationDeliveryTests(Fixture, unittest.IsolatedAsyncioTestCase):
                              sequencer=self.sequencer, contexts=self.store)
         return message
 
+    async def test_reading_help_does_not_clear_a_list_or_extend_its_lifetime(self):
+        await self.send(["/查曲 MyGO"])
+        selected_from = self.current_query()
+        deadline = self.store.deadline(self.key)
+        for request in ("/帮助", "帮助 详情", "帮助 查卡面"):
+            await self.send([request])
+            self.assertIs(self.current_query(), selected_from)
+            self.assertEqual(self.store.deadline(self.key), deadline)
+        await self.send(["/查 第三个"])
+        self.assertEqual(self.current_query().selected.entity_id, 100003)
+
     async def test_successful_receipt_then_followup_and_user_isolation(self):
         initial = await self.send(["/查曲 MyGO"])
         self.assertEqual(initial._api.post_group_message.await_count,1)
@@ -487,6 +498,23 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan['parts'][0]['kind'],'image')
         self.assertFalse(plan.get('processing_hint',False))
         return plan
+
+    async def test_chart_selection_survives_reading_help_between_messages(self):
+        from ournotes_bot.rendering.readable_pages import ImagePart
+
+        self.repo.songs = self.repo.songs[:3]
+        self.backend.gate.prepare = QueryGate(2, 4).prepare
+        rendered = ((ImagePart(b"choices", 0, 3),), ((0, 3),))
+        with patch("ournotes_bot.rendering.song_layout.render_list", return_value=rendered), \
+             patch("ournotes_bot.application.replies.load_chart_score", return_value=CHART_SCORE) as load, \
+             patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)):
+            for seq, body in enumerate(("/查谱面 MyGO", "/帮助 查谱面", "/2 HD 5"), 1):
+                plan = await self.prepare({**self.request(f"step-{seq}", seq), "body": body})
+                self.assertTrue(plan["send_allowed"], body)
+                self.assert_native_image(plan)
+                self.event(plan, "intent")
+                self.event(plan, "ack")
+            load.assert_called_once_with(self.repo.songs[1], self.repo.songs[1].charts[0])
 
     async def test_chart_gateway_number_after_confirmed_list_only(self):
         from ournotes_bot.rendering.readable_pages import ImagePart

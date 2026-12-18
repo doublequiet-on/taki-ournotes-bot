@@ -15,12 +15,14 @@ from importlib.resources import files
 from ..natural_query.parser import LocalQueryParser
 from ..natural_query.query_agent import is_ai_request, query_text
 from ..sources.chart_data import ChartDataError, load_chart_data, load_chart_score
-from ..commands import (CommandResult, handle_command, locale_for, page_notice,
+from ..commands import (HELP_HEADS, CommandResult, command_help, handle_command, locale_for, page_notice,
                        page_slice, resolve_command, split_commands, split_joined_info_head)
 from ..config import QQ_PASSIVE_REPLY_LIMIT, REPLY_ORDER_TIMEOUT_SECONDS
 from ..data import DataError, SongRepository
 from ..domain.regions import CURRENT_REGION, RANKING_HEADS, REGIONS, catalog_arguments
+from ..domain.command_help import Guide
 from ..rendering import html_sheet
+from ..rendering.help_chart import render_guide
 from ..i18n import tr
 from ..sources.haneoka.song_traits import describe as describe_song_traits
 from ..structured_query import QueryResult, query_page_notice
@@ -96,8 +98,10 @@ def command_kind(content: str) -> str:
         return 'ask'
     if parse_operation(content) is not None:
         return 'continuation'
-    head = content.split(None, 1)[0].lstrip('/').casefold()
-    return {'帮助': 'help', 'help': 'help', '查卡': 'card', '查曲': 'song',
+    head = content.split(None, 1)[0].lstrip('/／').casefold()
+    if head in HELP_HEADS:
+        return 'help'
+    return {'查卡': 'card', '查曲': 'song',
             '查谱面': 'chart', '查榜线': 'cutoff', '榜线': 'cutoff', '查榜線': 'cutoff', '榜線': 'cutoff',
             '查活动': 'event', '一图流': 'event'}.get(head, 'other')
 
@@ -128,7 +132,7 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
     """Read-only entry recognition; no repository, model, quota or context access."""
     from ..commands import UNAVAILABLE_COMMANDS
     from ..domain.regions import preference_argument
-    specials = {"介绍", "about", "简介", "帮助", "help", "菜单", "指令", "ヘルプ",
+    specials = {"介绍", "about", "简介",
                 "语言", "language", "言語", "调试数据", "数据状态", "状态", "版本", "status", "状態"}
     if explicit_chat(content, allow_leading_mentions=allow_leading_mentions):
         return True
@@ -136,7 +140,8 @@ def recognizes_message(content: str, *, allow_leading_mentions: bool = True) -> 
         if is_no_car_question(text):
             return True
         head = text.split(None, 1)[0].casefold()
-        if preference_argument(text) is not None or catalog_command(text) or head in UNAVAILABLE_COMMANDS or head in {"一图流", "帮助"} or text.casefold() in specials:
+        if (head in HELP_HEADS or text.casefold() in specials or head == "一图流"
+                or head in UNAVAILABLE_COMMANDS or preference_argument(text) is not None or catalog_command(text)):
             return True
     return False
 
@@ -192,6 +197,7 @@ class PreparedReply:
     image_commands: tuple[str, ...] = ()
     infographic_name: str | None = None
     original_size: bool = False
+    is_help: bool = False
 
     @property
     def passive_slots(self):
@@ -637,10 +643,26 @@ def _captured_query(repository, *, enabled=True):
         yield capture() if enabled else repository
 
 
+def _help_reply(topic: Guide | str) -> PreparedReply:
+    image = None
+    if isinstance(topic, Guide):
+        text = topic.text()
+        try:
+            image = render_guide(topic)
+        except (OSError, ValueError) as exc:
+            logger.warning("帮助图生成失败 command=%s error=%s", topic.command, type(exc).__name__)
+    else:
+        text = topic
+    return PreparedReply(text, image, complete_text=True, keep_text_lines=True, is_help=True,
+                         parse_origin='direct', processing_route='direct')
+
+
 def prepare_reply(content: str, repository: SongRepository,
                    ai_parser: LocalQueryParser, *, log_content: bool = True, outcome=None,
                    catalog_before=None) -> PreparedReply | None:
     commands = split_commands(content)
+    if len(commands) == 1 and (topic := command_help(commands[0])) is not None:
+        return _help_reply(topic)
     region, command = None, content
     if (len(commands) == 1 and regional_command(commands[0])
             and commands[0].split(None, 1)[0] not in RANKING_HEADS):

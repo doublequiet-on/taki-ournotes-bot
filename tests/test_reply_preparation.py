@@ -104,6 +104,93 @@ class ReplyPreparationTests(unittest.TestCase):
             batch.capture("same", retry, time.monotonic() - 1)
         retry.assert_called_once_with()
 
+    def test_help_routes_aliases_to_one_offline_chart_and_the_same_text(self):
+        from io import BytesIO
+        from ournotes_bot.commands import handle_command
+        from ournotes_bot.domain.query_images import PRIVATE_IMAGE_BYTES
+
+        for request, sample in (("<@!123> ／帮助　／查曲", "/查曲 MyGO 绿 EX24"),
+                                ("/help SONGS", "/song MyGO green EX24"),
+                                ("/ヘルプ 譜面", "/譜面 迷星叫"),
+                                ("/菜单 查支援卡", "/查留影卡 灯+爱音"),
+                                ("/帮助 查榜線 查崗", "/查榜线 查岗 T10"),
+                                ("/帮助 切换服务器", "/主服务器 重置"),
+                                ("/帮助 /3", "/2 HD 5")):
+            with self.subTest(request=request):
+                self.assertTrue(replies.recognizes_message(request))
+                reply = replies.prepare_reply(request, None, None)
+                self.assertEqual(reply.processing_route, "direct")
+                self.assertEqual(reply.text, handle_command(request, None))
+                self.assertIn(sample, reply.text)
+                self.assertIsNone(reply.context)
+                self.assertLess(len(reply.image), PRIVATE_IMAGE_BYTES)
+                with Image.open(BytesIO(reply.image)) as image:
+                    self.assertEqual(image.width, 1080)
+                    image.verify()
+
+    def test_player_help_illustrates_the_requested_watch_example(self):
+        from ournotes_bot.rendering.help_diagram import Statechart
+
+        for board in ("查榜线", "查激奏榜线"):
+            parent = replies.prepare_reply("/帮助 " + board, None, None)
+            with patch.object(Statechart, "command", autospec=True, side_effect=Statechart.command) as draw:
+                replies.render_guide.cache_clear()
+                focused = replies.prepare_reply(f"/帮助 {board} 查岗", None, None)
+            self.assertEqual(focused.text, parent.text)
+            self.assertNotEqual(focused.image, parent.image)
+            self.assertEqual(draw.call_count, 1)
+            self.assertIn(f"/{board} 查岗 ", draw.call_args.args[2])
+
+    def test_guide_examples_fit_one_line_and_use_live_command_heads(self):
+        from ournotes_bot.domain.command_help import GUIDES, Guide
+        from ournotes_bot.rendering.help_chart import _DRAW
+        from ournotes_bot.rendering.help_diagram import Statechart
+
+        # Exercise the artwork-free installation too. The renderer rejects text
+        # that cannot fit a single line at the minimum mobile type size.
+        draw_command = Statechart.command
+        with patch("ournotes_bot.rendering.help_diagram.icon", return_value=None), \
+                patch("socket.socket.connect", side_effect=AssertionError("network")):
+            for locale, topics in GUIDES.items():
+                self.assertEqual(set(_DRAW), {key for key, item in topics.items() if isinstance(item, Guide)})
+                for guide in topics.values():
+                    if not isinstance(guide, Guide):
+                        continue
+                    with self.subTest(locale=locale, command=guide.command):
+                        with patch.object(Statechart, "command", autospec=True, side_effect=draw_command) as draw:
+                            chart = _DRAW[guide.topic](guide)
+                        with chart.image:
+                            self.assertEqual(chart.width, 1080)
+                            self.assertLessEqual(chart.height, 1600)
+                        rendered = [call.args[2] for call in draw.call_args_list]
+                        self.assertTrue(rendered)
+                        self.assertTrue(all(line in guide.text() for line in rendered), rendered)
+                        for example in guide.examples:
+                            self.assertTrue(replies.recognizes_message(example), example)
+
+    def test_help_index_unknown_topics_and_art_instructions_only_use_text(self):
+        index = replies.prepare_reply("/帮助", None, None)
+        self.assertIsNone(index.image)
+        for arg in ("无此指令", "/查曲 25.5", "/聊 帮我查", "查分数表", "预测线"):
+            self.assertEqual(replies.prepare_reply("/帮助 " + arg, None, None), index)
+        for arg, sample in (("查卡面", "/查卡面 65"), ("查留影卡面", "/查留影卡面 51"),
+                            ("查支援卡面", "/查留影卡面 51"), ("查SNAP卡面", "/查留影卡面 51")):
+            reply = replies.prepare_reply("/帮助 " + arg, None, None)
+            self.assertIsNone(reply.image)
+            self.assertIn(sample, reply.text)
+            self.assertEqual(len(reply.text.splitlines()), 1)
+
+    def test_help_drawing_failure_preserves_examples_without_retrying_the_query(self):
+        from ournotes_bot.commands import handle_command
+
+        with patch.object(replies, "render_guide", side_effect=OSError("missing font")), \
+             self.assertLogs("ournotes_bot.replies", level="WARNING"):
+            reply = replies.prepare_reply("/帮助 查曲", None, None)
+        self.assertIsNone(reply.image)
+        self.assertEqual(reply.text, handle_command("/帮助 查曲", None))
+        self.assertIn("整数", reply.text)
+        self.assertIn("/查曲 迷 叫", reply.text)
+
     def test_shared_entry_recognition_is_read_only_and_leaves_other_plugins(self):
         from ournotes_bot.application.replies import recognizes_message
         for text in ('/帮助', '／查曲 MyGO', '/song a', '/查角色 1', '/查卡池', '/查活动',
