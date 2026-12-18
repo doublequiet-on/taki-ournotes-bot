@@ -64,8 +64,8 @@ _PROTECTED_UNIT_NUM = re.compile(
     re.I,
 )
 _PROTECTED_COMPARE = re.compile(
-    r"(?:>=|<=|[<>≥≤]|(?<!日期)(?<!时间)(?<!時間)=)[ \t]*"
-    r"\d+(?:\.\d+)?(?:[ \t]*[-−–—~至到][ \t]*\d+(?:\.\d+)?)?(?![\d月日号號年])"
+    r"(?:>=|<=|[<>≥≤=])[ \t]*(?P<value>\d+(?:\.\d+)?)"
+    r"(?:[ \t]*[-−–—~至到][ \t]*\d+(?:\.\d+)?)?(?![\d月日号號年])"
 )
 
 _YEAR_PREFIX = r"(?:\d{4}年|\d{2}年|今年|本年|去年|前年|明年|后年|後年)"
@@ -416,12 +416,15 @@ _DURATION = re.compile(
 )
 
 
-def _protected_spans(text, chart):
-    # Titles, IDs, skill duration sets and comparisons take precedence over dates.
-    for pattern in (_QUOTED, _PROTECTED_ID, _PROTECTED_UNIT_NUM, _PROTECTED_COMPARE):
+def _protected_spans(text, chart, date_values):
+    # Explicit date fields outrank comparisons and standalone chart durations.
+    for pattern in (_QUOTED, _PROTECTED_ID, _PROTECTED_UNIT_NUM):
         yield from pattern.finditer(text)
+    for match in _PROTECTED_COMPARE.finditer(text):
+        if match.start("value") not in date_values:
+            yield match
     if chart:
-        yield from _DURATION.finditer(text)
+        yield from (m for m in _DURATION.finditer(text) if m.start() not in date_values)
     for chain, ymd in ((_PROTECTED_SLASH_CHAIN, _NUMERIC_YMD_SLASH),
                        (_PROTECTED_DOT_CHAIN, _NUMERIC_YMD_DOT)):
         for m in chain.finditer(text):
@@ -439,10 +442,13 @@ def extract_dates(text: str, today: date, *, reserved_ids: Collection[int] = (),
         today = today.date()
     normalized = text.translate(_TRANSLATE)
     chars = list(normalized)
-    for m in _protected_spans(normalized, chart):
+    date_values = {m.end() for m in _FIELD_PREFIX.finditer(normalized)}
+    for m in _protected_spans(normalized, chart, date_values):
         chars[m.start():m.end()] = ["\0"] * len(m[0])
     if protect_numbers and "." in normalized:
         for m in protect_numbers("".join(chars)):
+            if m.start() in date_values:
+                continue
             chars[m.start():m.end()] = ["\0"] * len(m[0])
     normalized = "".join(chars)
     reserved = frozenset(reserved_ids)
