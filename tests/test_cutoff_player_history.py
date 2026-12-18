@@ -376,6 +376,29 @@ class PersonalStandingTests(unittest.TestCase):
         self.assertEqual(result.entry.score, 130)
         self.assertEqual([item.delta for item in result.records], [1, None])
 
+    def test_watch_uses_song_period_when_the_event_outlasts_its_song(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.domain.player_watch import Entry, Frame
+
+        day = 86_400_000
+        key = '55094686404'
+        song = replace(event().songs[0], effective_start_ms=NOW, effective_end_ms=NOW+day)
+        sample = replace(event(ident='7'), start_ms=NOW-day, end_ms=NOW+4*day, songs=(song,))
+        frames = (Frame(NOW, {key: Entry(1, 9, 100, 'A')}, True),
+                  Frame(NOW+3*day, {key: Entry(1, 7, 130, 'A')}, True, truncated=True))
+        observations = SimpleNamespace(events=lambda *args: (sample,),
+                                       latest=lambda *args, **kw: replace(frames[-1], truncated=False),
+                                       read=lambda *args, **kw: frames)
+        source = SimpleNamespace(foreground=nullcontext, deadline=lambda: 10, monotonic=lambda: 0,
+                                 player_observations=observations)
+        answer = resolve_command('/查榜线 查岗 id7 单曲 T1', SimpleNamespace(event_cutoffs=source)).watch
+        self.assertEqual(answer.status, 'success')
+        row = answer.sections[0]
+        self.assertEqual((row.prior, row.gains), (9, ((NOW+day, 30),)))
+        self.assertIn('部分记录', answer.filter_label)
+
     def test_partial_archive_does_not_bridge_newer_local_records(self):
         from types import SimpleNamespace
         from unittest.mock import patch
