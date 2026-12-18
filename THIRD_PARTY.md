@@ -27,6 +27,8 @@ doublequiet-on 以非商业方式运营 Taki 个人版，不以游戏素材牟�
 - **QQ 官方机器人**：使用 QQ 开放平台接口；需要部署者自己的 AppID、AppSecret 和相应权限。不得提交这些凭据。
 - **Python 依赖**：`qq-botpy`、`Pillow`、`aiohttp`、`httpx[http2]` 由各自的许可证授权。在线源码安装由包管理器获取；Linux离线包实际携带锁定wheelhouse，组合包另含Node、gateway与Console及其依赖，不能概括为“不打包依赖”。各wheel/npm包及原生库的LICENSE/NOTICE须按实际候选保留核验；Node完整LICENSE、Console固定版本与补丁材料见[发行材料](docs/RELEASE_MATERIALS.md)及[来源清单](deploy/licenses/SOURCES.md)。根MIT不替代第三方条件。
 
+- **Linux 分条编码**使用宿主的 libjpeg-turbo 和 LZ4。应用 wheel 包含[本项目的扩展](native/stripjpeg.c)，动态链接这两个系统库。扩展的构建与启用方式见[离线部署说明](deploy/LINUX_OFFLINE.md)。
+
 如需调整 Taki 展示的素材，可在 [Taki Issues](https://github.com/haneoka-gakuen/taki-ournotes-bot/issues) 向 doublequiet-on 反馈。这里的内容公开可见，请只提供查询指令、素材编号等可公开的信息。
 
 ## 歌曲颜色与激奏顺序

@@ -10,6 +10,12 @@
 
 Checks 的 `offline-linux-bundle` 在 Ubuntu 24.04 / Python 3.12 从完整提交导出源码归档，在临时目录解包，使用归档内的依赖锁下载 wheel 并构建应用 wheel。构建不读取工作目录内的未跟踪源码或遗留构建产物。包内只有源码归档、完整安装锁、wheelhouse 和逐文件 SHA256 清单，不包含运行配置、私有审批策略或 `local-ops`。应用 wheel 与源码都来自该提交。
 
+CI 设置 `TAKI_BUILD_STRIPJPEG=1`，使用 `libjpeg-turbo8-dev` 和 `liblz4-dev` 从[随仓源码](../native/stripjpeg.c)编译 `_taki_stripjpeg`。扩展包含在应用 wheel 的摘要内，离线安装检查会导入它并运行各档 JPEG 对照。普通安装不设置这个构建变量，继续生成纯 Python 包。
+
+后端默认不开启[分条编码](../docs/IMAGE_OUTPUT.md)。宿主的 `libjpeg.so.8` 和 `liblz4.so.1` 独立于 Python 锁文件。启用前在已安装的环境运行 `python -I -c "from ournotes_bot.rendering.strip_sheet import _codec; raise SystemExit(_codec() is None)"`。退出码 0 表示扩展可用，且两种采样模式的样图与 Pillow 字节一致。后端首次处理符合条件的图片时也会做这项检查，失败则继续使用 Pillow。
+
+按部署流程给后端设置 `OURNOTES_HTML_STRIPS=1` 并重启后端即可启用。撤去该变量并重启后端即可回退，无需重建浏览器镜像或迁移数据。
+
 `check_offline_release.py` 在 `unshare --net` 环境中创建全新 venv，执行 `pip install --no-index --find-links ... --require-hashes --no-deps`、`pip check`、安装后资源检查及源码全量回归。Windows 本地通过不能替代这个 Linux 检查。
 
 只有 main 的 push，且两种 Python 回归、架构、离线包、Koishi probe 与组合验证全部成功，才发布预发行资产：

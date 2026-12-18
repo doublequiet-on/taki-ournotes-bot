@@ -21,6 +21,8 @@ from dataclasses import dataclass
 
 from PIL import Image
 
+from . import strip_sheet
+from .strip_sheet import StripSheet
 from ..domain.query_images import MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS, PRIVATE_IMAGE_BYTES
 
 MAX_MASTER_BYTES = 128_000_000
@@ -127,7 +129,7 @@ def encode_query_image(master: bytes, *, private: bool = False) -> bytes:
         raise ImageBudgetError("Query master exceeds the pixel budget") from exc
 
 
-def encode_image(image: Image.Image, *, close_input: bool = False,
+def encode_image(image: Image.Image | StripSheet, *, close_input: bool = False,
                  preserve_size: bool = False, max_pixels: int | None = None,
                  max_edge: int | None = None, quality_steps: tuple[int, ...] = (95, 90, 88),
                  strategy: str = "legacy") -> bytes:
@@ -139,17 +141,30 @@ def encode_image(image: Image.Image, *, close_input: bool = False,
 
 
 def _scale_copy(working, size):
-    """Use the same full-image coordinates for each strip, without a giant scratch buffer."""
+    """Preserve Pillow's full-image coordinates. Owned strip inputs are consumed."""
     if working.width * working.height < _LARGE_CANVAS:
         return working.resize(size, Image.Resampling.LANCZOS)
     width, height = size
-    result = Image.new("RGB", size)
+    striped = isinstance(working, StripSheet)
+    # A resized band is already full width. Only incoming browser tiles need
+    # the separate row-assembly budget.
+    if striped and width * height >= max(_LARGE_CANVAS, strip_sheet.JPEG_ONLY_PIXELS):
+        result = StripSheet(width, height, working.codec)
+    else:
+        result = Image.new("RGB", size)
     try:
         for top in range(0, height, 512):
             bottom = min(top + 512, height)
-            box = (0, working.height * top / height, working.width, working.height * bottom / height)
-            with working.resize((width, bottom - top), Image.Resampling.LANCZOS, box=box) as strip:
-                result.paste(strip, (0, top))
+            if striped:
+                band = working.resize_band(size, top, bottom)
+            else:
+                box = (0, working.height * top / height, working.width, working.height * bottom / height)
+                band = working.resize((width, bottom - top), Image.Resampling.LANCZOS, box=box)
+            with band:
+                if isinstance(result, StripSheet):
+                    result = result.store_resized(band, top, working)
+                else:
+                    result.paste(band, (0, top))
         return result
     except BaseException:
         result.close()
@@ -171,7 +186,28 @@ class _BoundedBytesIO(io.BytesIO):
         return super().write(data)
 
 
-def encode_image_result(image: Image.Image, *, close_input: bool = False,
+def _jpeg_attempt(quality, subsampling, optimized, size, failure):
+    return EncodingAttempt("JPEG", (("quality", quality), ("subsampling", subsampling),
+                                    ("optimize", optimized)), size, failure)
+
+
+def _pillow_jpeg(image, quality, subsampling, optimized, cap, attempts):
+    """Retry a failed optimized save with a fresh buffer, as before."""
+    for optimize in ((True, False) if optimized else (False,)):
+        with (_BoundedBytesIO(cap) if cap is not None else io.BytesIO()) as out:
+            try:
+                image.save(out, format="JPEG", quality=quality, subsampling=subsampling, optimize=optimize)
+            except _ByteBudgetExceeded:
+                return None, optimize
+            except OSError as exc:
+                attempts.append(_jpeg_attempt(quality, subsampling, optimize, None, type(exc).__name__))
+                if not optimize:
+                    raise
+                continue
+            return out.getvalue(), optimize
+
+
+def encode_image_result(image: Image.Image | StripSheet, *, close_input: bool = False,
                  preserve_size: bool = False, max_pixels: int | None = None,
                  max_edge: int | None = None, quality_steps: tuple[int, ...] = (95, 90, 88),
                  strategy: str = "legacy", _abort_over_budget: bool = False) -> EncodedImage:
@@ -184,6 +220,11 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
     try:
         if strategy not in {"legacy", "png-first", "art", "private", "sheet", "sheet-private"}:
             raise ValueError("Unknown encoding strategy")
+        if isinstance(image, StripSheet) and (
+            not close_input or strategy not in ("sheet", "sheet-private") or preserve_size
+            or max_pixels is not None or max_edge is not None
+        ):
+            raise ValueError("Strip storage is internal to owned HTML sheets")
         if strategy == "art":
             max_edge, max_pixels = 8192, 12_000_000
         byte_limit = {"art": 3_000_000, "private": PRIVATE_IMAGE_BYTES,
@@ -242,46 +283,37 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
             probe = large and strategy in ("private", "sheet-private")
             fallback = None
             choices = profiles[-1:] + profiles[:-1] if probe else profiles
-            # The last size drives scaling. Private probes and diagnostic callers
-            # also need complete encodings, including failed quality profiles.
             early_stop = _abort_over_budget and large and strategy == "sheet" and not preserve_size
             for index, (quality, subsampling) in enumerate(choices):
+                # Only the private probe or last public profile sets the scale.
+                measure = index == (0 if probe else len(choices) - 1)
                 optimized = not large
-                bounded = early_stop and index < len(choices) - 1
-                with (_BoundedBytesIO(byte_limit) if bounded else io.BytesIO()) as out:
+                if isinstance(working, StripSheet):
                     try:
-                        working.save(out, format="JPEG", quality=quality, subsampling=subsampling, optimize=optimized)
-                    except _ByteBudgetExceeded:
-                        attempts.append(EncodingAttempt("JPEG", (("quality", quality), ("subsampling", subsampling),
-                                                                  ("optimize", optimized)), None, "byte_budget"))
-                        continue
-                    except OSError as exc:
-                        attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), None, type(exc).__name__))
-                        if not optimized:
-                            raise
-                        # Some libjpeg builds under-allocate the optimized buffer.
-                        out.seek(0)
-                        out.truncate(0)
-                        optimized = False
-                        try:
-                            working.save(out, format="JPEG", quality=quality, subsampling=subsampling, optimize=False)
-                        except OSError as retry_exc:
-                            attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",False)), None, type(retry_exc).__name__))
-                            raise
-                    blob = out.getvalue()
-                attempts.append(EncodingAttempt("JPEG", (("quality",quality),("subsampling",subsampling),("optimize",optimized)), len(blob), "byte_budget" if len(blob) > byte_limit else None))
-                if probe and index == 0:
-                    if len(blob) > byte_limit:
-                        last_size = len(blob)
-                        del blob
+                        blob = working.jpeg(quality, subsampling, byte_limit, measure=measure or not _abort_over_budget)
+                    except OSError:
+                        logger.warning("Strip JPEG failed, retrying current profile with Pillow")
+                        working = working.materialize()
+                if not isinstance(working, StripSheet):
+                    cap = byte_limit if early_stop and not measure else None
+                    blob, optimized = _pillow_jpeg(working, quality, subsampling, optimized, cap, attempts)
+
+                # A losing native profile returns a count if needed, otherwise
+                # None. Never retain an oversized JPEG just to decide the ratio.
+                size = len(blob) if isinstance(blob, bytes) else blob
+                fits = size is not None and size <= byte_limit
+                attempts.append(_jpeg_attempt(quality, subsampling, optimized, size, None if fits else "byte_budget"))
+                if not fits:
+                    del blob
+                    if measure:
+                        last_size = size
                         break
+                    continue
+                if probe and index == 0:
                     fallback = blob
                     continue
-                if len(blob) <= byte_limit:
-                    logger.debug("图片编码 %sx%s -> %sx%s quality=%d bytes=%d", *original, *working.size, quality, len(blob))
-                    return result(blob, "JPEG", working.size)
-                last_size = len(blob)
-                del blob
+                logger.debug("图片编码 %sx%s -> %sx%s quality=%d bytes=%d", *original, *working.size, quality, size)
+                return result(blob, "JPEG", working.size)
             if fallback is not None:
                 return result(fallback, "JPEG", working.size)
             if preserve_size:
@@ -291,6 +323,10 @@ def encode_image_result(image: Image.Image, *, close_input: bool = False,
             resized = _scale_copy(working, (max(1, int(working.width * ratio)), max(1, int(working.height * ratio))))
             if working is not image or close_input:
                 working.close()
+                if isinstance(working, StripSheet) and not isinstance(resized, StripSheet):
+                    # The next optimized Pillow save may allocate a full set of
+                    # DCT coefficients. Give back the released blocks first.
+                    _release_image_memory(working.width * working.height)
             working = resized
         raise ValueError("Image could not fit the output budget")
     except Exception as exc:

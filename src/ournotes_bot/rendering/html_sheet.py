@@ -16,6 +16,7 @@ import time
 
 from PIL import Image
 
+from . import strip_sheet
 from .image_output import canvas_budget, check_geometry, encode_image
 from ..domain.query_images import MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
 
@@ -112,12 +113,15 @@ def _combine(stream, end, private):
                             tile.verify()
                             return bytes(data)
                         if canvas is None:
-                            canvas = Image.new("RGB", (w, h))
-                        canvas.paste(tile, (left, top))
+                            canvas = strip_sheet.new_sheet(w, h, th)
+                        if isinstance(canvas, strip_sheet.StripSheet):
+                            canvas = canvas.add(tile, left, top)
+                        else:
+                            canvas.paste(tile, (left, top))
                     del data
             # For short multi-tile sheets retain sharp text when lossless PNG fits.
             limit = PRIVATE_IMAGE_BYTES if private else MAX_IMAGE_BYTES
-            if compressed <= limit and w * h < 32_000_000:
+            if compressed <= limit and w * h < strip_sheet.JPEG_ONLY_PIXELS:
                 with io.BytesIO() as png:
                     canvas.save(png, format="PNG", compress_level=3)
                     if png.tell() <= limit:
