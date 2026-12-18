@@ -88,7 +88,7 @@ class Capability:
         if operator not in ("", "gte", "gt", "lte", "lt", "eq"):
             invalid.append("level_operator")
         level = arguments.get("level")
-        if level is not None and (isinstance(level, bool) or not isinstance(level, (int, float)) or not 1 <= level <= 40):
+        if level is not None and (type(level) is not int or not 1 <= level <= 40):
             invalid.append("level")
         if self.allow_level:
             if bool(operator) != (level is not None):
@@ -111,7 +111,8 @@ class Capability:
             if key in arguments and (not isinstance(arguments[key], list) or len(arguments[key]) > 16
                     or any(not isinstance(v, str) or not 1 <= len(v.strip()) <= 50 for v in arguments[key])):
                 invalid.append(key)
-        if "integer_level" in arguments and not isinstance(arguments["integer_level"], bool):
+        if "integer_level" in arguments and (type(arguments["integer_level"]) is not bool
+                                             or arguments["integer_level"] and level is None):
             invalid.append("integer_level")
         if "mission_mode" in arguments and arguments["mission_mode"] not in ("", "contains", "all", "pure", "mixed", "exact"):
             invalid.append("mission_mode")
@@ -156,7 +157,7 @@ CAPABILITIES = {
         (
             "query 是一个名称、已知缩写或数字 ID；只筛选条件而不指定对象时为空。",
             "difficulty 只能是 EASY、NORMAL、HARD、EXPERT 或空字符串；song.search 另支持 ALL。",
-            "level_operator 是 eq、gte、gt、lte、lt 或空字符串；有操作符时 level 为 1～40。eq 整级用 integer_level=true；小数等级用 false。",
+            "level_operator 是 eq、gte、gt、lte、lt 或空字符串；等级只接受 1～40 的整数。有操作符时填 level 并设 integer_level=true，未指定等级时填 null 和 false。",
             "colors 是红1/蓝2/绿3/黄4/紫5的整数数组；同字段 OR，不同字段 AND。",
             "mission_mode 是 contains包含、all包含全部、pure纯、mixed混合、exact精确顺序或空；missions 是 JUST/COMBO/LUCK 数组，exact 必须保留顺序和重复。",
             "以上/以下包含边界，高于/低于不包含边界；最多一个等级边界。",
