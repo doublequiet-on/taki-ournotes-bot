@@ -190,6 +190,34 @@ def activity_time_field(question, repository):
     return None
 
 
+_DECIMAL = re.compile(r"(?<![\d.])\d{1,2}\.\d+(?![\d.])")
+
+
+def decimal_song_question(question, repository):
+    """Recognize a decimal level before either the direct-command or model route."""
+    if not _DECIMAL.search(unicodedata.normalize("NFKC", question)):
+        return False
+    text, _ = protected_text(question, repository)
+    if re.search(r"卡|技能|SNAP|^/?(?:查谱面?|chart)\s", text, re.I):
+        return False
+    for match in _DECIMAL.finditer(text):
+        left, right = text[:match.start()].rstrip(), text[match.end():].lstrip()
+        if re.search(r"(?:日期|时间|时长|密度|NPS|BPM)\s*(?:是|为|[<>=:]+|超过|大于|小于)?$", left, re.I):
+            continue
+        if re.match(r"秒|分钟|分半|日|号|发布|首发|上线|更新|[/%]|s\b", right, re.I):
+            continue
+        if re.search(r"(?:等级|难度|lv\.?)\s*(?:是|为|[<>=:]+)?$", left, re.I) or right.startswith("级"):
+            return True
+        if re.match(r"(?:的|(?:都?有(?:哪些|什么|啥))|最(?:简单|容易|难)的?)?(?:歌曲?|乐曲|曲子|曲目|谱面)", right):
+            return True
+        if not right.rstrip("?!。呢吗") and (re.search(r"(?:歌曲?|查曲|song|曲目)(?:是|为)?$", left, re.I)
+                                         or any(m.end() == len(left) for m in DIFFICULTY_PATTERN.finditer(left))):
+            return True
+        if "哪" in left and right.startswith("最") and "首" in left:
+            return True
+    return False
+
+
 def parse_on_query(question, repository, *, include_legacy=False):
     text, saved = protected_text(question, repository)
     text = color_conditions(text)
