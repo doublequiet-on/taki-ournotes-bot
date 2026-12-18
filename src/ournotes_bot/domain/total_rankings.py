@@ -22,14 +22,15 @@ def archive_join_issue(songs, total, *, sampled=True):
             return '单曲榜与综合榜保存的活动时间不同'
         if None not in left and left == right and left[0] < left[1]:
             verified_window = True
-    if not verified_window:
-        return ARCHIVE_UNVERIFIED_WINDOW
+    if (songs.total_ranking_enabled is not None and total.total_ranking_enabled is not None
+            and songs.total_ranking_enabled != total.total_ranking_enabled):
+        return '单曲榜与综合榜保存的总榜开放状态不同'
     # A legacy song archive may have captured only some of the full event's challenges.
     known = {(song.challenge_id, song.music_id) for song in total.songs}
     recorded = {(song.challenge_id, song.music_id) for song in songs.songs}
     if not recorded.issubset(known) or not sampled and recorded != known:
         return '单曲榜与综合榜保存的挑战曲关联不同'
-    return ''
+    return '' if verified_window else ARCHIVE_UNVERIFIED_WINDOW
 
 
 @dataclass(frozen=True)

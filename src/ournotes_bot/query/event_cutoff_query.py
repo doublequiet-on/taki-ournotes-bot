@@ -19,7 +19,8 @@ from ..domain.regions import CURRENT_REGION, REGIONS, REGION_ALIASES as RANK_SER
 from .ranking_positions import KEY_POSITIONS as NODES, nearby_window, select_positions, difference, signed
 from ..sources.cutoff_history import ARCHIVE_IDENTITY_CONFLICT, ARCHIVE_WINDOW_UNKNOWN, HistoryView
 from ..domain.query_cancellation import thread_cancel_event
-from ..domain.total_rankings import ARCHIVE_UNVERIFIED_WINDOW, TotalHistorySelection, TotalRankingSnapshot
+from ..domain.total_rankings import (ARCHIVE_UNVERIFIED_WINDOW, TotalHistorySelection, TotalRankingSnapshot,
+                                     archive_join_issue)
 from .contracts.info import InfoAnswer, RankingLine, RankingPlot
 from .ranking_periods import SONG_SCOPES, extract_period_ids, period_matches
 from ..domain.query_dates import DateFilter, extract_dates
@@ -275,7 +276,9 @@ class CutoffAnswer:
 
     def board_label(self, board):
         if board.source == 'haneoka_archive':
-            return 'Haneoka 历史' if board.fetched_ms else '仅历史走势'
+            if getattr(board, 'provider', None) == 'legacy_archive':
+                return board.status
+            return 'Haneoka 历史观测（非终榜）' if board.fetched_ms else '仅历史走势'
         if not any(value is not None for value in board.scores):
             return '暂时无法获取'
         if getattr(board, 'stale', False) or getattr(board, 'freshness', '') == 'stale':
@@ -558,7 +561,7 @@ class CutoffAnswer:
     def source_label(self):
         if self.historical:
             boards = (*self.boards, *((self.total,) if self.total is not None else ()))
-            sources = {b.source for b in boards}
+            sources = {b.source for b in boards if any(b.score(rank) is not None for rank in self.ranks)}
             if sources == {'haneoka_archive'}:
                 return 'Haneoka 公开归档'
             return '本地历史（' + '、'.join(sorted(sources)) + '）'
@@ -598,11 +601,18 @@ def execute_cutoff(request: CutoffRequest, repository) -> CutoffAnswer:
 
 
 def _archive_join_issue(songs, total):
-    from ..domain.total_rankings import archive_join_issue
-
-    if ARCHIVE_WINDOW_UNKNOWN in songs.notes:
+    if ARCHIVE_IDENTITY_CONFLICT in songs.notes or ARCHIVE_IDENTITY_CONFLICT in total.notes:
+        return ARCHIVE_IDENTITY_CONFLICT
+    issue = archive_join_issue(songs, total)
+    if issue and issue != ARCHIVE_UNVERIFIED_WINDOW:
+        return issue
+    if ARCHIVE_WINDOW_UNKNOWN in songs.notes or ARCHIVE_WINDOW_UNKNOWN in total.notes:
         return ARCHIVE_WINDOW_UNKNOWN
-    return archive_join_issue(songs, total)
+    return issue
+
+
+def _normalize_event_name(value):
+    return ' '.join(unicodedata.normalize('NFKC', value).casefold().split())
 
 
 def _archive_catalog_record(event, records):
@@ -688,7 +698,7 @@ def _archive_display(event, catalog, records):
     return event
 
 
-def _public_archive_fallback(request, source, archive, event, catalog, records, deadline):
+def _public_archive_fallback(request, source, archive, event, song_event, catalog, records, deadline):
     """Use a complete remote event identity, not dates borrowed into either local history."""
     reader = getattr(source, 'player_observations', None)
     if (archive is None or reader is None or getattr(source.history, 'active', None) != 'haneoka'):
@@ -701,21 +711,30 @@ def _public_archive_fallback(request, source, archive, event, catalog, records, 
             or remote.status not in {'result', 'end'} or not remote.start_ms or not remote.end_ms
             or remote.start_ms >= remote.end_ms):
         return None
+    # Compare both saved clock representations against the published source window.
+    # This is validation only; never write dates into either saved record.
+    comparison = replace(remote, api_start_ms=remote.start_ms, api_end_ms=remote.end_ms)
+    if any(archive_join_issue(saved, comparison) not in ('', ARCHIVE_UNVERIFIED_WINDOW)
+           for saved in (song_event, event)):
+        return None
     if request.dates and not request.dates.contains(
             datetime.fromtimestamp(remote.start_ms / 1000, REGIONS[request.server].tz).date()):
         return None
     record = _archive_catalog_record(remote, records)
-    if request.event_name and record is None:
+    if request.event_name and (record is None or _normalize_event_name(request.event_name) not in {
+            _normalize_event_name(name) for name in (record.title, *record.names.values()) if name}):
         return None
     remote = _archive_display(remote, catalog, records)
     remote = replace(remote, notes=('本地历史时间无法核对，以下仅展示 Haneoka 公开归档观测，不拼接本地历史，非确认终榜。',))
-    total = (reader.latest_board(remote, None, deadline, public_only=True)
-             if remote.total_ranking_enabled is True else None)
+    ranks = request.ranks or NODES
+    total = None
     boards = []
     missing = []
-    ranks = request.ranks or NODES
-    if not total or not any(total.score(rank) is not None for rank in ranks):
-        missing.append('总榜  暂无可核对的归档观测')
+    if remote.total_ranking_enabled is True:
+        total = reader.latest_board(remote, None, deadline, public_only=True)
+        if total is None or not any(total.score(rank) is not None for rank in ranks):
+            total = None
+            missing.append('总榜  暂无可核对的归档观测')
     for song in remote.songs:
         if not song.enabled or song.collect_status != 'archived':
             continue
@@ -724,7 +743,7 @@ def _public_archive_fallback(request, source, archive, event, catalog, records, 
             boards.append(board)
         else:
             missing.append(f'{song.title}  暂无可核对的归档观测')
-    if not boards and (not total or not any(total.score(rank) is not None for rank in ranks)):
+    if not boards and total is None:
         return None
     return CutoffAnswer(request, remote, tuple(boards), total=total, historical_result=True,
                         missing=tuple(missing), score_display_limit=getattr(source, 'score_display_limit', 30_000_000))
@@ -738,14 +757,11 @@ def _historical_event(request, repository, archive, deadline):
     if catalog and (getattr(catalog, 'metadata', {}) or {}).get('catalog_server', 'jp') != REGIONS[request.server].catalog:
         catalog = None
     records = {str(record.id): record for record in getattr(catalog, 'activities', ())} if catalog else {}
-    def normalize(value):
-        return ' '.join(unicodedata.normalize('NFKC', value).casefold().split())
-
     record = records.get(request.event_id)
-    needle = normalize(request.event_name)
+    needle = _normalize_event_name(request.event_name)
     if needle:
         matches = [r for r in records.values() if (not request.event_id or str(r.id) == request.event_id)
-                   and any(needle == normalize(n) for n in (r.title, *r.names.values()) if n)]
+                   and any(needle == _normalize_event_name(n) for n in (r.title, *r.names.values()) if n)]
         record = matches[0] if len(matches) == 1 else None
     if record and getattr(record, 'ranking_modes', None) == ():
         return CutoffAnswer(request, message=f'{REGIONS[request.server].label} · {record.title}\n本活动没有挑战歌曲榜或综合分数榜。查看活动内容请用 /查活动 {request.server} {record.id}', status='empty')
@@ -774,7 +790,7 @@ def _historical_event(request, repository, archive, deadline):
             record = _archive_catalog_record(event, records)
             return (event.title, record.title, *record.names.values()) if record else (event.title,)
 
-        events = tuple(e for e in events if any(needle == normalize(n) for n in names(e) if n))
+        events = tuple(e for e in events if any(needle == _normalize_event_name(n) for n in names(e) if n))
     if request.event_id:
         events = tuple(e for e in events if e.event_id == request.event_id)
     if not events and archive is not None and not (request.periods or request.dates) and (not needle or record):
@@ -816,7 +832,8 @@ def _historical_event(request, repository, archive, deadline):
         issue = _archive_join_issue(song_event, event)
         if issue:
             if issue in {ARCHIVE_UNVERIFIED_WINDOW, ARCHIVE_WINDOW_UNKNOWN}:
-                fallback = _public_archive_fallback(request, repository.event_cutoffs, archive, event, catalog, records, deadline)
+                fallback = _public_archive_fallback(
+                    request, repository.event_cutoffs, archive, event, song_event, catalog, records, deadline)
                 if fallback is not None:
                     return fallback
             command = f"/查榜线 {'hk' if event.server == 'tw' else event.server} id{event.event_id}"

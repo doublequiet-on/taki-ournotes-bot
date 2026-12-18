@@ -123,3 +123,81 @@ class PublicArchiveFallbackTests(unittest.TestCase):
         self.assertFalse(answer.boards)
         self.assertTrue(all(note in answer.text for note in answer.missing))
         self.assertIn('不拼接本地历史', answer.text)
+
+    def test_unknown_local_window_does_not_hide_challenge_identity_conflict(self):
+        songs = list(self.saved_song.songs)
+        songs[0] = replace(songs[0], music_id='199999')
+        self.saved_song=replace(self.saved_song,songs=tuple(songs))
+        answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
+        self.assertIn('挑战曲关联不同',answer.message)
+        self.assertFalse(self.calls)
+
+    def test_missing_window_note_does_not_hide_known_time_conflict(self):
+        from ournotes_bot.sources.cutoff_history import ARCHIVE_WINDOW_UNKNOWN
+        self.saved_song=replace(self.saved_total,start_ms=START+1,notes=(ARCHIVE_WINDOW_UNKNOWN,))
+        answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
+        self.assertIn('保存的活动时间不同',answer.message)
+        self.assertFalse(self.calls)
+
+    def test_public_archive_does_not_override_known_local_fields(self):
+        for field in ('time','map','total'):
+            with self.subTest(field=field):
+                self.setUp()
+                event=self.catalog['events'][0]
+                if field=='time': event['startAtMs']+=1
+                if field=='map': event['challenges'][0]['musicId']='199999'
+                if field=='total': event['totalRankingEnabled']=False
+                answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
+                self.assertEqual(answer.status,'data_unavailable')
+                self.assertEqual(len(self.calls),1)
+
+    def test_selected_rank_missing_from_total_does_not_show_empty_total(self):
+        from unittest.mock import patch
+        original=self.ar.fetch
+        def fetch(url,*args,**kwargs):
+            status,bits,headers=original(url,*args,**kwargs)
+            if url.endswith('total/latest'):
+                page=json.loads(bits)
+                page['rows']=page['rows'][:12]
+                bits=json.dumps(page).encode()
+            return status,bits,headers
+        with patch.object(self.ar,'fetch',fetch):
+            answer=execute_cutoff(parse_cutoff('hk id7 单档 100'),self.repo)
+        self.assertEqual(answer.status,'success',answer.message)
+        self.assertIsNone(answer.total)
+        self.assertTrue(any(note.startswith('总榜') for note in answer.missing))
+
+    def test_event_name_requires_exact_catalog_name_or_alias(self):
+        from unittest.mock import patch
+        self.saved_total=replace(self.saved_total,title='旧档活动甲')
+        self.repo.capture_catalog=lambda: None
+        record=SimpleNamespace(id=7,title='新活动乙',names={'ja':'活動乙'},start_at=START/1000,
+                               end_at=END/1000,image_url=None,ranking_modes=None)
+        catalog=SimpleNamespace(metadata={'catalog_server':'intl'},activities=(record,),songs=())
+        with patch('ournotes_bot.query.event_cutoff_query.regional_catalog',return_value=catalog):
+            bad=execute_cutoff(parse_cutoff('hk 活动="旧档活动甲"'),self.repo)
+            good=execute_cutoff(parse_cutoff('hk 活动="活動乙"'),self.repo)
+        self.assertEqual(bad.status,'data_unavailable')
+        self.assertEqual(good.status,'success')
+        self.assertEqual(good.event.title,'新活动乙')
+
+    def test_main_image_model_keeps_public_archive_and_missing_board_notices(self):
+        from ournotes_bot.rendering.cutoff_html import cutoff_sheets
+        for partial in (False,True):
+            with self.subTest(partial=partial):
+                self.setUp()
+                if partial:self.no_board.add('challenges/21/ranking')
+                answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
+                sheet,=cutoff_sheets(answer,assets={},load=lambda *_:None,server_label='港澳台服')
+                notes=' '.join(sheet.model['notes'])
+                self.assertIn('不拼接本地历史',notes)
+                self.assertIn('非确认终榜',notes)
+                self.assertEqual(len(sheet.model['boards']),3 if partial else 4)
+                if partial:self.assertIn('暂无可核对的归档观测',notes)
+
+    def test_missing_local_mapping_slots_do_not_block_complete_public_board(self):
+        self.saved_song=replace(self.saved_song,songs=self.saved_song.songs[:1])
+        self.saved_total=replace(self.saved_total,songs=self.saved_total.songs[:2])
+        answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
+        self.assertEqual(answer.status,'success',answer.message)
+        self.assertEqual(len(answer.boards),3)

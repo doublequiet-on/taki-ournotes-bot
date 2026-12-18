@@ -174,7 +174,7 @@ def _event_page(answer, boards, *, assets, load, server_label, catalogs,
     art = _roster_art(files, _requests((d for group in details for d in group), catalogs), load, compact)
     profiles = _profiles(files, event.server, (_thumbnails(d) for group in details for d in group),
                          load_profile, compact)
-    notes = list(answer.missing)
+    notes = [*answer.missing, *event.notes]
     if event.stale:
         notes.append("活动资料为旧快照")
     region = REGIONS[event.server]

@@ -86,7 +86,7 @@ def _card(answer, board, assets, preview_label):
     for labels in coincident.values():
         if len(labels) > 1:
             details.append("同值历史重叠：" + " / ".join(labels) + "；各排名均保留。")
-    details += [view.warning, *board.notes, *event.notes]
+    details += [view.warning, *board.notes, *answer.missing, *event.notes]
     if preview_label:
         details.insert(0, preview_label)
     detail_lines = [line for item in details if item for line in _lines(measure, item, 640, 18)]
