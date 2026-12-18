@@ -96,6 +96,9 @@ class PlayerObservations:
                         conflicts.add(key)
                         grouped.pop(key, None)
                         continue
+                    # A matching public index does not move local observations to another source.
+                    if previous and previous[0].source != event.source:
+                        continue
                     # Keep the complete source's order and event key, never a union of unlike boards.
                     grouped[key] = event, sampled
             except SourceError as exc:

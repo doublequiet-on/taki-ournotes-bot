@@ -725,9 +725,7 @@ def _historical_event(request, repository, archive, deadline):
             else:
                 if record and not _archive_catalog_record(remote, records):
                     return CutoffAnswer(request, message='综合榜归档与指定活动时间不一致。', status='data_unavailable')
-                if (remote.total_ranking_enabled is False and
-                        (request.board_scope == 'total' or not remote.songs
-                         or getattr(history, 'active', None) != 'haneoka')):
+                if remote.total_ranking_enabled is False and (request.board_scope == 'total' or not remote.songs):
                     message = event_ranking_format(remote).total_status
                     if not remote.songs and request.board_scope != 'total':
                         message = '本活动没有挑战歌曲榜。' + message
@@ -913,7 +911,7 @@ def _cutoff_for_event(request, source, event, deadline, historical, saved_song_i
     reader = (getattr(source, 'player_observations', None)
               if getattr(source.history, 'active', None) == 'haneoka' else None)
     archived = historical and reader is not None and archive is not None and event.source == 'haneoka'
-    songs = event.songs if not historical or saved_song_ids or allow_total or archived else ()
+    songs = event.songs
     rules = event_ranking_format(event)
     totals = getattr(source,'total_rankings',None)
     total = None
