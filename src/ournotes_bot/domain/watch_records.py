@@ -214,13 +214,14 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
     limit = score_limit if board.music_id and not arena else None
     daily_scores = {}
     crossed = False
-    interrupted = False
-    for frame in frames:
-        gap, interrupted = interrupted, frame.truncated
-        if gap:
-            # A trailing current snapshot is useful, but a truncated prefix does
-            # not establish the last change immediately before that snapshot.
+    gap = False
+    for index, frame in enumerate(frames):
+        if index and frames[index - 1].truncated:
+            gap = True
             previous_score = None
+            prior_day = (min(frames[index - 1].stamp, end) + offset) // _DAY
+            daily.pop(prior_day, None)
+            daily_scores.pop(prior_day, None)
         item = frame.rows.get(profile)
         if not item and not frame.complete:
             continue
@@ -237,6 +238,8 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
             best = item.rank if best is None else min(best, item.rank)
         # Preserve identities, ranks and deck changes even on non-comparable scores.
         comparable = item.comparison_score(limit)
+        if not arena and comparable is not None and previous_score is not None and comparable < previous_score:
+            comparable = None
         if previous is None:
             if mode == 'records':
                 changes.append(Change(frame.stamp, item, None))
@@ -249,7 +252,7 @@ def summarize(board: Board, frames: tuple[Frame, ...], profile: str | None, peri
         if comparable is not None:
             previous_score = comparable
             daily_scores[day] = comparable
-        previous, visible, crossed = item, frame.stamp, False
+        previous, visible, crossed, gap = item, frame.stamp, False, False
     if previous is None:
         return placement(board, last, profile)
     prior_at, prior = daily.get(today - 1, (None, None))

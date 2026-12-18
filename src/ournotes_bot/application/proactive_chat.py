@@ -159,6 +159,7 @@ class ProactiveCandidate:
     continuation: bool = False
     lightweight: bool = False
     evidence_route: str = ''
+    analysis_reply_id: str = ''
     evidence_context_id: str = ''
     peer_reply_id: str = ''
     context_gap_ms: int | None = None

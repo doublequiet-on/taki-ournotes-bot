@@ -382,6 +382,54 @@ class HaneokaCutoffTests(unittest.TestCase):
         self.fixture.fetched, self.fixture.stale = int(self.fixture.now * 1000), True
         self.assertEqual(self.board()[1].quality, "stale")
 
+    def test_official_player_frames_keep_observation_clock_across_history_calibration(self):
+        from email.utils import formatdate
+        from ournotes_bot.sources.history_partitions import ProviderHistory
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        now = int(self.fixture.now * 1000)
+        self.fixture.fetched = now - 130000
+        self.fixture.clock_offset = -128000
+        snapshots = []
+
+        def transport(url, timeout):
+            raw, _ = self.fixture(url, timeout)
+            data = dict(json.loads(raw), provider='official')
+            if 'rows' in data:
+                data.update(snapshotId='a', observedAtMs=self.fixture.fetched)
+                snapshots.append((data, {}, now))
+            return json.dumps(data).encode(), {'date': formatdate(self.fixture.now, usegmt=True)}
+
+        self.source.transport = transport
+        store = ProviderHistory(HaneokaCutoffHistory(self.path / 'local.db', min_free_mb=0))
+        self.source.history = SourceHistory(CutoffHistory(self.path / 'old.db'),
+                                            OpenCutoffHistory(self.path / 'open.db'),
+                                            active='haneoka', haneoka=store)
+        archive = SimpleNamespace(player_snapshots=lambda *args, latest, **kw: snapshots[-1:] if latest else snapshots)
+        self.source.total_rankings = SimpleNamespace(archive=archive)
+        reader = PlayerObservations(self.source)
+        event, first = self.board()
+        deadline = self.source.deadline()
+        song, profile = first.song, first.player_id(1)
+        self.assertEqual(store.read_board(event, first, (1,)).points[0].time_ms, now - 2000)
+        # The next read of the same snapshot has a 250 ms difference in clock calibration.
+        repeated = replace(first, received_ms=now + 61000, http_date_ms=now + 61000, server_ms=now - 67250)
+        self.assertEqual(store.record(event, repeated), 'valid')
+        newer = dict(snapshots[0][0], snapshotId='b', observedAtMs=now - 60000,
+                     fetchedAtMs=now - 60000, serverTimeMs=now, rows=[dict(self.fixture.rows[0], score=120)])
+        snapshots.append((newer, {}, now))
+        frames = reader.read(event, song, deadline=deadline)
+        self.assertEqual([(f.stamp, f.rows[profile].score) for f in frames],
+                         [(now - 130000, 100), (now - 60000, 120)])
+        self.assertEqual(reader.latest(event, song, deadline=deadline).stamp, now - 60000)
+        second = replace(first, snapshot_id='b', fetched_ms=now - 60000, observed_ms=now - 60000,
+                         server_ms=now, scores=(120, None, 0), observed_scores=(120, None, 0))
+        self.assertEqual(store.record(event, second), 'valid')
+        self.assertEqual(reader.latest(event, song).stamp, now - 60000)
+        self.assertEqual([f.stamp for f in reader.read(event, song)], [now - 130000, now - 60000])
+        with patch.object(self.source, 'board', return_value=replace(second, fetched_ms=now)):
+            self.assertEqual(reader.current(event, song, deadline=deadline).stamp, now - 60000)
+
     def test_clock_offset_displays_four_regions_without_warning_and_keeps_raw_time(self):
         for offset in (124000, -124000):
             self.fixture.now += 300

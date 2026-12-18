@@ -100,10 +100,14 @@ def _head(c, view, instant):
     c.text(58, 189, f'{region.label}    第 {view.season} 赛季    {region.zone_label}', 40, MUTED, width=706)
     logo(c, view.region, r.band, 977, 143, 315, 156, f'乐队 {r.band}')
     if r.view == 'race':
-        if instant or not r.start_ms:
-            c.text(52, 291, '暂无历史' if instant else '缺起点', 40)
+        if instant:
+            c.text(52, 291, '暂无历史', 40)
+        elif r.start_ms is None:
+            c.text(52, 291, '起点缺测', 37, DIM)
+            c.text(228, 291, '末次观测 ' + _clock(r.end_ms, r.region), 40, width=897)
         else:
-            c.text(52, 291, '竞速时段', 37, DIM)
+            historical = any(row.state in ('historical', 'stale') for row in r.rows)
+            c.text(52, 291, '已有观测' if historical else '竞速时段', 37, DIM)
             c.text(228, 291, _clock(r.start_ms, r.region)+' 至 '+_clock(r.end_ms, r.region), 40,
                    width=897)
     else:
@@ -267,10 +271,6 @@ def _comparison(result):
 
 def _plots(view, result, colors, single, instant):
     plots = [r.plot for r in view.rows if r.plot]
-    # A lone older observation is still evidence when today's slot is empty.
-    if (single and len(plots) > 1 and all(p.lines == plots[-1].lines for p in plots[:-1])
-            and all(len(s.points) <= 1 for s in plots[-1].lines)):
-        plots = plots[-1:]
     for plot in plots:
         if result.view == 'seasons':
             duration = max(s.end_ms-s.start_ms for s in result.comparisons)
@@ -291,7 +291,9 @@ def _plots(view, result, colors, single, instant):
         else:
             title = '近 24 小时' if plot.title.startswith('近') else '本赛季'
             shade = [colors[int(line.label[1:])] for line in plot.lines]
-            yield Chart(replace(plot, title=title), shade, single=single)
+            count = len(plot.lines[0].points) if single and plot.lines else 0
+            yield Chart(replace(plot, title=title), shade, single=single,
+                        note=f'{count} 个观测点' if count > 1 else '')
 
 
 def render_arena(view, load, load_profile):
@@ -313,10 +315,18 @@ def render_arena(view, load, load_profile):
     charts = list(_plots(view, r, colors, single, instant))
     notes = []
     for row in view.rows:
-        if row.title == '部分取数失败':
+        if row.title in ('部分取数失败', '走势说明'):
             notes.extend(row.body)
         if row.title == '未取得可信的结束榜':
             notes.append(row.title)
+    if r.view in {'overview', 'lines'}:
+        times = {}
+        for item in r.rows:
+            if item.observed_ms is not None:
+                times.setdefault(item.observed_ms, []).append(f'T{item.position}')
+        for t, labels in times.items():
+            group = ' / '.join(labels) + '　' if len(times) > 1 else ''
+            notes.append(group + '末次观测　' + _clock(t, r.region))
     states = {'source_zero':'来源零值，含义未确认', 'stale':'旧快照', 'unknown_time':'观测时间未知',
               'conflict':'来源冲突', 'unknown_source':'来源未确认', 'unknown_freshness':'新鲜度未知'}
     for state, label in states.items():

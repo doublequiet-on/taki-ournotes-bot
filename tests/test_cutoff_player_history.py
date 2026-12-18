@@ -226,6 +226,19 @@ class PersonalStandingTests(unittest.TestCase):
                     answer = resolve_command(command, repository).watch
                     self.assertEqual((answer.status, answer.message), ('empty', message))
 
+    def test_history_keeps_positions_period_filters_and_quarters_separate(self):
+        from ournotes_bot.query.watch_request import parse_watch
+
+        for arena in (False, True):
+            profile = parse_watch('id7 55094686404 历史', arena=arena)
+            self.assertEqual((profile.anchor, profile.ranges), (None, ((7, 7),)))
+            dated = parse_watch('T10 历史 id1-3 2025Q4', arena=arena)
+            self.assertEqual(dated.ranges, ((1, 3),))
+            self.assertEqual(dated.dates.ranges[0][0].isoformat(), '2025-10-01')
+            ranked = parse_watch('202611 历史 id1-3 10', arena=arena)
+            self.assertEqual((ranked.position, ranked.ranges), (10, ((1, 3),)))
+            self.assertEqual(ranked.anchor_dates.ranges[0][0].isoformat(), '2026-11-01')
+
     def test_history_separates_adjacent_period_ids_from_abbreviated_dates(self):
         from ournotes_bot.query.watch_request import parse_watch
         for arena in (False, True):
@@ -363,6 +376,74 @@ class PersonalStandingTests(unittest.TestCase):
         self.assertEqual(result.entry.score, 130)
         self.assertEqual([item.delta for item in result.records], [1, None])
 
+    def test_watch_uses_song_period_when_the_event_outlasts_its_song(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.domain.player_watch import Entry, Frame
+
+        day = 86_400_000
+        key = '55094686404'
+        song = replace(event().songs[0], effective_start_ms=NOW, effective_end_ms=NOW+day)
+        sample = replace(event(ident='7'), start_ms=NOW-day, end_ms=NOW+4*day, songs=(song,))
+        frames = (Frame(NOW, {key: Entry(1, 9, 100, 'A')}, True),
+                  Frame(NOW+3*day, {key: Entry(1, 7, 130, 'A')}, True, truncated=True))
+        observations = SimpleNamespace(events=lambda *args: (sample,),
+                                       latest=lambda *args, **kw: replace(frames[-1], truncated=False),
+                                       read=lambda *args, **kw: frames)
+        source = SimpleNamespace(foreground=nullcontext, deadline=lambda: 10, monotonic=lambda: 0,
+                                 player_observations=observations)
+        answer = resolve_command('/查榜线 查岗 id7 单曲 T1', SimpleNamespace(event_cutoffs=source)).watch
+        self.assertEqual(answer.status, 'success')
+        row = answer.sections[0]
+        self.assertEqual((row.prior, row.gains), (9, ((NOW+day, 30),)))
+        self.assertIn('部分记录', answer.filter_label)
+
+    def test_partial_archive_does_not_bridge_newer_local_records(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        from ournotes_bot.sources.moenotes_events import SourceError
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        day = 86_400_000
+        player = '55094686404'
+        def frame(at, score, member):
+            cards = [dict(slot=i, memberCardId=member, supportCardId=1) for i in range(5)]
+            return Frame(at, {player: Entry(1, 1, score, 'A', dict(cards=cards))}, True)
+
+        def interrupted(*args, **kwargs):
+            yield frame(NOW, 100, 1)
+            raise SourceError('player_history_incomplete')
+
+        source = SimpleNamespace(history=None, monotonic=lambda: 0,
+                                 total_rankings=SimpleNamespace(archive=SimpleNamespace(player_snapshots=interrupted)))
+        reader = PlayerObservations(source)
+        local = (Frame(NOW + 10, {}, False), frame(NOW + day, 300, 2), frame(NOW + day + 10, 310, 2))
+        sample = replace(event(), source='haneoka', provider='official')
+        with patch.object(reader, '_local', return_value=local), patch(
+                'ournotes_bot.sources.player_observations._public_frame', side_effect=lambda *args: args[2]):
+            frames = reader.read(sample, deadline=10)
+        self.assertTrue(frames[0].truncated)
+        result = summarize(Board('总榜'), frames, player, Period(7, '一期', NOW, NOW + 2*day),
+                           mode='records', region='jp', arena=False)
+        self.assertEqual([r.delta for r in result.records], [10, None])
+        self.assertIsNone(result.gains[-1][1])
+        self.assertIsNone(result.prior)
+        self.assertFalse(result.deck_changed)
+
+    def test_song_score_corrections_do_not_report_a_false_gain(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+        key = '55094686404'
+        frames = tuple(Frame(NOW+i, {key: Entry(1, 1, score, 'A')}, True)
+                       for i, score in enumerate((200, 150, 180, 220)))
+        for arena, expected in ((False, [20, None]), (True, [40, 30, -50, None])):
+            result = summarize(Board('榜'), frames, key, Period(7, '一期', NOW, NOW + 100),
+                               mode='records', region='jp', arena=arena)
+            self.assertEqual([r.delta for r in result.records], expected)
+
     def test_player_deltas_skip_source_zeros_and_outliers_without_hiding_rows(self):
         from ournotes_bot.domain.player_watch import project
         from ournotes_bot.domain.watch_records import Board, Period, summarize
@@ -395,6 +476,38 @@ class PersonalStandingTests(unittest.TestCase):
         duplicate = project(NOW, replace(sample, player_ids=ids[:-1]+('10',)))
         self.assertFalse(duplicate.complete)
         self.assertNotIn('10', duplicate.rows)
+
+    def test_arena_watch_keeps_response_positions_and_newer_local_observations(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ournotes_bot.commands import resolve_command
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.public_queries import PublicSnapshot
+        from ournotes_bot.sources.haneoka.arena_profiles import arena_entry
+
+        key = '55094686404'
+        season = dict(seasonId=2, startAt=NOW-10000, endAt=NOW+10000, leagues=[dict(bandId=1)])
+        snapshot = PublicSnapshot(json.dumps({'entries': {'2': season}}).encode(), NOW/1000, 'jp', game_region='jp')
+        public = SimpleNamespace(arena=lambda *args, **kw: snapshot, clock=lambda: NOW/1000,
+                                 arena_entry=arena_entry, arena_player=Mock(return_value=None))
+        repository = SimpleNamespace(public_queries=public)
+        selected = Frame(NOW, {key: Entry(150, 148, 100, 'A')}, False)
+        with patch('ournotes_bot.query.watch_arena._current', return_value=selected) as read:
+            result = resolve_command('/查激奏榜线 查岗 MyGO T150 历史', repository).watch
+            row = result.histories[0].periods[0][1][0]
+            self.assertEqual((row.entry.position, row.entry.rank), (150, 148))
+            self.assertEqual([call.args[4] for call in read.call_args_list], [101])
+        recent = Frame(NOW+20, {key: Entry(1, 1, 200, 'A')}, False)
+        public.arena_player.return_value = (NOW+5, dict(rank=148, profileId=key, point=100, name='A'))
+        command = '/查激奏榜线 查岗 MyGO ' + key
+        with patch('ournotes_bot.query.watch_arena._current', return_value=Frame(NOW, {}, True)):
+            row = resolve_command(command, repository).watch.sections[0]
+            self.assertEqual((row.entry.position, row.entry.rank), (None, 148))
+            with patch('ournotes_bot.query.player_watch.arena_frames', return_value=(recent,)):
+                for suffix in ('', ' 记录', ' 历史'):
+                    result = resolve_command(command + suffix, repository).watch
+                    row = result.sections[0] if result.sections else result.histories[0].periods[0][1][0]
+                    self.assertEqual(row.entry.score, 200)
 
     def test_arena_changes_expire_with_scope_tokens_and_preserve_position_scores(self):
         from ournotes_bot.domain.arena_history import ArenaPage, ArenaRow, ArenaSlot

@@ -9,7 +9,6 @@ import json
 import logging
 import time
 
-from ..domain.arena_history import ArenaPage
 from ..domain.player_watch import Frame
 from ..domain.query_cancellation import thread_cancel_event
 from ..domain.public_queries import ArenaRequest, PublicQueryError
@@ -38,7 +37,8 @@ def _current(repository, region, season, band, first, pages, deadline):
     if snapshot is None:
         snapshot = source.board(ArenaRequest(region=region, band=band, mode='榜单',
                                              first=first, last=first + 99), sid, deadline=deadline)
-    _, _, stamp, issue, slots = _capture(snapshot, region, band, {str(sid): season}, (first, sid))
+    observation = _capture(snapshot, region, band, {str(sid): season}, (first, sid))
+    stamp, issue, slots = observation.observed_ms, observation.issue, observation.slots
     if (stamp is None or issue not in {None, 'stale'} or snapshot.provider != 'official'
             or snapshot.source != 'haneoka' or snapshot.normalization_version != 'public/2'):
         return None
@@ -56,10 +56,9 @@ def _current(repository, region, season, band, first, pages, deadline):
         if entry:
             rows[slot.profile] = entry
     store = getattr(repository, 'arena_history', None)
-    if store and store.enabled and not issue:
-        page = ArenaPage(sid, first, stamp, snapshot.snapshot_id, tuple(slots.values()))
+    if store and store.enabled and observation.page is not None:
         try:
-            store.exchange(region, band, [season], (), [page], race=False, start_ms=None, end_ms=None)
+            store.exchange(region, band, [season], (), [observation.page], race=False, start_ms=None, end_ms=None)
         except PublicQueryError as exc:
             _LOG.info('Arena profile capture unavailable: %s', exc.status)
     return Frame(stamp, rows, first == 1 and len(rows) == 100)
@@ -83,8 +82,9 @@ def arena_latest(repository, region, season, band, *, deadline, position=None, p
             if found:
                 stamp, row = found
                 if (season['startAt'] <= stamp <= season['endAt']
-                        and (not current or stamp >= current.stamp or row['rank'] > 100)):
-                    entry = source.arena_entry(region, row, row['rank'])
+                        and (not current or stamp >= current.stamp)):
+                    # The exact-ID response supplies a display rank, not a response position.
+                    entry = source.arena_entry(region, row, None)
                     if entry:
                         return Frame(stamp, {profile: entry}, False)
         except PublicQueryError as exc:

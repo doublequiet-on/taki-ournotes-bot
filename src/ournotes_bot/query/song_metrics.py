@@ -168,7 +168,7 @@ class LevelComparison:
 
 _WHICH = r'(?:哪一?首歌?|哪一?张谱面?)'
 _LEVEL_GROUP = (rf"(?:(?P<difficulty>{'|'.join(DIFFICULTY_NAMES)})(?:难度)?)?"
-                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d)?)(?:级|难度)?')
+                r'(?:lv\.?)?(?P<level>[1-9]\d?(?:\.\d+)?)(?:级|难度)?')
 _JUDGEMENT = r'最(?:简单|容易(?:上手|过)?|好打|水|轻松|适合入门|(?P<hard>困难|难打|难))'
 _CHART_TERM = r'(?:歌曲?|谱面)'
 _IN_GROUP = rf'的?{_CHART_TERM}?(?:里(?:面)?|中)?,?'

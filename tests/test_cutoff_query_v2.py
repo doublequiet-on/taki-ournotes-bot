@@ -858,6 +858,32 @@ class TotalRankingOfflineTests(unittest.TestCase):
         self.assertEqual(answer.total.received_ms, late.received_ms)
         self.assertEqual(answer.total.score(1), late.score(1))
 
+    def test_total_player_history_orders_by_corrected_time_and_keeps_matching_rank(self):
+        from ournotes_bot.sources import total_rankings as totals
+        from ournotes_bot.sources.player_observations import PlayerObservations
+
+        history = totals.TotalRankingHistory(self.history.path, 'tracker', compressed=True, min_free_mb=0)
+        self.totals.history = history
+        reader = PlayerObservations(self.case.source)
+        base = replace(self.snapshot(), received_ms=int(self.now * 1000), display_ranks=tuple(range(1, 101)))
+        player = base.player_ids[1]
+        skew = 3 * 60 * 60 * 1000
+        late = replace(base, received_ms=base.received_ms + skew, http_date_ms=base.server_ms + skew,
+                       scores=(base.scores[0], base.scores[0], *base.scores[2:]),
+                       display_ranks=(1, 1, *base.display_ranks[2:]))
+        early = replace(base, fetched_ms=base.fetched_ms + 300_000, server_ms=base.server_ms + 300_000,
+                        received_ms=base.received_ms + 300_000)
+        for item in (late, early):
+            self.assertEqual(history.record(self.event, item), 'valid')
+        with patch.object(totals, 'decode', wraps=totals.decode) as decode:
+            latest = reader.latest(self.event)
+        decode.assert_called_once()
+        self.assertEqual((latest.stamp, latest.rows[player].rank, latest.rows[player].score),
+                         (late.fetched_ms + skew, 1, late.scores[1]))
+        frames = reader.read(self.event, players={player})
+        self.assertEqual([(f.stamp, f.rows[player].rank) for f in frames],
+                         [(early.fetched_ms, 2), (late.fetched_ms + skew, 1)])
+
     def test_latest_accepts_legacy_json_and_validates_selected_full_payload(self):
         import json
         import sqlite3

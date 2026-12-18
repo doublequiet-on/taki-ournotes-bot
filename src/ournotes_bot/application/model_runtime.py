@@ -489,7 +489,8 @@ class ModelRuntime:
                                                 local_activity=local_activity, local_ranking=local_ranking)
                 return await self.routed(work,lambda end:self.agent.run(work,question,user,group,end),deadline)
             execution_seconds, _ = self.agent.turn_timing(work)
-            seconds=min(execution_seconds,work.content_deadline-time.monotonic(),
+            # Only a cited, no-tools closing step may spend the worker setup allowance.
+            seconds=min(execution_seconds + self.agent.web_setup_allowance(work),work.content_deadline-time.monotonic(),
                         work.request.timestamp_ms/1000+298-self.backend.clock()-5)
             expires_at = work.content_deadline if work.proactive is not None else None
             if expires_at is not None:
@@ -790,13 +791,13 @@ class ModelRuntime:
                 self.usage.settle(attempt,Usage(),code,actions=(ProviderAction('web_search',None),) if web is not None else ())
             raise
         finally:
-            if work.proactive is not None:
+            if work.proactive is not None or (work.hermes_pilot and service_policy is None):
                 marks.update(claim_start=work.hermes_claim_started, claim_done=work.hermes_claim_finished,
                              attempt_done=time.monotonic())
                 offsets = {key+'_ms': min(3600000, max(0, round((stamp-began)*1000)))
                            for key, stamp in marks.items() if stamp is not None}
-                lane = ('continuation' if work.continuation else 'evidence' if getattr(work.proactive,'evidence_route','')
-                        else 'ordinary')
+                lane = ('named' if work.proactive is None else 'continuation' if work.continuation
+                        else 'evidence' if getattr(work.proactive,'evidence_route','') else 'ordinary')
                 self.backend.diagnostics.chat_event(work.request.request_id, 'attempt_timing', self.backend.clock(),
                     attempt_id=attempt, lane=lane, **offsets)
             if transport:

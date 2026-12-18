@@ -12,6 +12,7 @@ from threading import RLock
 import time
 from urllib.parse import urlencode, urlsplit
 
+from ...domain.arena_history import ARENA_HISTORY_RANKS
 from ...domain.public_queries import PublicQueryError, PublicSnapshot
 from ..errors import ChartDataError
 from ..json_validation import decode_json
@@ -266,6 +267,37 @@ class PublicQueries:
             return stamp, row
 
         return self.read(path, project=project, deadline=deadline)
+
+    def arena_timeline(self, region, season, band):
+        """Read the four historical rank series, never the single standings snapshot."""
+        region = region_value(region)
+        if any(type(v) is not int or v < 1 for v in (season, band)):
+            raise PublicQueryError('invalid_arguments', '激奏赛季或乐队无效。')
+        path = f'/api/v1/game/records/{region}/arena/seasons/{season}/leagues/{band}/timeline'
+
+        def project(snapshot, value):
+            for key, expected in (('region', region), ('seasonId', season), ('bandId', band)):
+                if key in value and str(value[key]) != str(expected):
+                    raise PublicQueryError('invalid_source', '激奏历史榜线身份不一致。')
+            series = {rank: {} for rank in ARENA_HISTORY_RANKS}
+            previous = 0
+            for item in objects(value.get('cutoffs')):
+                at = integer(item.get('atMs'), minimum=1)
+                timestamp(at)
+                scores = item.get('scores')
+                if at <= previous or not isinstance(scores, list) or len(scores) != len(series):
+                    raise PublicQueryError('invalid_source', '激奏历史榜线顺序或档位异常。')
+                previous = at
+                for rank, score in zip(ARENA_HISTORY_RANKS, scores):
+                    if score is not None:
+                        if not isinstance(score, str) or not re.fullmatch(r'0|[1-9][0-9]{0,15}', score):
+                            raise PublicQueryError('invalid_source', '激奏历史 AP 格式异常。')
+                        score = integer(int(score)) or None
+                    series[rank][at] = score
+            return series
+
+        # Optional history must not consume a full board timeout for every season.
+        return self.read(path, ttl=180, project=project, deadline=time.monotonic() + 5)
 
     def board(self, request, season, thresholds=(), *, deadline=None):
         request = replace(request, region=region_value(request.region))
