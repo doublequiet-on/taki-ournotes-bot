@@ -20,7 +20,7 @@ from .ranking_positions import KEY_POSITIONS as NODES, nearby_window, select_pos
 from ..sources.cutoff_history import ARCHIVE_IDENTITY_CONFLICT, ARCHIVE_WINDOW_UNKNOWN, HistoryView
 from ..domain.query_cancellation import thread_cancel_event
 from ..domain.total_rankings import (ARCHIVE_UNVERIFIED_WINDOW, TotalHistorySelection, TotalRankingSnapshot,
-                                     archive_join_issue)
+                                     archive_join_issue, matches_public_archive)
 from .contracts.info import InfoAnswer, RankingLine, RankingPlot
 from .ranking_periods import SONG_SCOPES, extract_period_ids, period_matches
 from ..domain.query_dates import DateFilter, extract_dates
@@ -564,7 +564,7 @@ class CutoffAnswer:
             sources = {b.source for b in boards if any(b.score(rank) is not None for rank in self.ranks)}
             if sources == {'haneoka_archive'}:
                 return 'Haneoka 公开归档'
-            return '本地历史（' + '、'.join(sorted(sources)) + '）'
+            return '本地历史（' + '、'.join(sorted(sources)) + '）' if sources else '历史观测'
         return {'haneoka': 'Haneoka Game Records', 'open': '开放平台', 'tracker': 'MoeNotes'}.get(self.event.source, self.event.source)
 
     def score_label(self, board, rank):
@@ -701,7 +701,7 @@ def _archive_display(event, catalog, records):
 def _public_archive_fallback(request, source, archive, event, song_event, catalog, records, deadline):
     """Use a complete remote event identity, not dates borrowed into either local history."""
     reader = getattr(source, 'player_observations', None)
-    if (archive is None or reader is None or getattr(source.history, 'active', None) != 'haneoka'):
+    if archive is None or reader is None:
         return None
     try:
         remote = archive.event(event.server, event.event_id, deadline)
@@ -711,11 +711,7 @@ def _public_archive_fallback(request, source, archive, event, song_event, catalo
             or remote.status not in {'result', 'end'} or not remote.start_ms or not remote.end_ms
             or remote.start_ms >= remote.end_ms):
         return None
-    # Compare both saved clock representations against the published source window.
-    # This is validation only; never write dates into either saved record.
-    comparison = replace(remote, api_start_ms=remote.start_ms, api_end_ms=remote.end_ms)
-    if any(archive_join_issue(saved, comparison) not in ('', ARCHIVE_UNVERIFIED_WINDOW)
-           for saved in (song_event, event)):
+    if not all(matches_public_archive(saved, remote) for saved in (song_event, event)):
         return None
     if request.dates and not request.dates.contains(
             datetime.fromtimestamp(remote.start_ms / 1000, REGIONS[request.server].tz).date()):

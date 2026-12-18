@@ -9,7 +9,7 @@ import logging
 from dataclasses import replace
 
 from ..domain.player_watch import Frame, project
-from ..domain.total_rankings import TotalRankingSnapshot, archive_join_issue
+from ..domain.total_rankings import TotalRankingSnapshot, archive_join_issue, matches_public_archive
 from ..domain.query_cancellation import thread_cancel_event
 from .cutoff_history import ARCHIVE_IDENTITY_CONFLICT, ARCHIVE_WINDOW_UNKNOWN
 from .haneoka.arena_profiles import profile_pages
@@ -83,10 +83,10 @@ class PlayerObservations:
         """Newest first. Unavailable stores are omitted, conflicting identities are excluded."""
         grouped, conflicts = {}, set()
         # Only the local song archive may describe a subset of the event's challenges.
-        readers = [(self.history.writer.events, True), (self.totals.history.events, False)]
+        readers = [(self.history.writer.events, True, False), (self.totals.history.events, False, False)]
         if deadline is not None and self.archive is not None:
-            readers.append((lambda server: self.archive.player_events(server, deadline), False))
-        for reader, sampled in readers:
+            readers.append((lambda server: self.archive.player_events(server, deadline), False, True))
+        for reader, sampled, public in readers:
             if self._stop(deadline):
                 break
             try:
@@ -95,6 +95,16 @@ class PlayerObservations:
                     if event.server != region or key in conflicts:
                         continue
                     previous = grouped.get(key)
+                    if (previous and public and previous[0].source in {'tracker', 'open'}
+                            and event.status in {'result', 'end'}
+                            and ARCHIVE_IDENTITY_CONFLICT not in previous[0].notes
+                            and ARCHIVE_IDENTITY_CONFLICT not in event.notes
+                            and matches_public_archive(previous[0], event)):
+                        # A confirmed disabled total is not a missing local board. Keep
+                        # all local identity and clock fields; never infer an open total.
+                        if previous[0].total_ranking_enabled is None and event.total_ranking_enabled is False:
+                            grouped[key] = replace(previous[0], total_ranking_enabled=False), previous[1]
+                        continue
                     if ARCHIVE_IDENTITY_CONFLICT in event.notes or previous and (
                             ARCHIVE_WINDOW_UNKNOWN in previous[0].notes or ARCHIVE_WINDOW_UNKNOWN in event.notes
                             or archive_join_issue(previous[0], event, sampled=previous[1])):
@@ -203,10 +213,29 @@ class PlayerObservations:
                                     stop=lambda: self._stop(deadline))
             except SourceError as exc:
                 _LOG.info('local player observations unavailable: %s', exc.code)
-        # Never splice a bridge/tracker clock into an official sequence.
-        if (self.archive is None or deadline is None or self._stop(deadline)
-                or event.provider not in (None, 'official') or event.source != 'haneoka'):
+        if self.archive is None or deadline is None or self._stop(deadline):
             return local
+        # Legacy tracker events retain their own source and may lack times. Bind a separate
+        # public event for a latest-only fallback; never merge its clock into a local series.
+        separate_source = event.source != 'haneoka' or event.provider not in (None, 'official')
+        rebind = (latest and song is not None and
+                  (separate_source or not all(event_window(event)) or ARCHIVE_WINDOW_UNKNOWN in event.notes))
+        if separate_source and not rebind:
+            return local
+        if rebind:
+            if any(f.rows for f in local) or ARCHIVE_IDENTITY_CONFLICT in event.notes:
+                return local
+            try:
+                remote = self.archive.event(event.server, event.event_id, deadline)
+            except SourceError:
+                return local
+            if remote.status not in {'result', 'end'} or not matches_public_archive(event, remote):
+                return local
+            remote_song = next((s for s in remote.songs
+                                if (s.challenge_id, s.music_id) == (song.challenge_id, song.music_id)), None)
+            if remote_song is None:
+                return local
+            event, song = remote, remote_song
         frames = {f.stamp: f for f in local}
         conflicts = set()
         last_public = None
@@ -216,6 +245,8 @@ class PlayerObservations:
                     raise SourceError('player_history_incomplete')
                 try:
                     legacy = latest and song is not None and payload[0].get('provider') is None
+                    if rebind and not legacy:
+                        continue  # Do not join official observations onto another source's clock.
                     if legacy and any(frame.rows for frame in frames.values()):
                         continue  # Keep a local observation with verified player identities.
                     if legacy:

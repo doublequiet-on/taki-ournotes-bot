@@ -108,3 +108,29 @@ class LegacyPlayerArchiveTests(unittest.TestCase):
         answer=resolve_command('/查榜线 jp id1',self.repo).cutoff
         sheet,=cutoff_sheets(answer,assets={},load=lambda *_:None,server_label='日服')
         self.assertIn('旧档观测（非终榜）',sheet.model['boards'][0]['status'])
+
+    def test_early_tracker_history_keeps_compatible_public_legacy_board_separate(self):
+        from dataclasses import replace
+        live=self.obs.events('jp',12)[0]
+        for missing in (False,True):
+            with self.subTest(missing=missing):
+                old=replace(live,source='tracker',provider=None,total_ranking_enabled=None,
+                            start_ms=None if missing else START,end_ms=None if missing else END)
+                self.repo.event_cutoffs.history.writer.events=lambda region:(old,)
+                answer=execute_watch(f'jp {PROFILE} 历史 id1',self.repo)
+                self.assertEqual(answer.status,'success',answer.message)
+                self.assertEqual(answer.histories[0].periods[0][1][0].entry.rank,11)
+                self.assertIn('旧档观测（非终榜）',answer.text)
+                self.assertEqual(self.obs.read(old,old.songs[0],deadline=12),())
+                projected = self.obs.events('jp',12)[0]
+                self.assertEqual(projected.source,'tracker')
+                self.assertIs(projected.total_ranking_enabled,False)
+                self.assertEqual(projected.start_ms,old.start_ms)
+
+    def test_early_tracker_history_does_not_rebind_to_conflicting_public_event(self):
+        from dataclasses import replace
+        live=self.obs.events('jp',12)[0]
+        old=replace(live,source='tracker',provider=None,start_ms=START+1,end_ms=None)
+        self.repo.event_cutoffs.history.writer.events=lambda region:(old,)
+        self.assertEqual(self.obs.events('jp',12),())
+        self.assertIsNone(self.obs.latest(old,old.songs[0],deadline=12))

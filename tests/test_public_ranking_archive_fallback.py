@@ -201,3 +201,13 @@ class PublicArchiveFallbackTests(unittest.TestCase):
         answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
         self.assertEqual(answer.status,'success',answer.message)
         self.assertEqual(len(answer.boards),3)
+
+    def test_production_tracker_metadata_uses_same_public_archive_without_local_data(self):
+        self.source.history.active='tracker'
+        self.saved_song=replace(self.saved_song,source='tracker',start_ms=None,end_ms=None,total_ranking_enabled=None)
+        self.saved_total=replace(self.saved_total,source='tracker',start_ms=None,end_ms=None,
+                                 api_start_ms=START,api_end_ms=END,total_ranking_enabled=None)
+        answer=execute_cutoff(parse_cutoff('hk id7'),self.repo)
+        self.assertEqual(answer.status,'success',answer.message)
+        self.assertIsNotNone(answer.total)
+        self.assertEqual(len(answer.boards),3)

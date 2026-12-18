@@ -3,7 +3,7 @@
 # Output: Independent same-position total scores and public player identities.
 # Pos: Domain / Total rankings; see sources/L2-2.md.
 # Effects: None; no source, storage or platform imports.
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 
 ARCHIVE_UNVERIFIED_WINDOW = '已有历史缺少可核对的完整活动时间'
@@ -31,6 +31,16 @@ def archive_join_issue(songs, total, *, sampled=True):
     if not recorded.issubset(known) or not sampled and recorded != known:
         return '单曲榜与综合榜保存的挑战曲关联不同'
     return '' if verified_window else ARCHIVE_UNVERIFIED_WINDOW
+
+
+def matches_public_archive(saved, remote):
+    # A published event window may validate either saved representation, but is never
+    # written back into the saved event. Partial known challenge mappings are allowed.
+    if (remote.source != 'haneoka' or type(remote.start_ms) is not int or type(remote.end_ms) is not int
+            or not 0 < remote.start_ms < remote.end_ms):
+        return False
+    canonical = replace(remote, api_start_ms=remote.start_ms, api_end_ms=remote.end_ms)
+    return archive_join_issue(saved, canonical) in ('', ARCHIVE_UNVERIFIED_WINDOW)
 
 
 @dataclass(frozen=True)
