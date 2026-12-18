@@ -9942,20 +9942,25 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempts,[]);self.assertFalse(plan['send_allowed'])
         self.client.request.assert_not_called()
 
+    # A repeated catalog lookup must consume the weighted quota before the
+    # six-call ceiling. Keep its payload independent of the user-facing menu.
+    @patch.dict('ournotes_bot.commands.HELP_TEXTS', {'zh': '游戏资料查询示例。\n' * 135})
     async def test_staged_weighted_quota_closes_early_without_losing_generation(self):
         from ournotes_bot.domain.model_calls import ToolCall
         self.snapshot=replace(self.snapshot,profile=replace(self.snapshot.profile,provider='openai',wire_profile='openai-responses-v1'))
-        bodies=[]
+        uses_tools=[]
         async def respond(profile,body,**kwargs):
-            bodies.append(body)
-            if body.get('tools'):return self.result(calls=(ToolCall('c'+str(len(bodies)),'catalog_info','{"kind":"help","query":""}'),))
+            # The request body is cleared after the call. Capture the flag now.
+            uses_tools.append(bool(body.get('tools')))
+            if body.get('tools'):return self.result(calls=(ToolCall('c'+str(len(uses_tools)),'catalog_info','{"kind":"help","query":""}'),))
             if 'text' in body:return self.result('{"participation":"reply","text":"","delay_seconds":null}')
             return self.result('用已有结果完成正文')
         self.client.request.side_effect=respond
         value=self.observation('这个工具怎么用');self.tick+=1.6
         plan,attempts,_=await self.candidate(value)
         self.assertTrue(plan['send_allowed']);self.assertLess(len(attempts),6)
-        self.assertFalse(bodies[-2].get('tools'));self.assertFalse(bodies[-1].get('tools'))
+        self.assertTrue(uses_tools[0])
+        self.assertEqual(uses_tools[-2:],[False,False])
         self.assertEqual(self.snapshot.profile.user_daily_limit,100000)
 
     async def test_staged_two_finals_fit_service_call_limit(self):
