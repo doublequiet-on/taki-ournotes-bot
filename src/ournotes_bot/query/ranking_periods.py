@@ -59,7 +59,7 @@ def extract_period_ids(text: str, *, arena=False, adjacent=False):
             if target:
                 pos = target.end()
             elif (first.match(text, nxt) and not re.match(
-                    r'(?:\d{10,}|\d{1,4}[年月日号./]|\d{4}[-/]\d{1,2}|\d{6}(?:\d{2})?(?!\d)'
+                    r'(?:\d{10,}|\d{1,4}[年月日号./]|\d{4}(?:[-/]\d{1,2}|-?[Qq]|[上下]半年)|\d{6}(?:\d{2})?(?!\d)'
                     r'|\d{1,2}\s*[-~—–至到]\s*\d{1,2}月)', text[nxt:])):
                 pos = nxt
             else:
