@@ -122,9 +122,9 @@ class _Reader:
         r = self.request
         period = _period(data, r.arena)
         position = r.position if anchor else None
-        key = (period.identity, period.start, period.end,
-               target if r.arena else (target.challenge_id, target.music_id) if target else None,
-               profile if r.arena else None, position if r.arena else None)
+        board_key = (period.identity, period.start, period.end,
+                     target if r.arena else (target.challenge_id, target.music_id) if target else None)
+        key = (*board_key, profile if r.arena else None, position if r.arena else None)
         if key not in self.cache:
             if not self.active():
                 return None
@@ -132,9 +132,14 @@ class _Reader:
                 sid, pages = self.preloaded
                 frame = arena_latest(self.repository, r.region, data, target, position=position, profile=profile,
                                      pages=pages if sid == period.identity else None, deadline=self.deadline)
-                if frame is None and profile:
+                if r.mode == 'history' and profile:
                     old = arena_frames(self.repository, r.region, data, target, {profile})
-                    frame = old[-1] if old else None
+                    saved = next((f for f in reversed(old) if profile in f.rows or f.complete), None)
+                    if saved and (frame is None or saved.stamp > frame.stamp):
+                        frame = saved
+                if anchor and r.mode == 'history' and (owner := _identity(frame, r)):
+                    # Keep the selected position on this season and league, even beyond page one.
+                    self.cache[(*board_key, owner, None)] = frame
             else:
                 frame = self.observations.latest(data, target, deadline=self.deadline)
                 if anchor and self.current is not None and (frame is None or data.source != 'haneoka'):
@@ -156,8 +161,9 @@ class _Reader:
             frames = ()
         if latest is None:
             return frames
-        # Lock a response position and the associated player to the same foreground observation.
-        return tuple(f for f in frames if f.stamp < latest.stamp) + (latest,)
+        # A position locks the foreground observation. A profile lookup can lag local history.
+        newer = tuple(f for f in frames if f.stamp > latest.stamp) if r.arena and r.profile else ()
+        return tuple(f for f in frames if f.stamp < latest.stamp) + (latest,) + newer
 
     def history(self, answer, subjects, origins=None):
         r = self.request

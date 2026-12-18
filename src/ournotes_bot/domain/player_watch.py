@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True, repr=False)
 class Entry:
-    position: int
+    position: int | None
     rank: int | None
     score: int
     name: str | None

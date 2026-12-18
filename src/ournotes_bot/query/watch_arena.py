@@ -82,8 +82,9 @@ def arena_latest(repository, region, season, band, *, deadline, position=None, p
             if found:
                 stamp, row = found
                 if (season['startAt'] <= stamp <= season['endAt']
-                        and (not current or stamp >= current.stamp or row['rank'] > 100)):
-                    entry = source.arena_entry(region, row, row['rank'])
+                        and (not current or stamp >= current.stamp)):
+                    # The exact-ID response supplies a display rank, not a response position.
+                    entry = source.arena_entry(region, row, None)
                     if entry:
                         return Frame(stamp, {profile: entry}, False)
         except PublicQueryError as exc:
