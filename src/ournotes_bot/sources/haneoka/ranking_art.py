@@ -4,6 +4,7 @@
 # Pos: Sources / Haneoka; optional ranking visual projection.
 # Effects: Pure conversion, no network or cross-server fallback.
 from .catalog_assets import asset_url,attribute_url
+from .catalog_records import thumbnail_preview
 from .catalog_text import language
 
 
@@ -15,6 +16,8 @@ def cards_for(saved,server):
     for support,resource in ((False,'cards'),(True,'support-cards')):
         records={}
         for key,row in doc[resource].items():
+            if thumbnail_preview(row):
+                continue
             group=row.get('supportCardLevelGroup' if support else 'memberCardLevelGroup')
             catalog={'attribute_icon':attribute_url(doc.get('ui-marks',{}),row['cardType'],release,source),
               'level_curve':[{'level':v['level'],'exp':v['exp']} for v in progress.get('supportCardLevels' if support else 'memberCardLevels',[]) if v.get('group')==group],

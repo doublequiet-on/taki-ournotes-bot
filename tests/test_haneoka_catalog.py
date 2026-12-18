@@ -32,6 +32,8 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 class CatalogTests(unittest.TestCase):
     def test_thumbnail_previews_are_not_complete_cards(self):
+        from ournotes_bot.sources.haneoka.ranking_art import cards_for
+
         for resource, index in (("cards", 1), ("support-cards", 2)):
             key, row = next(iter(self.saved["documents"]["jp"][resource].items()))
             row["__contentPreview"] = True
@@ -39,6 +41,7 @@ class CatalogTests(unittest.TestCase):
             row["images"] = {"thumbnail": row["images"]["thumbnail"]}
             records, _ = source.validate(self.saved, self.now)
             self.assertNotIn(int(key), [card.id for card in records[index]])
+            self.assertNotIn(int(key), cards_for(self.saved, "jp")[index - 1])
             row["__contentPreview"] = False
             with self.assertRaisesRegex(ValueError, "card raw identity mismatch"):
                 source.validate(self.saved, self.now)

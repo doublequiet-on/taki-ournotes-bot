@@ -152,6 +152,12 @@ def summary_skill(skill):
     return {**skill, "effects": effects}
 
 
+def thumbnail_preview(row):
+    """Keep thumbnail-only previews in the snapshot until full cards are published."""
+    return (row.get("__contentPreview") is True and "raw" not in row and "assetId" not in row
+            and set(row.get("images", {})) == {"thumbnail"})
+
+
 def convert(documents, source_identity, fetched_at, *, stale=False, activities=(), zone=None):
     server = source_identity.get("server", "jp")
     if server not in {"jp", "intl"}:
@@ -240,9 +246,7 @@ def convert(documents, source_identity, fetched_at, *, stale=False, activities=(
         for key, row in document[resource].items():
             card_id = integer(int(key), 1)
             identity(row, id_field, card_id)
-            # Thumbnail-only previews remain in the snapshot until full cards are published.
-            if (row.get("__contentPreview") is True and "raw" not in row and "assetId" not in row
-                    and set(row.get("images", {})) == {"thumbnail"}):
+            if thumbnail_preview(row):
                 continue
             raw = row.get("raw", {})
             if raw.get("_id") != card_id or raw.get("_assetID") != row.get("assetId"):
