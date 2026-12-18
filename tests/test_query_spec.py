@@ -178,6 +178,27 @@ class QuerySpecificationTests(unittest.TestCase):
             model.assert_not_called()
             quota.assert_not_called()
 
+    def test_decimal_song_questions_stop_before_model_or_quota(self):
+        from ournotes_bot.natural_query.on_query import decimal_song_question
+
+        for text in ('时长大于95.5秒的歌', 'NPS 9.2的歌曲', '9.2发布的曲子', '查谱面 迷星叫 EX 6.5',
+                     '留影卡 延长3.5', '9月2日的歌曲', '25级的歌', 'EX25的歌曲', '2026.9.2的歌'):
+            self.assertFalse(decimal_song_question(text, self.repo), text)
+        original = self.repo.songs[0]
+        self.repo.songs[0] = replace(original, title='叙事25.5的歌')
+        self.assertFalse(decimal_song_question('查一下叙事25.5的歌', self.repo))
+        with patch.object(self.parser, '_request', side_effect=AssertionError('model called')), \
+             patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')):
+            for question in ('EX25.5有哪些歌曲', 'EX 25.5 有啥歌', '25.5的歌曲', '蓝色 25.5 的歌曲',
+                             '查曲 25.5', '歌曲 25.5', '查一下25.0的歌', '等级25.5的歌', '歌曲等级是25.5',
+                             '25.5有哪些歌', '哪些歌是 25.0？', 'EX 25.5-26.5的歌曲', '哪首25.50最简单',
+                             '哪首EX25.0最简单', '25.5最简单的曲子', 'ＥＸ２５．５有哪些歌'):
+                with self.subTest(question=question):
+                    for run in (self.parser.prepare_native_local, self.parser.answer_with_outcome):
+                        outcome = run('/问 ' + question, self.repo)
+                        self.assertEqual(outcome.text, '仅支持整数等级查询。')
+                        self.assertIsNone(outcome.result)
+
     def test_song_tool_accepts_only_integer_levels_with_or_without_color(self):
         capability = CAPABILITIES['song.search']
         for color in ('', '蓝色'):
