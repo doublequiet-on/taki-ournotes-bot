@@ -1,87 +1,123 @@
 # L3
-# Input: A guide's localized labels, literal commands and built-in game artwork names.
-# Output: Phone-size command diagrams drawn on the same canvas as query results.
-# Pos: Rendering / Core. UML states, transitions and symbols for help.
+# Input: Localized guide text, commands and fixed game artwork names.
+# Output: A single 1080-pixel-wide statechart in the query sheet palette.
+# Pos: Rendering / Core. State, transition, label and icon drawing.
 # Effects: Reads packaged fonts and optional verified night artwork. No network.
+from contextlib import ExitStack, contextmanager
+from functools import lru_cache
+from math import cos, pi, sin
+
+from PIL import Image, ImageDraw
+
 from .haneoka_theme import Canvas, font
 from .night_assets import icon
+from .song_art import NIGHT, SOFT, TEXT, mix, wash
 
-WHITE, MUTED = '#fafbff', '#c7d6f0'
-BLUE, MINT, CORAL, GOLD, VIOLET = '#85d6ff', '#73ecd2', '#ff988f', '#ffce81', '#c9b0ff'
-TRACK, BASE = '#a5bcdf', '#181c30'
-
-
-def width(value, size, bold=True):
-    return font(size, bold, value.isascii()).getlength(value)
+ICE, MINT, GOLD = '#a9ebff', '#9cebdc', '#ffda90'
+TRACK, BORDER = '#9eb3d6', '#506186'
+BAND, MID = 232, 116
 
 
-def _size(parts, maximum, size, gap=0, bold=True):
-    # Commands must stay intact, including spaces inside examples such as /2 HD 5.
-    while size >= 40:
-        total = sum(width(part, size, bold) for part in parts) + gap * (len(parts) - 1)
-        if total <= maximum:
-            return size, total
-        size = min(size - 1, round(size * maximum / total))
+@lru_cache(maxsize=1)
+def _header():
+    """The song list's two-tone masthead and partially exposed record."""
+    c = Canvas(1080, BAND)
+    wash(c, (0, 0, 1080, BAND), ('#44669d', '#2c416e', '#252d50', '#40355b'))
+    for x, color in ((402, '#405985'), (453, '#324874')):
+        c.draw.polygon((x, 0, x + 58, 0, x - 58, BAND, x - 116, BAND), color)
+    cx, cy, radius = 825, 244, 324
+
+    def disc(r):
+        return cx - r, cy - r, cx + r, cy + r
+
+    c.draw.ellipse(disc(radius + 6), '#1a2345', '#536187', 2)
+    for i in range(720):
+        angle = pi * i / 360
+        shine = abs(cos(angle + .21)) ** 12
+        c.draw.line((cx, cy, cx + radius * cos(angle), cy + radius * sin(angle)),
+                    mix('#242b50', '#50638a', shine), 4)
+    for r in range(105, radius, 10):
+        c.draw.ellipse(disc(r), outline='#354265')
+    c.draw.ellipse(disc(96), '#2c3961', '#4a5981', 3)
+    wash(c, (0, BAND - 3, 1080, 3), ('#6887af', '#b6d2ec', '#4b587b', '#393b5b'))
+    c.draw.polygon((0, 0, 192, 0, 76, BAND, 0, BAND), NIGHT)
+    c.draw.line((192, 0, 76, BAND), BORDER, 3)
+    return c.image
+
+
+def _fit(parts, limit, size, gap):
+    while size >= 44:
+        widths = [font(size, True, part.isascii()).getlength(part) for part in parts]
+        length = sum(widths) + gap * (len(parts) - 1)
+        if length <= limit:
+            return size, widths, length
+        size = min(size - 1, round(size * limit / length))
     raise ValueError(f"Help label would be too small: {parts!r}")
 
 
+@contextmanager
+def _art_row(paths, size):
+    """Keep a pair of pictures or fall back to the full pair of names."""
+    with ExitStack() as stack:
+        images = []
+        for path in paths:
+            image = icon(path, (size, size))
+            if image is None:
+                yield ()
+                return
+            images.append(stack.enter_context(image))
+        yield images
+
+
 class Statechart(Canvas):
-    def __init__(self, height):
+    def __init__(self, height, guide):
         super().__init__(1080, height)
-        self.draw.rectangle((0, 0, self.width, height), fill=BASE)
-        self.draw.ellipse((522, 29, 558, 65), WHITE)
-        self.edge(540, 65, 540, 128)
+        self.label = guide.label
+        self.image.paste(NIGHT, (0, 0, self.width, height))
+        self.image.paste(_header(), (0, 0))
+        self.draw.ellipse((34, 100, 66, 132), TEXT)
+        self.edge(66, MID, 131, MID, color=TEXT)
 
     def final(self, x, y):
-        self.draw.ellipse((x - 29, y - 29, x + 29, y + 29), BASE, WHITE, 4)
-        self.draw.ellipse((x - 17, y - 17, x + 17, y + 17), WHITE)
+        self.draw.ellipse((x - 26, y - 26, x + 26, y + 26), NIGHT, TEXT, 4)
+        self.draw.ellipse((x - 14, y - 14, x + 14, y + 14), TEXT)
 
-    def state(self, x, y, w, h, label='', *, result=False):
-        colors = ('#193641', MINT) if result else ('#242e49', TRACK)
-        self.draw.rounded_rectangle((x - w / 2, y - h / 2, x + w / 2, y + h / 2), 31, *colors, 4)
+    def state(self, x, y, w, h, label=''):
+        self.draw.rounded_rectangle((x - w / 2, y - h / 2, x + w / 2, y + h / 2),
+                                    24, '#272f4d', BORDER, 3)
         if label:
-            self.word(x, y, label, 51, limit=w - 30)
+            self.word(x, y, label, 57, limit=w - 48)
 
-    def choice(self, x, y):
-        r = 35
-        self.draw.polygon(((x - r, y), (x, y - r), (x + r, y), (x, y + r)), '#383449', GOLD, 5)
-
-    def edge(self, *points):
-        """Last segment determines the arrowhead, including return transitions."""
+    def edge(self, *points, color=TRACK):
         a, b, x, y = points[-4:]
         dx = (x > a) - (x < a)
         dy = (y > b) - (y < b)
-        self.line((*points[:-2], x - 6 * dx, y - 6 * dy), TRACK, 5)
-        u, v = x - 23 * dx, y - 23 * dy
-        self.draw.polygon(((x, y), (u + 13 * dy, v - 13 * dx), (u - 13 * dy, v + 13 * dx)), TRACK)
+        self.draw.line(points, color, 5, joint='curve')
+        u, v = x - 21 * dx, y - 21 * dy
+        self.draw.line((u - 14 * dy, v - 14 * dx, x, y, u + 14 * dy, v + 14 * dx),
+                       color, 5, joint='curve')
 
-    def inputs(self, title, count):
-        """Show terms that can be entered together inside a single state."""
-        self.state(540, 274, 878, 292)
-        self.word(540, 182, title, 47, limit=830)
-        self.line((103, 232, 977, 232), '#52678a')
-        xs = {2: (326, 754), 3: (257, 540, 823), 4: (222, 434, 646, 858)}[count]
+    def inputs(self, count):
+        xs = {2: (377, 822), 3: (304, 610, 893), 4: (265, 487, 708, 926)}[count]
         for a, b in zip(xs, xs[1:]):
-            x = (a + b) / 2
-            self.line((x - 15, 327, x + 15, 327), TRACK, 6)
-            self.line((x, 312, x, 342), TRACK, 6)
+            self.word((a + b) / 2, MID, '+', 66, SOFT)
         return xs
 
-    def word(self, x, y, value, size=48, color=WHITE, *, limit=980, bold=True, align='center'):
-        size, _ = _size((value,), limit, size, bold=bold)
-        self.text(x, y, value, size, color, bold, align)
+    def heading(self, title):
+        self.word(221, MID, title, 72, align='left', limit=814)
 
-    def command(self, y, example, colors=(), *, size=61, center=540, limit=986, gap=23):
+    def word(self, x, y, value, size=52, color=TEXT, *, limit=980, align='center'):
+        size, _, _ = _fit((value,), limit, size, 0)
+        self.text(x, y, value, size, color, True, align)
+
+    def command(self, y, example, *, size=83, center=540, limit=984, gap=28):
         parts = example.split(' ')
-        size, length = _size(parts, limit, size, gap)
+        size, widths, length = _fit(parts, limit, size, gap)
         x = center - length / 2
-        for i, part in enumerate(parts):
-            color = WHITE if i == 0 else colors[i - 1] if i <= len(colors) else BLUE
-            self.text(x, y, part, size, color, True)
-            x += width(part, size) + gap
-
-    def line(self, coords, color, weight=3):
-        self.draw.line(coords, color, width=weight, joint='curve')
+        for i, (part, width) in enumerate(zip(parts, widths)):
+            self.draw.text((round(x), round(y + size * .36)), part, ICE if not i else TEXT,
+                           font=font(size, True, part.isascii()), anchor='ls')
+            x += width + gap
 
     def art(self, x, y, path, w, h):
         asset = icon(path, (w, h))
@@ -91,36 +127,47 @@ class Statechart(Canvas):
             self.image.paste(asset, (round(x - w / 2), round(y - h / 2)), asset)
         return True
 
-    def band(self, x, y):
-        if not self.art(x, y, 'character/assets/logo-1.png', 248, 139):
-            self.word(x, y, 'MyGO!!!!!', 62, BLUE, limit=240)
+    def band(self, x):
+        if not self.art(x, MID, 'character/assets/logo-1.png', 236, 134):
+            self.word(x, MID, 'MyGO!!!!!', 53, ICE, limit=224)
 
-    def face(self, x, y, index, size=135):
-        if not self.art(x, y, f'character/assets/face-{index}.png', size, size):
-            name = ('灯', '爱音', '乐奈', '爽世', '立希')[index - 1]
-            self.word(x, y, name, 52, BLUE if index == 1 else WHITE, limit=max(92, size))
+    def portraits(self, x, *indices):
+        size = 124 if len(indices) == 2 else 156
+        paths = (f'character/assets/face-{i}.png' for i in indices)
+        with _art_row(paths, size) as portraits:
+            if not portraits:
+                names = {1: self.label('灯', 'Tomori', '燈'), 2: self.label('爱音', 'Anon', '愛音'),
+                         5: self.label('立希', 'Taki', '立希')}
+                for j, member in enumerate(indices):
+                    self.word(x, MID + (2 * j + 1 - len(indices)) * 34, names[member], 57, limit=208)
+                return
+            with Image.new('L', (size, size)) as mask:
+                ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), 255)
+                for j, portrait in enumerate(portraits):
+                    left = x + (2 * j + 1 - len(indices)) * 47 - size // 2
+                    top = MID - size // 2
+                    self.image.paste(portrait, (left, top), mask)
+                    self.draw.ellipse((left, top, left + size - 1, top + size - 1), outline=SOFT, width=4)
 
-    def attribute(self, x, y, index, size=124):
-        if not self.art(x, y, f'song/assets/attr{index}.png', size, size):
-            color = ('#d53662', '#2987ca', '#1bb98d', '#eca31e', '#a663db')[index - 1]
-            r = size * .46
-            self.draw.ellipse((x - r, y - r, x + r, y + r), color, WHITE, 6)
+    def boost_colors(self, x):
+        with _art_row(('song/assets/attr1.png', 'song/assets/attr2.png'), 82) as pair:
+            if not pair:
+                self.word(x, MID, self.label('红或蓝', 'Red or blue', '赤か青'), 52, limit=232)
+                return
+            red, blue = pair
+            self.image.paste(red, (x - 113, MID - 41), red)
+            self.image.paste(blue, (x + 31, MID - 41), blue)
+        self.word(x, MID, self.label('或', 'or', 'か'), 44, SOFT)
 
-    def difficulty(self, x, y, name, size=195):
-        if not self.art(x, y, f'song/ratings/difficulty-{name.lower()}.png', size, 70):
-            self.word(x, y, name, 52, GOLD if name == 'HARD' else CORAL, limit=size)
+    def attribute(self, x, index):
+        if not self.art(x, MID, f'song/assets/attr{index}.png', 118, 118):
+            name, color = {
+                1: (self.label('红', 'Red', '赤'), '#ffabb9'),
+                3: (self.label('绿', 'Green', '緑'), MINT),
+                4: (self.label('黄', 'Yellow', '黄'), GOLD),
+            }[index]
+            self.word(x, MID, name, 58, color, limit=206)
 
-    def timer(self, x, y, label):
-        r = 62
-        box = (x - r, y - r, x + r, y + r)
-        self.draw.ellipse(box, outline='#485675', width=8)
-        self.draw.arc(box, -90, 166, MINT, width=9)
-        self.line((x - 15, y - r - 16, x + 15, y - r - 16), MINT, 8)
-        self.word(x, y, label, 49, MINT, limit=105)
-
-    def calendar(self, x, y, label):
-        self.draw.rounded_rectangle((x - 94, y - 58, x + 94, y + 63), 15, outline=BLUE, width=6)
-        self.line((x - 94, y - 26, x + 94, y - 26), BLUE, 6)
-        for dx in (-50, 50):
-            self.line((x + dx, y - 71, x + dx, y - 42), BLUE, 9)
-        self.word(x, y + 16, label, 51, limit=172)
+    def difficulty(self, x, y, name, size=196):
+        if not self.art(x, y, f'song/ratings/difficulty-{name.lower()}.png', size, 73):
+            self.word(x, y, 'HD' if name == 'HARD' else 'EX', 64, limit=size)

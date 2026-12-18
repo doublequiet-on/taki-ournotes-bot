@@ -554,7 +554,7 @@ class ReplyPipelineTests(unittest.TestCase):
 
     def test_help_delivers_one_chart_or_its_matching_text(self):
         reply = _prepare_reply("/帮助 查激奏榜线", None, None)
-        for group, failure in ((False, None), (True, TimeoutError("offline"))):
+        for group, failure in ((False, None), (True, None), (True, TimeoutError("offline"))):
             with self.subTest(group=group):
                 message = self.message(upload_error=failure)
                 asyncio.run(_deliver_reply(message, "target", group, reply))
@@ -564,6 +564,8 @@ class ReplyPipelineTests(unittest.TestCase):
                 if failure:
                     self.assertEqual(send.await_args.kwargs["content"], reply.text)
                     self.assertIn("/查激奏榜线 MyGO T10", reply.text)
+                else:
+                    self.assertFalse(send.await_args.kwargs["content"].strip())
 
     def test_upload_failure_sends_only_one_text_fallback(self):
         message = self.message(upload_error=TimeoutError("Bearer secret-value"))
