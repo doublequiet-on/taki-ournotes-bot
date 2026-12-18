@@ -515,6 +515,7 @@ class QueryRefactorTests(unittest.TestCase):
                 ('Taki，请问 Our Notes 日服 EX 28 里哪张谱最难？', LevelComparison('jp', 'EXPERT', '28', True)),
                 ('立希，日服最简单的 HARD 21 是哪首？', LevelComparison('jp', 'HARD', '21', False)),
                 ('28.0级里最简单的是哪首', LevelComparison('intl', '', '28.0', False)),
+                ('哪首25.50最简单', LevelComparison('intl', '', '25.50', False)),
             ):
                 self.assertEqual(parse_chat_ranking_question(text), expected, text)
         finally:
@@ -559,6 +560,11 @@ class QueryRefactorTests(unittest.TestCase):
         self.assertEqual(parse_analysis('换成国际服呢', self.repo, req).resource_server, 'intl')
         self.assertEqual(parse_analysis('改成综合力123456呢', self.repo, req).deck.power, 123456)
         self.assertEqual(parse_analysis('换成HARD呢', self.repo, req).deck, req.deck)
+        hard = parse_analysis('日服 EX 28 哪首密度最高', self.repo)
+        estimate = parse_analysis('那全连定数呢', self.repo, hard)
+        self.assertEqual(estimate.focus, 'fc_high')
+        self.assertEqual(parse_analysis('那哪首最容易全连', self.repo, hard).focus, 'fc')
+        self.assertEqual(parse_analysis('那普通效率呢', self.repo, estimate).focus, 'efficiency')
         self.assertIsNone(tool_analysis('别看定数，迷星叫简单吗', 'jp', [100001], 'EXPERT', 'fc'))
         self.assertIsNone(tool_analysis('迷星叫好打吗', 'jp', [100001], 'EXPERT', 'fc'))
         self.assertIsNone(tool_analysis('昨天FC了迷星叫，聊聊这歌的难点', 'jp', [100001], 'EXPERT', 'fc'))

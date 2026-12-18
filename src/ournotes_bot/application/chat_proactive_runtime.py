@@ -462,6 +462,8 @@ class ProactiveChat:
                                 or _WEB_URL.search(unicodedata.normalize('NFKC',request.body))))
             if observed and turn != 'advance':
                 self.control_event(request, 'proactive_'+turn)
+            if observed and _TOPIC_SHIFT.match(_echo_key(request.body)):
+                self.agent.tasks.close_group_analysis(request)
             return observed
         except (ModelError,ServiceError,ValueError,OSError,sqlite3.Error):return False
 
@@ -538,15 +540,32 @@ class ProactiveChat:
         if lightweight and avoid_spoilers(request.body):
             self.control_event(request,'chat_service_lightweight_skip')
             return None
-        evidence_route = explicit_evidence_route(request.body) if lightweight else ''
-        if (not evidence_route and not continuation and profile.wire_profile=='openai-responses-v1'
+        plain = not (request.attachments or request.reference or request.quote_hint or request.quoted_text
+                     or _WEB_URL.search(unicodedata.normalize('NFKC', request.body))
+                     or lightweight_image_reference(request.body) or avoid_spoilers(request.body))
+        analysis_reply_id = ''
+        evidence_route = ''
+        local_activity = False
+        if plain:
+            activity, ranking, anchor = self.agent.direct_facts(request, request.body, observing=not continuation)
+            if ranking:
+                evidence_route = 'song_ranking'
+                analysis_reply_id = anchor.delivery if anchor else ''
+            elif activity:
+                evidence_route = 'activity_time'
+                local_activity = not self.uses_public_lookup(request.conversation_id, evidence_route)
+            elif profile.wire_profile == 'openai-responses-v1':
+                evidence_route = self.agent.public_fact_route(request.body)
+        elif lightweight:
+            evidence_route = explicit_evidence_route(request.body)
+        if (evidence_route in ('', 'site_guide') and not continuation and profile.wire_profile=='openai-responses-v1'
                 and not (request.attachments or request.reference or request.quote_hint or request.quoted_text)
                 and not _WEB_URL.search(unicodedata.normalize('NFKC',request.body))
                 and team_builder_help_question(request.body)):
             evidence_route = 'team_builder_help'
         evidence_context_id = ''
         addressed_evidence = None
-        if lightweight and not evidence_route:
+        if (lightweight or (plain and not continuation and profile.wire_profile=='openai-responses-v1')) and not evidence_route:
             context = self.controller.preceding_message_from_speaker(scope,request.message_id)
             if context is not None:
                 previous, plain_text, addressed = context
@@ -594,7 +613,10 @@ class ProactiveChat:
         if lightweight and not evidence_route and lightweight_needs_evidence(request.body):
             self.control_event(request,'chat_service_lightweight_evidence_required')
             return None
-        evidence_calls = 1 if evidence_route in ('just_clarify','just_minimum','story_clarify') else 2
+        evidence_calls = 1 if local_activity or evidence_route in (
+            'just_clarify','just_minimum','story_clarify','song_ranking') else 2
+        if evidence_route == 'mechanic':
+            evidence_calls = 3
         if evidence_route and self.agent.budget.model_calls < evidence_calls:
             self.control_event(request,'chat_service_lightweight_evidence_required')
             return None
@@ -620,7 +642,7 @@ class ProactiveChat:
         if model_cost<=0:
             self.control_event(request,'budget_exhausted');return None
         cost=model_cost
-        web = (None if lightweight or evidence_route in ('team_builder_help','public_lookup')
+        web = (None if lightweight or evidence_route
                else (self.agent.runtime.capabilities if continuation else self.owners()[1]).web(snapshot))
         if web:
             cost+=self.agent.budget.model_calls*web.max_calls*web.unit_cost_micro
@@ -664,14 +686,15 @@ class ProactiveChat:
             self.controller.cancel(self.scope(request));return None
         followup=self.followups.match(self.scope(request),request.message_id)
         if followup is not None:candidate=replace(candidate,followup=followup,continuation=True)
-        if continuation:return candidate,None,snapshot,'continuation/'+candidate.candidate_id
-        if lightweight or evidence_route in ('team_builder_help','public_lookup'):
+        if lightweight or evidence_route:
             if addressed_evidence is not None and evidence_context_id:
                 candidate = replace(candidate, messages=tuple(
                     addressed_evidence if row.message_id == evidence_context_id else row
                     for row in candidate.messages))
             candidate=replace(candidate,lightweight=lightweight and not evidence_route,evidence_route=evidence_route,
-                              evidence_context_id=evidence_context_id,peer_reply_id=peer_reply_id)
+                              evidence_context_id=evidence_context_id,peer_reply_id=peer_reply_id,
+                              analysis_reply_id=analysis_reply_id)
+        if continuation:return candidate,None,snapshot,'continuation/'+candidate.candidate_id
         job=service_request_id('proactive',request.instance_id,request.app_id,request.conversation_id,candidate.candidate_id)
         try:self.agent.service_budget.check(policy,'proactive',snapshot.profile,job,candidate.reserved_cost_micro,
             reply_times=self.agent.store.proactive_replies(request.scope))
@@ -941,6 +964,12 @@ class ProactiveChat:
                 rows=sorted(merged.values(),key=lambda row:row.timestamp_ms)
                 # The current observation stays last even when QQ and ACK clocks differ.
                 rows.append(current)
+        if not followup:
+            boundary = next((i for i in range(len(rows)-1, 0, -1) if rows[i].role == 'user'
+                             and _TOPIC_SHIFT.match(_echo_key(rows[i].text))), 0)
+            if boundary:
+                rows = rows[boundary:]
+                work.chat_context_cuts.add('topic_boundary')
         protected={work.request.message_id}
         if work.proactive.image_boundary_id:
             protected.add(work.proactive.image_boundary_id)
