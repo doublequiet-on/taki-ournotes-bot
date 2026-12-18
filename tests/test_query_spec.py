@@ -199,6 +199,29 @@ class QuerySpecificationTests(unittest.TestCase):
                         self.assertEqual(outcome.text, '仅支持整数等级查询。')
                         self.assertIsNone(outcome.result)
 
+    def test_decimal_metric_filters_keep_their_units_and_comparisons(self):
+        from ournotes_bot.domain.meta_query import MetaFilter, MetaSnapshot, MetaSong, MetaSource
+
+        chart = (('level', 25), ('notes', 910), ('nps', 9.2), ('bpm_min', 95.5),
+                 ('bpm_first', 95.5), ('bpm_max', 122))
+        song = MetaSong('100001', '甲', (1,), 'MyGO!!!!!', '', 95.5, ((), (), (), chart))
+        snapshot = MetaSnapshot(MetaSource('jp', 'fixture', 'offline', 1), (song,))
+        with patch.object(self.repo.song_metrics, 'current', return_value=snapshot), \
+             patch.object(self.parser, '_request', side_effect=AssertionError('model called')), \
+             patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')):
+            for question, field, op, value in (
+                ('EX NPS至少9.2的歌', 'nps', 'gte', 9.2),
+                ('EX密度不高于9.2的歌曲', 'nps', 'lte', 9.2),
+                ('时长不低于95.5的歌曲', 'duration_seconds', 'gte', 95.5),
+                ('时长至多95.5的歌曲', 'duration_seconds', 'lte', 95.5),
+                ('EX BPM等于95.5的歌曲', 'bpm_min', 'eq', 95.5),
+            ):
+                with self.subTest(question=question):
+                    result = self.parser.prepare_native_local('/问 ' + question, self.repo)
+                    self.assertIsNotNone(result.result, result.text)
+                    self.assertEqual(result.result.meta.spec.filters, (MetaFilter(field, op, value),))
+                    self.assertEqual([row.song.song_id for row in result.result.meta.rows], ['100001'])
+
     def test_song_tool_accepts_only_integer_levels_with_or_without_color(self):
         capability = CAPABILITIES['song.search']
         for color in ('', '蓝色'):
