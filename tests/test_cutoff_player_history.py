@@ -369,6 +369,48 @@ class PersonalStandingTests(unittest.TestCase):
             self.assertFalse(row.deck_changed)
             self.assertIsNone(row.records[0].changes)
 
+    def test_movement_keeps_post_close_peaks_and_known_top100_positions(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.ranking_changes import board_changes, DAY
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+
+        key = '55094686404'
+        current = Frame(NOW+DAY, {key: Entry(3, 3, 140, 'A')}, True)
+        at_close = Frame(NOW, {key: Entry(2, 2, 135, 'A')}, True)
+        for frame in (at_close, replace(at_close, stamp=NOW+1)):
+            with self.subTest(closed=frame.stamp):
+                normal = board_changes((frame,), current, 'jp', end=NOW)
+                self.assertEqual((normal.observed, normal.rows[3].best), (NOW, 2))
+        frames = (Frame(NOW-DAY, {key: Entry(1, None, 100, 'A')}, True), Frame(NOW, {}, True), current)
+        normal = board_changes(frames, current, 'jp')
+        watch = summarize(Board('总榜'), frames, key, Period(7, '一期', NOW-DAY, NOW+DAY),
+                          mode='main', region='jp', arena=False)
+        self.assertEqual((normal.rows[3].entry, watch.marker), ('RE', 'RE'))
+        self.assertEqual((normal.rows[3].best, watch.best), (3, 3))
+
+    def test_movement_does_not_compare_across_partial_history_or_corrected_scores(self):
+        from ournotes_bot.domain.player_watch import Entry, Frame
+        from ournotes_bot.domain.ranking_changes import board_changes, DAY
+        from ournotes_bot.domain.watch_records import Board, Period, summarize
+
+        key = '55094686404'
+        def sample(at, score):
+            return Frame(at, {key: Entry(1, 1, score, 'A')}, True)
+
+        current = sample(NOW, 180)
+        for previous in (sample(NOW-DAY, 150), Frame(NOW-DAY, {}, True)):
+            frames = (replace(previous, truncated=True), current)
+            normal = board_changes(frames, current, 'jp')
+            watch = summarize(Board('总榜'), frames, key, Period(7, '一期', NOW-DAY, NOW),
+                              mode='main', region='jp', arena=False)
+            with self.subTest(previous=bool(previous.rows)):
+                self.assertEqual((normal.prior_stamp, watch.prior_stamp), (None, None))
+                self.assertEqual((normal.rows[1].entry, watch.marker), ('', ''))
+                self.assertEqual((normal.rows[1].gains[-1], watch.gains[-1][1]), (None, None))
+        frames = (sample(NOW-2*DAY, 200), sample(NOW-DAY, 150), current)
+        self.assertEqual(board_changes(frames, current, 'jp').rows[1].gains[-2:], (None, None))
+        self.assertEqual(board_changes(frames, current, 'jp', arena=True).rows[1].gains[-2:], (-50, 30))
+
     def test_watch_and_leaderboard_share_last_local_frame_and_return_marker(self):
         from datetime import datetime
         from ournotes_bot.domain.player_watch import Entry, Frame
