@@ -81,8 +81,12 @@ class CatalogTests(unittest.TestCase):
         with patch.object(assets, "authorized_get", return_value=(score, {})):
             assets.prefetch(bot)
         self.assertNotIn(url, catalog.resources)
-        with patch.object(assets, "authorized_get", side_effect=fetch):
+        timed_out = assets.ChartDataError("request failed")
+        timed_out.__cause__ = TimeoutError()
+        with patch.object(assets, "authorized_get", side_effect=[timed_out, fetch(url, 0, 0, secret)]) as retry:
             assets.prefetch(bot)
+            self.assertEqual(retry.call_count, 2)
+            self.assertEqual(retry.call_args.args[2], 45)
         self.assertIn(url, catalog.resources)
         card = next(c for c in result[0][1] if c.id == 51)
         song = next(s for s in result[0][0] if s.id == 100014)

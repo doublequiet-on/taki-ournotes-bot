@@ -3,6 +3,8 @@
 # Output: Publication-local, memory-only card and score bytes.
 # Pos: Haneoka sources, see ../L2-2.md.
 # Effects: Authorized release-pinned GETs. Never writes files or changes query policy.
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 import hashlib
 import logging
 import time
@@ -17,7 +19,7 @@ from .catalog_assets import asset_url
 from .chart_paths import chart_asset_url
 from .identity import check_headers
 from .prepare_catalog_assets import check_asset
-from .transport import authorized_get
+from .transport import authorized_get, public_http_scope
 
 MAX_BYTES = 96 * 1024 * 1024
 logger = logging.getLogger(__name__)
@@ -85,41 +87,57 @@ def prefetch(repository):
         return
     cache = catalog.resources
     used = sum(map(len, cache.values()))
-    failed = 0
-    deadline = time.monotonic() + 180
+    deadline = time.monotonic() + 600
     stop = thread_cancel_event.get()
     try:
-        resources = list(_resources(snapshot, public))
+        resources = {url: (identity, score) for url, identity, score in _resources(snapshot, public)}
     except (ValueError, KeyError, TypeError, AttributeError, ChartDataError):
         logger.warning("Invalid authorized resource index")
         return
-    for url, identity, score in resources:
-        if stop is not None and stop.is_set():
-            return
-        if url in cache:
-            continue
-        if source.authorized_catalog() is not catalog:
-            return
-        if time.monotonic() >= deadline or used >= MAX_BYTES:
-            logger.warning("Authorized artwork and score preparation budget reached")
-            break
-        try:
-            limit = MAX_CHART_BYTES if score else 6_000_000
-            raw, headers = authorized_get(url, limit, 12, _token(catalog), retry_http_500=True)
-            check_headers(headers, identity)
-            if score:
-                validate_score(raw)
-            else:
-                check_asset(raw)
-        except (OSError, ValueError, ChartDataError, RecursionError):
-            failed += 1
-            continue
-        if source.authorized_catalog() is not catalog:
-            return
-        if used + len(raw) <= MAX_BYTES:
-            cache[url] = raw
-            used += len(raw)
-        else:
-            failed += 1
-    if failed:
-        logger.warning("Authorized asset preparation incomplete count=%d", failed)
+    guard = Lock()
+
+    def active():
+        return (not (stop and stop.is_set()) and time.monotonic() < deadline
+                and source.authorized_catalog() is catalog and used < MAX_BYTES)
+
+    def prepare_server(server):
+        nonlocal used
+        with public_http_scope():
+            for url, (identity, score) in resources.items():
+                if identity["server"] != server or url in cache:
+                    continue
+                if not active():
+                    return
+                try:
+                    limit = MAX_CHART_BYTES if score else 6_000_000
+                    for attempt in range(2):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            return
+                        try:
+                            raw, headers = authorized_get(url, limit, min(45, remaining),
+                                                          _token(catalog), retry_http_500=True)
+                            break
+                        except ChartDataError as exc:
+                            if attempt or not isinstance(exc.__cause__, TimeoutError) or not active():
+                                raise
+                    check_headers(headers, identity)
+                    if score:
+                        validate_score(raw)
+                    else:
+                        check_asset(raw)
+                except (OSError, ValueError, ChartDataError, RecursionError):
+                    continue
+                with guard:
+                    if not active():
+                        return
+                    if used + len(raw) <= MAX_BYTES:
+                        cache[url] = raw
+                        used += len(raw)
+
+    if not resources.keys() <= cache.keys():
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="taki-assets") as pool:
+            list(pool.map(prepare_server, ("jp", "intl")))
+    missing = len(resources.keys() - cache.keys())
+    log = logger.warning if missing else logger.info
+    log("Authorized resource preparation total=%d missing=%d", len(resources), missing)
