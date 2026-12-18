@@ -20,13 +20,18 @@ from .total_rankings import decode_haneoka_total, event_key, event_window
 _LOG = logging.getLogger(__name__)
 
 
-def _public_frame(event, song, payload, players, details, profile_stamp=None):
+def _public_frame(event, song, payload, players, details, profile_stamp=None, *, legacy=False):
     data, headers, received = payload
     if song:
         item = decode_board(data, event, song, include_details=details)
         stamp = item['observed_ms']
-        if (item['provider'] != 'official' or not stamp or not item['fetched'] or not item['server']
+        if (item['provider'] != (None if legacy else 'official')
+                or not stamp or not item['fetched'] or not item['server']
                 or stamp > item['fetched'] + 1000 or item['fetched'] > item['server'] + 1000):
+            raise SourceError('invalid_time')
+        if legacy and (item['snapshot_id'] is not None or item['unsafe']
+                       or stamp > received + 300_000
+                       or data.get('musicId') not in (None, song.music_id)):
             raise SourceError('invalid_time')
         board = BoardSnapshot(song, scores=tuple(item['scores']), player_ids=tuple(item['player_ids']),
                               player_names=tuple(item['player_names']), source='haneoka',
@@ -44,7 +49,7 @@ def _public_frame(event, song, payload, players, details, profile_stamp=None):
             if pages:
                 card = {'name': None, 'slot': None, 'thumbnailUrls': list(pages)}
                 result.rows[key] = replace(entry, detail={**(entry.detail or {}), 'profileCard': card})
-    return result
+    return replace(result, legacy_archive=True) if legacy else result
 
 
 def _same_observation(a, b):
@@ -129,7 +134,8 @@ class PlayerObservations:
             details[i], ranks[i] = row.detail, row.rank
         fields = dict(scores=tuple(scores), player_ids=tuple(ids), player_names=tuple(names),
                       player_details=tuple(details), display_ranks=tuple(ranks), fetched_ms=frame.stamp,
-                      source='haneoka_archive', status='Haneoka 历史观测')
+                      source='haneoka_archive',
+                      status='Haneoka 旧档观测（非终榜）' if frame.legacy_archive else 'Haneoka 历史观测')
         if song is None:
             return TotalRankingSnapshot(event_key(event), server_ms=frame.stamp, **fields)
         states = tuple('source_zero' if score == 0 else 'value' if score is not None else 'missing'
@@ -203,7 +209,17 @@ class PlayerObservations:
                 if self._stop(deadline):
                     raise SourceError('player_history_incomplete')
                 try:
-                    current = _public_frame(event, song, payload, players, details, profile_stamp)
+                    legacy = latest and song is not None and payload[0].get('provider') is None
+                    if legacy and any(frame.rows for frame in frames.values()):
+                        continue  # Keep a local observation with verified player identities.
+                    if legacy:
+                        current = _public_frame(event, song, payload, players, details, profile_stamp, legacy=True)
+                    else:
+                        current = _public_frame(event, song, payload, players, details, profile_stamp)
+                    if legacy:
+                        if not current.rows:
+                            continue
+                        frames.clear()  # Score-only cache is not a player observation.
                 except SourceError as exc:
                     _LOG.info('skipped invalid player observation: %s', exc.code)
                     continue
