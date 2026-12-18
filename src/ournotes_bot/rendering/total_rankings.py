@@ -41,7 +41,7 @@ def _render_total(answer, assets, preview_label, member, art):
     measure=Canvas(width,20).draw
     layout=_header_layout(answer,width,measure,preview_label)
     footer=[line for text in (board.status, f'源采集：{answer.total_time_label(board.fetched_ms)}',
-            *board.notes,answer.total_history.warning,
+            *board.notes, *answer.missing, *answer.event.notes, answer.total_history.warning,
             f'来源 {board.source} · 综合榜独立观测；非预测、非确认终榜。')
             if text for line in _lines(measure,text,640,18)]
     trend=answer.request.mode=='trend'

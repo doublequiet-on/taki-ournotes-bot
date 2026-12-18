@@ -522,7 +522,7 @@ class CutoffAnswer:
         if event is None:
             return "活动暂不可用。"
         if not self.boards and self.total is not None:
-            return self.total_text
+            return "\n".join((self.total_text, *self.missing, *event.notes))
         lines = [f"{REGIONS[event.server].label} · {event.title} · {event_status(event)}", f"活动 {event.event_id} · {zone_label(event.server)}",
                  f"开始：{display_time(event.start_ms, event.server)}", f"结束：{display_time(event.end_ms, event.server)}", self.rank_label]
         if self.display_ranks and self.display_ranks != self.request.ranks:
@@ -551,13 +551,17 @@ class CutoffAnswer:
                          + ('（分数/数字ID/用户名；缺失为未获取）' if any(self.has_players(b) for b in self.boards) else '（分数）'))
             lines.extend(f'T{rank}：' + '｜'.join(f'{self.score_label(board, rank)}/{self.id_label(board, rank)}/{self.table_name(board, rank)}' if self.has_players(board) else self.score_label(board, rank)
                                                 for board in self.boards) for rank in self.ranks)
-        lines.extend(["", *self.ranking_notes, *event.notes, f"{self.source_label} · 挑战歌曲 Top 100 · 按响应位置，非确认终榜。"])
+        lines.extend(["", *self.ranking_notes, *self.missing, *event.notes, f"{self.source_label} · 挑战歌曲 Top 100 · 按响应位置，非确认终榜。"])
         return "\n".join(lines)
 
     @property
     def source_label(self):
         if self.historical:
-            return '本地历史（' + '、'.join(sorted({b.source for b in self.boards})) + '）'
+            boards = (*self.boards, *((self.total,) if self.total is not None else ()))
+            sources = {b.source for b in boards}
+            if sources == {'haneoka_archive'}:
+                return 'Haneoka 公开归档'
+            return '本地历史（' + '、'.join(sorted(sources)) + '）'
         return {'haneoka': 'Haneoka Game Records', 'open': '开放平台', 'tracker': 'MoeNotes'}.get(self.event.source, self.event.source)
 
     def score_label(self, board, rank):

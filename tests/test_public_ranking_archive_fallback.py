@@ -94,3 +94,32 @@ class PublicArchiveFallbackTests(unittest.TestCase):
         self.assertEqual(answer.status,'data_unavailable')
         self.assertIn('请分开查询',answer.message)
         self.assertEqual(len(self.calls),1)
+
+    def test_rendered_partial_reply_discloses_missing_board_with_or_without_image(self):
+        from unittest.mock import patch
+        from ournotes_bot.application.replies import render_prepared
+
+        self.no_board.add('challenges/21/ranking')
+        result = resolve_command('/查榜线 hk id7', self.repo)
+        answer = result.cutoff
+        self.assertIn('歌曲 ID 100021  暂无可核对的归档观测', answer.text)
+        self.assertEqual(answer.source_label, 'Haneoka 公开归档')
+        with patch('ournotes_bot.sources.haneoka.game_assets.asset_bytes', return_value=None), \
+                patch('ournotes_bot.rendering.event_cutoff_visuals.load_artwork', return_value={}):
+            prepared = render_prepared(answer.text, result, self.repo, 'zh')
+            self.assertTrue(prepared.image)
+            self.assertFalse(prepared.pages)
+            self.assertIn(answer.missing[0], prepared.text)
+            with patch('ournotes_bot.rendering.ranking_layout.render', side_effect=ValueError('render failure')):
+                fallback = render_prepared(answer.text, result, self.repo, 'zh')
+            self.assertEqual(fallback.text, prepared.text)
+            self.assertFalse(fallback.image)
+
+    def test_only_total_available_keeps_missing_songs_and_archive_notice(self):
+        self.no_board.update(f'challenges/{n}/ranking' for n in range(20, 23))
+        answer = execute_cutoff(parse_cutoff('hk id7'), self.repo)
+        self.assertEqual(answer.status, 'success')
+        self.assertIsNotNone(answer.total)
+        self.assertFalse(answer.boards)
+        self.assertTrue(all(note in answer.text for note in answer.missing))
+        self.assertIn('不拼接本地历史', answer.text)
