@@ -4,6 +4,7 @@ import unittest
 from dataclasses import replace
 from contextlib import contextmanager, ExitStack
 from collections import Counter
+from threading import Lock
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -306,6 +307,8 @@ class PageAssetScopeTests(unittest.TestCase):
         state={'live':0,'peak':0,'bytes':0,'peak_bytes':0,'canvases':0,'loads':[],
                'page_loads':[],'game':[],'attempts':0,'owned':[],'paint_keys':[]}
         owner=self
+        # Art loads run in parallel. A delayed max() result must not overwrite a newer peak.
+        totals = Lock()
         class Owned:
             def __init__(self,key,size,canvas=False):
                 self.key,self.size,self.closed,self.canvas=key,size,False,canvas
@@ -313,15 +316,20 @@ class PageAssetScopeTests(unittest.TestCase):
                 state['owned'].append(self)
                 if canvas:state['canvases']+=1
                 else:
-                    state['live']+=1;state['bytes']+=self.cost
-                    state['peak']=max(state['peak'],state['live'])
-                    state['peak_bytes']=max(state['peak_bytes'],state['bytes'])
+                    with totals:
+                        state['live'] += 1
+                        state['bytes'] += self.cost
+                        state['peak'] = max(state['peak'], state['live'])
+                        state['peak_bytes'] = max(state['peak_bytes'], state['bytes'])
             def paste(self,*args,**kwargs):pass
             def close(self):
                 owner.assertFalse(self.closed,'owned resource closed twice')
                 self.closed=True
                 if self.canvas:state['canvases']-=1
-                else:state['live']-=1;state['bytes']-=self.cost
+                else:
+                    with totals:
+                        state['live'] -= 1
+                        state['bytes'] -= self.cost
         def load(url,size):
             owner.assertEqual(state['canvases'],0,'source access while drawing')
             state['loads'].append((url,size))
