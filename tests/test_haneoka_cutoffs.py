@@ -412,6 +412,9 @@ class HaneokaCutoffTests(unittest.TestCase):
         deadline = self.source.deadline()
         song, profile = first.song, first.player_id(1)
         self.assertEqual(store.read_board(event, first, (1,)).points[0].time_ms, now - 2000)
+        # The next read of the same snapshot has a 250 ms difference in clock calibration.
+        repeated = replace(first, received_ms=now + 61000, http_date_ms=now + 61000, server_ms=now - 67250)
+        self.assertEqual(store.record(event, repeated), 'valid')
         newer = dict(snapshots[0][0], snapshotId='b', observedAtMs=now - 60000,
                      fetchedAtMs=now - 60000, serverTimeMs=now, rows=[dict(self.fixture.rows[0], score=120)])
         snapshots.append((newer, {}, now))
