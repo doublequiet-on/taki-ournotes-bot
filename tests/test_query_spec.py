@@ -159,7 +159,7 @@ class QuerySpecificationTests(unittest.TestCase):
         )
         with patch.object(self.parser, '_request', side_effect=AssertionError('model called')) as model, \
              patch.object(self.parser._quota, 'reserve', side_effect=AssertionError('quota used')) as quota:
-            for query in ('蓝色 lv25.0的歌曲', '蓝色 EX 25.5级以上的歌曲'):
+            for query in ('蓝色 lv25.0的歌曲', '蓝色 EX 25.5级以上的歌曲', 'EX25.5的歌曲', 'HD 20.0的歌曲'):
                 rejected = self.parser.answer_with_outcome('/问 ' + query, self.repo)
                 self.assertIn('仅支持整数等级查询', rejected.text)
                 self.assertIsNone(rejected.result)
@@ -177,6 +177,18 @@ class QuerySpecificationTests(unittest.TestCase):
                     self.assertEqual(b.code.value, 'success' if ids else 'empty')
             model.assert_not_called()
             quota.assert_not_called()
+
+    def test_song_tool_accepts_only_integer_levels_with_or_without_color(self):
+        capability = CAPABILITIES['song.search']
+        for color in ('', '蓝色'):
+            args = dict(query='', difficulty='EXPERT', level_operator='gte', integer_level=True)
+            if color:
+                args['colors'] = [2]
+            for level in (25, 25.0, 25.5):
+                action = dict(action='call_tool', capability='song.search', arguments=dict(args, level=level))
+                result = validate_capability_action(action, capability, color + 'EX25以上的歌曲',
+                                                    self.repo, allow_empty_subject=True)
+                self.assertEqual(result.spec is not None, type(level) is int, action)
 
     def test_mission_modes_and_order_are_not_interchangeable(self):
         for value, mode, ids in (

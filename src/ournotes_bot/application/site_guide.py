@@ -190,6 +190,8 @@ _CHOICES = (
 )
 _CHOICES = tuple((re.compile(pattern, re.I), names) for pattern, names in _CHOICES)
 _LOCATION = {name: (section, path) for section, rows in _MENU.items() for name, path in rows.items()}
+_NAVIGATION = re.compile(r'入口|[页頁]面|菜[单單]|[栏欄]目|地址|直达|[链連]接|[网網]址|在哪|去[哪那]|'
+                         r'哪[里裡儿兒](?:[能可]以?)?[看找查进進]|从哪|上哪|怎么[进進]')
 _AMBIGUOUS = {'我的', '最新', '推荐', '配队', '剧情', '谱面', '攻略', '闲聊', '角色', '成员', '活动', '帮助', '游戏', '标签'}
 _NOTE = {
     '游戏公告': '（随区服切换。入口不能证明停服或维护时间）', '站务公告': '（站方给大家的公开消息。两服简中共用，也可从「主页 → 站务公告」进入）',
@@ -289,6 +291,10 @@ def menu_hint(text, previous='', *, team=False, delivered=''):
     if _NOT_SITE.search(text):
         return ''
     summary = overview(text)
+    # A full menu name plus a navigation request identifies a public page on
+    # its own, including when someone else asked for the site tour.
+    destinations = [name for name in _LOCATION if len(name) >= 4 and name in text
+                    and name not in _AMBIGUOUS] if not summary and _NAVIGATION.search(text) else []
     if previous:
         switch_server = re.fullmatch(r'(?:那|[换換]成|[换換]到|看)?\s*(?:日服|[国國][际際]服|[台臺]服|jp|intl)(?:的|呢|[吗嗎]|(?:在|去|从)?[哪怎].{0,5})?[?。!]*', text, re.I)
         # “游戏维护，不是网站维护” narrows a previous bulletin question.
@@ -300,9 +306,12 @@ def menu_hint(text, previous='', *, team=False, delivered=''):
         previous_names = _previous_pages(previous, delivered)
         if not (previous_names or _SITE.search(previous) or _TOOL_REQUEST.search(previous)):
             return ''
-    elif not summary and not ((_SITE.search(text) or _TOOL_REQUEST.search(text)) and _REQUEST.search(text)):
+    elif not (summary or destinations) and not ((_SITE.search(text) or _TOOL_REQUEST.search(text)) and _REQUEST.search(text)):
         return ''
     names = _topics(_NEGATIVE.sub('', text))
+    if destinations:
+        names = [name for name in names if name in destinations] + [
+            name for name in names if name not in destinations and not any(name in page for page in destinations)]
     destination = text if names else previous
     if previous and '招募记录' in previous_names and re.search(r'抽到|出过|[抽出]了.{0,6}卡|临时档案|零条', text):
         names = ['招募记录']

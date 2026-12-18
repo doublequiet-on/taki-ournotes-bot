@@ -7,10 +7,12 @@ from collections import OrderedDict
 from dataclasses import replace
 from functools import partial
 import json
+import re
 from threading import RLock
 import time
 from urllib.parse import urlencode, urlsplit
 
+from ...domain.arena_history import ARENA_HISTORY_RANKS
 from ...domain.public_queries import PublicQueryError, PublicSnapshot
 from ..errors import ChartDataError
 from ..json_validation import decode_json
@@ -135,21 +137,21 @@ class PublicQueries:
         self.cache, self.lock = OrderedDict(), RLock()
         self.cooldowns = OrderedDict()
 
-    def read(self, path, *, ttl=60, project=None):
+    def read(self, path, *, ttl=60, project=None, timeout=25):
         with self.lock:
             cached = self.cache.get(path)
             if cached is None or not 0 <= self.clock() - cached.fetched_at < ttl:
-                return self._fetch_checked(path, project)
+                return self._fetch_checked(path, project, timeout)
             self.cache.move_to_end(path)
         # Recompute the age and region-specific projection from immutable, validated bytes.
         return project(cached, decode_json(cached.body)) if project is not None else cached
 
-    def _fetch_checked(self, path, project):
+    def _fetch_checked(self, path, project, timeout):
         failure = self.cooldowns.get(path)
         if failure and failure[0] > self.clock():
             raise PublicQueryError(failure[1], failure[2], max(1, int(failure[0] - self.clock())))
         try:
-            status, body, headers = self.fetch(ORIGIN + path, 4_000_000, 25)
+            status, body, headers = self.fetch(ORIGIN + path, 4_000_000, timeout)
         except (ChartDataError, OSError) as exc:
             raise PublicQueryError('data_unavailable', '公开资料读取失败，请稍后重试。') from exc
         if status != 200:
@@ -222,6 +224,37 @@ class PublicQueries:
                               source_id=identity['sourceId'], freshness='fresh')
 
     arena_players = staticmethod(arena_players)
+
+    def arena_timeline(self, region, season, band):
+        """Read the four historical rank series, never the single standings snapshot."""
+        region = region_value(region)
+        if any(type(v) is not int or v < 1 for v in (season, band)):
+            raise PublicQueryError('invalid_arguments', '激奏赛季或乐队无效。')
+        path = f'/api/v1/game/records/{region}/arena/seasons/{season}/leagues/{band}/timeline'
+
+        def project(snapshot, value):
+            for key, expected in (('region', region), ('seasonId', season), ('bandId', band)):
+                if key in value and str(value[key]) != str(expected):
+                    raise PublicQueryError('invalid_source', '激奏历史榜线身份不一致。')
+            series = {rank: {} for rank in ARENA_HISTORY_RANKS}
+            previous = 0
+            for item in objects(value.get('cutoffs')):
+                at = integer(item.get('atMs'), minimum=1)
+                timestamp(at)
+                scores = item.get('scores')
+                if at <= previous or not isinstance(scores, list) or len(scores) != len(series):
+                    raise PublicQueryError('invalid_source', '激奏历史榜线顺序或档位异常。')
+                previous = at
+                for rank, score in zip(ARENA_HISTORY_RANKS, scores):
+                    if score is not None:
+                        if not isinstance(score, str) or not re.fullmatch(r'0|[1-9][0-9]{0,15}', score):
+                            raise PublicQueryError('invalid_source', '激奏历史 AP 格式异常。')
+                        score = integer(int(score)) or None
+                    series[rank][at] = score
+            return series
+
+        # Optional history must not consume a full board timeout for every season.
+        return self.read(path, ttl=180, project=project, timeout=5)
 
     def board(self, request, season, thresholds=()):
         request = replace(request, region=region_value(request.region))
