@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from ...config import runtime_data_dir
+from ...domain.query_policy import prepared_resource
 from ...data import Chart, Song, normalize
 from ..chart_data import CHART_CACHE_TTL, MAX_CHART_BYTES, ChartData, _parse_score
 from ..errors import ChartDataError
@@ -88,6 +89,11 @@ def _select(row, song, chart):
     return entry
 
 
+def validate_score(raw):
+    decode_json(raw)
+    return _parse_score(raw)
+
+
 def _snapshot(saved, song, chart, now, server="jp"):
     if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("source") != "haneoka":
         raise ChartDataError("Invalid Haneoka chart cache")
@@ -103,8 +109,7 @@ def _snapshot(saved, song, chart, now, server="jp"):
     raw = base64.b64decode(encoded, validate=True)
     if hashlib.sha256(raw).hexdigest() != saved.get("sha256"):
         raise ChartDataError("Haneoka chart cache checksum mismatch")
-    decode_json(raw)
-    score = _parse_score(raw)
+    score = validate_score(raw)
     return ChartData(score, "haneoka", identity["releaseId"], identity["sourceId"], "cached", server)
 
 
@@ -147,8 +152,13 @@ def load_chart(song: Song, chart: Chart, cache_dir: Path | None = None) -> Chart
             raise ChartDataError("Invalid chart identity") from exc
         row = captured.get('song')
         entry = _select(row, song, chart)
-        chart_asset_url(entry.get('file'), identity['releaseId'], server)
+        pinned_url = chart_asset_url(entry.get('file'), identity['releaseId'], server)
     memory_only = captured is not None and captured.get("memory_only", False)
+    if memory_only:
+        prepared = prepared_resource(pinned_url)
+        if prepared is not None:
+            return ChartData(_parse_score(prepared), "haneoka", identity["releaseId"],
+                             identity["sourceId"], "cached", server)
     directory = CACHE_NAME if server == 'jp' else 'haneoka-chart-intl-v1'
     path = (cache_dir or runtime_data_dir()) / directory / f"{song.id}_{chart.difficulty}.json"
     with _cache_lock(path):

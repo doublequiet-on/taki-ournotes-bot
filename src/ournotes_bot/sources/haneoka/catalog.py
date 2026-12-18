@@ -23,7 +23,7 @@ import uuid
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from urllib.parse import urlencode
 
 from ...data import DataError, SongNameIndex
@@ -262,6 +262,7 @@ class AuthorizedCatalog:
     access_key: tuple[int, str, bytes]
     publication: CatalogPublication
     result: CatalogResult
+    resources: dict[str, bytes] = field(default_factory=dict, repr=False, compare=False)
 
 
 def retained_size(*roots):

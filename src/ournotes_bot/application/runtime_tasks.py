@@ -6,6 +6,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from ..domain.query_cancellation import thread_cancel_event
+from ..sources.haneoka.authorized_assets import prefetch
 from ..sources.cutoff_sampler import HistorySampler
 
 logger = logging.getLogger(__name__)
@@ -124,7 +125,10 @@ class RuntimeTasks:
 
     def synchronize_catalog(self,force,expected):
         def sync():
-            return self.repository.synchronize_catalog(force, expected)
+            report = self.repository.synchronize_catalog(force, expected)
+            if report and report["code"] not in ("refresh_failed_cached", "snapshot_changed", "no_available_data"):
+                prefetch(self.repository)
+            return report
         if self._catalog_pool is None:
             return self.execute(sync, 'refresh_catalog')
         # The console invokes this synchronous entry on its own operation worker.
@@ -144,6 +148,7 @@ class RuntimeTasks:
             self.repository.refresh(scheduled=True)
         else:
             self.repository.refresh()
+        prefetch(self.repository)
         snapshot = self.repository.capture_catalog()
         log = logger.info if snapshot.cache_state in ('fresh','cached') else logger.warning
         log('Catalog refresh state=%s songs=%d jp_release=%s intl_release=%s saved_at=%s',

@@ -24,6 +24,7 @@ from ..commands import split_commands, locale_for
 from ..domain.regions import (CURRENT_REGION, RANKING_HEADS, REGION_ALIASES, REGION_USAGE,
                               Region, effective_region, natural_arguments, preference_argument)
 from ..config import QQ_PASSIVE_REPLY_LIMIT
+from ..sources.haneoka.authorized_assets import cached_resource
 from ..sources.arena_store import ArenaHistory, expire_arena_players
 from ..domain.query_images import GROUP_IMAGE_BOX, MAX_IMAGE_BYTES, PRIVATE_IMAGE_BYTES
 from ..i18n import tr
@@ -36,7 +37,7 @@ from .admin import Admin
 from .operations import Operations
 from .runtime_tasks import finish_thread, drain_task
 from .backend_sources import CODE_FILES
-from ..domain.query_policy import (CURRENT_POLICY, CURRENT_QUERY_SCOPE, CURRENT_MODEL_START,
+from ..domain.query_policy import (CURRENT_POLICY, CURRENT_PRIVATE_RESOURCE, CURRENT_QUERY_SCOPE, CURRENT_MODEL_START,
                                   CURRENT_EXECUTION_CHECK, CURRENT_CONTENT_DEADLINE, continuation_allowed,
                                   public_query_access)
 from ..ai_client import AIClientError
@@ -664,6 +665,10 @@ class Backend:
         overflow = 0
         text_limit = work.text_limit
         image_token = replies.PRIVATE_IMAGE_OUTPUT.set(work.request.kind != 'group')
+        lookup = None
+        if work.request.catalog_grant is not None:
+            lookup = partial(cached_resource, self.repository)
+        resource_token = CURRENT_PRIVATE_RESOURCE.set(lookup)
         policy_token = CURRENT_POLICY.set(work.request.policy)
         scope_token = CURRENT_QUERY_SCOPE.set((self.instance_id, self.app_id, work.request.request_id))
         deadline_token = CURRENT_CONTENT_DEADLINE.set(min(work.content_deadline,
@@ -818,6 +823,7 @@ class Backend:
             self.finish(work, 'failed')
         finally:
             replies.PRIVATE_IMAGE_OUTPUT.reset(image_token)
+            CURRENT_PRIVATE_RESOURCE.reset(resource_token)
             CURRENT_POLICY.reset(policy_token)
             CURRENT_QUERY_SCOPE.reset(scope_token)
             CURRENT_CONTENT_DEADLINE.reset(deadline_token)

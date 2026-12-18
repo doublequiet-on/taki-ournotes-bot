@@ -24,6 +24,16 @@ class ExecutionPolicy:
 
 CURRENT_POLICY = ContextVar('taki_execution_policy', default=ExecutionPolicy())
 # Request-scoped state and execution hook; application supplies the trusted permit.
+CURRENT_PRIVATE_RESOURCE = ContextVar("taki_private_resource", default=None)
+
+
+def prepared_resource(url):
+    lookup = CURRENT_PRIVATE_RESOURCE.get()
+    if lookup is not None and CURRENT_POLICY.get().haneoka_unpublished is True:
+        return lookup(url)
+    return None
+
+
 CURRENT_QUERY_SCOPE = ContextVar('taki_query_scope', default=None)
 CURRENT_MODEL_START = ContextVar('taki_model_start', default=None)
 CURRENT_EXECUTION_CHECK = ContextVar('taki_execution_check', default=None)

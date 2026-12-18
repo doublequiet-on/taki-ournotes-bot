@@ -31,6 +31,88 @@ FIXTURE = Path(__file__).parent / "fixtures/haneoka_catalog.json"
 
 
 class CatalogTests(unittest.TestCase):
+    def test_authorized_prefetch_is_private_and_bound_to_live_catalog(self):
+        from ournotes_bot.application.runtime_tasks import RuntimeTasks
+        from ournotes_bot.domain.query_policy import CURRENT_PRIVATE_RESOURCE, public_query_access
+        from ournotes_bot.sources.haneoka import authorized_assets as assets
+        from ournotes_bot.sources.haneoka.chart_data import load_chart
+        from ournotes_bot.visuals import encoded_visual_asset
+
+        for doc in self.saved["documents"].values():
+            for entry in doc["songs"]["100014"]["difficulty"]:
+                entry["scoreId"] = 1400 + entry["difficulty"]
+        public = copy.deepcopy(self.saved)
+        for doc in public["documents"].values():
+            for entry in doc["songs"]["100014"]["difficulty"]:
+                entry.pop("file", None)
+            for name in ("cards", "support-cards"):
+                del doc[name]["51"]
+        self.repo.saved = public
+        token_file = self.path.with_name("resource-token")
+        secret = "hnk_" + "x" * 43
+        token_file.write_text(secret, encoding="ascii")
+        self.repo.token_file = token_file
+        publication, result = self.repo._new_publication(self.saved, authorized=True)
+        key = (1, "admin", hashlib.sha256(secret.encode()).digest())
+        catalog = source.AuthorizedCatalog(token_file, key, publication, result)
+        self.repo._authorized = catalog
+        bot = self.main_repo()
+        bot.haneoka_token_file = token_file
+        image = io.BytesIO()
+        Image.new("RGB", (3, 3)).save(image, "PNG")
+        score = b'{"meta":{"version":100},"score":{"notes":[{}],"events":{}}}'
+
+        def fetch(url, limit, timeout, token, **kwargs):
+            self.assertEqual(token, secret)
+            ident = self.saved["identities"][urlsplit(url).path.split("/")[2]]
+            data = score if "MusicScore" in url else image.getvalue()
+            return data, {"x-haneoka-release-id": ident["releaseId"], "x-haneoka-source-id": ident["sourceId"]}
+
+        with patch.object(assets, "authorized_get", side_effect=fetch) as get:
+            with patch.object(bot, "refresh"), patch.object(bot, "capture_catalog", return_value=SimpleNamespace(
+                    cache_state="fresh", songs=[], metadata={}, last_successful_sync_at=None)):
+                RuntimeTasks.refresh_catalog(SimpleNamespace(repository=bot, _catalog_pool=True))
+            self.assertEqual(get.call_count, 16)
+            assets.prefetch(bot)
+            self.assertEqual(get.call_count, 16)
+        self.assertEqual(len(catalog.resources), 16)
+        url = next(iter(catalog.resources))
+        del catalog.resources[url]
+        with patch.object(assets, "authorized_get", return_value=(score, {})):
+            assets.prefetch(bot)
+        self.assertNotIn(url, catalog.resources)
+        timed_out = assets.ChartDataError("request failed")
+        timed_out.__cause__ = TimeoutError()
+        with patch.object(assets, "authorized_get", side_effect=[timed_out, fetch(url, 0, 0, secret)]) as retry:
+            assets.prefetch(bot)
+            self.assertEqual(retry.call_count, 2)
+            self.assertEqual(retry.call_args.args[2], 45)
+        self.assertIn(url, catalog.resources)
+        card = next(c for c in result[0][1] if c.id == 51)
+        song = next(s for s in result[0][0] if s.id == 100014)
+        scope = CURRENT_PRIVATE_RESOURCE.set(lambda url: assets.cached_resource(bot, url))
+        self.addCleanup(CURRENT_PRIVATE_RESOURCE.reset, scope)
+        policy = CURRENT_POLICY.set(replace(CURRENT_POLICY.get(), haneoka_unpublished=True))
+        self.addCleanup(CURRENT_POLICY.reset, policy)
+        with patch("socket.socket.connect", side_effect=AssertionError("unexpected download")):
+            self.assertEqual(encoded_visual_asset(card.full_url), image.getvalue())
+            for chart in song.charts:
+                self.assertEqual(load_chart(song, chart, self.path.parent).score["notes"], [{}])
+        self.assertEqual(list(self.path.parent.iterdir()), [token_file])
+        with public_query_access(), patch("ournotes_bot.visuals.runtime_data_dir", return_value=self.path.parent), \
+                patch("ournotes_bot.sources.haneoka.catalog_assets.download_asset",
+                      side_effect=assets.ChartDataError("public denied")):
+            self.assertIsNone(assets.cached_resource(bot, card.full_url))
+            self.assertIsNone(encoded_visual_asset(card.full_url))
+            with patch("ournotes_bot.sources.haneoka.chart_data.public_get",
+                       side_effect=assets.ChartDataError("public denied")), self.assertRaises(assets.ChartDataError):
+                load_chart(song, song.charts[0], self.path.parent)
+        token_file.write_text("hnk_" + "y" * 43, encoding="ascii")
+        self.assertIsNone(assets.cached_resource(bot, card.full_url))
+        token_file.write_text(secret, encoding="ascii")
+        self.now += self.repo.ttl
+        self.assertIsNone(assets.cached_resource(bot, card.full_url))
+
     def test_thumbnail_previews_are_not_complete_cards(self):
         from ournotes_bot.sources.haneoka.ranking_art import cards_for
 
