@@ -375,6 +375,11 @@ class QueryAgent:
             selected_region, local_content = natural_arguments(content)
             if selected_region == CURRENT_REGION.get():
                 question = query_text(local_content)
+        from .on_query import decimal_song_question
+        from ..query.song_conditions import INTEGER_LEVEL_HINT
+        if decimal_song_question(question, repository):
+            return self._finish_terminal(state, OutcomeCode.INVALID_ARGUMENTS, INTEGER_LEVEL_HINT, cache=False)
+
         from ..domain.meta_query import MetaError
         from ..query.song_metrics import parse_meta_question
         try:
