@@ -64,10 +64,10 @@ def unquote_title(text):
     return re.sub(r'"([^"]+)"|“([^”]+)”|＂([^＂]+)＂', lambda m: m[1] or m[2] or m[3], text)
 
 
-def release_query(text, records, region=None, *, chart=False, id_pairs=False, protect_skills=None):
+def release_query(text, records, region=None, *, chart=False, id_pairs=False, protect_numbers=None):
     today = datetime.now((region or CURRENT_REGION.get()).tz).date()
     rest, dates = extract_dates(text, today, reserved_ids={r.id for r in records},
-                                chart=chart, id_pairs=id_pairs, protect_skills=protect_skills)
+                                chart=chart, id_pairs=id_pairs, protect_numbers=protect_numbers)
     if dates:
         return ReleaseQuery(rest, dates, region)
     return None

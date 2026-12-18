@@ -955,7 +955,7 @@ def query_cards(query, repository, *, support=False, art=False, direct_command=F
         release = None
         if direct_command:
             release = release_query(query, records, date_region, id_pairs=not art,
-                                    protect_skills=_decimal_skills if support and not art else None)
+                                    protect_numbers=_decimal_skills if support and not art else None)
         if not release:
             req = parse_card_request(query, repository, support=support, art=art, direct_command=direct_command)
             return execute_card_request(req, repository)

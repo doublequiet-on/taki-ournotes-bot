@@ -162,8 +162,20 @@ def _mission(value):
     return mode, missions
 
 
+_DECIMAL_LEVEL = re.compile(r"(?<!\S)(?:等级|至少|至多|大于|小于)?\d{1,2}\.\d+(?:及?以[上下]|\+)?(?!\S)")
+
+
+def decimal_levels(text):
+    """Keep standalone decimals in the level parser unless marked as a date."""
+    for match in _DECIMAL_LEVEL.finditer(text):
+        if not re.search(r"(?:日期|时间|時間)\s*[=:]\s*$", text[:match.start()]):
+            yield match
+
+
 def _level(word):
     value = re.sub(r"^lv\.?", "", word, flags=re.I).replace("级", "")
+    if _DECIMAL_LEVEL.fullmatch(word):
+        raise ValueError(INTEGER_LEVEL_HINT)
     bounds = parse_bounds(value)
     if bounds:
         if "." in value:
