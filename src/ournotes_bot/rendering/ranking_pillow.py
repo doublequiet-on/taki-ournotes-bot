@@ -165,7 +165,7 @@ def _arena_head(c, page, board, art):
     left = 330 + min(584, measure(title, 69, True))
     c.text(left, 80, f"第 {event['id']} 赛季", 46, _UP, True, width=242)
     c.text(c.width - 42, 80, _scope(page), 41, MUTED, align='right', width=c.width - left - 314)
-    _timings(c, 42, 166, c.width - 84, page['labels'], 35)
+    _timings(c, 42, 166, c.width - 84, page['labels'], 40)
 
 
 def _arena_plot(c, page, plot, y):
@@ -173,7 +173,7 @@ def _arena_plot(c, page, plot, y):
     color = plot['color']
     left, right, top, bottom = 187, c.width - 118, y + 132, y + 516
     c.text(45, y + 57, plot['title'], 43, INK, True, width=480)
-    c.text(c.width - 45, y + 60, plot['range'], 34, MUTED, align='right', width=c.width - 600)
+    c.text(c.width - 45, y + 60, plot['range'], 40, MUTED, align='right', width=c.width - 600)
     first, last = samples[0][0], samples[-1][0]
     low, high, step = _ticks([v for _, v in samples], 1)
     span = last - first
@@ -483,11 +483,12 @@ def paint(sheet, card_face):
         groups.append((y, group))
         count = max(len(board['rows']) for board in group)
         y += (0 if page['arena'] else 141) + row_height * count
-    notes = [line for note in page.get('notes', ()) for line in wrap(note, sheet.width - 94, 31)]
+    note_size, line_height = (46, 62) if page['arena'] else (31, 45)
+    notes = [line for note in page.get('notes', ()) for line in wrap(note, sheet.width - 94, note_size)]
     plots = ()
     if page['arena']:
         plots = [chart for chart in page.get('plots', ()) if any(v is not None for _, v in chart['points'])]
-    height = y + len(plots) * 605 + len(notes) * 45 + 22
+    height = y + len(plots) * 605 + len(notes) * line_height + 22
     with prepared_render_assets((), None, set(_badges(page))) as tiles, canvas_budget(sheet.width, height):
         art = _Artwork(sheet.assets, tiles)
         c = Sheet(height, width=sheet.width)
@@ -503,7 +504,7 @@ def paint(sheet, card_face):
                 _arena_plot(c, page, plot, y)
                 y += 605
             for i, note in enumerate(notes):
-                c.text(47, y + i * 45 + 26, note, 31, DIM, width=sheet.width - 94)
+                c.text(47, y + i * line_height + note_size - 5, note, note_size, DIM, width=sheet.width - 94)
             # Release per-card tiles before the encoder allocates its working buffers.
             for tile in tiles.values():
                 tile.close()

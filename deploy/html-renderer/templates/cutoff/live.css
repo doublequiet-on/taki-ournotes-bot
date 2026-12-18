@@ -80,6 +80,8 @@ main.standings{
 .streak i.flat {color:#717e9e}
 .entry .roster {grid-column:5}
 .notice {grid-column:1/-1; margin:0; padding:18px 32px; color:var(--soft); font-size:29px; overflow-wrap:anywhere}
+.standings.arena .notice {font-size:46px; line-height:1.3; color:#dbe6fb; padding:12px 47px 0}
+.standings.arena .notice:last-child {padding-bottom:22px}
 main.standings.dense{
   --sheet:1584px; --line:174px; --rail:113px; --score:244px; --folio:267px; --avatar:76px;
   --sc:96px; --sh:54px; --mc:68px; --mh:91px; --gm:7px; --split:5px;
@@ -129,8 +131,8 @@ main.standings.cols-3 {--sheet:4816px; grid-template-columns:repeat(3,1584px)}
 .stage h1 {font-size:72px; line-height:1.2}
 .stage strong {font-size:49px; color:#8be6d7}
 .stage>div:first-child>span {font-size:42px; margin-left:auto}
-.stage .labels {justify-content:space-between; color:#c1cce6; font-size:35px}
-.stage .labels b {color:#f5f7ff; font-weight:530; font-size:38px; margin-left:12px}
+.stage .labels {justify-content:space-between; color:#c1cce6; font-size:40px}
+.stage .labels b {color:#f5f7ff; font-weight:530; font-size:42px; margin-left:12px}
 main.arena .entry {--line:222px}
 .arena .record {grid-template-rows:87px 38px 40px; grid-template-areas:"face name" "face pid" "stats stats"}
 .arena .record .local {display:none}
@@ -138,5 +140,5 @@ main.arena .entry {--line:222px}
 .arena .streak i.plus {color:var(--band)}
 .arena .ap-plot {padding:36px 30px 15px; border-top:2px solid #444760}
 .ap-plot h2 {display:flex; justify-content:space-between; align-items:center; padding-inline:14px; font-size:50px}
-.ap-plot h2 span {font-size:36px; color:var(--soft); font-weight:465}
+.ap-plot h2 span {font-size:40px; color:var(--soft); font-weight:465}
 .ap-plot svg {width:100%; display:block; font-size:33px; fill:#cfd9ef}

@@ -83,20 +83,20 @@ def arena_notes(result, *, table=False):
             for sid, code in result.archive_errors))
     if result.archive_ranks:
         ranks = ' / '.join(f'T{p}' for p in result.archive_ranks)
-        yield InfoRow('走势说明', (f'{ranks} 优先用 Haneoka 按小时或按日归档的名次记录。',))
+        yield InfoRow('走势说明', (f'{ranks} 优先用 Haneoka 的小时或每日排名记录。',))
     if result.unmatched_ranks:
         ranks = ' / '.join(f'T{p}' for p in result.unmatched_ranks)
-        yield InfoRow('走势说明', (f'{ranks} 有并列或名次未知，榜单位置与名次无法对应的点已断开。',))
+        yield InfoRow('走势说明', (f'{ranks} 并列或名次不明时，无法对应的点不连线。',))
     if result.disputed_ranks:
         ranks = ' / '.join(f'T{p}' for p in result.disputed_ranks)
-        yield InfoRow('走势说明', (f'{ranks} 同一时刻的观测有冲突，已排除冲突点。',))
+        yield InfoRow('走势说明', (f'{ranks} 已排除同一时刻相互冲突的记录。',))
     if any(p.break_before for t in result.trends for p in t.points[1:]):
-        yield InfoRow('走势说明', ('缺测或相隔超过 1 小时的观测已断开。',))
+        yield InfoRow('走势说明', ('缺测或间隔超过 1 小时处断线。',))
     if any(row.state == 'historical' for row in result.rows) and result.view != 'race':
         message = '未取得当前榜页的档位留空。' if table else '未取得当前榜页的档位只显示历史走势。'
         yield InfoRow('走势说明', (message,))
     if result.view == 'race' and result.start_ms is None and any(t.has_history for t in result.trends):
-        yield InfoRow('走势说明', ('缺少时段起点的观测，只显示已有走势。',))
+        yield InfoRow('走势说明', ('缺少起点记录，无法计算净增。',))
 
 
 def _rows(records, positions, target):
