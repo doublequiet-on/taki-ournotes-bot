@@ -7,7 +7,6 @@ import logging
 import re
 import sqlite3
 import ipaddress
-import math
 import time
 import uuid
 import unicodedata
@@ -2197,7 +2196,6 @@ class ChatAgent:
         operations=0
         tool_events=0
         final_attempt=None
-        generation_attempt=None
         # The visual decision already includes the reply. Budget and dispatch the
         # same tool-free request, consuming its single final reservation.
         force_final=story_premise or visual_one_pass or proactive_evidence == 'site_guide'
@@ -2754,14 +2752,12 @@ class ChatAgent:
                 if staged and work.model_attempts>=self.budget.model_calls-2:final=True
                 if (staged and not final and work.proactive is not None
                         and not getattr(work,'continuation',False) and work.service_policy is not None):
-                    # Keep optional tools gated behind room for one tool round plus D and G
-                    # without reserving G's tokens before the decision selects reply.
+                    # Check slots here, not three hypothetical maximum-size requests.
+                    # Each actual tool/decision/reply attempt must still pass its own cost check.
                     try:
-                        # final_attempt already counts toward ledger calls/cost once held.
                         extra_calls=2 if final_attempt is not None else 3
-                        tool_envelope=math.ceil(maximum_cost_micro(work.model_snapshot.profile)*extra_calls)
                         self.service_budget.check(work.service_policy,'proactive',work.model_snapshot.profile,
-                            work.service_request_id,tool_envelope,required_calls=extra_calls,
+                            work.service_request_id,1,required_calls=extra_calls,
                             reply_times=self.store.proactive_replies(work.request.scope),
                             **self.proactive.opportunity_budget(work))
                     except ServiceError as exc:
@@ -2820,6 +2816,7 @@ class ChatAgent:
                     timeout_text = web_timeout_text(reply_prefix, web_citations.values(), work.text_limit)
                     # Keep the last second for revalidation and the local source reply.
                     attempt_deadline = reply_deadline - (1 if timeout_text else 0)
+                attempts_before = work.model_attempts
                 try:
                     work.proactive_generation=bool(proactive_evidence and (final or not required))
                     result=await runtime.attempt(work,messages,wire_tools,
@@ -2842,12 +2839,16 @@ class ChatAgent:
                         raise
                     if proactive_evidence and required and code in ('quota_exceeded','primary_budget_exceeded'):
                         return skip_proactive_evidence('proactive_evidence_budget_exhausted')
-                    if staged and code in ('quota_exceeded','primary_budget_exceeded') and (final or final_attempt is None):
+                    budget_denied = code in ('quota_exceeded','primary_budget_exceeded')
+                    retry_staged_decision = (staged and not final and not required and bool(wire_tools)
+                                             and work.model_attempts == attempts_before)
+                    if staged and budget_denied and (final or required or
+                            (final_attempt is None and not retry_staged_decision)):
                         return skip_proactive_evidence('proactive_budget_exhausted',reason=code)
-                    if code not in ('quota_exceeded','primary_budget_exceeded') or final or final_attempt is None: raise
+                    if not budget_denied or final or (final_attempt is None and not retry_staged_decision): raise
                     if code=='primary_budget_exceeded' and work.model_attempts==0 and not (staged or optional_story):raise
-                    # No HTTP/permit has started on a failed reserve. Consume the
-                    # already held final request instead of another retrieval.
+                    # A denied optional retrieval can still close without tools,
+                    # using the final hold if present or funding the decision now.
                     final=True
                     closing=('剩余额度用于收束。结合当前群聊和已有资料决定是否接话，按 reply/skip/defer 的 JSON 格式输出，不再查询。'
                              if work.proactive is not None and not proactive_evidence else '剩余额度用于收束。根据已有资料回答，不再查询。')
@@ -2926,7 +2927,7 @@ class ChatAgent:
                             work.proactive_generation=True
                             try:
                                 generated=await runtime.attempt(work,generation,[],user,group,deadline,leases,
-                                    reservation=generation_attempt,max_output_tokens=generation_output_limit)
+                                    max_output_tokens=generation_output_limit)
                             except ModelError as exc:
                                 if str(exc) in ('quota_exceeded','primary_budget_exceeded'):
                                     return skip_proactive_evidence('proactive_budget_exhausted',reason=str(exc))
@@ -3226,8 +3227,6 @@ class ChatAgent:
         finally:
             if final_attempt is not None:
                 runtime.usage.release(final_attempt,'final_not_needed')
-            if generation_attempt is not None:
-                runtime.usage.release(generation_attempt,'generation_not_needed')
             if work.proactive is not None and not work.active:
                 self.audit(self.proactive.settle_cost,work)
             messages.clear()

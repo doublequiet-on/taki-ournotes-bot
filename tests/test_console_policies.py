@@ -13498,11 +13498,11 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from fractions import Fraction
         from ournotes_bot.application.chat_jobs import service_request_id
         from ournotes_bot.domain.model_calls import Usage
-        price = replace(self.snapshot.profile.price, currency='USD', input_rate=20_000_000,
-                        cached_rate=2_000_000, output_rate=100_000_000, reference_rate=1_000_000)
+        price = replace(self.snapshot.profile.price, currency='USD', input_rate=8_000_000,
+                        cached_rate=800_000, output_rate=40_000_000, reference_rate=300_000)
         profile = replace(self.snapshot.profile, provider='openai', wire_profile='openai-responses-v1',
-                          model='gpt-6-astra', max_input_tokens=32768, max_output_tokens=8192,
-                          user_daily_limit=daily_limit, group_daily_limit=daily_limit, price=price)
+                          model='gpt-6.3-astra', max_input_tokens=32768, max_output_tokens=4096,
+                          user_daily_limit=daily_limit, group_daily_limit=50_000_000, price=price)
         self.snapshot = replace(self.snapshot, profile=profile)
         self.policy = replace(self.policy, proactive=replace(self.policy.proactive,
             max_cost_micro_per_hour=10**9, max_cost_micro_per_day=0, cooldown_seconds=0))
@@ -13511,16 +13511,23 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         usage.primary_daily_micro = 10**9
         self.assertEqual(profile.reserve(profile.max_input_tokens, profile.max_output_tokens), Fraction(1_638_400))
         if used_weighted:
-            self.assertEqual(used_weighted % 100, 0)
+            self.assertEqual(used_weighted * 3 % 80, 0)
+            # Seed actual input usage across legal historical calls. The previous
+            # allowance lets us start a fixture near today's current quota limit.
+            prior = replace(profile, user_daily_limit=50_000_000)
+            input_left = used_weighted * 3 // 80
             old_clock = usage.clock
-            usage.clock = lambda: self.now - 60
             try:
                 req = service_request_id('proactive', 'fixture', 'app', 'g1', 'prior-spend')
                 user = usage.key('service', 'fixture', 'app', 'g1', 'approved-group-service', 'proactive')
                 group = usage.key('group', 'g1')
-                usage.reserve(req, 'prior-spend', user, group, profile, 1)
-                usage.start('prior-spend', profile)
-                usage.settle('prior-spend', Usage(0, 0, used_weighted // 100, None, used_weighted // 100, 'known'))
+                for index, offset in enumerate(range(0, input_left, profile.max_input_tokens)):
+                    usage.clock = lambda: self.now - 600 + index * 11
+                    attempt = f'prior-spend-{index}'
+                    tokens = min(input_left-offset, profile.max_input_tokens)
+                    usage.reserve(req, attempt, user, group, prior, tokens)
+                    usage.start(attempt, prior)
+                    usage.settle(attempt, Usage(tokens, 0, 0, None, tokens, 'known'))
             finally:
                 usage.clock = old_clock
         return profile, usage
@@ -13578,7 +13585,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             bodies.append(json.loads(json.dumps(body)))
             if len(bodies) == 1:
                 states_during_decision.extend(
-                    r['state'] for r in usage.db.execute("SELECT state FROM attempts WHERE id<>'prior-spend' ORDER BY rowid"))
+                    r['state'] for r in usage.db.execute("SELECT state FROM attempts WHERE id NOT LIKE 'prior-spend-%' ORDER BY rowid"))
                 return self.result('{"participation":"reply","text":"","delay_seconds":null}')
             return self.result('对着节拍器顺下来挺扎实，这下合练也能稳不少。')
         self.client.request.side_effect = respond
@@ -13594,16 +13601,16 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertLess(g_bounds['input_bound'], profile.max_input_tokens)
         self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
 
-    async def test_staged_production_347w_of_500w_reply_skipped_quietly_when_generation_cannot_fit(self):
+    async def test_staged_production_reply_skipped_quietly_when_generation_cannot_fit(self):
         from ournotes_bot.domain.model_calls import AttemptResult, Usage
-        _, usage = self.astra_staged_fixture(used_weighted=3_470_000, daily_limit=5_000_000)
+        _, usage = self.astra_staged_fixture(used_weighted=4_000_000, daily_limit=5_000_000)
         value = self.realistic_group_observations()
         bodies = []
         async def respond(prof, body, **kwargs):
             bodies.append(json.loads(json.dumps(body)))
-            # Decision settles at 1,430,000 weighted tokens (14,300 output tokens),
-            # leaving 100,000 tokens — less than generation's narrow reserve.
-            return AttemptResult('ok', Usage(0, 0, 14_300, None, 14_300, 'known'),
+            # The decision fits, then settles at USD 0.14 using legal input/output;
+            # the remaining USD 0.16 cannot pay for this generation.
+            return AttemptResult('ok', Usage(15_000, 0, 500, None, 15_500, 'known'),
                                  text='{"participation":"reply","text":"","delay_seconds":null}')
         self.client.request.side_effect = respond
         plan, attempts, _ = await self.candidate(value)
@@ -13631,11 +13638,9 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         from ournotes_bot.application.backend_protocol import Request, digest
         from ournotes_bot.application.usage_ledger import day
         profile, usage = self.astra_staged_fixture(used_weighted=3_470_000, daily_limit=5_000_000)
-        # Shared primary USD cap leaves 1,500,000 micro (1.5M weighted tokens):
-        # fits both concurrent decisions (2 * ~651k ~= 1.30M). After each
-        # settles at 250k (500k total, 1.0M left), only one concurrent
-        # generation (~583k) fits at a time.
-        usage.primary_daily_micro = Fraction(3_470_000 + 1_500_000)
+        # Both decisions fit the remaining USD 0.63. They each settle at
+        # USD 0.11; two overlapping generations do not fit the remainder.
+        usage.primary_daily_micro = Fraction(1_041_000 + 630_000)
         g2_policy = ServicePolicy('fixture', 'app', 'g2', 'approved-group-service', 'fixture-approval',
             profile.config_version, self.snapshot.fingerprint, profile.price.currency,
             SummaryLimits(True, 20, 10**9), ProactiveLimits(True, 120, 3, 10**9, 0))
@@ -13658,7 +13663,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
                 if seen_decisions == 2:
                     both_decisions.set()
                 await asyncio.wait_for(both_decisions.wait(), timeout=2)
-                return AttemptResult('ok', Usage(0, 0, 2_500, None, 2_500, 'known'),
+                return AttemptResult('ok', Usage(10_000, 0, 750, None, 10_750, 'known'),
                                      text='{"participation":"reply","text":"","delay_seconds":null}')
             seen_generations += 1
             both_generations.set()
@@ -13697,7 +13702,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
     async def test_staged_decision_and_generation_timeout_release_or_bound_holds(self):
         from fractions import Fraction
         from ournotes_bot.domain.model_calls import AttemptResult, Usage
-        profile, usage = self.astra_staged_fixture(used_weighted=3_470_000, daily_limit=5_000_000)
+        profile, usage = self.astra_staged_fixture(used_weighted=3_000_000, daily_limit=5_000_000)
         full_hold = profile.reserve(profile.max_input_tokens, profile.max_output_tokens)
         # Sub-case A: timeout before usage.start() releases the reservation completely.
         v1 = self.realistic_group_observations()
@@ -13705,7 +13710,7 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
             plan_a, attempts_a, _ = await self.candidate(v1)
         self.assertFalse(plan_a['send_allowed'])
         self.assertEqual(attempts_a, [])
-        rows_a = [r['id'] for r in usage.db.execute("SELECT id FROM attempts WHERE id<>'prior-spend'")]
+        rows_a = [r['id'] for r in usage.db.execute("SELECT id FROM attempts WHERE id NOT LIKE 'prior-spend-%'")]
         self.assertEqual(len(rows_a), 1)
         bounds_a = self.attempt_bounds(rows_a[0])
         self.assertEqual(bounds_a['state'], 'released')
@@ -13742,6 +13747,59 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         self.assertEqual(g_bounds['state'], 'settled')
         self.assertEqual(g_bounds['output_bound'], 1024)
         self.assertLess(Fraction(g_bounds['reserved']), full_hold)
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_staged_tools_use_actual_cost_under_hourly_service_limit(self):
+        from fractions import Fraction
+        from ournotes_bot.application.chat_jobs import maximum_cost_micro
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        profile, _ = self.astra_staged_fixture(used_weighted=0, daily_limit=100_000_000)
+        # Below the old three-full-request gate, but safely above the cost of
+        # the actual tool request and the later two short requests.
+        hourly = 1_200_000
+        self.assertLess(Fraction(hourly), 3 * maximum_cost_micro(profile))
+        self.policy = replace(self.policy, proactive=replace(self.policy.proactive, max_cost_micro_per_hour=hourly))
+        self.agent.services.policy.return_value = self.policy
+        bodies = []
+        async def respond(prof, body, **kwargs):
+            bodies.append(json.loads(json.dumps(body)))
+            if len(bodies) == 1 and body.get('tools'):
+                return self.result(calls=(ToolCall('help','catalog_info','{"kind":"help","query":""}'),))
+            if 'text' in body:
+                return self.result('{"participation":"reply","text":"","delay_seconds":null}')
+            return self.result('可以从帮助里的入口继续查。')
+        self.client.request.side_effect = respond
+        value = self.observation('这个工具怎么用')
+        self.tick += 1.6
+        plan, attempts, _ = await self.candidate(value)
+        self.assertTrue(plan['send_allowed'])
+        self.assertEqual(len(attempts), 3)
+        self.assertIn('catalog_info', {tool['name'] for tool in bodies[0]['tools']})
+        self.assertTrue(any(item.get('type') == 'function_call_output' for item in bodies[1]['input']))
+
+    async def test_staged_unfunded_optional_tools_still_allow_one_decision(self):
+        profile, usage = self.astra_staged_fixture(used_weighted=3_900_000, daily_limit=5_000_000)
+        runtime = self.backend.model_runtime
+        original = runtime.input_bound
+        tool_bounds = []
+        async def respond(prof, body, **kwargs):
+            self.assertFalse(body.get('tools'))
+            return self.result('{"participation":"skip","text":"","delay_seconds":null}')
+        def bound(work, messages, tools, *, body=None):
+            if tools and body is not None:
+                tool_bounds.append(profile.max_input_tokens)
+                return profile.max_input_tokens
+            return original(work,messages,tools,body=body)
+        self.client.request.side_effect = respond
+        value = self.observation('这个工具怎么用')
+        self.tick += 1.6
+        with patch.object(runtime,'input_bound',side_effect=bound):
+            plan, attempts, _ = await self.candidate(value)
+        self.assertTrue(tool_bounds)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(self.client.request.await_count, 1)
+        self.assertFalse(plan['send_allowed'])
         self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
 
     async def test_passive_chat_keeps_full_output_budget(self):
