@@ -844,7 +844,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertNotIn(display_time(STAMP, 'jp'), text)
         self.assertIn(display_time(STAMP, 'jp'), pages[0].text)
         self.assertNotIn('本地历史', seen)
-        self.assertIn('本地历史观测', seen)
+        self.assertIn('本地历史观测', text)
         self.assertIn('本地历史', cutoff_notice(answer))
         for missing in ('玩家', '未获取', '卡组未获取'):
             self.assertNotIn(missing, seen)
