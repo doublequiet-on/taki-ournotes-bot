@@ -24,6 +24,7 @@ from .chat_jobs import (
 )
 from .proactive_chat import ProactiveController, ProactivePolicy, select_topic_context, topic_keys
 from .chat_followup import Followups
+from .chat_tasks import task_transition
 from .chat_topics import avoid_spoilers, private_context, public_source_question, web_excluded
 from .persona import (contextual_just_evidence_route, explicit_evidence_route,
                       lightweight_image_reference, lightweight_needs_evidence, public_lookup_candidate,
@@ -55,6 +56,7 @@ _WAITING = re.compile(r'(?:(?:等我|我马上|我一会儿|我这就|等下我)
                       r'|我还没说完|等我说完|先听我说完)')
 _WEB_URL = re.compile(r'[a-z][a-z0-9+.-]*://|www\.', re.I)
 _REPLY_KINDS = ('react', 'opinion', 'joke', 'question')
+_MAX_FOLLOWUP_PRIOR_EXCHANGES = 2
 
 
 def _recent_text_echo(work, reply_key):
@@ -924,6 +926,75 @@ class ProactiveChat:
             selected = [replace(rows[0], text=''), *selected]
         return selected
 
+    def _preceding_followup_exchanges(self, work, followup, excluded_ids):
+        """Collect up to 2 acknowledged exchanges preceding an active same-user followup."""
+        exchanges = []
+        seen_ids = set(excluded_ids)
+        if followup.prior_exchange_ids:
+            prior = self.agent.store.read(work.request.scope, followup.prior_exchange_ids)['messages']
+            excluded_users = {row['user_id'] for row in self.settings(work.request.conversation_id)['excluded_users']}
+            if len(prior) == 2 and all(row['speaker_id'] not in excluded_users for row in prior):
+                exchanges.append((prior[0], prior[1]))
+                seen_ids.update(row['message_id'] for row in prior)
+        if _TOPIC_SHIFT.match(_echo_key(followup.source_text)) or task_transition(followup.source_text) == 'switch':
+            return exchanges
+        tasks = getattr(self.agent, 'tasks', None)
+        cutoff = (tasks.topic_cutoff(
+            work.request,
+            lambda mid, stamp: self.agent.store.source_valid(work.request.scope, mid, stamp),
+            '',
+        ) if tasks is not None else None)
+        if cutoff is not None and cutoff[0] == followup.source_id:
+            return exchanges
+        since_ms = int((self.agent.runtime.backend.clock() - 900) * 1000)
+        recent = self.agent.store.recent(work.request.scope, since_ms=since_ms)
+        if cutoff is not None:
+            cutoff_mid, cutoff_ms = cutoff
+            cut_index = next((i for i, row in enumerate(recent) if row['message_id'] == cutoff_mid), None)
+            recent = recent[cut_index:] if cut_index is not None else [row for row in recent if row['timestamp_ms'] >= cutoff_ms]
+        anchor_index = next(
+            (i for i, row in enumerate(recent) if row['message_id'] in (followup.source_id, followup.message_id)),
+            len(recent),
+        )
+        candidates = recent[:anchor_index]
+        shift_index = next(
+            (i for i in range(len(candidates) - 1, -1, -1)
+             if candidates[i]['role'] == 'user' and candidates[i]['speaker_id'] == followup.user_id
+             and (_TOPIC_SHIFT.match(_echo_key(candidates[i]['text']))
+                  or task_transition(candidates[i]['text']) == 'switch')),
+            0,
+        )
+        if shift_index:
+            candidates = candidates[shift_index:]
+        users_by_id = {
+            row['message_id']: row for row in candidates
+            if row['role'] == 'user' and row['speaker_id'] == followup.user_id
+        }
+        own_exchanges = []
+        used_users = set()
+        for row in candidates:
+            if row['role'] != 'assistant':
+                continue
+            reply_to = row.get('reply_to')
+            user_row = users_by_id.get(reply_to)
+            if user_row is None or reply_to in used_users:
+                continue
+            if user_row['message_id'] in seen_ids or row['message_id'] in seen_ids:
+                continue
+            if user_row['timestamp_ms'] > followup.source_time or row['timestamp_ms'] > followup.delivered_ms:
+                continue
+            if not (self.agent.store.source_valid(work.request.scope, user_row['message_id'], user_row['timestamp_ms'])
+                    and self.agent.store.source_valid(work.request.scope, row['message_id'], row['timestamp_ms'])):
+                continue
+            used_users.add(reply_to)
+            seen_ids.update((user_row['message_id'], row['message_id']))
+            own_exchanges.append((user_row, row))
+        if not own_exchanges:
+            return exchanges
+        combined = [*exchanges, *own_exchanges]
+        combined.sort(key=lambda pair: (pair[0]['timestamp_ms'], pair[1]['timestamp_ms']))
+        return combined[-_MAX_FOLLOWUP_PRIOR_EXCHANGES:]
+
     def history(self,work):
         # Merge scoped participating history with frozen observations; only a new ACK persists observations.
         followup=work.proactive.followup
@@ -980,18 +1051,7 @@ class ProactiveChat:
             rows.pop(index)
             work.chat_context_cuts.add('history_budget')
         self.agent.bind_memory(work,[asdict(row) for row in rows if row.message_id in saved])
-        messages=[]
-        if followup:
-            if followup.prior_exchange_ids:
-                prior=self.agent.store.read(work.request.scope,followup.prior_exchange_ids)['messages']
-                excluded={row['user_id'] for row in self.settings(work.request.conversation_id)['excluded_users']}
-                if len(prior)==2 and all(row['speaker_id'] not in excluded for row in prior):
-                    self.agent.bind_memory(work,prior)
-                    messages.extend({'role':row['role'],'content':json.dumps(row,ensure_ascii=False)} for row in prior)
-            messages.append({'role':'user','content':json.dumps(asdict(ChatMessage(followup.source_id,followup.user_id,followup.source_text,
-                followup.source_time,reply_to=followup.source_reply_to,display_name=followup.source_display_name)),ensure_ascii=False)})
-            messages.append({'role':'assistant','content':json.dumps(asdict(ChatMessage(followup.message_id,'Taki',followup.text,
-                followup.delivered_ms,'assistant',followup.source_id)),ensure_ascii=False)})
+        row_messages=[]
         for row in rows:
             value=asdict(row)
             if row.message_id==work.request.message_id and work.request.quoted_text and not row.reply_to:
@@ -1002,7 +1062,33 @@ class ProactiveChat:
             if ref:value['image_attachments']=''.join('[图片附件 '+item.id+' '+item.content_type+'；图像仅在本轮或有效引用中可见]' for item in ref.attachments)
             elif row.message_id == work.proactive.image_boundary_id:
                 value['image_attachments'] = '[图片附件]'
-            messages.append({'role':row.role,'content':json.dumps(value,ensure_ascii=False)})
+            row_messages.append({'role':row.role,'content':json.dumps(value,ensure_ascii=False)})
+        if not followup:
+            return row_messages
+        messages=[]
+        followup_messages=[
+            {'role':'user','content':json.dumps(asdict(ChatMessage(followup.source_id,followup.user_id,followup.source_text,
+                followup.source_time,reply_to=followup.source_reply_to,display_name=followup.source_display_name)),ensure_ascii=False)},
+            {'role':'assistant','content':json.dumps(asdict(ChatMessage(followup.message_id,'Taki',followup.text,
+                followup.delivered_ms,'assistant',followup.source_id)),ensure_ascii=False)},
+        ]
+        excluded_ids={followup.source_id,followup.message_id,work.request.message_id,*(row.message_id for row in rows)}
+        preceding=self._preceding_followup_exchanges(work,followup,excluded_ids)
+        base_count=len(followup_messages)+len(row_messages)
+        base_bytes=sum(len(item['content'].encode()) for item in (*followup_messages,*row_messages))
+        while preceding:
+            prior_rows=[row for pair in preceding for row in pair]
+            prior_bytes=sum(len(json.dumps(row,ensure_ascii=False).encode()) for row in prior_rows)
+            if base_count+len(prior_rows)<=48 and base_bytes+prior_bytes<=24576:
+                break
+            preceding.pop(0)
+            work.chat_context_cuts.add('history_budget')
+        if preceding:
+            prior_rows=[row for pair in preceding for row in pair]
+            self.agent.bind_memory(work,prior_rows)
+            messages.extend({'role':row['role'],'content':json.dumps(row,ensure_ascii=False)} for row in prior_rows)
+        messages.extend(followup_messages)
+        messages.extend(row_messages)
         return messages
 
     def cost(self,work):
