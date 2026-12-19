@@ -234,7 +234,7 @@ def response_citations(items):
                     yield {'url':url,'title':title,'start_index':annotation.get('start_index'),'end_index':annotation.get('end_index')}
 
 
-def request_body(profile, messages, tools):
+def request_body(profile, messages, tools, *, parallel_tool_calls=False):
     if any(message.get('images') for message in messages):
         require(profile.wire_profile=='openai-responses-v1','image_capability_unverified')
     if profile.wire_profile=='openai-responses-v1':
@@ -263,7 +263,7 @@ def request_body(profile, messages, tools):
         if profile.reasoning_effort is not None:body['reasoning']={'effort':profile.reasoning_effort}
         if tools:
             body.update(tools=[{'type':'function',**tool['function'],'strict':False} for tool in tools],
-                        tool_choice='auto',parallel_tool_calls=False)
+                        tool_choice='auto',parallel_tool_calls=bool(parallel_tool_calls))
         return body
     body={'model':profile.model,'messages':[{k:v for k,v in message.items() if k!='response_items' and (k!='reasoning_content' or profile.provider=='deepseek' and profile.reasoning_effort not in (None,'none'))}
                                           for message in messages],'stream':False,
@@ -271,7 +271,7 @@ def request_body(profile, messages, tools):
     if tools:
         body['tools']=tools
         body['tool_choice']='auto'
-        if profile.parallel_control: body['parallel_tool_calls']=False
+        if profile.parallel_control: body['parallel_tool_calls']=bool(parallel_tool_calls)
     if profile.provider=='openai': body['store']=False
     if profile.provider=='deepseek':
         enabled=profile.reasoning_effort not in (None,'none')

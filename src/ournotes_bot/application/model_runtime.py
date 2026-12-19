@@ -633,7 +633,8 @@ class ModelRuntime:
             context=provider_chat_context(body, work), cuts=sorted(work.chat_context_cuts) if web is None else [])
 
     async def attempt(self,work,messages,tools,user,group,deadline,leases=(),*,require_tool=False,reservation=None,
-                      web=None,billing_request_id=None,service_policy=None,summary_source_ids=(),visual_one_pass=False):
+                      web=None,billing_request_id=None,service_policy=None,summary_source_ids=(),visual_one_pass=False,
+                      parallel_tool_calls=False):
         profile=work.model_snapshot.profile
         light=work.proactive is not None and getattr(work.proactive,'lightweight',False)
         self.check(work,deadline,leases)
@@ -643,7 +644,7 @@ class ModelRuntime:
                     and billing_request_id is None and service_policy is None,'invalid_reservation')
             profile,body,bound=self.lightweight_request(work,messages,getattr(work,'proactive_generation',False))
         else:
-            body=request_body(profile,messages,tools)
+            body=request_body(profile,messages,tools,parallel_tool_calls=parallel_tool_calls)
         if (not light and work.proactive is not None and web is None and service_policy is None
                 and billing_request_id is None and not getattr(work,'proactive_generation',False) and profile.wire_profile=='openai-responses-v1'):
             body['text']={'format':self.agent.proactive.response_format(one_pass=visual_one_pass, lookup=
@@ -778,7 +779,7 @@ class ModelRuntime:
                      'elapsed_ms':int((time.monotonic()-began)*1000)})
             if result.tool_calls:
                 name=result.tool_calls[0].name
-                kind=name if name in TOOLS or getattr(work,'chat',False) and name in ('web_search','story_search','story_read','group_memory_search','group_memory_read','image_read','research_task','read_entity_fields','song_analysis') else 'unrecognized_tool'
+                kind=name if name in TOOLS or getattr(work,'chat',False) and name in ('web_search','story_search','story_read','group_memory_search','group_memory_read','image_read','research_task','read_entity_fields','song_analysis','activity_schedule','calculate','knowledge_read') else 'unrecognized_tool'
             elif tools: kind='routing_text' if result.status=='ok' else 'routing'
             self.check(work,deadline,leases)
             if service_policy is not None:require(self.agent.services.policy(work.model_snapshot,work.request.conversation_id)==service_policy,'chat_service_revoked')

@@ -97,7 +97,22 @@ def chat_prompt(topic):
 不输出工具调用。\n本轮人格设定：'''+CARDS[topic]+'\n'+REPLY_STYLE
 
 
-_JUST_TERM = re.compile(r'(?<![a-z0-9_])just(?![a-z0-9_]|\s+[a-z])|判定卡|判卡|判定.{0,4}扩窗|扩窗.{0,8}叠|激奏.{0,8}区间|留影.{0,40}(?:变宽|变久|扩判|扩窗)', re.I)
+_JUST_TERM = re.compile(r'(?<![a-z0-9_])just(?![a-z0-9_]|\s+[a-z])|判定卡|判卡|判定.{0,4}扩窗|扩窗.{0,8}叠|激奏.{0,8}区间|(?:留影|快照).{0,40}(?:变宽|变久|扩判|扩窗)', re.I)
+_COMPOSITE_JUST_MECHANIC = re.compile(
+    r'微操|触发原理|触发机制|机制原理|怎么微操|如何微操|怎么触发|如何触发|'
+    r'期望|分位|95%|90%|最优|策略|贴纸|(?<![a-z0-9_])sp(?![a-z0-9_])|碎片', re.I)
+_THEMED_SNAPSHOT_CUE = re.compile(
+    r'万圣|萬聖|halloween|ハロウィン|圣诞|聖誕|christmas|新年|正月|泳装|泳裝|情人节|情人節|'
+    r'ave\s*mujica|mujica|母鸡卡|母雞卡|mygo|梦限大|夢限大|mewtype|millsage|dumb\s*rock', re.I)
+_NUMERIC_SUPPORT_ID = re.compile(r'(?:留影|快照|支援卡|判定卡|判卡)\s*(?:ID\s*|#\s*)?\d+', re.I)
+
+
+def _is_composite_just_research(text):
+    if _COMPOSITE_JUST_MECHANIC.search(text):
+        return True
+    return (bool(_THEMED_SNAPSHOT_CUE.search(text))
+            and bool(re.search(r'快照|留影|支援卡|snap', text, re.I))
+            and not _NUMERIC_SUPPORT_ID.search(text))
 _JUST_ASK = re.compile(
     r'怎么(?:算|计算|计分|叠|判定|触发|生效)|如何(?:算|计算|计分|叠|判定|触发)|是什么|什么(?:规则|效果|区别|变化)|有何变化|多久|多宽|多长|几秒|变宽还是变久|能不能叠|是否叠|是不是叠|怎么排|怎么比|如何排|如何比')
 _QUESTION_END = re.compile(r'(?:吗|嗎|么|麼|呢|\?)\s*[。!！]*$')
@@ -422,6 +437,8 @@ def public_story_subject(text):
 def _explicit_evidence_clause(text):
     if (_JUST_TERM.search(text) and not _OTHER_RHYTHM_GAME.search(text)
             and not re.search(r'保底|抽卡|招募|掉率|出货率|概率', text)):
+        if _is_composite_just_research(text):
+            return ''
         if _JUST_MINIMUM.search(text):
             return 'just_minimum'
         window = _JUST_WINDOW.search(text)
@@ -430,7 +447,7 @@ def _explicit_evidence_clause(text):
         comparison_question = _JUST_COMPARISON_ASK.search(text) or _QUESTION_END.search(text)
         if (_JUST_ASK.search(text) or comparison_question
                 and (window and _JUST_WINDOW_COMBINATION.search(text) or score_comparison)):
-            if re.search(r'满破|突破|留影|判定卡|判卡|持续|多久|几秒|变久|时长', text):
+            if re.search(r'满破|突破|留影|快照|判定卡|判卡|持续|多久|几秒|变久|时长', text):
                 return 'just_card'
             if window and not score:
                 return 'just_window'

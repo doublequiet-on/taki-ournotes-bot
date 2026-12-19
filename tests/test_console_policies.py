@@ -5688,6 +5688,310 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads([m for m in bodies[-1]['messages'] if m['role']=='tool'][0]['content'])['status'],'query_server_mismatch')
         self.event(plan,'intent');self.event(plan,'ack')
 
+    def _autonomy_knowledge(self, docs):
+        import pathlib, uuid
+        from ournotes_bot.application.knowledge_service import KnowledgeService
+        from ournotes_bot.sources.knowledge_embeddings import LocalBgeEncoder
+        from ournotes_bot.sources.knowledge_files import parse_document
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        base = pathlib.Path(td.name) / ('kb-' + uuid.uuid4().hex[:8])
+        root = base / 'library'
+        root.mkdir(parents=True)
+        approved = []
+        for doc_id, title, body, servers in docs:
+            meta = dict(
+                schema='taki-knowledge/1', id=doc_id, title=title,
+                keywords=[title], aliases=[], game='bang-dream-our-notes',
+                servers=list(servers),
+                applicability=dict(mode='current', game_version=None, valid_from=None, valid_to=None, scope_note='fixture'),
+                sources=[dict(source_id='s1', kind='official_notice', uri='https://example.invalid/' + doc_id,
+                              locator='sec1', accessed_at='2026-12-01')],
+                evidence_type='reviewed_analysis', review_status='approved',
+                reviewed_by='maintainer', reviewed_at='2026-12-01T00:00:00+00:00', limitations=[],
+            )
+            text = '---\n' + json.dumps(meta, ensure_ascii=False, indent=2) + '\n---\n' + body
+            parsed = parse_document(text, f'{doc_id}.md')
+            (root / f'{doc_id}.md').write_text(text, encoding='utf-8')
+            approved.append(dict(
+                id=doc_id, content_sha256=parsed.content_sha256,
+                approval_revision=1, approved_by='maintainer',
+                approved_at='2026-12-01T00:00:00+00:00', confirmation_ref='fixture-ref',
+            ))
+        manifest = dict(schema='taki-knowledge-approvals/1', revision=1, approved=approved, revoked=[])
+        (root / 'approvals.json').write_text(json.dumps(manifest, ensure_ascii=False), encoding='utf-8')
+        service = KnowledgeService(root, base / 'index.sqlite3', LocalBgeEncoder(None))
+        service.refresh()
+        self.addCleanup(service.close)
+        return service, root
+
+    async def test_autonomous_gacha_strategy_parallel_tools_and_calculation(self):
+        from types import SimpleNamespace
+        from ournotes_bot.domain.info_catalog import (
+            CardRef, GachaDraw, GachaInfo, GachaOffer, GachaPoolSize, GachaPrize, GachaRate,
+        )
+        from ournotes_bot.domain.model_calls import ToolCall
+        now = self.backend.clock()
+        gacha = GachaInfo(
+            id=901, title='秋日双UP招募', names={'zh': '秋日双UP招募', 'ja': '秋のダブルUPガチャ'},
+            start_at=now - 3600, end_at=now + 86400, category='stars', limited=True,
+            pickup_cards=(CardRef(2, 101), CardRef(2, 102), CardRef(3, 201)),
+            pool_size=GachaPoolSize(total=120, members=80, all_ssr=False),
+            rates=(
+                GachaRate(2, 4, 2, 100),   # 1.00% dual UP members total
+                GachaRate(3, 4, 1, 75),    # 0.75% UP snapshot
+                GachaRate(2, 4, 10, 125),  # 1.25% off-banner SSR
+            ),
+            prizes=(
+                GachaPrize(CardRef(2, 101), 4, 0.005),
+                GachaPrize(CardRef(2, 102), 4, 0.005),
+                GachaPrize(CardRef(3, 201), 4, 0.0075),
+            ),
+            draws=(GachaDraw(10, 'star', 2000, 10, 0, 0, (), guarantee_count=10, guarantee_rarity=3, guarantee_type=1),),
+            offers=(
+                GachaOffer(1, 7, 0, 2, 101, 1, 200, 1, 0, now - 3600, now + 86400, title='点数兑换UP角色A'),
+                GachaOffer(2, 1, 0, 3, 201, 1, 100, 3, 0, now - 3600, now + 86400, title='SP贴纸随机UP券', ticket_pool_id=990),
+            ),
+            slot_rule='10回目はSR以上確定',
+            special_draws=('每日免费10连（前3天共30抽，不计点数与SP）',),
+        )
+        member_a = SimpleNamespace(id=101, title='秋日成员A', names={'zh': '秋日成员A'})
+        member_b = SimpleNamespace(id=102, title='秋日成员B', names={'zh': '秋日成员B'})
+        snap_up = SimpleNamespace(id=201, title='秋日快照UP', names={'zh': '秋日快照UP'})
+        view = SimpleNamespace(
+            metadata=dict(
+                data_source='haneoka', data_version='r-gacha', text_version='t-gacha',
+                catalog_server='jp', cached_at='2026-12-19T00:00:00Z',
+                info_catalog_available=dict(gachas=True, activities=True, characters=True),
+            ),
+            songs=(), cards=(member_a, member_b), support_cards=(snap_up,),
+            characters=(), activities=(), gachas=(gacha,),
+        )
+        service, _ = self._autonomy_knowledge([
+            ('on-05-gacha', '抽卡与兑换规则',
+             '## 点数与SP\n招募点数满200可兑换当期UP。SP贴纸满100可换随机UP券。\n## SSR碎片\n重复SSR获得25碎片，100碎片可换1次突破，每张UP最多换4次。',
+             ('jp', 'intl')),
+        ])
+        self.backend.knowledge = service
+        self.snapshot = replace(
+            self.snapshot,
+            profile=replace(self.snapshot.profile, provider='openai', model='gpt-6.2-sol',
+                            wire_profile='openai-responses-v1', reasoning_effort='medium',
+                            max_input_tokens=65536, max_output_tokens=2048,
+                            user_daily_limit=10**9, group_daily_limit=10**9),
+        )
+        raw_bodies = []
+        calc_code = (
+            "base = {'targets': ["
+            "{'name': 'UP_A', 'rate': 0.005, 'copies': 5, 'exchangeable': True, 'fragment_cost_per_copy': 100, 'fragment_max_copies': 4, 'dupe_fragments': 25},"
+            "{'name': 'UP_B', 'rate': 0.005, 'copies': 5, 'exchangeable': True, 'fragment_cost_per_copy': 100, 'fragment_max_copies': 4, 'dupe_fragments': 25},"
+            "{'name': 'UP_SNAP', 'rate': 0.0075, 'copies': 5, 'exchangeable': True, 'fragment_cost_per_copy': 100, 'fragment_max_copies': 4, 'dupe_fragments': 25}"
+            "], 'off_banner_ssr_rate': 0.0125, 'off_banner_ssr_fragments': 25, "
+            "'free_pulls': 30, 'free_pulls_grant_points': False, 'free_pulls_grant_sp': False, "
+            "'points_per_pull': 1, 'exchange_cost': 200, 'sp_per_pull': 1, "
+            "'sp_offers': [{'kind': 'random_pool', 'cost': 100, 'pool': ['UP_A', 'UP_B', 'UP_SNAP'], 'limit': 3}], "
+            "'stars_per_pull': 200, 'trials': 4000, 'seed': 42}\n"
+            "opt = simulate_gacha({**base, 'strategy': 'optimal_finish'})\n"
+            "eager = simulate_gacha({**base, 'strategy': 'eager_exchange'})\n"
+            "result = {'opt_mean': opt['paid_pulls']['mean'], 'opt_p95': opt['paid_pulls']['p95'], "
+            "'eager_mean': eager['paid_pulls']['mean'], 'opt_stars_mean': opt['paid_stars']['mean']}"
+        )
+        async def respond(_, body, **options):
+            raw_bodies.append(json.loads(json.dumps(body)))
+            step = len(raw_bodies)
+            if step == 1:
+                self.assertTrue(body.get('parallel_tool_calls'))
+                return self.result(calls=(
+                    ToolCall('g1', 'site_search', json.dumps(dict(resource='gachas', server='jp', query='当前'))),
+                    ToolCall('k1', 'knowledge_search', json.dumps(dict(server='jp', version=None, date=None, query='点数 SP 碎片'))),
+                ))
+            if step == 2:
+                return self.result(calls=(ToolCall('r1', 'site_read', json.dumps(dict(handle='item1'))),))
+            if step == 3:
+                return self.result(calls=(ToolCall('c1', 'calculate', json.dumps(dict(code=calc_code, description='gacha_ev_p95'))),))
+            calc_out = json.loads([item['output'] for item in body['input'] if item.get('type') == 'function_call_output'][-1])
+            vals = calc_out['result']
+            return self.result(
+                f"当前秋日双UP满破（含免费30抽、200点兑换、100SP随机券和SSR碎片）："
+                f"留到最后结算最优期望 {vals['opt_mean']:.1f} 付费抽（95% 达成 {vals['opt_p95']:.0f} 抽，约 {vals['opt_stars_mean']:.0f} 星钻）；"
+                f"立刻换点期望 {vals['eager_mean']:.1f} 抽。"
+            )
+        self.client.request.side_effect = respond
+        with patch.object(self.repo, 'capture_catalog', return_value=view), \
+             patch('ournotes_bot.application.site_lookup.regional_catalog', side_effect=lambda v, *_: v), \
+             patch('ournotes_bot.application.site_lookup.verify_catalog'):
+            plan, attempts = await self.prepare_native(
+                '/聊 当前卡池双UP角色和快照满破的期望抽数、95%达成抽数，以及考虑贴纸兑换、SP机制、免费抽和SSR碎片购买后的最优策略'
+            )
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        self.assertEqual(len(attempts), 4)
+        reply_text = plan['parts'][0]['text']
+        self.assertNotIn('待算', reply_text)
+        self.assertIn('最优期望', reply_text)
+        self.assertIn('95% 达成', reply_text)
+        detail_out = json.loads([item['output'] for item in raw_bodies[2]['input'] if item.get('type') == 'function_call_output'][-1])
+        self.assertEqual(detail_out['status'], 'ok')
+        self.assertTrue(detail_out['data']['fields']['rates'])
+        self.assertTrue(detail_out['data']['fields']['pickup_rates'])
+        self.assertTrue(detail_out['data']['fields']['draws'])
+        self.assertEqual({o['currency_kind'] for o in detail_out['data']['fields']['offers']}, {'gacha_point', 'sp_sticker'})
+        calc_out = json.loads([item['output'] for item in raw_bodies[3]['input'] if item.get('type') == 'function_call_output'][-1])
+        self.assertEqual(calc_out['status'], 'ok')
+        self.assertLessEqual(calc_out['result']['opt_mean'], calc_out['result']['eager_mean'])
+        self.event(plan, 'intent'); self.event(plan, 'ack')
+
+    async def test_autonomous_halloween_mujica_snapshot_microplay_and_followup(self):
+        from types import SimpleNamespace
+        from ournotes_bot.domain.model_calls import ToolCall
+        from ournotes_bot.data import Skill, SupportCard
+        snap = SupportCard(
+            id=504, title='月夜仮面の響き', character='若叶睦', characters=('若叶睦',), rarity=4, card_type=5,
+            performance=500, technic=450, visual=420, start_at='2026-10-25T00:00:00Z',
+            full_url='', thumbnail_url='',
+            skills=(Skill('gekisouSupport', '暗夜の扩判', 'JUST判定范围扩大'),),
+            localized={'title': {'ja': '月夜仮面の響き', 'zh': '月夜假面的回响', 'en': 'Echo of the Mask'},
+                       'character': {'zh': '若叶睦', 'ja': '若葉睦', 'en': 'Mutsumi Wakaba'}},
+            catalog={
+                'bands': ['Ave Mujica'], 'categories': {'live': ['score'], 'gekisou': ['JUST']},
+                'just_window_expand': True, 'acquisition': 'limited', 'character_ids': [13],
+                'skill_index_complete': True,
+                'skill_levels': [['Lv1 2秒扩判', 'Lv2 3秒扩判', 'Lv3 4秒扩判', 'Lv4 5秒扩判', 'Lv5 激奏期0秒字段/触发类型2']],
+                'resolved_skills': {'gekisouSupport': {
+                    'skillId': 52, 'gekisouSupportSkillExecTiming': 1,
+                    'effects': [
+                        {'level': 4, 'effectType': 4004, 'effectValue': 200, 'activationTimeSecond': 5, 'triggerType': 1},
+                        {'level': 5, 'effectType': 4004, 'effectValue': 300, 'activationTimeSecond': 0, 'triggerType': 2},
+                    ],
+                }},
+                'relations': [{'kind': '相关活动', 'id': 12, 'name': {'zh': '万圣节假面舞会', 'ja': 'ハロウィン仮面舞踏会', 'en': 'Halloween Ball'}}],
+            },
+        )
+        view = SimpleNamespace(
+            metadata=dict(
+                data_source='haneoka', data_version='r-hw', text_version='t-hw',
+                catalog_server='jp', cached_at='2026-12-19T00:00:00Z',
+                info_catalog_available=dict(gachas=True, activities=True, characters=True),
+            ),
+            songs=(), cards=(), support_cards=(snap,),
+            characters=(), activities=(), gachas=(),
+        )
+        service, _ = self._autonomy_knowledge([
+            ('jp110-just-window-structure', 'JUST扩窗结构',
+             '## 结构\n扩窗叠加在基础判定窗上，具体取整见 jp110-just-window-rounding。', ('jp',)),
+            ('jp110-just-window-rounding', 'JUST扩窗取整',
+             '## 总览\n各层独立以 float32 计算并 RoundEven。\n## 微操边界\nLv5 的 0 秒字段与 triggerType2 对应激奏区间触发，不能直接判为无效。', ('jp',)),
+        ])
+        self.backend.knowledge = service
+        self.snapshot = replace(
+            self.snapshot,
+            profile=replace(self.snapshot.profile, provider='openai', model='gpt-6.2-sol',
+                            wire_profile='openai-responses-v1', reasoning_effort='medium',
+                            max_input_tokens=65536, max_output_tokens=2048,
+                            user_daily_limit=10**9, group_daily_limit=10**9),
+        )
+        raw_bodies = []
+        async def respond(_, body, **options):
+            raw_bodies.append(json.loads(json.dumps(body)))
+            step = len(raw_bodies)
+            if step == 1:
+                return self.result(calls=(
+                    ToolCall('s1', 'site_search', json.dumps(dict(resource='support_cards', server='jp', query='万圣节 Mujica 快照'))),
+                    ToolCall('k1', 'knowledge_search', json.dumps(dict(server='jp', version=None, date=None, query='JUST 扩窗'))),
+                ))
+            if step == 2:
+                return self.result(calls=(
+                    ToolCall('r1', 'site_read', json.dumps(dict(handle='item1'))),
+                    ToolCall('kr1', 'knowledge_read', json.dumps(dict(document_id='jp110-just-window-rounding', server='jp', section='微操边界'))),
+                ))
+            if step == 3:
+                return self.result('找到万圣节 Ave Mujica 快照「月夜假面的回响」（#504）。Lv4 为 5 秒 triggerType1，Lv5 为 0 秒 triggerType2。')
+            return self.result('按刚才查到的 #504，Lv4 是固定 5 秒，Lv5 改为 triggerType2 配激奏区间触发。')
+        self.client.request.side_effect = respond
+        with patch.object(self.repo, 'capture_catalog', return_value=view), \
+             patch('ournotes_bot.application.site_lookup.regional_catalog', side_effect=lambda v, *_: v), \
+             patch('ournotes_bot.application.site_lookup.verify_catalog'):
+            first, attempts = await self.prepare_native('/聊 万圣节 Mujica 快照的微操原理是什么')
+            self.assertEqual(first['parts'][0]['business_status'], 'success')
+            self.assertEqual(len(attempts), 3)
+            self.assertIn('#504', first['parts'][0]['text'])
+            s1_out = json.loads([item['output'] for item in raw_bodies[1]['input'] if item.get('type') == 'function_call_output'][0])
+            self.assertEqual(s1_out['data']['items'][0]['id'], 504)
+            step2_outs = [json.loads(item['output']) for item in raw_bodies[2]['input'] if item.get('type') == 'function_call_output']
+            r1_out, kr_out = step2_outs[-2], step2_outs[-1]
+            self.assertEqual(len(r1_out['data']['fields']['skill_levels'][0]['levels']), 5)
+            self.assertTrue(r1_out['data']['fields']['skill_mechanics'])
+            self.assertEqual(kr_out['status'], 'ok')
+            self.assertIn('triggerType2', kr_out['data'])
+            self.event(first, 'intent'); self.event(first, 'ack')
+            # Turn 2: short follow-up after ACK -> preserves prior_research automatically without research_task(set)!
+            second, attempts2 = await self.prepare_native('/聊 所以呢？', seq=2)
+            self.assertEqual(second['parts'][0]['business_status'], 'success')
+            self.assertEqual(len(attempts2), 1)
+            turn2_inputs = [item.get('content', '') for item in raw_bodies[3]['input'] if isinstance(item.get('content'), str)]
+            self.assertTrue(any('prior_research' in c and 'support_card:504' in c for c in turn2_inputs))
+            # Ensure prior_research never leaks into ChatStore
+            stored = self.backend.model_runtime.agent.store.read(self.backend.works[second['delivery_id']].request.scope, ['m1', 'm2'])
+            self.assertNotIn('prior_research', json.dumps(stored, ensure_ascii=False))
+            self.event(second, 'intent'); self.event(second, 'ack')
+
+    async def test_knowledge_read_scope_revocation_and_onestep_followup(self):
+        from ournotes_bot.domain.model_calls import ToolCall
+        service, root = self._autonomy_knowledge([
+            ('jp-only-doc', '日服专属规则', '## 第一节\n日服第一段内容。\n## 第二节\n日服第二段详细规则。', ('jp',)),
+        ])
+        self.backend.knowledge = service
+        bodies = self.capture_native_bodies()
+        self.client.request.side_effect = [
+            self.result(calls=(
+                ToolCall('kr1', 'knowledge_read', json.dumps(dict(document_id='jp-only-doc', server='jp', section='第二节'))),
+                ToolCall('kr2', 'knowledge_read', json.dumps(dict(document_id='missing-doc', server='jp'))),
+            )),
+            self.result('已读第二节。'),
+        ]
+        first, _ = await self.prepare_native('/聊 查一下日服规则第二节')
+        self.assertEqual(first['parts'][0]['business_status'], 'success')
+        outs = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role'] == 'tool']
+        self.assertEqual(outs[0]['status'], 'ok')
+        self.assertIn('日服第二段详细规则', outs[0]['data'])
+        self.assertEqual(outs[1]['status'], 'missing')
+        self.event(first, 'intent'); self.event(first, 'ack')
+        # Single-step followup with explicit query executes directly instead of returning knowledge_context stub.
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('kf1', 'knowledge_search', json.dumps(dict(server='jp', version=None, date=None, followup=True, query='第一节'))),)),
+            self.result('第一节内容已读。'),
+        ]
+        second, attempts2 = await self.prepare_native('/聊 那第一节呢', seq=2)
+        self.assertEqual(second['parts'][0]['business_status'], 'success')
+        self.assertEqual(len(attempts2), 2)
+        kf_out = json.loads([m['content'] for m in bodies[-1]['messages'] if m['role'] == 'tool'][-1])
+        self.assertEqual(kf_out['status'], 'ok')
+        self.assertIn('日服第一段内容', kf_out['data'])
+        self.event(second, 'intent'); self.event(second, 'ack')
+        # Out-of-scope server read is blocked without leaking content.
+        self.client.request.side_effect = [
+            self.result(calls=(ToolCall('kr3', 'knowledge_read', json.dumps(dict(document_id='jp-only-doc', server='intl'))),)),
+            self.result('国际服未收录。'),
+        ]
+        third, _ = await self.prepare_native('/聊 国际服有这条规则吗', seq=3)
+        kr3_out = json.loads([m['content'] for m in bodies[-1]['messages'] if m['role'] == 'tool'][-1])
+        self.assertEqual(kr3_out['status'], 'scope_mismatch')
+        self.assertNotIn('日服第二段详细规则', json.dumps(kr3_out, ensure_ascii=False))
+        self.event(third, 'intent'); self.event(third, 'ack')
+
+    async def test_casual_chat_single_call_zero_tools_and_compact_bound(self):
+        bodies = self.capture_native_bodies()
+        self.client.request.return_value = self.result('今天练完先歇会儿，别硬顶。')
+        plan, attempts = await self.prepare_native('/聊 今天练习好累')
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse(plan['reply_mention'])
+        bound = self.backend.model_runtime.input_bound(
+            self.backend.works[plan['delivery_id']], bodies[0]['messages'], bodies[0]['tools']
+        )
+        # Well below old baseline 28,209 conservative bound
+        self.assertLess(bound, 25000)
+        self.event(plan, 'intent'); self.event(plan, 'ack')
+
 
 class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
     Helpers=ChatAgentTests.Helpers
