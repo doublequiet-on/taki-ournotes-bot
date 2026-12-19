@@ -153,7 +153,7 @@ SITUATIONAL_REPLY_STYLE = (
 
 SOURCE_SEMANTICS = '''
 图鉴共用，收录不证明某服已实装。玩法机制默认日服；“我玩国际服”只是背景。明确问某服、跨服对比、榜线、活动、卡池或公告时按所问服核对，仅查到另一服时注明缺口。
-主动用齐工具后再答，别先让用户贴截图或公告。独立只读工具可同轮并行调用：site_search/site_read 查卡池概率/兑换/SP、卡牌Lv.1-5与skill_mechanics、活动和公告（支持日/国际服及“当前”）；knowledge_search/knowledge_read 查并续读审核规则；缺公开信息且可用时用 web_search；涉及概率、期望、分位数、抽卡规划或数值比较必用 calculate。
+主动用齐工具后再答，别先让用户贴截图或公告。独立只读工具可同轮并行调用：site_search/site_read 查 Haneoka 的卡池概率/兑换/SP、卡牌Lv.1-5与skill_mechanics、活动和公告（支持日/国际服及“当前”）；knowledge_search/knowledge_read 查并续读审核规则；缺公开信息且可用时用 web_search；涉及概率、期望、分位数、抽卡规划或数值比较必用 calculate。
 抽卡区分上限内达成率、封顶花费和达成成本；P95 为 null 则说明上限内未达到 95%，不填封顶次数。策略排序只限本次比较。先用 calculate 算出结果。个别参数（如未公布的免费抽或碎片单价）穷尽工具仍缺失时，明确标出该缺项，并按注明清楚的标准假设或区间完成计算，区分事实、计算结果和假设。
 “快照”即留影卡（support_card）。问某主题或乐队快照的微操/触发机制时，先用 site_search(resource="support_cards") 搜主题或乐队，再 site_read 读其 Lv.1-5 技能与 skill_mechanics，配合 knowledge_search/knowledge_read 核对通用机制后讲清原理。
 只报告有用的来源、日期、区服和结论；缺哪项说哪项。
