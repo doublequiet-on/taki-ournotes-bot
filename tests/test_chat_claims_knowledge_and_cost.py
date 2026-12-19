@@ -824,3 +824,471 @@ class ExemptCostTests(unittest.TestCase):
                     projection = current.costs()
                     self.assertEqual(Fraction(projection["exempt_primary_spent_and_reserved_micro"]),
                                      Fraction(saved["cost"]) if subjects else 0)
+
+
+class CalculatorEvaluatorTests(unittest.TestCase):
+    def test_language_subset_result_extraction_and_json_normalization(self):
+        from ournotes_bot.domain.calculator import run_calculation
+
+        # Control flow, unpacking, closures, recursion, comprehensions, generators, f-strings.
+        code = """
+def make_adder(base, step=1):
+    def add(x):
+        return base + x * step
+    return add
+
+def fact_rec(n):
+    return 1 if n <= 1 else n * fact_rec(n - 1)
+
+add10 = make_adder(10, step=2)
+a, *mid, b = [1, 2, 3, 4, 5]
+counts = {"hit": 0}
+for i in range(1, 6):
+    if i == 3:
+        continue
+    if 0 < i < 10:
+        counts["hit"] += i
+else:
+    loop_clean = True
+
+k = 0
+while k < 3:
+    k += 1
+    if k == 2:
+        break
+else:
+    loop_clean = False
+
+sq_sum = sum(x * x for x in range(1, 5))
+evens = [x for x in range(6) if x % 2 == 0]
+dcomp = {str(x): x * 2 for x in range(3)}
+scomp = {x % 2 for x in range(4)}
+del dcomp["0"]
+pairs = sorted([(3, "c"), (1, "a"), (2, "b")], key=lambda p: p[0])
+exact = Fraction(1, 3) + Fraction(1, 6)
+dec = Decimal("0.1") + Decimal("0.2")
+print(f"sum={sq_sum}, exact={exact}, pct={0.25:.1%}")
+result = {
+    "adder": add10(5),
+    "fact5": fact_rec(5),
+    "unpack": [a, mid, b],
+    "hits": counts["hit"],
+    "loop_clean": loop_clean,
+    "sq_sum": sq_sum,
+    "evens": evens,
+    "dcomp": dcomp,
+    "scomp": scomp,
+    "first_pair": pairs[0],
+    "float_clean": 0.1 + 0.2,
+    "fraction": exact,
+    "decimal": dec,
+}
+"""
+        res = run_calculation(code)
+        self.assertEqual(res.status, "ok", res.error)
+        self.assertEqual(res.stdout, "sum=30, exact=1/2, pct=25.0%\n")
+        self.assertEqual(res.result["adder"], 20)
+        self.assertEqual(res.result["fact5"], 120)
+        self.assertEqual(res.result["unpack"], [1, [2, 3, 4], 5])
+        self.assertEqual(res.result["hits"], 12)
+        self.assertTrue(res.result["loop_clean"])
+        self.assertEqual(res.result["sq_sum"], 30)
+        self.assertEqual(res.result["evens"], [0, 2, 4])
+        self.assertEqual(res.result["dcomp"], {"1": 2, "2": 4})
+        self.assertEqual(res.result["scomp"], [0, 1])
+        self.assertEqual(res.result["first_pair"], [1, "a"])
+        self.assertEqual(res.result["float_clean"], 0.3)
+        self.assertEqual(res.result["fraction"], "1/2")
+        self.assertEqual(res.result["decimal"], "0.3")
+        payload = res.to_dict()
+        self.assertEqual(payload["status"], "ok")
+        self.assertIn("stdout", payload)
+        # Strict JSON serialization (no NaN/Infinity/non-JSON types).
+        roundtrip = json.loads(json.dumps(payload, allow_nan=False))
+        self.assertEqual(roundtrip["result"]["float_clean"], 0.3)
+
+        # Result extraction fallback order: last expression -> compact bindings -> None.
+        self.assertEqual(run_calculation("x = 7\ny = 6\nx * y").result, 42)
+        compact = run_calculation("big = list(range(500))\n_tmp = 9\nalpha = 3\nbeta = 4")
+        self.assertEqual(compact.status, "ok")
+        self.assertEqual(compact.result, {"alpha": 3, "beta": 4})
+        self.assertNotIn("stdout", compact.to_dict())
+        self.assertIsNone(run_calculation("pass").result)
+
+    def test_whitelisted_methods_math_stats_and_probability_helpers(self):
+        import math
+        from ournotes_bot.domain.calculator import (
+            at_least_one,
+            binom_cdf,
+            binom_pmf,
+            discrete_convolve,
+            mean,
+            median,
+            quantile,
+            quantiles,
+            run_calculation,
+            stdev,
+        )
+
+        # Direct helper accuracy checks.
+        self.assertAlmostEqual(mean([1, 2, 3, 4]), 2.5)
+        self.assertAlmostEqual(median([10, 2, 8, 4]), 6.0)
+        self.assertAlmostEqual(stdev([2, 4, 4, 4, 5, 5, 7, 9]), math.sqrt(32 / 7))
+        self.assertAlmostEqual(quantile([10, 20, 30, 40], 0.5), 25.0)
+        self.assertEqual(quantiles([10, 20, 30, 40], [0.0, 0.25, 0.5, 1.0]), [10.0, 17.5, 25.0, 40.0])
+        self.assertAlmostEqual(binom_pmf(10, 3, 0.5), 120 / 1024, places=12)
+        self.assertAlmostEqual(binom_cdf(10, 3, 0.5), (1 + 10 + 45 + 120) / 1024, places=12)
+        # Large-n log-space & tail-recurrence accuracy (X ~ Bin(100_000, 0.01) => mode=1000).
+        self.assertAlmostEqual(binom_cdf(100_000, 1000, 0.01), 0.50840947, places=6)
+        self.assertAlmostEqual(
+            binom_cdf(100_000, 999, 0.01) + binom_pmf(100_000, 1000, 0.01),
+            binom_cdf(100_000, 1000, 0.01),
+            places=8,
+        )
+        self.assertGreater(binom_pmf(100_000, 1000, 0.01), 0.01)
+        # High-precision at_least_one without catastrophic cancellation for tiny p.
+        self.assertAlmostEqual(at_least_one(10, 1e-9), 1e-8, places=15)
+        self.assertEqual(at_least_one(0, 0.5), 0.0)
+        self.assertEqual(at_least_one(5, 1.0), 1.0)
+        # Exact convolution of two fair 6-sided dice (sequence and dict forms).
+        die = {i: 1 / 6 for i in range(1, 7)}
+        two_dice = discrete_convolve(die, die)
+        self.assertAlmostEqual(two_dice[7], 6 / 36, places=12)
+        self.assertAlmostEqual(sum(two_dice.values()), 1.0, places=12)
+        coin_sum = discrete_convolve([0.5, 0.5], [0.5, 0.5])
+        self.assertEqual(coin_sum, {0: 0.25, 1: 0.5, 2: 0.25})
+
+        # Whitelisted built-in methods + math namespace + deterministic rng inside evaluator.
+        code = """
+xs = [3, 1, 2]
+xs.append(4)
+xs.extend([0])
+popped = xs.pop()
+xs.sort()
+xs.reverse()
+xs_copy = xs.copy()
+
+d = {"a": 1}
+d.update({"b": 2})
+d.setdefault("c", 3)
+got = d.get("b")
+popped_d = d.pop("c")
+d_keys = sorted(d.keys())
+
+s = {1, 2}
+s.add(3)
+s.discard(2)
+s_u = s.union({4})
+s_i = s_u.intersection({1, 4})
+s_diff = s_u.difference({1})
+
+txt = "  Hello,World  ".strip().lower().replace(",", "-")
+parts = txt.split("-")
+joined = "_".join(parts)
+
+r1 = rng(123)
+r2 = rng(123)
+draws1 = [r1.randint(1, 100), round(r1.uniform(0, 1), 6), r1.choice(["x", "y", "z"])]
+draws2 = [r2.randint(1, 100), round(r2.uniform(0, 1), 6), r2.choice(["x", "y", "z"])]
+deck = [1, 2, 3, 4]
+r1.shuffle(deck)
+
+result = {
+    "xs": xs_copy,
+    "popped": popped,
+    "got": got,
+    "popped_d": popped_d,
+    "d_keys": d_keys,
+    "s_i": s_i,
+    "s_diff": s_diff,
+    "joined": joined,
+    "starts": joined.startswith("hello"),
+    "ends": joined.endswith("world"),
+    "rng_match": draws1 == draws2,
+    "deck_sorted": sorted(deck),
+    "math_ns": [math.ceil(1.2), math.floor(1.8), math.comb(10, 3), math.factorial(6), math.gcd(12, 18), math.lcm(4, 6)],
+    "direct_math": [ceil(1.2), comb(10, 3), round(at_least_one(100, 0.01), 6)],
+    "stats": [mean([1, 2, 3]), median([1, 2, 3]), round(binom_pmf(10, 2, 0.2), 6)],
+    "conv_keys": sorted(discrete_convolve([0.5, 0.5], [0.5, 0.5]).keys()),
+}
+"""
+        res = run_calculation(code)
+        self.assertEqual(res.status, "ok", res.error)
+        self.assertEqual(res.result["xs"], [4, 3, 2, 1])
+        self.assertEqual(res.result["popped"], 0)
+        self.assertEqual(res.result["got"], 2)
+        self.assertEqual(res.result["popped_d"], 3)
+        self.assertEqual(res.result["d_keys"], ["a", "b"])
+        self.assertEqual(res.result["s_i"], [1, 4])
+        self.assertEqual(res.result["s_diff"], [3, 4])
+        self.assertEqual(res.result["joined"], "hello_world")
+        self.assertTrue(res.result["starts"] and res.result["ends"] and res.result["rng_match"])
+        self.assertEqual(res.result["deck_sorted"], [1, 2, 3, 4])
+        self.assertEqual(res.result["math_ns"], [2, 1, 120, 720, 6, 12])
+        self.assertEqual(res.result["direct_math"][:2], [2, 120])
+
+        # Stdout truncation cap at 2000 chars.
+        noisy = run_calculation("for i in range(400):\n    print('abcdefghij')\nresult = 1")
+        self.assertEqual(noisy.status, "ok")
+        self.assertEqual(noisy.result, 1)
+        self.assertLessEqual(len(noisy.stdout), 2000)
+        self.assertTrue(noisy.stdout.endswith("... [truncated]"))
+
+    def test_sandbox_rejects_disallowed_syntax_escapes_and_resource_bombs(self):
+        import ast
+        from ournotes_bot.domain import calculator as calc_mod
+        from ournotes_bot.domain.calculator import MAX_CODE_CHARS, run_calculation
+
+        # Static contract: zero eval/exec/compile/__import__/getattr in domain/calculator.py.
+        tree = ast.parse(Path(calc_mod.__file__).read_text(encoding="utf-8"))
+        forbidden = {"eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr", "open"}
+        found = [
+            n.func.id for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in forbidden
+        ]
+        self.assertEqual(found, [])
+
+        blocked_cases = [
+            ("import", "import os"),
+            ("from_import", "from math import sqrt"),
+            ("class_def", "class A:\n    pass"),
+            ("async_def", "async def f():\n    return 1"),
+            ("yield", "def g():\n    yield 1"),
+            ("with_stmt", "with x:\n    pass"),
+            ("try_stmt", "try:\n    x = 1\nexcept:\n    pass"),
+            ("raise_stmt", "raise ValueError('x')"),
+            ("global_stmt", "def f():\n    global x\n    x = 1"),
+            ("nonlocal_stmt", "def f():\n    x = 1\n    def g():\n        nonlocal x\n        x = 2"),
+            ("decorator", "@abs\ndef f(x):\n    return x"),
+            ("dunder_attr", "().__class__"),
+            ("lambda_globals", "(lambda: 1).__globals__"),
+            ("math_dunder", "math.__dict__"),
+            ("disallowed_str_format", "'{} '.format(1)"),
+            ("disallowed_int_method", "(10).bit_length()"),
+            ("disallowed_rng_seed", "r = rng(1)\nr.seed(2)"),
+            ("pow_bit_limit", "2 ** 256"),
+            ("pow_builtin_limit", "pow(2, 256)"),
+            ("lshift_bit_limit", "1 << 256"),
+            ("list_mult_bomb", "[0] * (10 ** 9)"),
+            ("str_mult_bomb", "'a' * (10 ** 9)"),
+            ("range_bomb", "range(10 ** 9)"),
+            ("format_width_bomb", "f'{1:1000000d}'"),
+            ("factorial_limit", "factorial(1001)"),
+            ("infinite_loop", "while True:\n    pass"),
+            ("recursion_limit", "def f(n):\n    return f(n + 1)\nf(0)"),
+            ("cyclic_result", "a = []\na.append(a)\nresult = a"),
+            ("oversized_code", "x = 1\n" * (MAX_CODE_CHARS // 5)),
+            ("oversized_result", "result = list(range(5000))"),
+        ]
+        for label, snippet in blocked_cases:
+            with self.subTest(label=label):
+                res = run_calculation(snippet, max_ops=5000, timeout_seconds=0.5, max_output_chars=1000)
+                self.assertEqual(res.status, "calculation_error", f"{label} unexpectedly succeeded: {res}")
+                self.assertTrue(res.error)
+                self.assertEqual(res.to_dict()["status"], "calculation_error")
+
+        # 2 ** 255 and 1 << 255 fit exactly in 256 bits and must succeed.
+        ok_edge = run_calculation("2 ** 255")
+        self.assertEqual(ok_edge.status, "ok", ok_edge.error)
+        self.assertEqual(ok_edge.result, 2 ** 255)
+        ok_shift = run_calculation("1 << 255")
+        self.assertEqual(ok_shift.status, "ok", ok_shift.error)
+        self.assertEqual(ok_shift.result, 1 << 255)
+
+
+class GachaSimulatorTests(unittest.TestCase):
+    def test_single_target_matches_analytical_geometric_guaranteed_and_pity_math(self):
+        import math
+        from ournotes_bot.domain.calculator import simulate_gacha
+
+        # 1. Pure geometric distribution: mean = 1/p, P95 = ceil(log(0.05)/log(1-p)).
+        p = 0.01
+        geo = simulate_gacha({
+            "targets": [{"name": "ssr", "rate": p, "copies": 1, "exchangeable": False}],
+            "strategy": "direct_only",
+            "trials": 20_000,
+            "seed": 42,
+            "max_pulls": 5000,
+        })
+        self.assertEqual(geo["capped_rate"], 0.0)
+        self.assertNotIn("paid_stars", geo)
+        self.assertAlmostEqual(geo["total_pulls"]["mean"], 1.0 / p, delta=2.5)
+        expected_p95 = math.ceil(math.log(0.05) / math.log(1.0 - p))
+        self.assertAlmostEqual(geo["total_pulls"]["p95"], expected_p95, delta=8.0)
+
+        # Deterministic reproducibility with same seed.
+        geo_repeat = simulate_gacha({
+            "targets": [{"name": "ssr", "rate": p, "copies": 1, "exchangeable": False}],
+            "strategy": "direct_only",
+            "trials": 20_000,
+            "seed": 42,
+            "max_pulls": 5000,
+        })
+        self.assertEqual(geo, geo_repeat)
+
+        # 2. 10th-slot boosted guaranteed rate vs analytical expectation.
+        p1, p10 = 0.01, 0.10
+        surv = 1.0
+        exact_g_mean = 0.0
+        for pull in range(1, 5001):
+            exact_g_mean += surv
+            surv *= 1.0 - (p10 if pull % 10 == 0 else p1)
+        g_sim = simulate_gacha({
+            "targets": [{"name": "ssr", "rate": p1, "guaranteed_rate": p10, "copies": 1, "exchangeable": False}],
+            "guaranteed_every": 10,
+            "strategy": "direct_only",
+            "trials": 20_000,
+            "seed": 42,
+        })
+        self.assertAlmostEqual(g_sim["total_pulls"]["mean"], exact_g_mean, delta=1.5)
+
+        # guaranteed_every == 1 uses guaranteed_rate on every pull.
+        g1 = simulate_gacha({
+            "targets": [{"name": "ssr", "rate": 0.01, "guaranteed_rate": 1.0, "copies": 1, "exchangeable": False}],
+            "guaranteed_every": 1,
+            "trials": 100,
+            "seed": 1,
+        })
+        self.assertEqual((g1["total_pulls"]["min"], g1["total_pulls"]["max"]), (1, 1))
+
+        # 3. Free pulls + hard pity (exchange_cost=200): free_pulls_grant_points False vs True.
+        for grant_pts, expected_max in ((False, 230), (True, 200)):
+            with self.subTest(free_pulls_grant_points=grant_pts):
+                exact_mean = sum((1.0 - 0.005) ** k for k in range(expected_max))
+                sim = simulate_gacha({
+                    "targets": [{"name": "up", "rate": 0.005, "copies": 1, "exchangeable": True}],
+                    "free_pulls": 30,
+                    "free_pulls_grant_points": grant_pts,
+                    "points_per_pull": 1.0,
+                    "exchange_cost": 200,
+                    "stars_per_pull": 250,
+                    "trials": 15_000,
+                    "seed": 42,
+                })
+                self.assertEqual(sim["total_pulls"]["max"], expected_max)
+                self.assertAlmostEqual(sim["total_pulls"]["mean"], exact_mean, delta=2.0)
+                self.assertAlmostEqual(sim["paid_stars"]["mean"], sim["paid_pulls"]["mean"] * 250, delta=0.5)
+
+        # Already-owned copies satisfy target in 0 pulls.
+        done = simulate_gacha({
+            "targets": [{"name": "up", "rate": 0.01, "copies": 5, "already_owned": 5}],
+            "trials": 100,
+            "seed": 1,
+        })
+        self.assertEqual((done["total_pulls"]["mean"], done["capped_rate"]), (0.0, 0.0))
+
+    def test_case1_multi_target_strategy_ordering_sp_policies_and_speed(self):
+        from ournotes_bot.domain.calculator import run_calculation, simulate_gacha
+
+        case1 = {
+            "targets": [
+                {
+                    "name": "up_char_1",
+                    "rate": 0.0075,
+                    "guaranteed_rate": 0.015,
+                    "copies": 5,
+                    "exchangeable": True,
+                    "sp_exchangeable": True,
+                    "fragment_cost_per_copy": 500,
+                    "fragment_max_copies": 4,
+                    "dupe_fragments": 100,
+                },
+                {
+                    "name": "up_char_2",
+                    "rate": 0.0075,
+                    "guaranteed_rate": 0.015,
+                    "copies": 5,
+                    "exchangeable": True,
+                    "sp_exchangeable": True,
+                    "fragment_cost_per_copy": 500,
+                    "fragment_max_copies": 4,
+                    "dupe_fragments": 100,
+                },
+                {
+                    "name": "up_snapshot",
+                    "rate": 0.0075,
+                    "guaranteed_rate": 0.015,
+                    "copies": 5,
+                    "exchangeable": True,
+                    "sp_exchangeable": False,
+                    "fragment_cost_per_copy": 0,
+                    "fragment_max_copies": 0,
+                    "dupe_fragments": 0,
+                },
+            ],
+            "off_banner_ssr_rate": 0.0075,
+            "guaranteed_off_banner_ssr_rate": 0.015,
+            "off_banner_ssr_fragments": 100,
+            "guaranteed_every": 10,
+            "free_pulls": 30,
+            "free_pulls_grant_points": False,
+            "free_pulls_grant_sp": False,
+            "points_per_pull": 1.0,
+            "exchange_cost": 200,
+            "sp_per_pull": 1.0,
+            "sp_offers": [
+                {"kind": "random_pool", "cost": 100, "pool": {"up_char_1": 1, "up_char_2": 1, "__off_banner__": 0.5}, "limit": 2},
+                {"kind": "pick", "cost": 150, "targets": ["up_char_1", "up_char_2"], "limit": 2},
+            ],
+            "stars_per_pull": 250,
+            "trials": 10_000,
+            "seed": 42,
+            "max_pulls": 5000,
+        }
+
+        opt = simulate_gacha({**case1, "strategy": "optimal_finish"})
+        eag = simulate_gacha({**case1, "strategy": "eager_exchange"})
+        no_fr = simulate_gacha({**case1, "strategy": "no_fragments"})
+        no_sp = simulate_gacha({**case1, "strategy": "no_sp"})
+        direct = simulate_gacha({**case1, "strategy": "direct_only"})
+        end_sp = simulate_gacha({**case1, "strategy": "optimal_finish", "use_sp_policy": "end"})
+
+        self.assertEqual(opt["capped_rate"], 0.0)
+        # Optimal finish must strictly beat eager exchange on multi-target max-LB.
+        self.assertLess(opt["total_pulls"]["mean"], eag["total_pulls"]["mean"])
+        self.assertLessEqual(opt["total_pulls"]["mean"], no_fr["total_pulls"]["mean"])
+        self.assertLessEqual(opt["total_pulls"]["mean"], no_sp["total_pulls"]["mean"])
+        self.assertLess(no_fr["total_pulls"]["mean"], direct["total_pulls"]["mean"])
+        self.assertLess(no_sp["total_pulls"]["mean"], direct["total_pulls"]["mean"])
+        self.assertEqual(no_fr["avg_used"]["fragment_copies_bought"], 0.0)
+        self.assertEqual(no_sp["avg_used"]["sp_offers_used"], 0.0)
+        self.assertEqual(direct["avg_used"]["point_exchanges"], 0.0)
+        self.assertGreater(end_sp["avg_used"]["sp_offers_used"], 0.0)
+
+        # End-to-end through run_calculation completes well inside default 1.5s budget.
+        res = run_calculation(f"result = simulate_gacha({case1!r})", timeout_seconds=1.5)
+        self.assertEqual(res.status, "ok", res.error)
+        self.assertEqual(res.result["total_pulls"]["mean"], opt["total_pulls"]["mean"])
+
+        # Small max_pulls triggers accurate capped_rate > 0 and respects exchange_limit.
+        capped = simulate_gacha({
+            "targets": [{"name": "a", "rate": 0.001, "copies": 3, "exchangeable": True}],
+            "exchange_cost": 50,
+            "exchange_limit": 1,
+            "trials": 500,
+            "seed": 7,
+            "max_pulls": 120,
+        })
+        self.assertGreater(capped["capped_rate"], 0.9)
+        self.assertLessEqual(capped["avg_used"]["point_exchanges"], 1.0)
+
+    def test_invalid_gacha_configs_fail_cleanly(self):
+        from ournotes_bot.domain.calculator import CalculatorError, run_calculation, simulate_gacha
+
+        bad_configs = [
+            {},
+            {"targets": []},
+            {"targets": [{"name": "a", "rate": 0.6, "copies": 1}, {"name": "b", "rate": 0.5, "copies": 1}]},
+            {"targets": [{"name": "a", "rate": 0.1, "copies": 1}, {"name": "a", "rate": 0.1, "copies": 1}]},
+            {"targets": [{"name": "a", "rate": 0.1, "copies": 1}], "strategy": "unknown"},
+            {"targets": [{"name": "a", "rate": 0.1, "copies": 1}], "trials": 50_001},
+            {"targets": [{"name": "a", "rate": 0.1, "copies": 1}], "max_pulls": 5_001},
+            {"targets": [{"name": "a", "rate": 0.1, "copies": 1}], "sp_offers": [{"kind": "pick", "cost": 50, "targets": ["missing"]}]},
+        ]
+        for bad in bad_configs:
+            with self.subTest(bad=bad):
+                with self.assertRaises(CalculatorError):
+                    simulate_gacha(bad)
+                res = run_calculation(f"simulate_gacha({bad!r})")
+                self.assertEqual(res.status, "calculation_error")
+
