@@ -133,7 +133,7 @@ class CutoffQueryV2Tests(unittest.TestCase):
 
     def test_full_sheets_pack_columns_and_keep_partial_results(self):
         from ournotes_bot.query.event_cutoff_query import CutoffAnswer, _with_movements
-        from ournotes_bot.rendering.cutoff_html import cutoff_notice, cutoff_sheets
+        from ournotes_bot.rendering.cutoff_html import cutoff_sheets
         from ournotes_bot.sources.moenotes_events import BoardSnapshot
 
         event = self.halloween_event()
@@ -161,15 +161,13 @@ class CutoffQueryV2Tests(unittest.TestCase):
         page, = sheets(partial)
         self.assertEqual(len(page.model['boards']), 1)
         self.assertEqual(page.model['notes'], [])
-        self.assertIn(empty.song.title, cutoff_notice(partial))
-        self.assertEqual(cutoff_notice(replace(answer, boards=(boards[0],))), '')
+        self.assertIn(empty.song.title, partial.text)
         stale_board = replace(boards[0], freshness="stale")
         stale = replace(answer, boards=(stale_board, boards[1]))
         stale_page, = sheets(stale)
         self.assertTrue(all(not board['status'] for board in stale_page.model['boards']))
-        stale_note = cutoff_notice(stale)
-        self.assertIn(f'{stale_board.song.title}：旧快照', stale_note)
-        self.assertNotIn(boards[1].song.title, stale_note)
+        self.assertEqual(stale.board_label(stale_board), '旧快照')
+        self.assertEqual(stale.board_label(boards[1]), '')
         self.assertEqual(_with_movements(replace(answer, boards=(empty,)), self.source, None).status, 'data_unavailable')
 
     def test_template_mismatch_falls_back_on_the_same_sheet_except_after_timeout(self):

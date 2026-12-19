@@ -181,7 +181,7 @@ class PublicArchiveFallbackTests(unittest.TestCase):
         self.assertEqual(good.status,'success')
         self.assertEqual(good.event.title,'新活动乙')
 
-    def test_main_image_moves_public_archive_and_missing_board_notices_to_caption(self):
+    def test_main_image_and_caption_omit_public_archive_diagnostics_but_text_keeps_them(self):
         from unittest.mock import patch
         from ournotes_bot.application.replies import render_prepared_inner
         from ournotes_bot.commands import CommandResult
@@ -199,7 +199,8 @@ class PublicArchiveFallbackTests(unittest.TestCase):
                      patch('ournotes_bot.application.replies._capture_ranking', return_value=b'image'):
                     reply = render_prepared_inner(answer.text, result, self.repo, 'zh')
                 self.assertEqual(reply.image, b'image')
-                notes = reply.image_caption
+                self.assertFalse(reply.image_caption.strip())
+                notes = reply.text
                 self.assertIn('不拼接本地历史',notes)
                 self.assertIn('非确认终榜',notes)
                 self.assertEqual(len(sheet.model['boards']),3 if partial else 4)

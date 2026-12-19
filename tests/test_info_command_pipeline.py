@@ -923,11 +923,11 @@ class InfoCommandPipelineTests(unittest.TestCase):
         with patch('ournotes_bot.query.character_query.execute_character', return_value=answer):
             reply = _prepare_reply('/查角色 tmr', self.repo, self.parser)
         self.assertTrue(reply.image)
-        self.assertEqual(reply.image_caption, '\n'.join((*commands, note)))
+        self.assertEqual(reply.image_caption, '\n'.join(commands))
         from ournotes_bot.application.replies import fallback_cursor
         text_pages = fallback_cursor(reply).remaining
         self.assertIn(note, '\n'.join(page.text for page in text_pages))
-        self.assertTrue(all(not page.image and not page.image_note for page in text_pages))
+        self.assertTrue(all(not page.image for page in text_pages))
         send = AsyncMock(return_value={'id': 'sent'})
         message = SimpleNamespace(id='fixture', _api=SimpleNamespace(post_group_message=send))
         with patch('ournotes_bot.platforms.qq.qq._upload_image', new=AsyncMock(return_value={'file_info': 'fixture'})):

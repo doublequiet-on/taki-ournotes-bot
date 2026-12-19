@@ -4,28 +4,6 @@ from .html_sheet import HtmlSheet
 from .ranking_html_assets import RARITY, resolve
 
 
-def arena_image_notes(view):
-    result = view.arena.standings
-    notes = []
-    for row in view.rows:
-        if row.title in ("部分取数失败", "走势说明"):
-            notes.extend(row.body)
-        if row.title == "未取得可信的结束榜":
-            notes.append(row.title)
-        if row.title == "暂无可用观测":
-            notes.append(row.title + "　" + "、".join(row.body))
-    if view.arena.all_bands:
-        return notes
-
-    states = {"source_zero": "来源零值，含义未确认", "stale": "旧快照", "unknown_time": "观测时间未知",
-              "conflict": "来源冲突", "unknown_source": "来源未确认", "unknown_freshness": "新鲜度未知"}
-    for state, message in states.items():
-        affected = [f"T{r.position}" for r in result.rows if r.state == state]
-        if affected:
-            notes.append(message if len(affected) == len(result.rows) else message + "　" + " / ".join(affected))
-    return notes
-
-
 def build_arena_panel(view):
     panel = arena_panel(view.arena)
     if panel is not None:

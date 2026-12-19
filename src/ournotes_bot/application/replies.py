@@ -194,7 +194,6 @@ class PreparedReply:
     infographic_name: str | None = None
     original_size: bool = False
     is_help: bool = False
-    image_note: str = ""
 
     @property
     def passive_slots(self):
@@ -203,7 +202,7 @@ class PreparedReply:
     @property
     def image_caption(self):
         progress = self.context.image_caption if isinstance(self.context, DeliveryCursor) else ''
-        return '\n'.join(filter(None, (*self.image_commands, self.image_note, progress))) or ' '
+        return '\n'.join((*self.image_commands, progress) if progress else self.image_commands) or ' '
 
 
 @dataclass(frozen=True)
@@ -237,7 +236,7 @@ class DeliveryCursor:
 
     @property
     def retained_bytes(self):
-        return sum(len(p.image or b'') + len(p.text.encode('utf-8')) + len(p.image_note.encode('utf-8')) + sum(len(cmd.encode('utf-8')) for cmd in p.image_commands)
+        return sum(len(p.image or b'') + len(p.text.encode('utf-8')) + sum(len(cmd.encode('utf-8')) for cmd in p.image_commands)
                    for p in self.remaining)
 
 
@@ -245,7 +244,7 @@ def fallback_cursor(reply, *, text_limit=1800):
     previous=reply.context if isinstance(reply.context,DeliveryCursor) else None
     query=previous.query_context if previous else reply.context
     text = reply.text.removesuffix(previous.text_progress) if previous else reply.text
-    fallback = replace(reply, text=text, image=None, context=query, fallback_texts=(), image_commands=(), image_note="")
+    fallback = replace(reply, text=text, image=None, context=query, fallback_texts=(), image_commands=())
     pages = _split_reply_text(fallback, text_limit - 100)
     if previous:
         pages += previous.remaining
@@ -750,9 +749,7 @@ def infographic_reply(content):
     except (OSError, ValueError, TypeError) as exc:
         logger.warning('活动一图流读取失败 type=%s', type(exc).__name__)
         text, image, status, name = f'{region.label}活动一图流暂时不可用，请稍后重试。', None, 'data_unavailable', None
-    preview = bool(name and name.endswith(("-preview.jpg", "-preview.png")))
     return PreparedReply(text, image, complete_text=True, business_status=status, infographic_name=name,
-                         image_note="预览版，部分内容待补。" if preview else "",
                          parse_origin='direct', processing_route='direct')
 
 
@@ -948,11 +945,6 @@ def _chart_choice_page(songs, start, locale, candidate, image=None):
                          choice_lines=lines, keep_text_lines=True, image_commands=(action,) if image else ())
 
 
-def _image_note(*lines):
-    text = '\n'.join(dict.fromkeys(line for line in lines if line and line.strip()))
-    return text if len(text) <= 500 else "部分资料待核对；可用文字查询查看详情。"
-
-
 def complete_list_reply(result,repository,locale,candidate):
     if result is None or result.status != 'success':
         return None
@@ -960,7 +952,6 @@ def complete_list_reply(result,repository,locale,candidate):
         return None
     from .reply_preparation import captured_catalog_notice
     notice=captured_catalog_notice(result,locale)
-    catalog_note = notice if not result.catalog or result.catalog.cache_notice.strip() else ''
     cards=();songs=();label=''
     if result.catalog is not None:
         answer=result.catalog
@@ -1035,24 +1026,16 @@ def complete_list_reply(result,repository,locale,candidate):
         text+=f'\n共 {total} 条，本图 {start+1}–{stop}。'
         if len(records)>total:
             text+='\n多人留影按相关角色分别展示，同一卡牌不重复计入总数；本图区间为展示位置。'
-        note = catalog_note
         if cards:
             from ..query.card_catalog import catalog_notice
             text += catalog_notice(records)
-            visible_cards = records[start:stop]
-            if any(c.catalog.get('detail_stale') for c in visible_cards):
-                note = _image_note(note, '部分技能资料为旧缓存。')
-            needs_live_detail = bool(result.catalog and result.catalog.request.has_live_details)
-            if any(c.catalog.get('detail_loaded') is False
-                   or needs_live_detail and not c.catalog.get('detail_loaded') for c in visible_cards):
-                note = _image_note(note, '部分卡牌技能暂不可用。')
         if notice:text+='\n'+notice
         if songs and not cards:
             text += "\n" + tr(locale, "song_list_actions")
         indices = tuple(range(start+1,stop+1))
         candidate_list = result.catalog is not None and result.catalog.is_candidate_list
         pages.append(PreparedReply(text,part.image,context=ctx,visible_indices=indices,
-                                   keep_text_lines=candidate_list, image_note=note))
+                                   keep_text_lines=candidate_list))
         if result.catalog is not None:
             choices = result.catalog.candidate_choices(records[start:stop], locale)
             if choices:
@@ -1083,8 +1066,6 @@ def complete_detail_reply(result,repository,locale,candidate):
     from .reply_preparation import captured_catalog_notice
     notice=captured_catalog_notice(result,locale)
     text = detail_text(card, locale)+('\n'+notice if notice else '')
-    warning = notice if result.catalog and result.catalog.cache_notice.strip() else ""
-    note = _image_note(warning, "技能资料为旧缓存。" if card.catalog.get('detail_stale') else '')
     if html_sheet.enabled():
         from ..data import SupportCard
         catalog = repository.capture_catalog()
@@ -1095,9 +1076,9 @@ def complete_detail_reply(result,repository,locale,candidate):
             from .member_html import build_member_detail
             sheet = build_member_detail(card, catalog.source_snapshot, locale, load=_art_bytes)
         image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog) if sheet else None
-        return PreparedReply(text, image, context=candidate, image_note=note)
+        return PreparedReply(text, image, context=candidate)
     parts = render(card, locale, load=visual_asset)
-    pages = tuple(PreparedReply(text, p.image, context=candidate, image_note=note) for p in parts)
+    pages = tuple(PreparedReply(text, p.image, context=candidate) for p in parts)
     return pages[0] if len(pages) == 1 else PreparedReply(text, pages=pages, context=candidate)
 
 
@@ -1185,7 +1166,7 @@ def complete_chart_reply(result, repository, locale, candidate):
         return PreparedReply(text + "\n" + tr(locale, key, difficulty=prepared.preview), context=candidate)
     if not pages:
         return PreparedReply("暂无资料", context=candidate)
-    replies = tuple(PreparedReply(text, image, context=candidate, image_note=_image_note(prepared.notice)) for image in pages)
+    replies = tuple(PreparedReply(text, image, context=candidate) for image in pages)
     return replies[0] if len(replies) == 1 else PreparedReply('', pages=replies, context=candidate)
 
 
@@ -1213,8 +1194,7 @@ def song_detail_reply(result,repository,locale,candidate):
     else:
         image = render(*args, load=visual_asset, **options)
     unavailable = '\n'.join(filter(None, ('暂无资料', warning)))
-    return PreparedReply(prepared.text if image else unavailable, image, context=candidate,
-                         image_note=_image_note(prepared.notice))
+    return PreparedReply(prepared.text if image else unavailable, image, context=candidate)
 
 
 
@@ -1293,18 +1273,14 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 image = _capture(build_sheet(table, locale, load=_art_bytes))
             else:
                 image = render(table, load=visual_asset)
-            return PreparedReply(reply, image, complete_text=True, keep_text_lines=True,
-                                 image_note=_image_note(table.notice))
+            return PreparedReply(reply, image, complete_text=True, keep_text_lines=True)
         if isinstance(result, QueryResult) and result.meta is not None:
             from ..rendering.song_metrics_layout import render, LAYOUT_VERSION
             answer = result.meta
             parts = render(answer, load=visual_asset)
             if not parts:
                 return PreparedReply(answer.text(), complete_text=True)
-            from ..domain.meta_query import FIELDS
-            missing = answer.coverage.missing_fields
-            note = _image_note('缺失：' + '、'.join(f'{FIELDS[field].label} {count}' for field, count in missing)) if missing else ''
-            pages = tuple(PreparedReply(answer.text(p.start,p.stop), p.image, image_note=note,
+            pages = tuple(PreparedReply(answer.text(p.start,p.stop), p.image,
                 context=replace(candidate, visible=candidate.visible[:p.stop]) if candidate and not candidate.selected else candidate,
                 layout_version=LAYOUT_VERSION,
                 visible_indices=() if candidate and candidate.selected else tuple(range(p.start+1,p.stop+1))) for p in parts)
@@ -1332,22 +1308,6 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             if html_sheet.enabled():
                 capture = partial(_capture_ranking, arena=arena) if arena and arena.standings else _capture
                 options.update(capture=capture, art=_art_bytes, locale=locale)
-            note_parts = []
-            for view in answer.views:
-                sheet = view.activity_sheet or view.gacha_sheet
-                if sheet:
-                    note_parts.extend(sheet.missing)
-                    if sheet.stale:
-                        note_parts.append("使用旧缓存，开放状态可能已变化。")
-                if result.parsed[0] == 'character':
-                    note_parts.extend(view.visual_footer or ())
-                    note_parts.extend(line for line in view.footer if '旧缓存' in line or '尚未保存' in line)
-                if result.parsed[0] == 'gacha':
-                    note_parts.extend(line for line in view.visual_footer or () if line.startswith('另有 '))
-                if view.arena and view.arena.standings is not None:
-                    from ..rendering.arena_rank_html import arena_image_notes
-                    note_parts.extend(arena_image_notes(view))
-            note = _image_note(*note_parts)
             rendered = render_info(answer, load=visual_asset, **options)
             for page in rendered:
                 if result.parsed[0] == 'character':
@@ -1355,8 +1315,7 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 else:
                     commands = tuple(dict.fromkeys(line for line in page.text.splitlines()
                                                    if line in related_commands))
-                page_reply = PreparedReply(page.text, page.image, complete_text=True, keep_text_lines=True,
-                                           image_note=note)
+                page_reply = PreparedReply(page.text, page.image, complete_text=True, keep_text_lines=True)
                 caption = '\n'.join(commands)
                 # Leave room for the platform mention, material URL and continuation count.
                 if len(caption) <= 1000:
@@ -1378,7 +1337,6 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             return full
         if result is not None and result.cutoff is not None:
             from ..rendering.event_cutoff_visuals import load_artwork
-            from ..rendering.cutoff_html import cutoff_notice
             from ..rendering.ranking_layout import render, captured_text
             from ..sources.haneoka.ranking_art import cards_for, bands_for
             from ..sources.haneoka.arena_profiles import profile_thumbnail
@@ -1386,7 +1344,6 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             reply=captured_text(answer)
             if answer.message or answer.request.numeric_only or not answer.event:
                 return PreparedReply(reply, complete_text=True)
-            note = cutoff_notice(answer)
             capture=getattr(repository, 'capture_catalog', None)
             saved=capture().source_snapshot if capture is not None else None
             from ..data import Card, SupportCard
@@ -1405,17 +1362,17 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                     if not images or not all(images):
                         return PreparedReply(reply, complete_text=True)
                     if len(images) == 1:
-                        return PreparedReply(reply, images[0], complete_text=True, image_note=note)
-                    return PreparedReply(reply, pages=tuple(PreparedReply(reply, image, image_note=note)
+                        return PreparedReply(reply, images[0], complete_text=True)
+                    return PreparedReply(reply, pages=tuple(PreparedReply(reply, image)
                                                             for image in images))
                 pages = render(answer, load=visual_asset, **options)
             finally:
                 for asset in assets.values():
                     if asset is not None:asset.close()
             if len(pages) == 1:
-                return PreparedReply(pages[0].text, pages[0].image, complete_text=True, image_note=note)
+                return PreparedReply(pages[0].text, pages[0].image, complete_text=True)
             if pages:
-                return PreparedReply(reply, pages=tuple(PreparedReply(page.text, page.image, image_note=note)
+                return PreparedReply(reply, pages=tuple(PreparedReply(page.text, page.image)
                                                         for page in pages))
             return PreparedReply(reply, complete_text=True)
         image = image_from_result(result, repository, locale)

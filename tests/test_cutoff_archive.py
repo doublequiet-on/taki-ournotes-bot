@@ -825,7 +825,6 @@ class ArchiveTests(unittest.TestCase):
 
     def test_archive_scores_keep_observation_time_in_fallback_only(self):
         from ournotes_bot.rendering import ranking_layout
-        from ournotes_bot.rendering.cutoff_html import cutoff_notice
         from ournotes_bot.rendering.haneoka_theme import Canvas
         from ournotes_bot.sources.moenotes_events import display_time, zone_label
         original = Canvas.text
@@ -845,7 +844,7 @@ class ArchiveTests(unittest.TestCase):
         self.assertIn(display_time(STAMP, 'jp'), pages[0].text)
         self.assertNotIn('本地历史', seen)
         self.assertIn('本地历史观测', text)
-        self.assertIn('本地历史', cutoff_notice(answer))
+        self.assertIn('本地历史', pages[0].text)
         for missing in ('玩家', '未获取', '卡组未获取'):
             self.assertNotIn(missing, seen)
 

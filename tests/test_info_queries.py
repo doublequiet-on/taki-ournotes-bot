@@ -1867,13 +1867,14 @@ class PublicQueryContractTests(unittest.TestCase):
              patch('ournotes_bot.application.replies._capture_ranking', return_value=b'image'):
             reply = render_prepared_inner(answer.text, result, repo, 'zh')
         self.assertEqual(reply.image, b'image')
-        self.assertIn(note, reply.image_caption)
+        self.assertFalse(reply.image_caption.strip())
+        self.assertIn(note, reply.text)
         for unwanted in ('优先用 Haneoka', '处断线', '观测于 ', '来源观测：'):
             self.assertNotIn(unwanted, reply.image_caption)
             self.assertNotIn(unwanted, reply.text)
         self.assertEqual(reply.text.count('观测时间'), 1)
         self.assertTrue(standing.trends[0].points[1].break_before)
-        self.assertIn('旧快照　T50', reply.image_caption)
+        self.assertIn('T50 · 旧快照', reply.text)
         from io import BytesIO
         from PIL import Image
         with patch('ournotes_bot.rendering.html_sheet.enabled', return_value=False), \

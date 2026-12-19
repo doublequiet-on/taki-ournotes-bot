@@ -195,7 +195,7 @@ class QueryTests(unittest.TestCase):
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1], source="haneoka")
             self.assertIs(render.call_args.args[2], score)
             self.assertNotIn("notice", render.call_args.kwargs)
-            self.assertIn("旧缓存", reply.image_caption)
+            self.assertFalse(reply.image_caption.strip())
             self.assertIn("旧缓存", reply.text)
             with patch.object(parser, "_request", return_value={"intent": "chart", "query": "迷星叫", "difficulty": "EXPERT"}):
                 self.assertEqual(prepare_reply("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo, parser).image, b"chart")

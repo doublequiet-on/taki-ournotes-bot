@@ -846,7 +846,7 @@ class Backend:
                 for item in value: visit(item)
             elif isinstance(value, replies.PreparedReply):
                 for item in (value.image, value.text, value.pages, value.context, value.fallback_texts,
-                             value.image_commands, value.image_note): visit(item)
+                             value.image_commands): visit(item)
             elif isinstance(value, replies.DeliveryCursor):
                 visit(value.remaining)
                 visit(value.query_context)

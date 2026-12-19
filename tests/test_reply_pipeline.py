@@ -294,8 +294,8 @@ class ReplyPipelineTests(unittest.TestCase):
             reply = _prepare_reply("/查曲 蓝 EX25", self.repo, self.parser)
         self.assertEqual(reply.image, b"detail")
         self.assertNotIn("notice", render.call_args.kwargs)
-        for text in (reply.text, reply.image_caption):
-            self.assertIn("1 首歌曲缺少所需颜色资料", text)
+        self.assertFalse(reply.image_caption.strip())
+        self.assertIn("1 首歌曲缺少所需颜色资料", reply.text)
 
     def test_mirror_chart_options_reach_the_renderer(self):
         from ournotes_bot.commands import resolve_command

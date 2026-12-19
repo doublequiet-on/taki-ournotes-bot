@@ -488,9 +488,8 @@ def execute_arena(query, repository, *, now=None, command=None):
                                         all_bands=all_bands,
                                         date_label=request.dates.label if request.dates else '',
                                         card_catalogs=card_catalogs),
-                        presentation='arena', footer=(f'Haneoka {snapshot.resource} · {snapshot.release}',))
-        if live:
-            view = replace(view, footer=(*view.footer, '实际名次采用来源显示名次，可能并列或跳号。'))
+                        presentation='arena',
+                        footer=() if live else (f'Haneoka {snapshot.resource} · {snapshot.release}',))
         return answer((view,), status)
     except PublicQueryError as exc:
         return InfoAnswer(str(exc) + (f' 建议等待{exc.retry_after}秒。' if exc.retry_after else ''), exc.status)
