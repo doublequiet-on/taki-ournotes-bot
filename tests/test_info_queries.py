@@ -2024,11 +2024,13 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertEqual(result.status, 'partial')
         rows = [r for r in result.views[0].rows if r.kind == 'standing']
         self.assertEqual([(r.position, r.point_state) for r in rows], [(99, 'source_zero'), (100, 'null')])
-        self.assertIn('来源观测：' + stamp(snapshot.observed_ms), result.text)
+        self.assertEqual(result.text.count(stamp(snapshot.observed_ms)), 1)
+        self.assertIn('观测时间', result.text)
         self.assertIn('本机接收：' + stamp(1791388500000), quality_lines(snapshot))
-        self.assertNotIn('来源观测：' + stamp(1791388500000), result.text)
-        self.assertIn('source_zero', result.text)
-        self.assertIn('null', result.text)
+        self.assertNotIn(stamp(1791388500000), result.text)
+        self.assertIn('T99 · 来源零值，含义未确认', result.text)
+        self.assertIn('当前AP 未获取', rows[1].body[0])
+        self.assertNotIn('来源观测：', result.text)
         from dataclasses import replace
         self.assertIn('来源观测：未获取', quality_lines(replace(snapshot, observed_ms=None)))
 
