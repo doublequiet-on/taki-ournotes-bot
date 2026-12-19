@@ -355,22 +355,18 @@ def _arena_standings(request, result):
                 values = (position, rank, name, score, diff)
             detail = ' · '.join(f'{key} {value}' for key, value in zip(header, values)
                                 if key not in {'位置', '档位'} and value)
-            clock = local(row.observed_ms)
-            yield InfoRow(position, (detail, f'来源观测：{clock} · {row.state}'), kind='standing',
+            yield InfoRow(position, (detail,), kind='standing',
                           position=row.position, point_state=row.state, table=(header, values),
                           highlight=row.position == request.target)
     yield from arena_notes(result)
     if result.rows and result.view != 'seasons':
-        groups = {}
-        for row in result.rows:
-            groups.setdefault(row.observed_ms, []).append(row.position)
+        stamps = [row.observed_ms for row in result.rows if row.observed_ms is not None]
         times = []
-        for clock, positions in groups.items():
-            label = '' if len(groups) == 1 else '/'.join(f'T{n}' for n in positions) + ' · '
-            if result.view == 'race' and standings and clock == result.end_ms and result.start_ms is not None:
-                times.append(f'{local(result.start_ms)} 至 {local(clock)}')
-            else:
-                times.append(label + local(clock))
+        if result.view == 'race' and standings and result.start_ms is not None:
+            times.append(f'{local(result.start_ms)} 至 {local(result.end_ms)}')
+        elif stamps:
+            first, last = min(stamps), max(stamps)
+            times.append(local(first) if first == last else f'{local(first)} 至 {local(last)}')
         for state, note in (('source_zero', '来源零值，含义未确认'), ('stale', '旧快照'),
                             ('unknown_time', '观测时间未知'), ('conflict', '来源冲突'),
                             ('unknown_source', '来源未确认'), ('unknown_freshness', '新鲜度未知')):

@@ -1830,28 +1830,30 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(query('前十竞速 12月17日 21:54-22:04').status, 'no_history')
             self.assertEqual(len(calls), 3)
 
-    def test_arena_image_keeps_observation_range_and_moves_rank_notices_to_caption(self):
+    def test_arena_keeps_one_observation_range_without_sampling_explanations(self):
         from dataclasses import replace
         from unittest.mock import patch
         from ournotes_bot.application.replies import render_prepared_inner
         from ournotes_bot.commands import CommandResult
-        from ournotes_bot.domain.arena_history import ArenaRow
+        from ournotes_bot.domain.arena_history import ArenaRow, Point, Trend
         from ournotes_bot.query.contracts.info import InfoRow, info_text
-        from ournotes_bot.query.public_queries import execute_arena
+        from ournotes_bot.query.public_queries import _arena_standings, execute_arena, parse_arena
         from ournotes_bot.rendering.arena_rank_html import build_arena_rank
-        from ournotes_bot.rendering.night_board import stamp
 
         start, stop = 1797512074848, 1797512715767
         repo, _ = self._arena_source([stop, 0])
         answer = execute_arena('jp MyGO T10', repo, command='查激奏榜线', now=stop / 1000)
         view = answer.views[0]
-        standing = replace(view.arena.standings, view='overview', region='tw',
+        standing = replace(view.arena.standings, view='overview', region='tw', archive_ranks=(1,),
                            rows=(ArenaRow(1, 1, 'fixture', 200, start, 'valid'),
-                                 ArenaRow(50, 50, None, 50, stop, 'stale')))
+                                 ArenaRow(50, 50, None, 50, stop, 'stale')),
+                           trends=(Trend('recent', 1, 2, start, stop,
+                                         (Point(start, 100, False, 0), Point(stop, 200, True, stop - start))),))
+        request = parse_arena('tw MyGO', command='查激奏榜线', now=stop / 1000)
         note = '部分排名的来源暂不可用'
         view = replace(view, arena=replace(view.arena, region='tw', standings=standing,
                                            players=tuple((rank, data) for rank, data in view.arena.players if rank == 1)),
-                       rows=view.rows + (InfoRow('部分取数失败', (note,)),))
+                       rows=(*_arena_standings(request, standing), InfoRow('部分取数失败', (note,))))
         answer = replace(answer, text=info_text((view,)), views=(view,))
         model = build_arena_rank(view, lambda *_: None, None).model
         self.assertEqual(model['notes'], [])
@@ -1866,8 +1868,11 @@ class PublicQueryContractTests(unittest.TestCase):
             reply = render_prepared_inner(answer.text, result, repo, 'zh')
         self.assertEqual(reply.image, b'image')
         self.assertIn(note, reply.image_caption)
-        for rank, observed in ((1, start), (50, stop)):
-            self.assertIn(f'T{rank}　观测于 ' + stamp(observed, 'tw', '%m/%d %H:%M:%S'), reply.image_caption)
+        for unwanted in ('优先用 Haneoka', '处断线', '观测于 ', '来源观测：'):
+            self.assertNotIn(unwanted, reply.image_caption)
+            self.assertNotIn(unwanted, reply.text)
+        self.assertEqual(reply.text.count('观测时间'), 1)
+        self.assertTrue(standing.trends[0].points[1].break_before)
         self.assertIn('旧快照　T50', reply.image_caption)
         from io import BytesIO
         from PIL import Image

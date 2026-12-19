@@ -1,7 +1,6 @@
 """Assemble the HTML arena board from the already captured public view."""
 from .arena_panels import WIDTH, arena_panel
 from .html_sheet import HtmlSheet
-from .night_board import stamp
 from .ranking_html_assets import RARITY, resolve
 
 
@@ -17,14 +16,7 @@ def arena_image_notes(view):
             notes.append(row.title + "　" + "、".join(row.body))
     if view.arena.all_bands:
         return notes
-    if result.view in ("overview", "lines", "near", "board"):
-        groups = {}
-        for row in result.rows:
-            if row.observed_ms is not None:
-                groups.setdefault(row.observed_ms, []).append(f"T{row.position}")
-        if len(groups) > 1:
-            for clock, ranks in groups.items():
-                notes.append(" / ".join(ranks) + "　观测于 " + stamp(clock, result.region, "%m/%d %H:%M:%S"))
+
     states = {"source_zero": "来源零值，含义未确认", "stale": "旧快照", "unknown_time": "观测时间未知",
               "conflict": "来源冲突", "unknown_source": "来源未确认", "unknown_freshness": "新鲜度未知"}
     for state, message in states.items():
