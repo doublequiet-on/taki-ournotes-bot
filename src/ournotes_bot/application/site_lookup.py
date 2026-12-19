@@ -249,7 +249,8 @@ def _skill_ref_tables(source_catalog, server):
     snapshot = getattr(source_catalog, 'source_snapshot', None)
     if not isinstance(snapshot, dict):
         return None
-    doc = snapshot.get('documents', {}).get(server)
+    docs = snapshot.get('documents')
+    doc = docs.get(server) if isinstance(docs, dict) else None
     if not isinstance(doc, dict):
         return None
     raw_ref = doc.get('skill-reference')
@@ -348,13 +349,15 @@ def _project_skill_mechanics(resolved_skills, refs):
             }
             if skill.get('gekisouSupportSkillExecTiming') is not None:
                 item['exec_timing'] = skill['gekisouSupportSkillExecTiming']
-            if skill.get('gekisouMissionType') in _MISSION_NAMES:
-                item['mission_type'] = _MISSION_NAMES[skill['gekisouMissionType']]
+            mt = skill.get('gekisouMissionType')
+            if type(mt) is int and mt in _MISSION_NAMES:
+                item['mission_type'] = _MISSION_NAMES[mt]
             effects = []
-            raw_effects = skill.get('effects') if isinstance(skill.get('effects'), list) else ()
-            for eff in sorted(raw_effects, key=lambda e: (e.get('level') or 0, e.get('effectId') or 0)):
-                if not isinstance(eff, dict):
-                    continue
+            raw_effects = [e for e in (skill.get('effects') if isinstance(skill.get('effects'), list) else ()) if isinstance(e, dict)]
+            for eff in sorted(raw_effects, key=lambda e: (
+                e.get('level') if type(e.get('level')) is int else 0,
+                e.get('effectId') if type(e.get('effectId')) is int else 0,
+            )):
                 raw = eff.get('raw') if isinstance(eff.get('raw'), dict) else {}
                 entry = {}
                 if eff.get('level') is not None:
@@ -784,11 +787,19 @@ class SiteLookup:
         source=self.provenance(resource,server=server)
         if resource.startswith('notices:'):
             server=resource.split(':')[1]
-            snapshot=self.notices.read(server,deadline,row['id'])
+            used_remote_offset = False
+            if offset > 0:
+                try:
+                    snapshot=self.notices.read(server,deadline,row['id'],text_offset=offset)
+                    used_remote_offset = True
+                except TypeError:
+                    snapshot=self.notices.read(server,deadline,row['id'])
+            else:
+                snapshot=self.notices.read(server,deadline,row['id'])
             require(snapshot['observed_at']==source['observed_at'],'source_unavailable')
             full=dict(snapshot['rows'][0])
             require(all(full[k]==row[k] for k in ('id','title','startAt','endAt','updatedAt')),'query_entity_mismatch')
-            if offset > 0 and isinstance(full.get('text'), str):
+            if offset > 0 and not used_remote_offset and isinstance(full.get('text'), str):
                 raw_text = full['text']
                 sliced = raw_text[offset:offset + 2400]
                 full['text'] = sliced

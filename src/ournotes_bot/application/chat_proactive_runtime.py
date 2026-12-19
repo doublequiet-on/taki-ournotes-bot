@@ -928,16 +928,11 @@ class ProactiveChat:
 
     def _preceding_followup_exchanges(self, work, followup, excluded_ids):
         """Collect up to 2 acknowledged exchanges preceding an active same-user followup."""
-        exchanges = []
-        seen_ids = set(excluded_ids)
-        if followup.prior_exchange_ids:
-            prior = self.agent.store.read(work.request.scope, followup.prior_exchange_ids)['messages']
-            excluded_users = {row['user_id'] for row in self.settings(work.request.conversation_id)['excluded_users']}
-            if len(prior) == 2 and all(row['speaker_id'] not in excluded_users for row in prior):
-                exchanges.append((prior[0], prior[1]))
-                seen_ids.update(row['message_id'] for row in prior)
+        excluded_users = {row['user_id'] for row in self.settings(work.request.conversation_id)['excluded_users']}
+        if followup.user_id in excluded_users:
+            return []
         if _TOPIC_SHIFT.match(_echo_key(followup.source_text)) or task_transition(followup.source_text) == 'switch':
-            return exchanges
+            return []
         tasks = getattr(self.agent, 'tasks', None)
         cutoff = (tasks.topic_cutoff(
             work.request,
@@ -945,7 +940,7 @@ class ProactiveChat:
             '',
         ) if tasks is not None else None)
         if cutoff is not None and cutoff[0] == followup.source_id:
-            return exchanges
+            return []
         since_ms = int((self.agent.runtime.backend.clock() - 900) * 1000)
         recent = self.agent.store.recent(work.request.scope, since_ms=since_ms)
         if cutoff is not None:
@@ -962,10 +957,23 @@ class ProactiveChat:
              if candidates[i]['role'] == 'user' and candidates[i]['speaker_id'] == followup.user_id
              and (_TOPIC_SHIFT.match(_echo_key(candidates[i]['text']))
                   or task_transition(candidates[i]['text']) == 'switch')),
-            0,
+            None,
         )
-        if shift_index:
+        shift_ms = None
+        if shift_index is not None:
+            shift_ms = candidates[shift_index]['timestamp_ms']
             candidates = candidates[shift_index:]
+        elif cutoff is not None:
+            shift_ms = cutoff[1]
+        exchanges = []
+        seen_ids = set(excluded_ids)
+        if followup.prior_exchange_ids:
+            prior = self.agent.store.read(work.request.scope, followup.prior_exchange_ids)['messages']
+            if (len(prior) == 2
+                    and all(row['speaker_id'] not in excluded_users for row in prior)
+                    and (shift_ms is None or prior[0]['timestamp_ms'] >= shift_ms)):
+                exchanges.append((prior[0], prior[1]))
+                seen_ids.update(row['message_id'] for row in prior)
         users_by_id = {
             row['message_id']: row for row in candidates
             if row['role'] == 'user' and row['speaker_id'] == followup.user_id

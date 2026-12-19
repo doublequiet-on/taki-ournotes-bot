@@ -381,6 +381,9 @@ class KnowledgeService:
                     raw_tag = idx_match[1].lower()
                     wanted_tag = raw_tag if raw_tag.startswith('s') else 's' + raw_tag
                     target_chunks = tuple(chunk for chunk, sec_tag, _ in chunk_meta if sec_tag == wanted_tag)
+                    if not target_chunks:
+                        needle = normalized(sec_query)
+                        target_chunks = tuple(chunk for chunk, _, heading in chunk_meta if needle in normalized(heading))
                 else:
                     needle = normalized(sec_query)
                     target_chunks = tuple(chunk for chunk, _, heading in chunk_meta if needle in normalized(heading))

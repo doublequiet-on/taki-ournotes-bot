@@ -291,7 +291,7 @@ class TaskContexts:
             task.read_items.clear()
             task.open_gaps.clear()
         if catalog_version:
-            if task.catalog_version and task.catalog_version != catalog_version:
+            if task.catalog_version != catalog_version:
                 stale_refs = {
                     ref for ref, item in task.discovered_entities.items()
                     if item.get('kind') in CATALOG_ENTITY_KINDS
@@ -304,9 +304,11 @@ class TaskContexts:
                     }
                     for ref in stale_refs - pinned:
                         task.entities.pop(ref, None)
-                    task.read_items = [
-                        item for item in task.read_items if item.get('ref') not in stale_refs
-                    ]
+                catalog_tools = frozenset(('site_search', 'site_read', 'read_entity_fields', 'catalog_info'))
+                task.read_items = [
+                    item for item in task.read_items
+                    if item.get('ref') not in stale_refs and item.get('tool') not in catalog_tools
+                ]
             task.catalog_version = catalog_version
         task.source_messages[request.message_id] = request.timestamp_ms
         return task

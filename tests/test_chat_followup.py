@@ -514,3 +514,72 @@ class ProactiveFollowupHistoryTests(unittest.TestCase):
         self.assertIn('history_budget', work.chat_context_cuts)
         self.assertEqual(ids, ['bm2', 'br2', 'bm3', 'br3', 'bm4'])
         self.assertEqual(self.bound_ids, ['bm2', 'br2'])
+
+    def test_followup_history_excludes_excluded_user_and_pre_shift_prior_ids(self):
+        base_ms = int(self.now * 1000)
+        # Regression #7: excluded user gets no preceding exchanges at all.
+        self.record_exchange('e1', 'em1', '旧问题', 'er1', '旧回复',
+                             stamp_ms=base_ms - 50_000, reply_ms=base_ms - 49_000)
+        self.record_exchange('e2', 'em2', '追问', 'er2', '回复',
+                             stamp_ms=base_ms - 20_000, reply_ms=base_ms - 19_000)
+        self.proactive.settings = lambda group_id: {
+            'followup_enabled': True,
+            'followup_window_seconds': 180,
+            'coalesce_seconds': 1.5,
+            'excluded_users': [{'user_id': 'u1'}],
+        }
+        q_excl = Question('u1', 'em2', '追问', None, 'u1', base_ms - 20_000, 2, 'ex1',
+                          'er2', '回复', self.now, 'g1', base_ms - 19_000,
+                          observed_ids=('em3',), prior_exchange_ids=('em1', 'er1'))
+        history_excl = [json.loads(item['content']) for item in self.proactive.history(
+            self.make_followup_work(q_excl, 'em3', '再问', base_ms))]
+        self.assertEqual([row['message_id'] for row in history_excl], ['em2', 'er2', 'em3'])
+
+        # Regression #8: prior_exchange_ids before a topic shift are dropped.
+        self.store.clear_scope(self.scope)
+        self.now += 100
+        base_ms = int(self.now * 1000)
+        self.proactive.settings = lambda group_id: {
+            'followup_enabled': True,
+            'followup_window_seconds': 180,
+            'coalesce_seconds': 1.5,
+            'excluded_users': [],
+        }
+        self.record_exchange('s1', 'sm1', '旧话题', 'sr1', '旧回复',
+                             stamp_ms=base_ms - 60_000, reply_ms=base_ms - 59_000)
+        self.record_exchange('s2', 'sm2', '换个话题，聊新池', 'sr2', '好',
+                             stamp_ms=base_ms - 30_000, reply_ms=base_ms - 29_000)
+        q_shift = Question('u1', 'sm2', '换个话题，聊新池', None, 'u1', base_ms - 30_000, 2, 'ex2',
+                           'sr2', '好', self.now, 'g1', base_ms - 29_000,
+                           observed_ids=('sm3',), prior_exchange_ids=('sm1', 'sr1'))
+        history_shift = [json.loads(item['content']) for item in self.proactive.history(
+            self.make_followup_work(q_shift, 'sm3', '当期UP是谁', base_ms))]
+        self.assertEqual([row['message_id'] for row in history_shift], ['sm2', 'sr2', 'sm3'])
+
+        # Mid-thread topic shift also drops older prior_exchange_ids.
+        self.record_exchange('s3', 'sm4', '当期UP是谁', 'sr4', '双UP角色',
+                             stamp_ms=base_ms - 10_000, reply_ms=base_ms - 9_000)
+        q_after = Question('u1', 'sm4', '当期UP是谁', None, 'u1', base_ms - 10_000, 3, 'ex3',
+                           'sr4', '双UP角色', self.now, 'g1', base_ms - 9_000,
+                           observed_ids=('sm5',), prior_exchange_ids=('sm1', 'sr1'))
+        history_after = [json.loads(item['content']) for item in self.proactive.history(
+            self.make_followup_work(q_after, 'sm5', '概率呢', base_ms))]
+        self.assertEqual([row['message_id'] for row in history_after], ['sm2', 'sr2', 'sm4', 'sr4', 'sm5'])
+
+    def test_empty_to_versioned_catalog_evicts_entities_and_catalog_reads(self):
+        # Regression #9: transitioning catalog_version "" -> "cat-v2" evicts stale
+        # discovered_entities and catalog tool read_items (e.g. gachas:当前).
+        contexts = TaskContexts(clock=lambda: 1000.0)
+        req1 = ChatTaskContinuityTests().request('m1', 1000)
+        t1 = contexts.begin(req1, lambda *_: True, catalog_version='')
+        t1.record_entity('gacha', 77, '旧卡池')
+        t1.record_read('site_search', 'gachas:当前', server='jp')
+        t1.record_read('knowledge_read', 'jp110-just-window', server='jp')
+        self.assertTrue(contexts.commit(req1, t1, 'ack1'))
+
+        req2 = ChatTaskContinuityTests().request('m2', 2000)
+        t2 = contexts.begin(req2, lambda *_: True, catalog_version='cat-v2')
+        self.assertEqual(t2.discovered_entities, {})
+        self.assertEqual([item['tool'] for item in t2.read_items], ['knowledge_read'])
+        self.assertEqual(t2.catalog_version, 'cat-v2')
+

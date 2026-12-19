@@ -800,6 +800,76 @@ def _apply_pick_spec(
     return nxt
 
 
+def _apply_pick_spec_nonex_first(
+    cur_rem: list[int],
+    ordered: tuple[int, ...],
+    units: int,
+    frag_rem_cap: list[int],
+    exchangeable: tuple[bool, ...],
+) -> list[int]:
+    """Allocate SP picks to non-exchangeable targets before exchangeable ones."""
+    nxt = cur_rem[:]
+    left = units
+    for t_i in ordered:
+        if left == 0:
+            break
+        if exchangeable[t_i]:
+            continue
+        excess = nxt[t_i] - frag_rem_cap[t_i]
+        if excess > 0:
+            take = excess if excess < left else left
+            nxt[t_i] -= take
+            left -= take
+    for t_i in ordered:
+        if left == 0:
+            break
+        if exchangeable[t_i]:
+            continue
+        r = nxt[t_i]
+        if r > 0:
+            take = r if r < left else left
+            nxt[t_i] -= take
+            left -= take
+    for t_i in ordered:
+        if left == 0:
+            break
+        if not exchangeable[t_i]:
+            continue
+        excess = nxt[t_i] - frag_rem_cap[t_i]
+        if excess > 0:
+            take = excess if excess < left else left
+            nxt[t_i] -= take
+            left -= take
+    for t_i in ordered:
+        if left == 0:
+            break
+        if not exchangeable[t_i]:
+            continue
+        r = nxt[t_i]
+        if r > 0:
+            take = r if r < left else left
+            nxt[t_i] -= take
+            left -= take
+    return nxt
+
+
+def _pick_spec_candidates(
+    cur_rem: list[int],
+    ordered: tuple[int, ...],
+    units: int,
+    frag_rem_cap: list[int],
+    exchangeable: tuple[bool, ...],
+    all_targets_exchangeable: bool,
+) -> tuple[list[int], ...]:
+    primary = _apply_pick_spec(cur_rem, ordered, units, frag_rem_cap)
+    if all_targets_exchangeable:
+        return (primary,)
+    alt = _apply_pick_spec_nonex_first(cur_rem, ordered, units, frag_rem_cap, exchangeable)
+    if alt == primary:
+        return (primary,)
+    return (primary, alt)
+
+
 def _solve_deterministic_finish(
     rem: list[int],
     avail_ex: int,
@@ -849,17 +919,21 @@ def _solve_deterministic_finish(
             if elig_rem < max_u:
                 max_u = elig_rem
             for u in range(max_u, 0, -1):
-                nxt_rem = _apply_pick_spec(rem, o_ord, u, frag_rem_cap)
-                ok, pt_u, fr_u, fr_s = _finish_without_sp(
-                    nxt_rem, avail_ex, frags_avail, frag_rem_cap, n_targets, exchangeable,
-                    use_points, all_targets_exchangeable, non_ex_indices, ex_frag_indices, frag_cost, min_frag_cost,
-                )
-                if ok:
-                    cand = (fr_s, fr_u, u, pt_u, u * o_cost)
-                    if best is None or cand < best:
-                        best = cand
-                    if fr_s == 0:
-                        break
+                for nxt_rem in _pick_spec_candidates(
+                    rem, o_ord, u, frag_rem_cap, exchangeable, all_targets_exchangeable
+                ):
+                    ok, pt_u, fr_u, fr_s = _finish_without_sp(
+                        nxt_rem, avail_ex, frags_avail, frag_rem_cap, n_targets, exchangeable,
+                        use_points, all_targets_exchangeable, non_ex_indices, ex_frag_indices, frag_cost, min_frag_cost,
+                    )
+                    if ok:
+                        cand = (fr_s, fr_u, u, pt_u, u * o_cost)
+                        if best is None or cand < best:
+                            best = cand
+                        if fr_s == 0:
+                            break
+                if best is not None and best[0] == 0:
+                    break
         if best is None:
             return False, 0, 0, 0, 0, 0
         fr_s, fr_u, sp_u, pt_u, sp_spent_v = best
@@ -899,10 +973,12 @@ def _solve_deterministic_finish(
             if u == 0:
                 _dfs(p_idx + 1, sp_left, cur_rem, sp_u, sp_spent_v)
             else:
-                nxt_rem = _apply_pick_spec(cur_rem, o_ord, u, frag_rem_cap)
-                _dfs(p_idx + 1, sp_left - u * o_cost, nxt_rem, sp_u + u, sp_spent_v + u * o_cost)
-                if best is not None and best[0] == 0:
-                    return
+                for nxt_rem in _pick_spec_candidates(
+                    cur_rem, o_ord, u, frag_rem_cap, exchangeable, all_targets_exchangeable
+                ):
+                    _dfs(p_idx + 1, sp_left - u * o_cost, nxt_rem, sp_u + u, sp_spent_v + u * o_cost)
+                    if best is not None and best[0] == 0:
+                        return
 
     _dfs(0, sp_avail, rem, 0, 0)
     if best is None:
@@ -2405,8 +2481,20 @@ def _normalize_value(value: Any, *, depth: int = 0, seen: set[int] | None = None
         return value
     if isinstance(value, float):
         return _clean_float(value)
-    if isinstance(value, (Fraction, Decimal)):
-        return str(value)
+    if isinstance(value, Fraction):
+        if value.numerator.bit_length() > MAX_ARITH_INT_BITS or value.denominator.bit_length() > MAX_ARITH_INT_BITS:
+            raise CalculatorError("Fraction in result exceeds bit-length limit")
+        try:
+            return str(value)
+        except ValueError as exc:
+            raise CalculatorError(str(exc)) from None
+    if isinstance(value, Decimal):
+        if value.is_finite() and abs(value.adjusted()) > 3600:
+            raise CalculatorError("Decimal in result exceeds exponent limit")
+        try:
+            return str(value)
+        except ValueError as exc:
+            raise CalculatorError(str(exc)) from None
     if isinstance(value, range):
         if len(value) <= 200:
             return list(value)
@@ -2621,6 +2709,17 @@ class _Evaluator:
             x = args[0]
             if isinstance(x, str) and len(x) > 1000:
                 raise CalculatorError("int() string too long")
+            if isinstance(x, Decimal):
+                if not x.is_finite():
+                    raise CalculatorError("cannot convert non-finite Decimal to int")
+                adj = x.adjusted()
+                if adj < 0:
+                    return 0
+                if adj > 3600:
+                    raise CalculatorError("Decimal integer exceeds limit")
+            elif isinstance(x, Fraction):
+                if x.numerator.bit_length() > MAX_ARITH_INT_BITS or x.denominator.bit_length() > MAX_ARITH_INT_BITS:
+                    raise CalculatorError("Fraction integer exceeds bit-length limit")
             try:
                 return _check_int_result(int(x))
             except (ValueError, TypeError, OverflowError) as exc:
@@ -2640,7 +2739,14 @@ class _Evaluator:
         if len(args) == 0:
             return ""
         if len(args) == 1:
-            s = str(args[0])
+            x = args[0]
+            if isinstance(x, Fraction):
+                if x.numerator.bit_length() > MAX_ARITH_INT_BITS or x.denominator.bit_length() > MAX_ARITH_INT_BITS:
+                    raise CalculatorError("Fraction exceeds bit-length limit")
+            try:
+                s = str(x)
+            except ValueError as exc:
+                raise CalculatorError(str(exc)) from None
             if len(s) > MAX_STR_LEN:
                 raise CalculatorError("str() result exceeds length limit")
             return s
@@ -2650,14 +2756,36 @@ class _Evaluator:
         if len(args) > 2:
             raise CalculatorError("Fraction expects at most 2 arguments")
         for a in args:
-            if isinstance(a, str) and len(a) > 200:
-                raise CalculatorError("Fraction string too long")
+            if isinstance(a, str):
+                if len(a) > 200:
+                    raise CalculatorError("Fraction string too long")
+                lowered = a.strip().lower()
+                if 'e' in lowered:
+                    parts = lowered.split('e')
+                    if len(parts) == 2:
+                        try:
+                            exp_val = int(parts[1].strip())
+                        except ValueError:
+                            exp_val = None
+                        if exp_val is not None and abs(exp_val) > 3600:
+                            raise CalculatorError("Fraction exponent exceeds limit")
             if isinstance(a, int) and not isinstance(a, bool) and a.bit_length() > MAX_ARITH_INT_BITS:
                 raise CalculatorError("Fraction integer exceeds bit-length limit")
+            if isinstance(a, Decimal):
+                if not a.is_finite():
+                    raise CalculatorError("cannot convert non-finite Decimal to Fraction")
+                if abs(a.adjusted()) > 3600:
+                    raise CalculatorError("Decimal exponent exceeds Fraction limit")
+            elif isinstance(a, Fraction):
+                if a.numerator.bit_length() > MAX_ARITH_INT_BITS or a.denominator.bit_length() > MAX_ARITH_INT_BITS:
+                    raise CalculatorError("Fraction exceeds bit-length limit")
         try:
-            return Fraction(*args)
+            frac = Fraction(*args)
         except (ValueError, ZeroDivisionError, TypeError) as exc:
             raise CalculatorError(str(exc)) from None
+        if frac.numerator.bit_length() > MAX_ARITH_INT_BITS or frac.denominator.bit_length() > MAX_ARITH_INT_BITS:
+            raise CalculatorError("Fraction result exceeds bit-length limit")
+        return frac
 
     def _safe_decimal(self, *args: Any) -> Decimal:
         if len(args) > 1:

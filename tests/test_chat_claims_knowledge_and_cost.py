@@ -1292,3 +1292,58 @@ class GachaSimulatorTests(unittest.TestCase):
                 res = run_calculation(f"simulate_gacha({bad!r})")
                 self.assertEqual(res.status, "calculation_error")
 
+    def test_sp_pick_prioritizes_unfunded_non_exchangeable_target_and_huge_decimal_guards(self):
+        import time
+        from ournotes_bot.domain.calculator import run_calculation, simulate_gacha
+
+        # Regression #1: non-exchangeable target with frag_max >= rem but 0 frags must
+        # still receive the SP pick so point exchange can finish the exchangeable target.
+        res = simulate_gacha({
+            "targets": [
+                {
+                    "name": "nonex",
+                    "rate": 0.0,
+                    "copies": 1,
+                    "exchangeable": False,
+                    "fragment_cost_per_copy": 100,
+                    "fragment_max_copies": 1,
+                },
+                {
+                    "name": "ex",
+                    "rate": 0.0,
+                    "copies": 1,
+                    "exchangeable": True,
+                },
+            ],
+            "points_per_pull": 1.0,
+            "exchange_cost": 10,
+            "sp_per_pull": 1.0,
+            "sp_offers": [
+                {"kind": "pick", "cost": 10, "targets": ["nonex", "ex"], "limit": 1},
+            ],
+            "max_pulls": 50,
+            "trials": 50,
+            "seed": 1,
+        })
+        self.assertEqual(res["total_pulls"]["mean"], 10.0)
+        self.assertEqual(res["capped_rate"], 0.0)
+
+        # Regression #2/#3: huge Decimal/Fraction conversions fail fast instead of stalling
+        # or raising unhandled ValueError in str().
+        for expr in (
+            'int(Decimal("1e1000000"))',
+            'Fraction(Decimal("1e1000000"))',
+            'Fraction("1e1000000")',
+            'Decimal("1e1000000")',
+            'Fraction(10**3900, 3)',
+        ):
+            with self.subTest(expr=expr):
+                t0 = time.monotonic()
+                out = run_calculation(f"result = {expr}", timeout_seconds=0.5)
+                self.assertEqual(out.status, "calculation_error")
+                self.assertLess(time.monotonic() - t0, 0.5)
+
+        tiny = run_calculation('result = int(Decimal("1e-1000000"))', timeout_seconds=0.5)
+        self.assertEqual((tiny.status, tiny.result), ("ok", 0))
+
+

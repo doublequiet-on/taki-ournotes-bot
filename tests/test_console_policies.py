@@ -5992,6 +5992,135 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertLess(bound, 25000)
         self.event(plan, 'intent'); self.event(plan, 'ack')
 
+    def test_notice_remote_offset_and_malformed_skill_metadata_guards(self):
+        import time
+        from types import SimpleNamespace
+        from ournotes_bot.sources.haneoka.notices import Notices
+        from ournotes_bot.application.site_lookup import _skill_ref_tables, _project_skill_mechanics, SiteLookup
+
+        # Regression #4: Notices.read slices the full HTML text at text_offset=2400.
+        body_text = 'A' * 2400 + 'B' * 1100
+        stamp = '2026-12-19T00:00:00Z'
+        payload = json.dumps({
+            'server': 'jp', 'available': True, 'fetchedAt': stamp,
+            'actualSourceLocale': 'ja', 'id': 9, 'title': '长公告',
+            'startAt': 1000, 'endAt': 2000, 'updatedAt': 1500,
+            'html': f'<p>{body_text}</p>',
+        }).encode()
+        notices = Notices(
+            fetch=lambda url, limit, timeout: (payload, {'x-haneoka-announcement-fetched-at': stamp}),
+            clock=lambda: 1797638400.0,
+        )
+        page1 = notices.read('jp', time.monotonic() + 5, 9)
+        self.assertEqual(len(page1['rows'][0]['text']), 2400)
+        self.assertTrue(page1['rows'][0]['text_truncated'])
+        self.assertNotIn('text_offset', page1['rows'][0])
+        page2 = notices.read('jp', time.monotonic() + 5, 9, text_offset=2400)
+        self.assertEqual(page2['rows'][0]['text'], 'B' * 1100)
+        self.assertEqual(page2['rows'][0]['text_offset'], 2400)
+        self.assertEqual(page2['rows'][0]['text_total_len'], 3500)
+        self.assertFalse(page2['rows'][0]['text_truncated'])
+
+        cat = SimpleNamespace(
+            metadata=dict(data_source='haneoka', data_version='v1', text_version='t1',
+                          catalog_server='jp', cached_at=stamp),
+            songs=(), cards=(), support_cards=(), characters=(), activities=(), gachas=(),
+        )
+        lookup = SiteLookup(cat, '长公告', notices=notices)
+        lookup.handles['item1'] = ('notices:jp', dict(id=9, title='长公告', startAt=1000, endAt=2000, updatedAt=1500))
+        lookup.handle_servers['item1'] = 'jp'
+        lookup.notice_snapshots['jp'] = dict(source='Haneoka 游戏公告镜像', server='jp', language='ja', observed_at=stamp)
+        detail = lookup.detail('item1', time.monotonic() + 5, offset=2400)
+        self.assertEqual(detail['fields']['text'], 'B' * 1100)
+        self.assertEqual(detail['fields']['text_total_len'], 3500)
+
+        # Regression #5: malformed snapshot['documents'] and skill effects never crash.
+        self.assertIsNone(_skill_ref_tables(SimpleNamespace(source_snapshot={'documents': None}), 'jp'))
+        projected = _project_skill_mechanics({
+            'gekisouSupport': {
+                'skillId': 1,
+                'gekisouMissionType': ['unhashable'],
+                'effects': ['not-a-dict', {'level': 'bad', 'effectId': 2}, {'level': 3, 'effectId': None}],
+            },
+        }, None)
+        self.assertEqual(len(projected), 1)
+        self.assertNotIn('mission_type', projected[0])
+        self.assertEqual(len(projected[0]['effects']), 2)
+
+    async def test_knowledge_read_numeric_heading_and_just_card_leading_zeros(self):
+        from ournotes_bot.application.chat_agent import just_card_question
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        # Regression #11: normalize leading zeros in card ID.
+        info = just_card_question('快照031 满破机制', {})
+        self.assertEqual(info[0], '31')
+
+        # Regression #10: numeric heading "2025" resolves via heading match.
+        service, _ = self._autonomy_knowledge([
+            ('roadmap-doc', '版本汇总', '## 2024\n去年记录。\n## 2025\n今年改动详情。', ('jp',)),
+        ])
+        self.backend.knowledge = service
+        bodies = self.capture_native_bodies()
+        self.client.request.side_effect = [
+            self.result(calls=(
+                ToolCall('kr1', 'knowledge_read', json.dumps(dict(document_id='roadmap-doc', server='jp', section='2025'))),
+            )),
+            self.result('已读取 2025 章节。'),
+        ]
+        plan, _ = await self.prepare_native('/聊 查一下版本汇总的2025节')
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        out = json.loads([m['content'] for m in bodies[-1]['messages'] if m['role'] == 'tool'][-1])
+        self.assertEqual(out['status'], 'ok')
+        self.assertIn('今年改动详情', out['data'])
+        self.event(plan, 'intent'); self.event(plan, 'ack')
+
+    async def test_parallel_knowledge_search_serialized_and_duplicate_call_id_rejected(self):
+        from ournotes_bot.domain.model_calls import ToolCall
+        service, _ = self._autonomy_knowledge([
+            ('jp-doc', '日服判定机制', '## 机制\n日服判定机制详情，包含 JUST 扩窗规则。', ('jp',)),
+            ('intl-doc', '国际服判定机制', '## 机制\n国际服判定机制详情，包含 JUST 扩窗规则。', ('intl',)),
+        ])
+        self.backend.knowledge = service
+        bodies = self.capture_native_bodies()
+        # Turn 1 establishes a jp knowledge_context; Turn 2 sends two knowledge_search
+        # calls (jp ok + intl followup) in one round and verifies they execute serially
+        # so the intl followup still hits the knowledge_context confirmation gate.
+        self.client.request.side_effect = [
+            self.result(calls=(
+                ToolCall('k0', 'knowledge_search', json.dumps(dict(server='jp', version=None, date=None, query='JUST 扩窗'))),
+            )),
+            self.result('日服 JUST 扩窗已查到。'),
+        ]
+        turn1, _ = await self.prepare_native('/聊 日服 JUST 扩窗机制')
+        self.assertEqual(turn1['parts'][0]['business_status'], 'success')
+        self.event(turn1, 'intent'); self.event(turn1, 'ack')
+
+        self.client.request.side_effect = [
+            self.result(calls=(
+                ToolCall('k1', 'knowledge_search', json.dumps(dict(server='jp', version=None, date=None, query='JUST 扩窗'))),
+                ToolCall('k2', 'knowledge_search', json.dumps(dict(server='intl', version=None, date=None, query='JUST 扩窗', followup=True))),
+            )),
+            self.result('已分开处理两个区服的查询。'),
+        ]
+        plan, _ = await self.prepare_native('/聊 再查下 JUST 扩窗机制', seq=2)
+        self.assertEqual(plan['parts'][0]['business_status'], 'success')
+        outs = [json.loads(m['content']) for m in bodies[-1]['messages'] if m['role'] == 'tool']
+        self.assertEqual(len(outs), 2)
+        self.assertEqual(outs[0]['status'], 'ok')
+        self.assertEqual(outs[1]['status'], 'knowledge_context')
+        self.event(plan, 'intent'); self.event(plan, 'ack')
+
+        # Regression #12: duplicate call.id with conflicting args inside one batch fails cleanly.
+        self.client.request.side_effect = [
+            self.result(calls=(
+                ToolCall('dup', 'calculate', json.dumps(dict(code='result = 1', description='a'))),
+                ToolCall('dup', 'calculate', json.dumps(dict(code='result = 2', description='b'))),
+            )),
+        ]
+        conflict, _ = await self.prepare_native('/聊 算个冲突调用', seq=3)
+        self.assertNotEqual(conflict['parts'][0]['business_status'], 'success')
+
+
 
 class ChatResearchTaskTests(Fixture,unittest.IsolatedAsyncioTestCase):
     Helpers=ChatAgentTests.Helpers

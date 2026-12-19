@@ -260,7 +260,7 @@ _JUST_LEVEL_RANGE = re.compile(
 
 def just_card_question(question, named):
     text = unicodedata.normalize('NFKC', question)
-    cards = {card for group in _JUST_CARD_ID.findall(text) for card in re.findall(r'\d+',group)}
+    cards = {str(int(card)) for group in _JUST_CARD_ID.findall(text) for card in re.findall(r'\d+',group)}
     cards.update(str(item['id']) for item in named.values() if item['kind']=='support_card')
     levels = tuple(dict.fromkeys(match[0] or match[1] for match in _JUST_LEVEL.findall(text)))
     pair = _JUST_LEVEL_RANGE.search(text)
@@ -3042,10 +3042,14 @@ class ChatAgent:
                 # One assistant response per round. Full encrypted/reasoning items
                 # live only in this transcript and never enter ChatStore.
                 calls=[]
+                batch_seen={}
                 for call in result.tool_calls:
                     signature=(call.name,call.arguments)
                     require(call.id not in seen or seen[call.id][0]==signature,'tool_call_conflict')
-                    if call.id not in seen: calls.append(call)
+                    require(call.id not in batch_seen or batch_seen[call.id]==signature,'tool_call_conflict')
+                    if call.id not in seen and call.id not in batch_seen:
+                        batch_seen[call.id]=signature
+                        calls.append(call)
                 items=result.output_items or (result.tool_calls[0].response_items if len(result.tool_calls)==1 else ())
                 if items:
                     fresh=[]
@@ -3107,7 +3111,8 @@ class ChatAgent:
                 if can_parallel:
                     site_indices = [idx for idx in run_indices if batch_slots[idx][1].name in ('site_search','site_read')]
                     web_indices = [idx for idx in run_indices if batch_slots[idx][1].name == 'web_search']
-                    serial_sets = set(site_indices) | set(web_indices)
+                    ks_indices = [idx for idx in run_indices if batch_slots[idx][1].name == 'knowledge_search']
+                    serial_sets = set(site_indices) | set(web_indices) | set(ks_indices)
                     parallel_indices = [idx for idx in run_indices if idx not in serial_sets]
                     base_leases = leases
                     common_exec_kwargs = _exec_kwargs()
@@ -3125,6 +3130,7 @@ class ChatAgent:
                     coros = [_run_one(idx) for idx in parallel_indices]
                     if site_indices: coros.append(_run_serial(site_indices))
                     if web_indices: coros.append(_run_serial(web_indices))
+                    if ks_indices: coros.append(_run_serial(ks_indices))
                     await asyncio.gather(*coros)
                 for call_idx, call in enumerate(calls):
                     tool_started = batch_started[call_idx]
