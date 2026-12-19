@@ -549,13 +549,17 @@ class ModelRuntime:
             'chat_service_daily_cost_limit','chat_service_pacing_limit',
             'chat_opportunity_call_limit','chat_opportunity_cost_limit') else str(exc)) from None
 
-    def reserve(self,work,attempt,user,group,bound,*,billing_request_id=None,action_budget=(),lightweight_stage=None):
+    def reserve(self,work,attempt,user,group,bound,*,billing_request_id=None,action_budget=(),lightweight_stage=None,
+                max_output_tokens=None):
         profile=work.model_snapshot.profile
         if lightweight_stage is not None:
             require(work.proactive is not None and work.proactive.lightweight and not action_budget,'invalid_reservation')
             one_pass=work.request.conversation_id in self.agent.proactive.one_pass_groups
             profile=lightweight_profile(profile,lightweight_stage or one_pass)
             require(bound==profile.max_input_tokens,'invalid_reservation')
+        elif max_output_tokens is not None:
+            require(type(max_output_tokens) is int and 64<=max_output_tokens<=profile.max_output_tokens,'invalid_reservation')
+            profile=replace(profile,max_output_tokens=max_output_tokens)
         billing_request_id=billing_request_id or work.service_request_id or work.request.request_id
         if getattr(work,'continuation',False):
             self.agent.proactive.check_continuation_budget(work,profile.reserve(bound,profile.max_output_tokens)*profile.price.reference_rate/1_000_000+sum(count*rate for _,count,rate in action_budget))
@@ -633,7 +637,8 @@ class ModelRuntime:
             context=provider_chat_context(body, work), cuts=sorted(work.chat_context_cuts) if web is None else [])
 
     async def attempt(self,work,messages,tools,user,group,deadline,leases=(),*,require_tool=False,reservation=None,
-                      web=None,billing_request_id=None,service_policy=None,summary_source_ids=(),visual_one_pass=False):
+                      web=None,billing_request_id=None,service_policy=None,summary_source_ids=(),visual_one_pass=False,
+                      max_output_tokens=None):
         profile=work.model_snapshot.profile
         light=work.proactive is not None and getattr(work.proactive,'lightweight',False)
         self.check(work,deadline,leases)
@@ -643,6 +648,9 @@ class ModelRuntime:
                     and billing_request_id is None and service_policy is None,'invalid_reservation')
             profile,body,bound=self.lightweight_request(work,messages,getattr(work,'proactive_generation',False))
         else:
+            if max_output_tokens is not None:
+                require(type(max_output_tokens) is int and 64<=max_output_tokens<=profile.max_output_tokens,'invalid_reservation')
+                profile=replace(profile,max_output_tokens=max_output_tokens)
             body=request_body(profile,messages,tools)
         if (not light and work.proactive is not None and web is None and service_policy is None
                 and billing_request_id is None and not getattr(work,'proactive_generation',False) and profile.wire_profile=='openai-responses-v1'):
@@ -673,17 +681,20 @@ class ModelRuntime:
         attempt=reservation or uuid.uuid4().hex
         billing_request_id=billing_request_id or work.service_request_id or work.request.request_id
         if reservation is None:
-            self.reserve(work,attempt,user,group,bound,billing_request_id=billing_request_id,action_budget=action_budget)
+            self.reserve(work,attempt,user,group,bound,billing_request_id=billing_request_id,action_budget=action_budget,
+                         max_output_tokens=max_output_tokens)
         else:
             held=self.usage.get(attempt)
             require(held['request_id']==billing_request_id and held['state']=='reserved','invalid_reservation')
-            if light:
+            if light or max_output_tokens is not None:
                 limits=self.usage.db.execute(
                     'SELECT input_bound,output_bound FROM attempt_bounds WHERE attempt=?',(attempt,)).fetchone()
-                require(limits is not None and tuple(limits)==(profile.max_input_tokens,profile.max_output_tokens)
-                        and bound<=limits['input_bound'] and body['max_output_tokens']<=limits['output_bound']
+                output_key=next(key for key in ('max_output_tokens','max_completion_tokens','max_tokens') if key in body)
+                require(limits is not None
+                        and (not light or tuple(limits)==(profile.max_input_tokens,profile.max_output_tokens))
+                        and bound<=limits['input_bound'] and body[output_key]<=limits['output_bound']
                         and held['config_version']==profile.config_version
-                        and Fraction(held['reserved'])>=profile.reserve(bound,body['max_output_tokens']),
+                        and Fraction(held['reserved'])>=profile.reserve(bound,body[output_key]),
                         'invalid_reservation')
         started=False;began=time.monotonic();kind='generation' if not tools else 'routing';transport={}
         work.model_stage=('generation' if getattr(work,'proactive_generation',False)

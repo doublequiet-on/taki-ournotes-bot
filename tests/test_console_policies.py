@@ -13494,6 +13494,351 @@ class ChatServiceIntegrationTests(Fixture,unittest.IsolatedAsyncioTestCase):
         _,_,candidate=await self.candidate(value,2)
         self.assertTrue(candidate[0].continuation)
 
+    def astra_staged_fixture(self, *, used_weighted=3_470_000, daily_limit=5_000_000):
+        from fractions import Fraction
+        from ournotes_bot.application.chat_jobs import service_request_id
+        from ournotes_bot.domain.model_calls import Usage
+        price = replace(self.snapshot.profile.price, currency='USD', input_rate=8_000_000,
+                        cached_rate=800_000, output_rate=40_000_000, reference_rate=300_000)
+        profile = replace(self.snapshot.profile, provider='openai', wire_profile='openai-responses-v1',
+                          model='gpt-6.3-astra', max_input_tokens=32768, max_output_tokens=4096,
+                          user_daily_limit=daily_limit, group_daily_limit=50_000_000, price=price)
+        self.snapshot = replace(self.snapshot, profile=profile)
+        self.policy = replace(self.policy, proactive=replace(self.policy.proactive,
+            max_cost_micro_per_hour=10**9, max_cost_micro_per_day=0, cooldown_seconds=0))
+        self.agent.services.policy.return_value = self.policy
+        usage = self.backend.model_runtime.usage
+        usage.primary_daily_micro = 10**9
+        self.assertEqual(profile.reserve(profile.max_input_tokens, profile.max_output_tokens), Fraction(1_638_400))
+        if used_weighted:
+            self.assertEqual(used_weighted * 3 % 80, 0)
+            # Seed actual input usage across legal historical calls. The previous
+            # allowance lets us start a fixture near today's current quota limit.
+            prior = replace(profile, user_daily_limit=50_000_000)
+            input_left = used_weighted * 3 // 80
+            old_clock = usage.clock
+            try:
+                req = service_request_id('proactive', 'fixture', 'app', 'g1', 'prior-spend')
+                user = usage.key('service', 'fixture', 'app', 'g1', 'approved-group-service', 'proactive')
+                group = usage.key('group', 'g1')
+                for index, offset in enumerate(range(0, input_left, profile.max_input_tokens)):
+                    usage.clock = lambda: self.now - 600 + index * 11
+                    attempt = f'prior-spend-{index}'
+                    tokens = min(input_left-offset, profile.max_input_tokens)
+                    usage.reserve(req, attempt, user, group, prior, tokens)
+                    usage.start(attempt, prior)
+                    usage.settle(attempt, Usage(tokens, 0, 0, None, tokens, 'known'))
+            finally:
+                usage.clock = old_clock
+        return profile, usage
+
+    def realistic_group_observations(self):
+        self.approved_voice_fixture()
+        lines = [
+            '昨晚排练副歌那段我一直抢拍，回家又对着节拍器拆了半小时。',
+            '我也是，过渡小节那里踩镲切进去总是慢半拍，听录音特别明显。',
+            '后来试着把前面两小节的重音改弱一点，进副歌反而稳了不少。',
+            '今晚你们还会再合一遍吗？我想顺便把贝斯和鼓的起落对齐。',
+            '会啊，九点以后人齐了就再跑两次完整版，顺便看看收尾那拍。',
+        ]
+        for seq, text in enumerate(lines, 1):
+            self.now += .01
+            self.observation(text, seq=seq)
+        self.now += .01
+        value = self.observation('刚刚对着节拍器终于把这段鼓完整顺下来了，舒服！', seq=6)
+        self.tick += 1.6
+        return value
+
+    def attempt_bounds(self, attempt_id):
+        row = self.backend.model_runtime.usage.db.execute(
+            'SELECT a.reserved, a.state, a.charged, b.input_bound, b.output_bound '
+            'FROM attempts a JOIN attempt_bounds b ON b.attempt=a.id WHERE a.id=?',
+            (attempt_id,)).fetchone()
+        return dict(row)
+
+    async def test_staged_production_347w_of_500w_skip_enters_decision_without_generation_hold(self):
+        profile, usage = self.astra_staged_fixture(used_weighted=3_470_000, daily_limit=5_000_000)
+        value = self.realistic_group_observations()
+        bodies = []
+        async def respond(prof, body, **kwargs):
+            bodies.append(json.loads(json.dumps(body)))
+            return self.result('{"participation":"skip","text":"","delay_seconds":null}')
+        self.client.request.side_effect = respond
+        plan, attempts, _ = await self.candidate(value)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(self.client.request.await_count, 1)
+        self.assertFalse(plan['send_allowed'])
+        self.assertEqual(plan['parts'], [])
+        self.assertEqual(bodies[0]['max_output_tokens'], 768)
+        bounds = self.attempt_bounds(attempts[0])
+        self.assertEqual(bounds['output_bound'], 768)
+        self.assertLess(bounds['input_bound'], profile.max_input_tokens)
+        self.assertEqual(bounds['state'], 'settled')
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_staged_production_347w_of_500w_reply_fits_reserves_after_decision(self):
+        profile, usage = self.astra_staged_fixture(used_weighted=3_470_000, daily_limit=5_000_000)
+        value = self.realistic_group_observations()
+        bodies = []
+        states_during_decision = []
+        async def respond(prof, body, **kwargs):
+            bodies.append(json.loads(json.dumps(body)))
+            if len(bodies) == 1:
+                states_during_decision.extend(
+                    r['state'] for r in usage.db.execute("SELECT state FROM attempts WHERE id NOT LIKE 'prior-spend-%' ORDER BY rowid"))
+                return self.result('{"participation":"reply","text":"","delay_seconds":null}')
+            return self.result('对着节拍器顺下来挺扎实，这下合练也能稳不少。')
+        self.client.request.side_effect = respond
+        plan, attempts, _ = await self.candidate(value)
+        self.assertEqual(states_during_decision, ['started'])
+        self.assertEqual(len(attempts), 2)
+        self.assertTrue(plan['send_allowed'])
+        self.assertEqual([b['max_output_tokens'] for b in bodies], [768, 1024])
+        d_bounds = self.attempt_bounds(attempts[0])
+        g_bounds = self.attempt_bounds(attempts[1])
+        self.assertEqual((d_bounds['output_bound'], g_bounds['output_bound']), (768, 1024))
+        self.assertLess(d_bounds['input_bound'], profile.max_input_tokens)
+        self.assertLess(g_bounds['input_bound'], profile.max_input_tokens)
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_staged_production_reply_skipped_quietly_when_generation_cannot_fit(self):
+        from ournotes_bot.domain.model_calls import AttemptResult, Usage
+        _, usage = self.astra_staged_fixture(used_weighted=4_000_000, daily_limit=5_000_000)
+        value = self.realistic_group_observations()
+        bodies = []
+        async def respond(prof, body, **kwargs):
+            bodies.append(json.loads(json.dumps(body)))
+            # The decision fits, then settles at USD 0.14 using legal input/output;
+            # the remaining USD 0.16 cannot pay for this generation.
+            return AttemptResult('ok', Usage(15_000, 0, 500, None, 15_500, 'known'),
+                                 text='{"participation":"reply","text":"","delay_seconds":null}')
+        self.client.request.side_effect = respond
+        plan, attempts, _ = await self.candidate(value)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(self.client.request.await_count, 1)
+        self.assertFalse(plan['send_allowed'])
+        self.assertEqual(plan['parts'], [])
+        self.assertEqual(bodies[0]['max_output_tokens'], 768)
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_staged_decision_quota_shortfall_skips_quietly(self):
+        _, usage = self.astra_staged_fixture(used_weighted=4_950_000, daily_limit=5_000_000)
+        value = self.realistic_group_observations()
+        plan, attempts, _ = await self.candidate(value)
+        self.assertEqual(attempts, [])
+        self.assertEqual(self.client.request.await_count, 0)
+        self.assertFalse(plan['send_allowed'])
+        self.assertEqual(plan['parts'], [])
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_staged_concurrent_reservations_do_not_overdeduct_or_leak(self):
+        from fractions import Fraction
+        from ournotes_bot.application.chat_jobs import ServicePolicy, SummaryLimits, ProactiveLimits
+        from ournotes_bot.domain.model_calls import AttemptResult, Usage
+        from ournotes_bot.application.backend_protocol import Request, digest
+        from ournotes_bot.application.usage_ledger import day
+        profile, usage = self.astra_staged_fixture(used_weighted=3_470_000, daily_limit=5_000_000)
+        # Both decisions fit the remaining USD 0.63. They each settle at
+        # USD 0.11; two overlapping generations do not fit the remainder.
+        usage.primary_daily_micro = Fraction(1_041_000 + 630_000)
+        g2_policy = ServicePolicy('fixture', 'app', 'g2', 'approved-group-service', 'fixture-approval',
+            profile.config_version, self.snapshot.fingerprint, profile.price.currency,
+            SummaryLimits(True, 20, 10**9), ProactiveLimits(True, 120, 3, 10**9, 0))
+        self.agent.services.policy = Mock(side_effect=lambda snap, gid: g2_policy if gid == 'g2' else self.policy)
+        self.backend.model_runtime.capabilities.proactive = Mock(return_value=True)
+        v1 = self.realistic_group_observations()
+        v2 = self.request('g2-msg', 1)
+        v2.update(conversation_id='g2', body='刚刚对着节拍器终于顺下来了', trigger='observation',
+                  request_id=digest(['fixture', 'app', 'qq', 'group', 'g2', 'u1', 'g2-msg']))
+        self.assertTrue(self.agent.proactive.observe(Request.parse(v2, 'fixture', 'app', self.now)))
+        self.tick += 1.6
+        both_decisions = asyncio.Event()
+        both_generations = asyncio.Event()
+        seen_decisions = 0
+        seen_generations = 0
+        async def respond(prof, body, **kwargs):
+            nonlocal seen_decisions, seen_generations
+            if 'text' in body:
+                seen_decisions += 1
+                if seen_decisions == 2:
+                    both_decisions.set()
+                await asyncio.wait_for(both_decisions.wait(), timeout=2)
+                return AttemptResult('ok', Usage(10_000, 0, 750, None, 10_750, 'known'),
+                                     text='{"participation":"reply","text":"","delay_seconds":null}')
+            seen_generations += 1
+            both_generations.set()
+            await asyncio.sleep(.05)
+            return AttemptResult('ok', Usage(0, 0, 500, None, 500, 'known'), text='稳住了就好。')
+        self.client.request.side_effect = respond
+        async def run_candidate(value, serial):
+            from ournotes_bot.application.backend_protocol import Request, digest
+            raw = {**value, 'trigger': 'proactive', 'proactive_id': format(serial, '032x')}
+            raw['request_id'] = digest(['fixture', 'app', 'qq', 'group', raw['conversation_id'], raw['user_id'], raw['message_id'], raw['proactive_id']])
+            request = Request.parse(raw, 'fixture', 'app', self.now, reference_profiles=self.backend.reference_profiles)
+            candidate = self.agent.proactive.candidate(request)
+            self.assertIsNotNone(candidate)
+            plan = await self.backend.submit(raw, proactive=candidate)
+            attempts = []
+            for _ in range(1500):
+                plan = self.backend.lookup(raw['request_id'], 'e1')
+                challenge = plan.get('pending_model_permission')
+                if challenge and challenge['attempt_id'] not in attempts:
+                    attempts.append(challenge['attempt_id'])
+                    decision = {key: item for key, item in challenge.items() if key not in ('remaining_ms', 'admission_policy_version')}
+                    decision.update(decision='allow', reason='fixture', ttl_ms=1000,
+                                    current_policy_version=dict(epoch='fixture', global_revision=0, group_revision=0))
+                    self.backend.permissions.decide(raw['request_id'], challenge['attempt_id'], decision, 'e1')
+                if plan['status'] in ('prepared', 'finished'):
+                    return plan, attempts, candidate
+                await asyncio.sleep(.005)
+            self.fail('candidate did not finish')
+        results = await asyncio.gather(run_candidate(v1, 1), run_candidate(v2, 2))
+        self.assertEqual(seen_decisions, 2)
+        sent = sum(1 for plan, _, _ in results if plan['send_allowed'])
+        self.assertEqual(sent, 1)
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+        self.assertLessEqual(usage.primary_spent(day(self.now)), usage.primary_daily_micro)
+
+    async def test_staged_decision_and_generation_timeout_release_or_bound_holds(self):
+        from fractions import Fraction
+        from ournotes_bot.domain.model_calls import AttemptResult, Usage
+        profile, usage = self.astra_staged_fixture(used_weighted=3_000_000, daily_limit=5_000_000)
+        full_hold = profile.reserve(profile.max_input_tokens, profile.max_output_tokens)
+        # Sub-case A: timeout before usage.start() releases the reservation completely.
+        v1 = self.realistic_group_observations()
+        with patch.object(self.backend.permissions, 'acquire', side_effect=asyncio.TimeoutError):
+            plan_a, attempts_a, _ = await self.candidate(v1)
+        self.assertFalse(plan_a['send_allowed'])
+        self.assertEqual(attempts_a, [])
+        rows_a = [r['id'] for r in usage.db.execute("SELECT id FROM attempts WHERE id NOT LIKE 'prior-spend-%'")]
+        self.assertEqual(len(rows_a), 1)
+        bounds_a = self.attempt_bounds(rows_a[0])
+        self.assertEqual(bounds_a['state'], 'released')
+        self.assertEqual(Fraction(bounds_a['reserved']), 0)
+        # Sub-case B: decision times out after HTTP start -> settled with narrow hold, no generation call.
+        self.now += 1
+        v2 = self.observation('第二个超时样本，刚才踩镲终于对上点了', seq=7); self.tick += 1.6
+        self.client.request.side_effect = asyncio.TimeoutError
+        plan_b, attempts_b, _ = await self.candidate(v2, 7)
+        self.assertFalse(plan_b['send_allowed'])
+        self.assertEqual(len(attempts_b), 1)
+        bounds_b = self.attempt_bounds(attempts_b[0])
+        self.assertEqual(bounds_b['state'], 'settled')
+        self.assertEqual(bounds_b['output_bound'], 768)
+        self.assertLess(Fraction(bounds_b['reserved']), full_hold)
+        # Sub-case C: decision succeeds, generation times out after HTTP start -> narrow hold on generation only.
+        self.now += 1
+        v3 = self.observation('第三个超时样本，副歌进拍顺了很多', seq=8); self.tick += 1.6
+        calls = 0
+        async def decide_then_timeout(prof, body, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return AttemptResult('ok', Usage(100, 0, 20, None, 120, 'known'),
+                                     text='{"participation":"reply","text":"","delay_seconds":null}')
+            raise asyncio.TimeoutError
+        self.client.request.side_effect = decide_then_timeout
+        plan_c, attempts_c, _ = await self.candidate(v3, 8)
+        self.assertFalse(plan_c['send_allowed'])
+        self.assertEqual(len(attempts_c), 2)
+        d_bounds = self.attempt_bounds(attempts_c[0])
+        g_bounds = self.attempt_bounds(attempts_c[1])
+        self.assertEqual(Fraction(d_bounds['reserved']), 0)
+        self.assertEqual(g_bounds['state'], 'settled')
+        self.assertEqual(g_bounds['output_bound'], 1024)
+        self.assertLess(Fraction(g_bounds['reserved']), full_hold)
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_staged_tools_use_actual_cost_under_hourly_service_limit(self):
+        from fractions import Fraction
+        from ournotes_bot.application.chat_jobs import maximum_cost_micro
+        from ournotes_bot.domain.model_calls import ToolCall
+
+        profile, _ = self.astra_staged_fixture(used_weighted=0, daily_limit=100_000_000)
+        # Below the old three-full-request gate, but safely above the cost of
+        # the actual tool request and the later two short requests.
+        hourly = 1_200_000
+        self.assertLess(Fraction(hourly), 3 * maximum_cost_micro(profile))
+        self.policy = replace(self.policy, proactive=replace(self.policy.proactive, max_cost_micro_per_hour=hourly))
+        self.agent.services.policy.return_value = self.policy
+        bodies = []
+        async def respond(prof, body, **kwargs):
+            bodies.append(json.loads(json.dumps(body)))
+            if len(bodies) == 1 and body.get('tools'):
+                return self.result(calls=(ToolCall('help','catalog_info','{"kind":"help","query":""}'),))
+            if 'text' in body:
+                return self.result('{"participation":"reply","text":"","delay_seconds":null}')
+            return self.result('可以从帮助里的入口继续查。')
+        self.client.request.side_effect = respond
+        value = self.observation('这个工具怎么用')
+        self.tick += 1.6
+        plan, attempts, _ = await self.candidate(value)
+        self.assertTrue(plan['send_allowed'])
+        self.assertEqual(len(attempts), 3)
+        self.assertIn('catalog_info', {tool['name'] for tool in bodies[0]['tools']})
+        self.assertTrue(any(item.get('type') == 'function_call_output' for item in bodies[1]['input']))
+
+    async def test_staged_unfunded_optional_tools_still_allow_one_decision(self):
+        profile, usage = self.astra_staged_fixture(used_weighted=3_900_000, daily_limit=5_000_000)
+        runtime = self.backend.model_runtime
+        original = runtime.input_bound
+        tool_bounds = []
+        async def respond(prof, body, **kwargs):
+            self.assertFalse(body.get('tools'))
+            return self.result('{"participation":"skip","text":"","delay_seconds":null}')
+        def bound(work, messages, tools, *, body=None):
+            if tools and body is not None:
+                tool_bounds.append(profile.max_input_tokens)
+                return profile.max_input_tokens
+            return original(work,messages,tools,body=body)
+        self.client.request.side_effect = respond
+        value = self.observation('这个工具怎么用')
+        self.tick += 1.6
+        with patch.object(runtime,'input_bound',side_effect=bound):
+            plan, attempts, _ = await self.candidate(value)
+        self.assertTrue(tool_bounds)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(self.client.request.await_count, 1)
+        self.assertFalse(plan['send_allowed'])
+        self.assertFalse(usage.db.execute("SELECT 1 FROM attempts WHERE state='reserved'").fetchone())
+
+    async def test_passive_chat_keeps_full_output_budget(self):
+        profile, _ = self.astra_staged_fixture(used_weighted=0, daily_limit=10**8)
+        passive_wire = []
+        async def passive_respond(prof, body, **kwargs):
+            passive_wire.append(json.loads(json.dumps(body)))
+            return self.result('我在听。')
+        self.client.request.side_effect = passive_respond
+        _, attempts = await self.prepare_native('/聊 刚才那段不错', seq=1)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(self.attempt_bounds(attempts[0])['output_bound'], profile.max_output_tokens)
+        self.assertEqual(passive_wire[0]['max_output_tokens'], profile.max_output_tokens)
+
+    async def test_visual_one_pass_keeps_full_output_budget(self):
+        from ournotes_bot.application.chat_capabilities import VisionCapability
+        profile, _ = self.astra_staged_fixture(used_weighted=0, daily_limit=10**8)
+        runtime = self.backend.model_runtime
+        runtime.hermes.pilot_group = 'g1'
+        attachments = self.proactive_picture()
+        value = self.observation('这张图怎么看', seq=1, attachments=attachments); self.tick += 1.6
+        answer = dict(participation='reply', text='挺清楚的', delay_seconds=None,
+                      target_message_id='observed1', anchor_message_ids=[], reply_kind='react')
+        wire = []
+        async def dispatch_worker(work, prof, body, deadline, validate, dispatch):
+            validate()
+            wire.append(json.loads(json.dumps(body)))
+            return await dispatch()
+        self.client.request.return_value = self.result(json.dumps(answer, ensure_ascii=False))
+        with patch.object(runtime.capabilities, 'vision', return_value=VisionCapability(4096, 'low', 'fixture-vision')), \
+                patch.object(runtime.admin, 'hermes_route', return_value=True), \
+                patch.object(runtime.hermes, 'request', side_effect=dispatch_worker):
+            plan, attempts, _ = await self.candidate(value, 1)
+        self.assertEqual(len(attempts), 1)
+        self.assertTrue(plan['send_allowed'])
+        self.assertEqual(wire[0]['text']['format']['name'], 'proactive_one_pass')
+        self.assertEqual(wire[0]['max_output_tokens'], profile.max_output_tokens)
+        self.assertEqual(self.attempt_bounds(attempts[0])['output_bound'], profile.max_output_tokens)
+
 
 
 def Request_scope():
