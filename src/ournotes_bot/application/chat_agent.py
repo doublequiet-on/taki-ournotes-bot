@@ -154,7 +154,7 @@ SITUATIONAL_REPLY_STYLE = (
 SOURCE_SEMANTICS = '''
 图鉴共用，收录不证明某服已实装。玩法机制默认日服；“我玩国际服”只是背景。明确问某服、跨服对比、榜线、活动、卡池或公告时按所问服核对，仅查到另一服时注明缺口。
 主动用齐工具后再答，别先让用户贴截图或公告。独立只读工具可同轮并行调用：site_search/site_read 查卡池概率/兑换/SP、卡牌Lv.1-5与skill_mechanics、活动和公告（支持日/国际服及“当前”）；knowledge_search/knowledge_read 查并续读审核规则；缺公开信息且可用时用 web_search；涉及概率、期望、分位数、抽卡规划或数值比较必用 calculate。
-严禁在表格或回答里留“待算”；先用 calculate 算出结果。个别参数（如未公布的免费抽或碎片单价）穷尽工具仍缺失时，明确标出该缺项，并按注明清楚的标准假设或区间完成计算，区分事实、计算结果和假设。
+抽卡区分上限内达成率、封顶花费和达成成本；P95 为 null 则说明上限内未达到 95%，不填封顶次数。策略排序只限本次比较。先用 calculate 算出结果。个别参数（如未公布的免费抽或碎片单价）穷尽工具仍缺失时，明确标出该缺项，并按注明清楚的标准假设或区间完成计算，区分事实、计算结果和假设。
 “快照”即留影卡（support_card）。问某主题或乐队快照的微操/触发机制时，先用 site_search(resource="support_cards") 搜主题或乐队，再 site_read 读其 Lv.1-5 技能与 skill_mechanics，配合 knowledge_search/knowledge_read 核对通用机制后讲清原理。
 只报告有用的来源、日期、区服和结论；缺哪项说哪项。
 '''
@@ -629,7 +629,9 @@ def chat_tools():
 
 _CALCULATE_TOOL = Tool(
     'calculate',
-    '纯数学沙箱运行简短 Python（支持概率/DP/分位数与内置 simulate_gacha(config) 抽卡仿真），最终值赋给 result。禁止留“待算”。',
+    '纯数学沙箱运行简短 Python（概率/DP/分位数或 simulate_gacha(config)），最终值赋给 result。'
+    '抽卡保留 max_pulls 与 completion_rate；spend_within_cap 是抽齐或封顶时的花费，不是抽齐成本。'
+    '抽齐指标为 null 时不可用封顶花费替代。',
     obj({'code': string(4000), 'description': string(160)}, ('code',)),
     'calculate',
 )
@@ -2268,8 +2270,14 @@ class ChatAgent:
                 local_answer='告诉我'+'、'.join(missing)+'。'
         analysis = analysis_request(local_ranking)
         follow = bool(analysis and analysis.followup)
+        # An explicit card correction ends the old structured findings, even if
+        # the replacement still needs a lookup. Ordinary follow-ups inherit.
+        card_correction = re.match(
+            r'^不是[这那](?:一)?张[，,、。！!：:\s]+(?:我(?:说|指)的(?:是)?|是|换成)',
+            user_question.strip()) is not None
         work.chat_task=(self.tasks.begin(request,valid_source,
-                            inherit=follow or not (standalone or (quote_focus and not quoted_assistant_reply)),
+                            inherit=not card_correction and (follow or not (
+                                standalone or (quote_focus and not quoted_assistant_reply))),
                             transition=transition,catalog_version=cat_ver)
                         if retain_turn and task_enabled else ResearchTask())
         if follow and not work.chat_task.analysis:
