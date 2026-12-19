@@ -11,6 +11,28 @@ from ournotes_bot.rendering.image_output import MAX_IMAGE_BYTES, MAX_IMAGE_PIXEL
 
 
 class InformationLayoutTests(unittest.TestCase):
+    def test_song_metrics_keeps_scope_and_pagination_without_source_footer(self):
+        from ournotes_bot.domain.meta_query import MetaCoverage, MetaQuerySpec, MetaResult, MetaRow, MetaSong, MetaSource
+        from ournotes_bot.rendering import song_metrics_layout as layout
+        song = MetaSong('100019', 'シャルル', (1,), 'MyGO!!!!!', '', 120, ())
+        row = MetaRow(song, (('duration_seconds', 120),))
+        result = MetaResult(MetaQuerySpec(), 'partial', MetaSource('jp', 'private-test-release', 'src', 0),
+                            (row,), MetaCoverage(2, 1, 1))
+        drawn = []
+        original = layout.Canvas.text
+        def capture(canvas, x, y, value, *args, **kwargs):
+            drawn.append(str(value))
+            return original(canvas, x, y, value, *args, **kwargs)
+        with patch.object(layout.Canvas, 'text', capture):
+            pages = layout.render(result, load=lambda *_: None)
+        self.assertEqual(len(pages), 1)
+        self.assertIn('1–1 / 1', drawn)
+        self.assertIn('ID 100019', drawn)
+        visible = ' '.join(drawn)
+        self.assertIn('已知数据中', visible)
+        for label in ('待确认', '指标完整', 'private-test-release'):
+            self.assertNotIn(label, visible)
+
     def test_standing_uses_captured_position_and_value_state_without_parsing_title(self):
         rows=tuple(InfoRow('不可推断位置的标题',('积分：'+point,'公开ID：未获取'),kind='standing',
             table=(('显示 99','完整姓名 Long Alias'),),position=position,point_state=state)
@@ -289,7 +311,7 @@ class ArenaPanelTests(unittest.TestCase):
         rendered = [[c['text'] for c in row['cells']] for row in panel['rows']]
         self.assertEqual(rendered[0][-3:], ['+10', '并列 1', '0'])
         self.assertEqual(rendered[1][-1], '')
-        self.assertEqual(rendered[2][2:6], ['缺起点', '100', '', ''])
+        self.assertEqual(rendered[2][2:6], ['—', '100', '', ''])
 
     def test_season_chart_uses_elapsed_time_and_preserves_missing_same_time_score(self):
         from ournotes_bot.domain.arena_history import ArenaResult, ArenaRow, Point, SeasonComparison, Trend

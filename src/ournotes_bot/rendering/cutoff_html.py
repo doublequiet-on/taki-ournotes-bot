@@ -174,9 +174,6 @@ def _event_page(answer, boards, *, assets, load, server_label, catalogs,
     art = _roster_art(files, _requests((d for group in details for d in group), catalogs), load, compact)
     profiles = _profiles(files, event.server, (_thumbnails(d) for group in details for d in group),
                          load_profile, compact)
-    notes = [*answer.missing, *event.notes]
-    if event.stale:
-        notes.append("活动资料为旧快照")
     region = REGIONS[event.server]
     model = {
         "event": {"id": event.event_id, "title": event.title, "start": event.start_ms,
@@ -201,16 +198,14 @@ def _event_page(answer, boards, *, assets, load, server_label, catalogs,
         for p, detail in zip(ranks, group):
             score = board.score(p)
             rank = board.display_ranks[p - 1] if p <= len(board.display_ranks) else None
-            if score == 0 and board.source in ("haneoka", "haneoka_archive"):
-                notes.append("来源零值含义未确认")
             rows.append(dict(position=p, rank=rank, profileId=board.player_id(p), name=board.player_name(p) or "",
                              score=_exact(score), abnormal=bool(not total and score is not None
                                                                 and score > answer.score_display_limit),
                              gap=_exact(answer.gap(board, p)), thumbnail=profiles.get(_thumbnails(detail)),
                              **_changes(stats, p), **_identity(detail, catalogs, art)))
         model["boards"].append(dict(title=song["title"] if song else "总榜", song=song, rows=rows,
-                                    status=answer.board_label(board), **_clock(stats, observed)))
-    model["notes"] = list(dict.fromkeys(n for n in notes if n))
+                                    status="", **_clock(stats, observed)))
+    model["notes"] = []
     return _sheet(model, files)
 
 
@@ -231,7 +226,7 @@ def build_cutoff(answer, **options) -> HtmlSheet | None:
     return next(cutoff_sheets(answer, **options), None)
 
 
-def build_arena_roster(view, load, load_profile, notes):
+def build_arena_roster(view, load, load_profile):
     from .arena_panels import solo_summary
     from .night_assets import icon
 
@@ -286,6 +281,6 @@ def build_arena_roster(view, load, load_profile, notes):
                   "state": sheet.status, "active": sheet.status == "进行中", "banner": None},
         "server": sheet.region, "region": region.label, "zone": region_hours(region), "timezone": region.zone_label,
         "positions": [r.position for r in result.rows], "selection": result.target, "boards": [board],
-        "mode": {"lines": "detail", "board": "list"}.get(result.view, result.view), "notes": notes,
+        "mode": {"lines": "detail", "board": "list"}.get(result.view, result.view), "notes": [],
     }
     return _sheet(model, files)

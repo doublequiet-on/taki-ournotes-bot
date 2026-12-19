@@ -219,5 +219,4 @@ sheet.className=view.list?'directory':'pool '+pool.category+(pool.rest.length?' 
   (pool.campaign?' campaign-pool':'')+(pool.compactShop?' point-pool':'')
 sheet.innerHTML=view.list?poolIndex(view.entries):detail(pool)
 if(view.dateLabel)sheet.querySelector('h1').insertAdjacentHTML('beforeend','<span class="query-date">'+view.dateLabel+'</span>')
-for(const note of view.missing||[])sheet.insertAdjacentHTML('beforeend','<div class="query-missing">'+note+'</div>')
 renderLabels(sheet,view.locale)

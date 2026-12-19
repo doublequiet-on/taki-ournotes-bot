@@ -59,12 +59,11 @@ def _position_change(row, trend, end, region):
 
 def _ap(row, trend, end, region):
     if row is not None and row.state == 'conflict':
-        return dict(_cell('—', MUTED), change=_cell('来源冲突', MUTED)), None
+        return _cell('—', MUTED), None
     if row is None or row.ap is None:
         return _cell('—', MUTED), None
     if row.state != 'value' or row.observed_ms is None:
-        label = {'stale': '旧快照', 'source_zero': '来源零值'}.get(row.state, '未确认')
-        return dict(_cell(number(row.ap), MUTED), change=_cell(label, MUTED)), None
+        return _cell(number(row.ap), MUTED), None
     prior, bars = _position_change(row, trend, end, region)
     return dict(_cell(number(row.ap)), change=_change(row.ap - prior[1]) if prior else None,
                 bars=bars), prior[0] if prior else None
@@ -147,7 +146,7 @@ def _race_history(sheet):
         scores = values.get(row.position, {})
         cells.extend(_cell(number(scores.get(t), '—')) for t in shown)
         rows.append(dict(position=row.position, rank=None, cells=cells, new=False, player=names))
-    times = [('已有 AP 观测', _span(shown, sheet.region, seconds=True)), ('', '缺少结束榜')]
+    times = [('历史 AP 观测', _span(shown, sheet.region, seconds=True))]
     return dict(panel='race', title='前十竞速', times=times, rows=rows, columns=columns, rowHeight=129)
 
 
@@ -182,7 +181,7 @@ def _race(sheet):
         if names:
             values.append(_cell(r.name or ('新进前十' if r.entry == 'new' else '—')))
         if timed:
-            values.append(_cell(number(r.start_ap, '缺起点'), MUTED))
+            values.append(_cell(number(r.start_ap, '—'), MUTED))
         elif earlier:
             values.extend(_cell(number(scores[r.position].get(t), '—'), MUTED) for t in earlier)
         values.append(_cell(number(r.ap, '—') if r.state == 'value' else '—'))
@@ -196,8 +195,7 @@ def _race(sheet):
     if timed:
         times = [('竞速时段', _span((result.start_ms, result.end_ms), sheet.region, seconds=True))]
     else:
-        status = '缺少起点' if earlier else '暂无历史'
-        times = [('观测', stamp(result.end_ms, sheet.region, '%m/%d %H:%M:%S')), ('', status)]
+        times = [('观测', stamp(result.end_ms, sheet.region, '%m/%d %H:%M:%S'))]
     if gains:
         times.append(('净增最高', _delta(max(gains)) + ' AP'))
     return dict(panel='race', title='前十竞速', times=times, target=result.target,

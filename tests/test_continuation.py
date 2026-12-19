@@ -886,7 +886,7 @@ class BackendContinuationTests(Fixture, unittest.IsolatedAsyncioTestCase):
         first=self.assert_native_image(first)
         self.event(first,'intent');self.event(first,'ack');self.event(first,'aborted')
         saved = self.backend.conversations.snapshots[first['delivery_id']]
-        self.assertEqual(saved.layout_version,'song-meta/1')
+        self.assertEqual(saved.layout_version,'song-meta/2')
         with patch.object(self.repo.song_metrics,'current',side_effect=AssertionError('must not refetch')):
             second = await self.prepare(self.quote('meta-page',2,first))
             second=self.assert_native_image(second)

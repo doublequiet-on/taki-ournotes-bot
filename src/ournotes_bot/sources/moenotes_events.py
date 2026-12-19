@@ -427,6 +427,7 @@ class _Entry:
     tick: float
     fallback: bool = False
     late: _Entry | None = None
+    ranking_profiles: tuple[tuple[str, ...], ...] = ()  # Never serialized by _save.
 
 
 def asset_url(server: str, kind: str, name: str) -> str:
@@ -604,7 +605,7 @@ class EventCutoffRepository:
                 pass
 
     def _cached(self, key: str, ttl: float, max_age: float, loader: Callable,
-                deadline: float) -> _Entry:
+                deadline: float, *, ranking_profiles: Callable | None = None) -> _Entry:
         fresh_board = self.scheduled_history_only and key.startswith('board:')
         before_wait = self._refresh_revisions.get(key, 0)
         if fresh_board:
@@ -628,7 +629,8 @@ class EventCutoffRepository:
                 if self.monotonic() >= deadline:
                     raise SourceError("budget")
                 payload, headers = loader()
-                entry = _Entry(payload, headers, self.clock(), self.monotonic())
+                entry = _Entry(payload, headers, self.clock(), self.monotonic(),
+                               ranking_profiles=ranking_profiles() if ranking_profiles else ())
                 if key.startswith("board:") and old and old.payload.get('provider') == payload.get('provider'):
                     before, after = _ms(old.headers.get("x-fetched-at")), _ms(headers.get("x-fetched-at"))
                     if before and after and after < before:

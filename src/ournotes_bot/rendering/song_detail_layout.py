@@ -1,5 +1,5 @@
 # L3
-# Input: Captured song/charts, optional validated score events and their source/cache notice.
+# Input: Captured song/charts, optional validated score events.
 # Output: Approved song detail layout with source skill timing on a real time axis.
 # Pos: Rendering / Song details.
 # Effects: Pillow and injected asset loading only.
@@ -334,7 +334,6 @@ def render(song,score,locale='zh',*,load,band_logos=(),notice=''):
                for key,label in (('lyricist','作词'),('composer','作曲'),('arranger','编曲'))]
     credits_h = 71+sum(84*len(v) for _,v in credits)
     related = cat.get('song_events',())
-    hints = lines(notice,1328,40) if notice else ()
     h = 1030+credits_h+205+129+366+794
     if cat.get('score_rewards'):
         h += 187+114*len(cat['score_rewards'])
@@ -343,7 +342,7 @@ def render(song,score,locale='zh',*,load,band_logos=(),notice=''):
     if related:
         h += 122+sum(595+(139 if e['bands'] and e['colors'] and
                            (len(e['bands'])>1 or len(e['colors'])>1) else 0) for e in related)
-    h += 60*len(hints)+24
+    h += 24
     check_geometry((1440,h))
     requests = {(song.jacket_url,(513,513))}
     requests.update((v['image'],(605,262)) for v in related if v['image'])
@@ -373,6 +372,4 @@ def render(song,score,locale='zh',*,load,band_logos=(),notice=''):
             y += 122
             for event in related:
                 y = _event(c,y,song,event,art,locale)
-        for i,line in enumerate(hints):
-            c.text(56,y+30+60*i,line,40,SOFT)
         return encode_image(c.image,close_input=True)

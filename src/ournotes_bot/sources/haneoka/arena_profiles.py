@@ -6,6 +6,7 @@
 import asyncio
 import json
 import re
+from dataclasses import replace
 
 from ...domain.arena_history import ArenaPlayer
 from ...domain.player_watch import Entry, player_detail
@@ -43,6 +44,22 @@ def profile_pages(region, profile):
             if _allowed(region, url) and url not in candidates:
                 candidates.append(url)
     return tuple(candidates)
+
+
+def ranking_profile_pages(region, rows):
+    return tuple(profile_pages(region, (row or {}).get('profileCard')) for row in rows)
+
+
+def with_ranking_profiles(board, pages):
+    """Project allowed same-row thumbnails onto a reply, never a stored ranking."""
+    if not pages or len(pages) != len(board.scores) or len(pages) != len(board.player_details):
+        return board
+    details = tuple(
+        dict(detail or {}, profileCard={'name': None, 'slot': None, 'thumbnailUrls': list(urls)})
+        if urls and board.player_id(position) else detail
+        for position, (detail, urls) in enumerate(zip(board.player_details, pages), 1)
+    )
+    return replace(board, player_details=details)
 
 
 def _positive(n):

@@ -43,8 +43,11 @@ class MemberListVisualTests(unittest.TestCase):
             raw = grid(cards, "SSR SR", footer=footer)
         self.assertLessEqual(Image.open(io.BytesIO(raw)).width, 2000)
         self.assertLessEqual(len(raw), 3_000_000)
-        for text in ("数据暂不可用", *map(str, range(1, 17)), *footer.splitlines()):
+        for text in (*map(str, range(1, 17)), footer.splitlines()[0]):
             self.assertIn(text, drawn)
+        self.assertEqual(drawn.count("—"), 16 * 3)
+        self.assertNotIn("上次有效缓存", "".join(drawn))
+        self.assertNotIn("稍后重试", "".join(drawn))
         self.assertFalse({"SSR", "SR", "R"}.intersection(drawn))
         self.assertEqual(drawn.count("队长"), 16)
         self.assertEqual(drawn.count("演出"), 16)

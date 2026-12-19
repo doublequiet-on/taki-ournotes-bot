@@ -81,17 +81,7 @@ def arena_notes(result, *, table=False):
         yield InfoRow('部分取数失败', tuple(
             f'第{sid}季 Haneoka 历史{reasons.get(code, "暂不可用")}，仅展示已有榜页观测。'
             for sid, code in result.archive_errors))
-    if result.archive_ranks:
-        ranks = ' / '.join(f'T{p}' for p in result.archive_ranks)
-        yield InfoRow('走势说明', (f'{ranks} 优先用 Haneoka 的小时或每日排名记录。',))
-    if result.unmatched_ranks:
-        ranks = ' / '.join(f'T{p}' for p in result.unmatched_ranks)
-        yield InfoRow('走势说明', (f'{ranks} 并列或名次不明时，无法对应的点不连线。',))
-    if result.disputed_ranks:
-        ranks = ' / '.join(f'T{p}' for p in result.disputed_ranks)
-        yield InfoRow('走势说明', (f'{ranks} 已排除同一时刻相互冲突的记录。',))
-    if any(p.break_before for t in result.trends for p in t.points[1:]):
-        yield InfoRow('走势说明', ('缺测或间隔超过 1 小时处断线。',))
+
     if any(row.state == 'historical' for row in result.rows) and result.view != 'race':
         message = '未取得当前榜页的档位留空。' if table else '未取得当前榜页的档位只显示历史走势。'
         yield InfoRow('走势说明', (message,))

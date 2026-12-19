@@ -124,10 +124,4 @@ sheet.className=detail?'detail':'list'
 sheet.innerHTML=detail
   ? intro(detail)+play(detail)+prizes(detail)+related(detail.events,model.attributes)
   : list(model.rows)
-if (model.notice) {
-  const caption=document.createElement('div')
-  caption.className='source-notice'
-  caption.textContent=model.notice
-  sheet.append(caption)
-}
 window.takiReady = Promise.all([...document.images].map(image=>image.decode()))

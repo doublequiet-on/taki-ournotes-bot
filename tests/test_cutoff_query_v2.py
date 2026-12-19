@@ -160,7 +160,14 @@ class CutoffQueryV2Tests(unittest.TestCase):
         partial = _with_movements(replace(answer, boards=(boards[0], empty)), self.source, None)
         page, = sheets(partial)
         self.assertEqual(len(page.model['boards']), 1)
-        self.assertIn(empty.song.title, page.model['notes'][0])
+        self.assertEqual(page.model['notes'], [])
+        self.assertIn(empty.song.title, partial.text)
+        stale_board = replace(boards[0], freshness="stale")
+        stale = replace(answer, boards=(stale_board, boards[1]))
+        stale_page, = sheets(stale)
+        self.assertTrue(all(not board['status'] for board in stale_page.model['boards']))
+        self.assertEqual(stale.board_label(stale_board), '旧快照')
+        self.assertEqual(stale.board_label(boards[1]), '')
         self.assertEqual(_with_movements(replace(answer, boards=(empty,)), self.source, None).status, 'data_unavailable')
 
     def test_template_mismatch_falls_back_on_the_same_sheet_except_after_timeout(self):

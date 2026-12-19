@@ -190,10 +190,13 @@ class QueryTests(unittest.TestCase):
         with patch("ournotes_bot.application.replies.load_chart_data", return_value=result) as load, \
              patch("ournotes_bot.application.replies.load_chart_score", side_effect=AssertionError("old source")), \
              patch("ournotes_bot.rendering.chart_layout.render", return_value=(b"chart",)) as render:
-            self.assertEqual(prepare_reply("/查谱面 100001 EXPERT", self.repo, None).image, b"chart")
+            reply = prepare_reply("/查谱面 100001 EXPERT", self.repo, None)
+            self.assertEqual(reply.image, b"chart")
             load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1], source="haneoka")
             self.assertIs(render.call_args.args[2], score)
-            self.assertIn("旧缓存", render.call_args.kwargs["notice"])
+            self.assertNotIn("notice", render.call_args.kwargs)
+            self.assertFalse(reply.image_caption.strip())
+            self.assertIn("旧缓存", reply.text)
             with patch.object(parser, "_request", return_value={"intent": "chart", "query": "迷星叫", "difficulty": "EXPERT"}):
                 self.assertEqual(prepare_reply("/问 展示迷星叫 EXPERT 完整谱面资料", self.repo, parser).image, b"chart")
                 load.assert_called_with(self.repo.songs[0], self.repo.songs[0].charts[-1], source="haneoka")

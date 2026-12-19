@@ -159,19 +159,15 @@ def describe(content: str) -> str:
 def chart_image(song, charts, locale: str, *, source="moenotes") -> bytes:
     preview = next((chart for chart in charts if chart.difficulty == "EXPERT"), charts[-1] if charts else None)
     score = None
-    notice = ""
     if preview:
         try:
             if source == "moenotes":
                 score = load_chart_score(song, preview)
             else:
-                result = load_chart_data(song, preview, source=source)
-                score, notice = result.score, result.notice(locale)
+                score = load_chart_data(song, preview, source=source).score
         except ChartDataError:
             logger.warning("音符谱面暂不可用：歌曲 %s，难度 %s", song.id, preview.difficulty)
-    if notice:
-        return render_chart(song, charts, locale, score, preview.difficulty if preview else None,
-                            source_notice=notice)
+
     return render_chart(song, charts, locale, score, preview.difficulty if preview else None)
 
 
@@ -544,11 +540,11 @@ def image_from_result(result: QueryResult | CommandResult | None,
             render = render_support_card if req.support else render_card
             return render(answer.cards[0], locale)
         render = render_support_card_list if req.support else render_card_list
-        return render(answer.visible, req.query, locale, answer.footer) if answer.visible else None
+        return render(answer.visible, req.query, locale) if answer.visible else None
     if result is not None and result.song_selection is not None:
         answer = result.song_selection
         visible = page_slice(answer.songs, answer.page)
-        return render_song_list(visible, answer.request.query, locale, answer.footer) if visible else None
+        return render_song_list(visible, answer.request.query, locale) if visible else None
     if isinstance(result, QueryResult):
         spec = result.spec
         if spec.intent == "song":
@@ -979,7 +975,7 @@ def complete_list_reply(result,repository,locale,candidate):
         characters=result.catalog.request.filters.character if result.catalog else ()
         bands=result.catalog.request.filters.band if result.catalog else ()
         days = result.catalog.release_days if result.catalog else None
-        options = dict(characters=characters, bands=bands, notice=notice,
+        options = dict(characters=characters, bands=bands,
                        live_details=bool(result.catalog and result.catalog.request.has_live_details))
         if days is not None:
             options.update(release_days=days, date_label=result.catalog.date_label)
@@ -1001,12 +997,12 @@ def complete_list_reply(result,repository,locale,candidate):
             from ..rendering.song_html import build_song_list
             from ..rendering.readable_pages import ImagePart
             from ..sources.haneoka.transport import public_http_scope
-            sheet = build_song_list(records, label, locale, load=_art_bytes, notice=notice,
+            sheet = build_song_list(records, label, locale, load=_art_bytes,
                                     load_scope=public_http_scope, **dated)
             image = _capture(sheet, candidate=candidate, locale=locale, catalog=None if notice else repository)
             parts, ranges = (ImagePart(image, 0, len(records)),), ((0, len(records)),)
         else:
-            parts, ranges = render_list(songs, label, locale, load=visual_asset, notice=notice, **dated)
+            parts, ranges = render_list(songs, label, locale, load=visual_asset, **dated)
     else:return None
     if candidate is not None and not candidate.complete:
         candidate=capture_context(result,repository,catalog_before=candidate.version[0],complete=True)
@@ -1078,13 +1074,10 @@ def complete_detail_reply(result,repository,locale,candidate):
             sheet = build_support_detail(card, _art_bytes, locale, activities=catalog.activities)
         else:
             from .member_html import build_member_detail
-            # Keep freshness metadata in the text fallback. Only a real cache warning
-            # belongs on the artwork, consistent with the two list templates.
-            warning = notice if result.catalog and result.catalog.cache_notice.strip() else ""
-            sheet = build_member_detail(card, catalog.source_snapshot, locale, load=_art_bytes, notice=warning)
+            sheet = build_member_detail(card, catalog.source_snapshot, locale, load=_art_bytes)
         image = _capture(sheet, candidate=candidate, locale=locale, catalog=result.catalog) if sheet else None
         return PreparedReply(text, image, context=candidate)
-    parts = render(card, locale, load=visual_asset,notice=notice)
+    parts = render(card, locale, load=visual_asset)
     pages = tuple(PreparedReply(text, p.image, context=candidate) for p in parts)
     return pages[0] if len(pages) == 1 else PreparedReply(text, pages=pages, context=candidate)
 
@@ -1159,7 +1152,7 @@ def complete_chart_reply(result, repository, locale, candidate):
             return PreparedReply(text + "\n" + reason, business_status="invalid_arguments")
     try:
         args = prepared.song, prepared.charts, prepared.score, prepared.preview, prepared.locale
-        options = dict(notice=prepared.notice, mirror=mirror, skill_durations=coverage)
+        options = dict(mirror=mirror, skill_durations=coverage)
         if html_sheet.enabled():
             from ..rendering.song_html import build_chart
             sheet = build_chart(*args, load=_art_bytes, **options)
@@ -1192,7 +1185,7 @@ def song_detail_reply(result,repository,locale,candidate):
     prepared = prepare_song_reply(song, repository.chart_source, locale, catalog_notice=warning,
                                   load_score=load_chart_score, load_data=load_chart_data)
     args = prepared.song, prepared.score, prepared.locale
-    options = dict(band_logos=prepared.band_logos, notice=prepared.notice)
+    options = dict(band_logos=prepared.band_logos)
     if html_sheet.enabled():
         from ..rendering.song_html import build_song_detail
         sheet = build_song_detail(*args, load=_art_bytes, **options)
@@ -1370,7 +1363,8 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                         return PreparedReply(reply, complete_text=True)
                     if len(images) == 1:
                         return PreparedReply(reply, images[0], complete_text=True)
-                    return PreparedReply(reply, pages=tuple(PreparedReply(reply, image) for image in images))
+                    return PreparedReply(reply, pages=tuple(PreparedReply(reply, image)
+                                                            for image in images))
                 pages = render(answer, load=visual_asset, **options)
             finally:
                 for asset in assets.values():
@@ -1378,7 +1372,8 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             if len(pages) == 1:
                 return PreparedReply(pages[0].text, pages[0].image, complete_text=True)
             if pages:
-                return PreparedReply(reply, pages=tuple(PreparedReply(page.text, page.image) for page in pages))
+                return PreparedReply(reply, pages=tuple(PreparedReply(page.text, page.image)
+                                                        for page in pages))
             return PreparedReply(reply, complete_text=True)
         image = image_from_result(result, repository, locale)
     except Exception as exc:

@@ -48,9 +48,8 @@ def build_character(view, locale='zh'):
     for _, members in groupby(records, key=lambda p: p.band_id):
         ids = [p.id for p in members]
         groups.extend(ids[i:i + 5] for i in range(0, len(ids), 5))
-    hints = (view.visual_footer or ()) + tuple(t for t in view.footer if '旧缓存' in t or '尚未保存' in t)
     model = dict(view=kind, people=[_person(p, locale) for p in records],
-                 groups=groups, bands=bands, hints=hints)
+                 groups=groups, bands=bands)
     return HtmlSheet('character', model, {}, 1440)
 
 

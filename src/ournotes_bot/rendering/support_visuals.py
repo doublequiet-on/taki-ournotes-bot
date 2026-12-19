@@ -42,13 +42,13 @@ def render_list(cards, query, locale="zh", footer=""):
         groups = []
         for title, primary, qualifier in entries(card):
             lines = _lines(primary, 254, 21)
-            more = _lines(qualifier, 254, 18) if qualifier else []
+            more = _lines(qualifier, 254, 18) if qualifier and primary != "摘要未确认" else []
             groups.append((title, lines, more, 29 + len(lines) * 28 + len(more) * 24 + 10))
         layouts.append(groups)
     row_heights = [max(242 + sum(g[3] for g in groups) for groups in layouts[i:i+3]) for i in range(0, len(cards), 3)]
     bottom = top + sum(h + 20 for h in row_heights)
     source = card_source(cards[0]) if cards and all(c.catalog.get("source") == "haneoka" for c in cards) else "Project Yume"
-    notes = _lines(footer, 912, 23) + ["技能 Lv.5 · 本页仅展示基础效果，成员条件加成见 ID 详情", "资料与卡面：" + source]
+    notes = ["技能 Lv.5 · 基础效果", "资料与卡面：" + source]
     image, draw = _canvas(1000, bottom + len(notes) * 33 + 40, "SNAP · 支援卡列表")
     _text(draw, [footer.splitlines()[0] if footer else f"本页 {len(cards)} 张"], 40, 148, 25)
     for text, x, y, w in tags:
@@ -96,15 +96,15 @@ def render_detail(card, locale="zh"):
         ("类型：" + TYPES.get(card.card_type, "未确认"), 25, INK),
         ("关联乐队：" + (" / ".join(bands) or "未获取"), 25, INK)])]
     values = _stats(card)
-    blocks.append(_section("支援属性", [("Lv.1 / Rank 1 · 资料状态", 23, MUTED)] + (
+    blocks.append(_section("支援属性", [("Lv.1 / Rank 1", 23, MUTED)] + (
         [(f"{name}  {value:g}%", 28, INK) for name, value in zip(("表演", "技巧", "表现"), values)] if values is not None
-        else [("数值状态未核实，暂不展示培养数值。", 25, MUTED)])))
+        else [("培养数值：—", 25, MUTED)])))
     names = {"supportSkill": "演出支援", "gekisouSupportSkill": "激奏支援"}
     for kind, name in names.items():
         selected = [s for s in card.skills if s.kind == kind]
         if not selected:
             na = kind == "gekisouSupportSkill" and card.catalog.get("categories", {}).get("gekisou") == ["not_applicable"]
-            blocks.append(_section(name, [("不适用" if na else "详情未获取，不代表无技能。", 25, MUTED)]))
+            blocks.append(_section(name, [("不适用" if na else "详情未获取", 25, MUTED)]))
         for skill in selected:
             language = card.catalog.get("skill_languages", {}).get(kind, "未标注")
             language = {"zh": "中文", "en": "英文", "ja": "日文", "ja/en": "日文／英文"}.get(language, language)
@@ -123,7 +123,7 @@ def render_detail(card, locale="zh"):
     art_top = 148 + heading[2] + 24
     start = art_top + ah + 52
     source = card_source(card)
-    note = ["资料与完整卡面：" + source] + (["详情使用上次有效缓存。"] if card.catalog.get("detail_stale") else [])
+    note = ["资料与完整卡面：" + source]
     height = start + sum(b[2] + 20 for b in blocks) + len(note) * 32 + 48
     if height > 12000:
         raise ValueError("detail exceeds image limit; use complete text fallback")

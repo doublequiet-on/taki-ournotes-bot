@@ -119,8 +119,3 @@ function shortlist(){
 const byId=new Map(people.map(person=>[person.id,person]));
 sheet.innerHTML=active.view==='profile'?profile(people[0]):heading()+
  (['part','candidates'].includes(active.view)?shortlist():active.groups.map(ids=>group(ids.map(id=>byId.get(id)))).join(''));
-for (const text of active.hints){
- const note=document.createElement('footer');
- note.textContent=text;
- sheet.appendChild(note);
-}

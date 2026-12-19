@@ -107,7 +107,9 @@ class LegacyPlayerArchiveTests(unittest.TestCase):
         self.repo.event_cutoffs.history.active = 'haneoka'
         answer=resolve_command('/查榜线 jp id1',self.repo).cutoff
         sheet,=cutoff_sheets(answer,assets={},load=lambda *_:None,server_label='日服')
-        self.assertIn('旧档观测（非终榜）',sheet.model['boards'][0]['status'])
+        self.assertTrue(sheet.model['boards'][0]['rows'])
+        self.assertFalse(sheet.model['boards'][0]['status'])
+        self.assertIn('旧档观测（非终榜）', answer.text)
 
     def test_early_tracker_history_keeps_compatible_public_legacy_board_separate(self):
         from dataclasses import replace

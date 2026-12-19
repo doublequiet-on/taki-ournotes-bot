@@ -86,17 +86,6 @@ def _effect(card, locale):
     return localized_text(skill, "description", locale) if skill else ""
 
 
-def _notices(cards, notice, locale):
-    notes = []
-    if notice and notice not in (label("资料新鲜度：新鲜", locale), label("资料新鲜度：未知", locale)):
-        notes.append(notice)
-    if any(c.catalog.get("detail_stale") for c in cards):
-        notes.append(label("部分详情使用上次有效缓存。", locale))
-    if any(not c.catalog.get("detail_loaded") for c in cards):
-        notes.append(label("部分技能资料未获取，未知分类不会当作无技能。", locale))
-    return " ".join(notes)
-
-
 def build_card_list(cards, locale, *, load, characters=(), bands=(), notice="",
                     live_details=False, release_days=None, date_label="") -> HtmlSheet:
     """Use the reply's row order for both templates; the browser never sorts."""
@@ -114,7 +103,7 @@ def build_card_list(cards, locale, *, load, characters=(), bands=(), notice="",
                 if url:
                     sizes[url] = (60, 60)
     paths, files = artwork(sizes, load)
-    model = {"locale": locale, "notice": _notices(cards, notice, locale), "groups": []}
+    model = {"locale": locale, "groups": []}
     if date_label:
         model["dateLabel"] = date_label
     for i, group in enumerate(groups):
