@@ -5726,6 +5726,12 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         return service, root
 
     async def test_autonomous_gacha_strategy_parallel_tools_and_calculation(self):
+        await self.replay_autonomous_gacha(capped=False)
+
+    async def test_autonomous_gacha_reports_p95_unreached_at_cap(self):
+        await self.replay_autonomous_gacha(capped=True)
+
+    async def replay_autonomous_gacha(self, *, capped):
         from types import SimpleNamespace
         from ournotes_bot.domain.info_catalog import (
             CardRef, GachaDraw, GachaInfo, GachaOffer, GachaPoolSize, GachaPrize, GachaRate,
@@ -5791,10 +5797,13 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             "'points_per_pull': 1, 'exchange_cost': 200, 'sp_per_pull': 1, "
             "'sp_offers': [{'kind': 'random_pool', 'cost': 100, 'pool': ['UP_A', 'UP_B', 'UP_SNAP'], 'limit': 3}], "
             "'stars_per_pull': 200, 'trials': 4000, 'seed': 42}\n"
-            "opt = simulate_gacha({**base, 'strategy': 'optimal_finish'})\n"
+            + ("base['max_pulls'] = 10\n" if capped else "")
+            + "opt = simulate_gacha({**base, 'strategy': 'optimal_finish'})\n"
             "eager = simulate_gacha({**base, 'strategy': 'eager_exchange'})\n"
             "result = {'opt_mean': opt['paid_pulls']['mean'], 'opt_p95': opt['paid_pulls']['p95'], "
-            "'eager_mean': eager['paid_pulls']['mean'], 'opt_stars_mean': opt['paid_stars']['mean']}"
+            "'eager_mean': eager['paid_pulls']['mean'], 'opt_stars_mean': opt['paid_stars']['mean'], "
+            "'completion_rate': opt['completion_rate'], 'max_pulls': opt['max_pulls'], "
+            "'stopped_mean': opt['spend_within_cap']['mean_total_pulls']}"
         )
         async def respond(_, body, **options):
             raw_bodies.append(json.loads(json.dumps(body)))
@@ -5811,9 +5820,17 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 return self.result(calls=(ToolCall('c1', 'calculate', json.dumps(dict(code=calc_code, description='gacha_ev_p95'))),))
             calc_out = json.loads([item['output'] for item in body['input'] if item.get('type') == 'function_call_output'][-1])
             vals = calc_out['result']
+            if capped:
+                self.assertIsNone(vals['opt_p95'])
+                self.assertIsNone(vals['opt_mean'])
+                return self.result(
+                    f"{vals['max_pulls']} 抽内未达到 95% 抽齐；"
+                    f"达成率 {vals['completion_rate']:.1%}，封顶即停平均花费 {vals['stopped_mean']:.1f} 总抽。"
+                )
             return self.result(
                 f"当前秋日双UP满破（含免费30抽、200点兑换、100SP随机券和SSR碎片）："
-                f"留到最后结算最优期望 {vals['opt_mean']:.1f} 付费抽（95% 达成 {vals['opt_p95']:.0f} 抽，约 {vals['opt_stars_mean']:.0f} 星钻）；"
+                f"两种策略里，留到最后结算期望 {vals['opt_mean']:.1f} 付费抽"
+                f"（95% 达成 {vals['opt_p95']:.0f} 抽，期望约 {vals['opt_stars_mean']:.0f} 星钻）；"
                 f"立刻换点期望 {vals['eager_mean']:.1f} 抽。"
             )
         self.client.request.side_effect = respond
@@ -5827,8 +5844,11 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(attempts), 4)
         reply_text = plan['parts'][0]['text']
         self.assertNotIn('待算', reply_text)
-        self.assertIn('最优期望', reply_text)
-        self.assertIn('95% 达成', reply_text)
+        if capped:
+            self.assertIn('未达到 95% 抽齐', reply_text)
+        else:
+            self.assertIn('两种策略里', reply_text)
+            self.assertIn('95% 达成', reply_text)
         detail_out = json.loads([item['output'] for item in raw_bodies[2]['input'] if item.get('type') == 'function_call_output'][-1])
         self.assertEqual(detail_out['status'], 'ok')
         self.assertTrue(detail_out['data']['fields']['rates'])
@@ -5837,7 +5857,11 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual({o['currency_kind'] for o in detail_out['data']['fields']['offers']}, {'gacha_point', 'sp_sticker'})
         calc_out = json.loads([item['output'] for item in raw_bodies[3]['input'] if item.get('type') == 'function_call_output'][-1])
         self.assertEqual(calc_out['status'], 'ok')
-        self.assertLessEqual(calc_out['result']['opt_mean'], calc_out['result']['eager_mean'])
+        if capped:
+            self.assertEqual(calc_out['result']['max_pulls'], 10)
+            self.assertLess(calc_out['result']['completion_rate'], .95)
+        else:
+            self.assertLessEqual(calc_out['result']['opt_mean'], calc_out['result']['eager_mean'])
         self.event(plan, 'intent'); self.event(plan, 'ack')
 
     async def test_autonomous_halloween_mujica_snapshot_microplay_and_followup(self):
@@ -5866,13 +5890,20 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 'relations': [{'kind': '相关活动', 'id': 12, 'name': {'zh': '万圣节假面舞会', 'ja': 'ハロウィン仮面舞踏会', 'en': 'Halloween Ball'}}],
             },
         )
+        other = replace(
+            snap, id=505, title='星灯の約束',
+            localized={**snap.localized, 'title': {'ja': '星灯の約束', 'zh': '星灯的约定'}},
+            skills=(Skill('gekisouSupport', '星灯鼓舞', '演出得分增加'),),
+            catalog={'bands': ['MyGO!!!!!'], 'categories': {'live': ['score']},
+                     'skill_index_complete': True, 'skill_levels': [['星灯加分']]},
+        )
         view = SimpleNamespace(
             metadata=dict(
                 data_source='haneoka', data_version='r-hw', text_version='t-hw',
                 catalog_server='jp', cached_at='2026-12-19T00:00:00Z',
                 info_catalog_available=dict(gachas=True, activities=True, characters=True),
             ),
-            songs=(), cards=(), support_cards=(snap,),
+            songs=(), cards=(), support_cards=(snap, other),
             characters=(), activities=(), gachas=(),
         )
         service, _ = self._autonomy_knowledge([
@@ -5905,9 +5936,18 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 ))
             if step == 3:
                 return self.result('找到万圣节 Ave Mujica 快照「月夜假面的回响」（#504）。Lv4 为 5 秒 triggerType1，Lv5 为 0 秒 triggerType2。')
-            return self.result('按刚才查到的 #504，Lv4 是固定 5 秒，Lv5 改为 triggerType2 配激奏区间触发。')
+            if step == 4:
+                return self.result('按刚才查到的 #504，Lv4 是固定 5 秒，Lv5 改为 triggerType2 配激奏区间触发。')
+            if step == 5:
+                return self.result(calls=(
+                    ToolCall('s2', 'site_search', json.dumps(dict(resource='support_cards', server='jp', query='星灯的约定'))),
+                ))
+            if step == 6:
+                return self.result(calls=(ToolCall('r2', 'site_read', json.dumps(dict(handle='item1'))),))
+            return self.result('留影「星灯的约定」（#505）是得分技能。')
         self.client.request.side_effect = respond
-        with patch.object(self.repo, 'capture_catalog', return_value=view), \
+        with patch.object(self.repo, 'support_cards', [snap, other]), \
+             patch.object(self.repo, 'capture_catalog', return_value=view), \
              patch('ournotes_bot.application.site_lookup.regional_catalog', side_effect=lambda v, *_: v), \
              patch('ournotes_bot.application.site_lookup.verify_catalog'):
             first, attempts = await self.prepare_native('/聊 万圣节 Mujica 快照的微操原理是什么')
@@ -5933,6 +5973,16 @@ class ChatAgentTests(Fixture, unittest.IsolatedAsyncioTestCase):
             stored = self.backend.model_runtime.agent.store.read(self.backend.works[second['delivery_id']].request.scope, ['m1', 'm2'])
             self.assertNotIn('prior_research', json.dumps(stored, ensure_ascii=False))
             self.event(second, 'intent'); self.event(second, 'ack')
+            corrected, attempts3 = await self.prepare_native('/聊 不是这张，我说的是留影《星灯的约定》，它的技能是什么？', seq=3)
+            self.assertEqual(corrected['parts'][0]['business_status'], 'success')
+            self.assertEqual(len(attempts3), 3)
+            wire = [item.get('content', '') for item in raw_bodies[4]['input'] if isinstance(item.get('content'), str)]
+            self.assertTrue(any('current_entities' in c and ('"id": 505' in c or 'support_card:505' in c) for c in wire))
+            self.assertFalse(any(('prior_research' in c or '"research_task":' in c) and 'support_card:504' in c for c in wire))
+            lookup = [json.loads(item['output']) for item in raw_bodies[6]['input'] if item.get('type') == 'function_call_output'][-1]
+            self.assertEqual(lookup['status'], 'ok')
+            self.assertIn('星灯加分', json.dumps(lookup['data'], ensure_ascii=False))
+            self.assertIn('#505', corrected['parts'][0]['text'])
 
     async def test_knowledge_read_scope_revocation_and_onestep_followup(self):
         from ournotes_bot.domain.model_calls import ToolCall

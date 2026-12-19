@@ -677,30 +677,23 @@ def _compute_sp_thresholds(offers: Sequence[_SpOffer], max_total_copies: int, ma
     return tuple(sorted(reachable))
 
 
-def _summary_stats(sorted_vals: Sequence[int], *, full: bool) -> dict[str, float | int]:
-    n = len(sorted_vals)
-    m = math.fsum(sorted_vals) / n
-    p50 = _quantile_sorted(sorted_vals, 0.50)
-    if full:
-        return {
-            "mean": round(m, 4),
-            "median": round(p50, 4),
-            "p50": round(p50, 4),
-            "p75": round(_quantile_sorted(sorted_vals, 0.75), 4),
-            "p90": round(_quantile_sorted(sorted_vals, 0.90), 4),
-            "p95": round(_quantile_sorted(sorted_vals, 0.95), 4),
-            "p99": round(_quantile_sorted(sorted_vals, 0.99), 4),
-            "min": int(sorted_vals[0]),
-            "max": int(sorted_vals[-1]),
-        }
-    return {
-        "mean": round(m, 4),
-        "median": round(p50, 4),
-        "p50": round(p50, 4),
-        "p90": round(_quantile_sorted(sorted_vals, 0.90), 4),
-        "p95": round(_quantile_sorted(sorted_vals, 0.95), 4),
-        "p99": round(_quantile_sorted(sorted_vals, 0.99), 4),
+def _completion_stats(completed: Sequence[int], trials: int, *, full: bool) -> dict[str, float | int | None]:
+    # All censored trials exceed the common total-pull cap. Paid draws are a
+    # nondecreasing function of total draws. Rank against all trials, never
+    # interpolate a completion percentile into the unobserved tail.
+    n = len(completed)
+    percentiles = (50, 75, 90, 95, 99) if full else (50, 90, 95, 99)
+    result: dict[str, float | int | None] = {
+        "mean": round(math.fsum(completed) / trials, 4) if n == trials else None,
     }
+    for percent in percentiles:
+        rank = (percent * trials + 99) // 100
+        result[f"p{percent}"] = completed[rank - 1] if rank <= n else None
+    result["median"] = result["p50"]
+    if full:
+        result["min"] = completed[0] if n else None
+        result["max"] = completed[-1] if n == trials else None
+    return result
 
 
 def _finish_without_sp(
@@ -1201,9 +1194,8 @@ def simulate_gacha(config: dict[str, Any], *, _deadline: float | None = None) ->
     bisect_left = bisect.bisect_left
     bisect_right = bisect.bisect_right
 
-    total_pulls_arr: list[int] = [0] * cfg.trials
-    paid_pulls_arr: list[int] = [0] * cfg.trials
-    capped_count = 0
+    completed_pulls: list[int] = [0] * cfg.trials if init_rem_total == 0 else []
+    sum_pulls_at_stop = 0
     sum_pt_ex = 0
     sum_sp_used = 0
     sum_frag_bought = 0
@@ -1836,13 +1828,11 @@ def simulate_gacha(config: dict[str, Any], *, _deadline: float | None = None) ->
                         if finished:
                             break
 
-        if not finished:
-            capped_count += 1
-
-        total_pulls_arr[trial] = cur_pull
+        if finished:
+            completed_pulls.append(cur_pull)
+        sum_pulls_at_stop += cur_pull
         free_used = cur_pull if cur_pull < free_pulls else free_pulls
         paid = cur_pull - free_used
-        paid_pulls_arr[trial] = paid
 
         elig_pt_end = cur_pull if free_pts else paid
         raw_pts_left = elig_pt_end * pts_rate - pts_spent
@@ -1855,26 +1845,34 @@ def simulate_gacha(config: dict[str, Any], *, _deadline: float | None = None) ->
         sum_pts_left += pts_left
         sum_frags_left += frags
 
-    total_pulls_arr.sort()
-    paid_pulls_arr.sort()
+    completed_pulls.sort()
+    paid_completed = [max(0, pulls - free_pulls) for pulls in completed_pulls]
+    completed_trials = len(completed_pulls)
     inv_t = 1.0 / cfg.trials
-
+    paid_stats = _completion_stats(paid_completed, cfg.trials, full=False)
+    paid_at_stop = (sum_pulls_at_stop - sum_free_used) * inv_t
+    spend_within_cap = {
+        "mean_total_pulls": round(sum_pulls_at_stop * inv_t, 4),
+        "mean_paid_pulls": round(paid_at_stop, 4),
+    }
     result: dict[str, Any] = {
         "trials": cfg.trials,
         "seed": cfg.seed,
         "strategy": cfg.strategy,
-        "capped_rate": round(capped_count * inv_t, 6),
-        "total_pulls": _summary_stats(total_pulls_arr, full=True),
-        "paid_pulls": _summary_stats(paid_pulls_arr, full=False),
+        "max_pulls": cfg.max_pulls,
+        "completed_trials": completed_trials,
+        "completion_rate": round(completed_trials * inv_t, 6),
+        "capped_rate": round((cfg.trials - completed_trials) * inv_t, 6),
+        "total_pulls": _completion_stats(completed_pulls, cfg.trials, full=True),
+        "paid_pulls": paid_stats,
+        "spend_within_cap": spend_within_cap,
     }
     if cfg.stars_per_pull > 0:
         s = cfg.stars_per_pull
-        paid_stats = result["paid_pulls"]
+        spend_within_cap["mean_paid_stars"] = round(paid_at_stop * s, 2)
         result["paid_stars"] = {
-            "mean": round(float(paid_stats["mean"]) * s, 2),
-            "p50": round(float(paid_stats["p50"]) * s, 2),
-            "p90": round(float(paid_stats["p90"]) * s, 2),
-            "p95": round(float(paid_stats["p95"]) * s, 2),
+            key: round(value * s, 2) if (value := paid_stats[key]) is not None else None
+            for key in ("mean", "p50", "p90", "p95")
         }
     result["avg_used"] = {
         "point_exchanges": round(sum_pt_ex * inv_t, 4),

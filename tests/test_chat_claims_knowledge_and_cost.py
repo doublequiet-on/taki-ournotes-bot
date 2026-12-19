@@ -1097,6 +1097,58 @@ result = {
 
 
 class GachaSimulatorTests(unittest.TestCase):
+    def test_censored_completion_is_separate_from_capped_spend(self):
+        from ournotes_bot.domain.calculator import simulate_gacha
+
+        def run(rate, cap, free=0, copies=1):
+            return simulate_gacha({
+                "targets": [{"name": "A", "rate": rate, "copies": copies}],
+                "strategy": "direct_only", "max_pulls": cap, "free_pulls": free,
+                "trials": 10_000, "seed": 7, "stars_per_pull": 250,
+            })
+
+        impossible = run(0, 10, free=20)
+        self.assertEqual(impossible["completion_rate"], 0)
+        self.assertEqual(impossible["completed_trials"], 0)
+        self.assertIsNone(impossible["total_pulls"]["mean"])
+        self.assertIsNone(impossible["total_pulls"]["p95"])
+        self.assertIsNone(impossible["paid_stars"]["p95"])
+        self.assertEqual(impossible["spend_within_cap"], {
+            "mean_total_pulls": 10, "mean_paid_pulls": 0, "mean_paid_stars": 0,
+        })
+
+        partial = run(.1, 10)
+        self.assertAlmostEqual(partial["completion_rate"], 1 - .9 ** 10, delta=.02)
+        self.assertIsNotNone(partial["total_pulls"]["p50"])
+        self.assertIsNone(partial["total_pulls"]["p95"])
+        self.assertLess(partial["spend_within_cap"]["mean_total_pulls"], 10)
+
+        paid = run(.5, 4, free=1)
+        self.assertEqual(paid["total_pulls"]["p90"], 4)
+        self.assertEqual(paid["paid_pulls"]["p90"], 3)
+        self.assertEqual(paid["paid_stars"]["p90"], 750)
+        self.assertIsNone(paid["paid_pulls"]["p95"])
+
+        free = run(.5, 5, free=5)
+        self.assertEqual(free["total_pulls"]["p95"], 5)
+        self.assertEqual(free["paid_stars"]["p95"], 0)
+        self.assertIsNone(free["paid_stars"]["mean"])
+        self.assertIsNone(free["paid_pulls"]["p99"])
+
+        at_cap = run(1, 10, free=4, copies=10)
+        self.assertEqual(at_cap["completed_trials"], at_cap["trials"])
+        self.assertEqual(at_cap["total_pulls"]["p95"], 10)
+        self.assertEqual(at_cap["paid_stars"]["p95"], 1500)
+
+    def test_completion_percentile_uses_integer_rank_across_all_trials(self):
+        from ournotes_bot.domain.calculator import _completion_stats
+
+        stats = _completion_stats([1] * 18 + [2], 20, full=True)
+        self.assertEqual(stats["p90"], 1)
+        self.assertEqual(stats["p95"], 2)
+        self.assertIsNone(stats["p99"])
+        self.assertIsNone(stats["mean"])
+
     def test_single_target_matches_analytical_geometric_guaranteed_and_pity_math(self):
         import math
         from ournotes_bot.domain.calculator import simulate_gacha
