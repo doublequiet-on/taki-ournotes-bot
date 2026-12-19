@@ -21,6 +21,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -41,6 +42,16 @@ GIB = 1024 ** 3
 MAX_DOWNLOAD = 32 * 1024 ** 2
 MAX_EXTRACTED = 256 * 1024 ** 2
 MAX_OUTPUT = 2 * 1024 ** 2
+# Only this closed vocabulary may leave the ephemeral candidate log.
+QUERY_FAILURE_MARKER = re.compile(
+    rb"^TAKI_QUERY_PREFLIGHT_FAILURE stage=(fixed_assets|catalog|ranking_index|artwork|snapshot)"
+    rb" error=(TimeoutError|ChartDataError|DataError|ValueError|OSError|FileNotFoundError|"
+    rb"PermissionError|HTTP403|HTTP404|HTTP429|HTTP500|HTTP502|HTTP503|HTTP504|"
+    rb"ChecksumMismatch|SnapshotRejected|UnexpectedError)"
+    rb"(?: request=((?:jp|intl)/(?:release|members|member-cards|cards|support-cards|songs|"
+    rb"characters|bands|events|challenge|gacha|gachas|stamps|artwork|attributes|skills|leader-skills|gekisou-skills|skill-reference|items|music|music-results)))?\r?$",
+    re.MULTILINE,
+)
 JOBS = {"test-and-package (3.10)", "test-and-package (3.12)", "offline-linux-bundle"}
 READY = re.compile(r"ournotes_bot\.qq\b.*机器人 .+ 已上线")
 ERROR = re.compile(r"\b(?:ERROR|CRITICAL|Traceback|ModuleNotFoundError|ImportError)\b")
@@ -662,6 +673,44 @@ class LinuxBackend:
         self._manifest(release)
         return release
 
+    @staticmethod
+    def _query_log_identity(path: Path):
+        try:
+            st = path.lstat()
+            if stat.S_ISREG(st.st_mode):
+                return st.st_ino, st.st_mtime_ns, st.st_size
+        except OSError:
+            pass
+        return None
+
+    def _record_query_preflight_failure(self, release: Release, failure: Exception,
+                                       log: Path, previous_log) -> None:
+        record = {
+            "version": 1, "commit": release.commit,
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "step": "query-assets",
+            "reason": failure.code if isinstance(failure, Rejected) else "command_failed",
+        }
+        # A command that never started must not pick up evidence from an earlier attempt.
+        identity = self._query_log_identity(log)
+        if identity is not None and identity != previous_log and identity[2] <= MAX_OUTPUT:
+            try:
+                with log.open("rb") as stream:
+                    output = stream.read(MAX_OUTPUT)
+            except OSError:
+                output = b""
+            for match in QUERY_FAILURE_MARKER.finditer(output):
+                record["stage"], record["error"] = (v.decode("ascii") for v in match.group(1, 2))
+                if match.group(3) is not None:
+                    record["request"] = match.group(3).decode("ascii")
+                else:
+                    record.pop("request", None)
+        # Bounded to the latest failure; candidate retention only removes per-SHA logs.
+        try:
+            atomic_json(self.state / "query-assets-last-failure.json", record)
+        except OSError:
+            print("query-assets failure summary could not be saved", file=sys.stderr)
+
     def _sandbox(self, release: Release, argv: list[str], step: str, *, offline: bool = True,
                  note_cache: bool = False, query_cache: bool = False):
         root = Path(release.code_dir).parent
@@ -705,9 +754,13 @@ class LinuxBackend:
             "PIP_NO_CACHE_DIR=1", "OURNOTES_CACHE_FILE=" + str(root / "test-data/cache.json"),
             "OURNOTES_AI_QUOTA_FILE=" + str(root / "test-data/quota.json"),
             "OURNOTES_AI_METRICS_FILE=" + str(root / "test-data/metrics.json")]
+        log = self.logs / (release.commit + "-" + step + ".log")
+        previous_query_log = self._query_log_identity(log) if step == "query-assets" else None
         try:
-            self.run(options + env + argv, timeout=runtime_seconds + 50, log=self.logs / (release.commit + "-" + step + ".log"), budget_root=root)
-        except Exception:
+            self.run(options + env + argv, timeout=runtime_seconds + 50, log=log, budget_root=root)
+        except Exception as failure:
+            if step == "query-assets":
+                self._record_query_preflight_failure(release, failure, log, previous_query_log)
             # Killing systemd-run alone does not terminate its transient service.
             try:
                 self.run(["/usr/bin/systemctl", "stop", unit + ".service"], timeout=30)

@@ -16,7 +16,7 @@ from deploy.offline_bundle import digest, require_target, unpack_bundle, unpack_
 from deploy.linux_backend import extract_archive, offline_ci_artifact_name
 
 
-def verify(bundle: Path, commit: str, knowledge: Path | None = None):
+def verify(bundle: Path, commit: str, knowledge: Path | None = None, *, require_query_plan=False):
     require_target()
     # Require an actual isolated namespace, not just pip's --no-index option.
     if {name for _, name in socket.if_nameindex()} - {"lo"}:
@@ -53,6 +53,12 @@ def verify(bundle: Path, commit: str, knowledge: Path | None = None):
                 '--require-hashes', '--no-deps', '-r', extra/'requirements.lock')
             run(python, '-I', '-c', 'import onnxruntime,tokenizers,numpy')
         run(python, "-m", "pip", "check")
+        if require_query_plan:
+            run(python, "-B", "-c",
+                "from pathlib import Path; import sys,time; "
+                "from scripts.prepare_query_assets import RELEASE_PLAN_NAME,read_plan; "
+                "read_plan(Path(RELEASE_PLAN_NAME),sys.argv[1],time.time())",
+                commit, cwd=code)
         run(python, "-I", code / "scripts/check_installed_query_upgrade.py")
         run(python, "-I", "-m", "ournotes_bot.main", "--help")
         env["PYTHONPATH"] = str(code / "src")
@@ -69,10 +75,12 @@ if __name__ == "__main__":
     parser.add_argument("commit")
     parser.add_argument('--knowledge', type=Path)
     parser.add_argument('--github-output', type=Path)
+    parser.add_argument('--require-query-plan', action='store_true')
     args = parser.parse_args()
     if args.github_output is not None and args.knowledge is None:
         parser.error("--github-output requires --knowledge")
-    artifact_name = verify(args.bundle.resolve(), args.commit, args.knowledge)
+    artifact_name = verify(args.bundle.resolve(), args.commit, args.knowledge,
+                           require_query_plan=args.require_query_plan)
     if args.github_output is not None:
         with args.github_output.open("a", encoding="utf-8") as output:
             print(f"artifact_name={artifact_name}", file=output)

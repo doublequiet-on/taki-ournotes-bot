@@ -24,7 +24,16 @@ def run(*args, cwd=ROOT, env=None):
     subprocess.run([str(arg) for arg in args], cwd=cwd, env=env, check=True)
 
 
-def build(output: Path):
+def archive_source(output: Path, commit: str, *, artwork_plan: Path | None = None,
+                   cwd: Path = ROOT):
+    command = ["git", "archive", "--format=tar.gz",
+               "--prefix=taki-ournotes-bot-" + commit + "/", "--output=" + str(output)]
+    if artwork_plan is not None:
+        command.append("--add-file=" + str(artwork_plan))
+    run(*command, commit, cwd=cwd)
+
+
+def build(output: Path, *, capture_query_plan: bool = False):
     require_target()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT):
@@ -37,8 +46,7 @@ def build(output: Path):
     with tempfile.TemporaryDirectory() as temporary:
         staging = Path(temporary)
         source_archive = staging / "source.tar.gz"
-        run("git", "archive", "--format=tar.gz", "--prefix=taki-ournotes-bot-" + commit + "/",
-            "--output=" + str(source_archive), commit)
+        archive_source(source_archive, commit, cwd=ROOT)
         source = staging / "source"
         extract_archive(source_archive, source, commit)
         wheels = staging / "wheelhouse"
@@ -63,6 +71,14 @@ def build(output: Path):
         version = application[0].name.split("-")[1]
         requirements = lock.read_text(encoding="utf-8") + "\ntaki-ournotes-bot==" + version + " --hash=sha256:" + digest(application[0]) + "\n"
         (staging / "requirements.lock").write_text(requirements, encoding="utf-8")
+        if capture_query_plan:
+            plan = staging / "release-query-artwork-plan.json"
+            # Raw Catalog data is transient inside the build; only validated pinned
+            # public URLs and the two release identities enter the source archive.
+            run(python, "-B", source / "scripts/prepare_query_assets.py",
+                "--catalog", staging / "private-catalog.json",
+                "--capture-plan", plan, "--commit", commit, cwd=source, env=env)
+            archive_source(source_archive, commit, artwork_plan=plan, cwd=ROOT)
         files = {"source.tar.gz": source_archive, "requirements.lock": staging / "requirements.lock"}
         files.update({"wheelhouse/" + path.name: path for path in wheels.glob("*.whl")})
         manifest = {"version": 1, "commit": commit, "target": TARGET,
@@ -86,4 +102,6 @@ def build(output: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    build(parser.parse_args().output.resolve())
+    parser.add_argument("--capture-query-plan", action="store_true")
+    args = parser.parse_args()
+    build(args.output.resolve(), capture_query_plan=args.capture_query_plan)
