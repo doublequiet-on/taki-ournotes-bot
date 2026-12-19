@@ -115,7 +115,7 @@ def _entry(c,y,p,load):
     c.line(0,y,1440,LINE)
 
 
-def _directory(view, load, footer):
+def _directory(view, load):
     people = view.characters
     groups = []
     if view.layout == 'directory':
@@ -123,7 +123,7 @@ def _directory(view, load, footer):
             team = tuple(team)
             groups.extend(team[i:i+5] for i in range(0,len(team),5))
     h = 128+(928*len(groups) if groups else 200*len(people))
-    c = sheet(1440,h+len(footer)*62)
+    c = sheet(1440,h)
     wash(c,(0,0,1440,128),['#2b4570','#222947','#2c2847'])
     title = '角色候选' if view.title.startswith('角色候选') else '角色'
     c.text(55,64,title,62,TEXT,True)
@@ -195,7 +195,7 @@ def _quote(person):
     return result
 
 
-def _profile(p, load, footer):
+def _profile(p, load):
     color = _color(p)
     name = p.name.split(' / ')[-1]
     alias = p.name.split(' / ')[0] if name != p.name else ''
@@ -208,7 +208,7 @@ def _profile(p, load, footer):
     bio = lines(_field(p,'description'),1284,51) if _field(p,'description') else ()
     hero = max(1097,655+86*len(quote))
     h = hero+153+(215 if stats else 0)+26+sum(50+78*len(v) for _,v in life)+(102+88*len(bio) if bio else 0)
-    c = sheet(1440,h+62*len(footer))
+    c = sheet(1440,h)
     wash(c,(0,0,1440,hero),['#101629','#1a2039',mix(color,'#52496c',.46),mix(color,'#bdc9fc',.55)])
     _motif(c,1060,576,644,p.band_id)
     x,y,w = _SOLO.get(p.id, (242,-60,1710) if p.band_id==2 else (165,-8 if p.band_id==5 else -73,1780))
@@ -276,11 +276,5 @@ def _profile(p, load, footer):
 
 
 def render_character(view, load):
-    hints = view.visual_footer or ()
-    hints += tuple(t for t in view.footer if '旧缓存' in t or '尚未保存' in t)
-    footer = [line for t in hints for line in lines(t,1320,38)]
-    c = (_profile(view.characters[0],load,footer) if view.layout=='character'
-         else _directory(view,load,footer))
-    for i,v in enumerate(footer):
-        c.text(60,c.height-62*(len(footer)-i)+31,v,38,SOFT)
+    c = (_profile(view.characters[0], load) if view.layout == 'character' else _directory(view, load))
     return encode_image(c.image,close_input=True)

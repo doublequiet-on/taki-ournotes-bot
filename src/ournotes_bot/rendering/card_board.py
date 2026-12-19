@@ -261,15 +261,7 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
         height = max(identity[3], size[1]+_STRIP_H+captions)
         measured.append((g, identity, y, height, detail))
         y += height
-    # Keep actionable warnings. Normal catalogue age is already in the text fallback.
-    notices = [] if notice in ("", ui_label("资料新鲜度：新鲜", locale),
-                               ui_label("资料新鲜度：未知", locale)) else [notice]
-    if any(c.catalog.get("detail_stale") for c in cards):
-        notices.append(ui_label("部分详情使用上次有效缓存。", locale))
-    if any(not c.catalog.get("detail_loaded") for c in cards):
-        notices.append(ui_label("部分技能资料未获取，未知分类不会当作无技能。", locale))
-    notes = lines(" ".join(notices), width-96, 44) if notices else ()
-    height = y + 48 + 62*len(notes)
+    height = y + 48
     scale = min(1, MAX_IMAGE_EDGE / max(width, height), sqrt(MAX_IMAGE_PIXELS / (width*height)))
     # Use a single output canvas. A growing roster may outgrow the source
     # raster budget, so composite measured rows at the same ratio throughout.
@@ -306,11 +298,6 @@ def render(cards, locale, *, load, characters=(), bands=(), notice="", live_deta
                                 _paint_tile(tile,card,assets,0,0,locale,extra)
                                 _put(canvas, tile, int(x*scale), int(ct*scale),
                                      int((x+size[0])*scale), int((ct+tile_h)*scale))
-            if notes:
-                with Image.new("RGB",(width,62*len(notes)),_BASE) as foot:
-                    for i,line in enumerate(notes):
-                        _text(ImageDraw.Draw(foot),48,i*62+31,line,44,_MUTED,bold=False,left=True)
-                    _put(canvas,foot,0,int((height-24-foot.height)*scale),canvas.width,int((height-24)*scale))
             data = encode_image(canvas, close_input=True)
         finally:
             canvas.close()

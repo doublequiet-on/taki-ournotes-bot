@@ -65,7 +65,7 @@ def build_sheet(table, locale, *, load):
                 row["icon"] = paths.get(row["icon"])
     model = {
         "view": "skill-table", "locale": locale, "title": table.title, "level": table.level,
-        "notice": table.notice, "sections": sections, "missions": mission_art(missions, files),
+        "sections": sections, "missions": mission_art(missions, files),
     }
     return HtmlSheet("member-list", model, files, width)
 
@@ -132,8 +132,7 @@ def render(table, *, load):
         section["height"] = max(sum(_measure(row, w) for row in col["rows"])
                                 + (63 if col["mission"] else 0) for col in columns)
         height += 92 + section["height"]
-    notes = lines(table.notice, width - 80, 25) if table.notice else ()
-    height += 5 + 38 * len(notes)
+    height += 5
     check_geometry((width, height))
     names = {f"gekisou-{m.lower()}.png" for m in missions}
     with prepared_render_assets(sizes.items(), load, names) as assets, canvas_budget(width, height):
@@ -151,8 +150,6 @@ def render(table, *, load):
                     _draw_column(canvas, 40 + i * (section["width"] + _GAP), y + 68, column,
                                  section["width"], section["height"], assets)
                 y += 92 + section["height"]
-            for n, text in enumerate(notes):
-                canvas.text(40, y + 38*n, text, 25, "#c6d3ed")
             return encode_image(canvas.image, close_input=True)
         finally:
             canvas.image.close()

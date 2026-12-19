@@ -79,7 +79,6 @@ export async function render(sheet, data) {
     grid.append(...section.columns.map(group => column(group, data.missions)));
     sheet.append(heading, grid);
   }
-  if (data.notice) sheet.append(node('p', '', data.notice));
 
   await Promise.all(Array.from(document.images, img => img.decode()));
   await document.fonts.ready;

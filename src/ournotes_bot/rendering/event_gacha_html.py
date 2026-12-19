@@ -286,8 +286,7 @@ def build_event_gacha(view: InfoView, art, locale="zh") -> HtmlSheet | None:
         return paths[url]
 
     slug = "event" if view.activity_sheet else "gacha"
-    model = dict(locale=locale, list=directory, dateLabel=_selection_date(sheet.date_label, locale),
-                 missing=sheet.missing)
+    model = dict(locale=locale, list=directory, dateLabel=_selection_date(sheet.date_label, locale))
     if view.activity_sheet:
         model["utcOffset"] = f"{sheet.offset:+03d}:00"
     if view.gacha_sheet:

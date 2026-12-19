@@ -13,11 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
+from threading import Lock
+from ...domain.regions import REGIONS
 
 from PIL import Image
 from .catalog import validate
 from .catalog_assets import is_catalog_asset, download_asset, publish, asset_url
-from .info_catalog import convert_info
 from .ranking_art import cards_for
 from ..errors import ChartDataError
 from ..json_validation import decode_json
@@ -26,8 +27,6 @@ from .transport import ORIGIN, public_get
 
 
 def catalog_urls(saved, now):
-    records, _ = validate(saved, now)
-    info = convert_info(saved['documents'], saved['identities']['jp'], '')
     urls = set()
     def visit(value):
         if isinstance(value,str):
@@ -36,9 +35,14 @@ def catalog_urls(saved, now):
             for child in value.values():visit(child)
         elif isinstance(value,(tuple,list)):
             for child in value:visit(child)
-    for group in records:
-        for record in group:visit(asdict(record))
-    visit(asdict(info))
+    # Match both public query projections rather than guessing regional URLs.
+    # TW, KR and EN share one catalog; their song times differ, not their art.
+    for region in (REGIONS['jp'], REGIONS['tw']):
+        result = validate(saved, now, region=region)
+        records, _ = result
+        for group in records:
+            for record in group:visit(asdict(record))
+        visit(asdict(result.info))
     for server in ('jp','tw'):
         visit(cards_for(saved,server))
     # Regional band/event art is also used by the four-server rankings.
@@ -131,6 +135,7 @@ def prepare_urls(identities, urls, cache_dir, *, download=None, workers=6):
     for old_url, row in prior.items():
         if isinstance(row, dict) and isinstance(row.get('sha256'), str):
             previous_by_digest[row['sha256']] = cache / (hashlib.sha256(old_url.encode()).hexdigest()+'.png')
+    publish_lock = Lock()
     def one(url):
         path=cache/(hashlib.sha256(url.encode()).hexdigest()+'.png')
         if path.is_file() and path.stat().st_size<=6_000_000:
@@ -139,6 +144,8 @@ def prepare_urls(identities, urls, cache_dir, *, download=None, workers=6):
                 # Adopt existing validated application cache; subsequent preparations
                 # check the saved content hash as well as decoding the source image.
                 if url not in prior or prior[url]['sha256']==digest:
+                    with publish_lock:
+                        previous_by_digest.setdefault(digest, path)
                     return url,{'sha256':digest,'bytes':len(raw),'file':path.name}
             except (OSError,ValueError,KeyError):pass
         for attempt in range(2):
@@ -147,7 +154,11 @@ def prepare_urls(identities, urls, cache_dir, *, download=None, workers=6):
                 break
             except (OSError,ChartDataError):
                 if attempt:raise
-        store_artwork(path, raw, previous_by_digest.get(digest))
+        # Downloads remain per pinned source. Share bytes only after each has
+        # been checked, including when both entries first arrive in this batch.
+        with publish_lock:
+            store_artwork(path, raw, previous_by_digest.get(digest))
+            previous_by_digest[digest] = path
         return url,{'sha256':digest,'bytes':len(raw),'file':path.name}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         assets=dict(pool.map(one,urls))

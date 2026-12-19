@@ -209,17 +209,10 @@ class Sheet:
 def render_sheet(view, load):
     if view.activity_sheet:
         from .activity_sheet import layout
-        sheet = view.activity_sheet
     else:
         from .gacha_sheet import layout
-        sheet = view.gacha_sheet
     canvas = Sheet()
-    notes = list(sheet.missing)
-    if sheet.stale:
-        notes.append('当前使用旧缓存，开放状态可能已变化')
-    lines = [line for note in notes for line in wrap(note, 364, 11)]
-    extra = 22*len(lines)
-    height = math.ceil(layout(canvas, view) + extra)
+    height = math.ceil(layout(canvas, view))
     native = 1560 if view.gacha_sheet and view.layout == 'detail' else 1440
     canvas.scale = min(native / 390, MAX_IMAGE_EDGE / height)
     requests = [(url, (max(1, canvas.px(w)), max(1, canvas.px(h)))) for url, (w, h) in canvas.requests.items()]
@@ -229,8 +222,6 @@ def render_sheet(view, load):
             canvas.image = Image.new('RGB', (max(1, canvas.px(390)), canvas.px(height)), BASE)
             canvas.draw = ImageDraw.Draw(canvas.image)
             layout(canvas, view)
-            for index, line in enumerate(lines):
-                canvas.text(195, height - extra + 10 + 22*index, line, 11, PALE, align='m')
             return encode_image(canvas.image, close_input=True)
         finally:
             if canvas.image:

@@ -182,10 +182,11 @@ class QueryVisualClaimsTests(unittest.TestCase):
                 joined = "".join(drawn)
                 self.assertIn(str(card.id), joined)
                 if card is member:
-                    self.assertIn("数据暂不可用", joined)
+                    self.assertEqual(drawn.count("—"), 3)
+                    self.assertNotIn("稍后重试", joined)
                 else:
                     self.assertIn("摘要未确认", joined)
-                    self.assertIn("ID 详情", joined)
+                    self.assertNotIn("按 ID 查看完整效果", joined)
                     self.assertNotIn("1234", joined)
 
     def test_song_renderer_does_not_write_images_or_shared_cache_to_disk(self):

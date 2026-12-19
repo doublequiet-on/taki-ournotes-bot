@@ -63,13 +63,13 @@ def render(card, locale="zh"):
     raw_stats = card.catalog.get("stats_level1")
     stats = raw_stats if (isinstance(raw_stats, (list, tuple)) and len(raw_stats) == 3 and
                          all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in raw_stats)) else None
-    blocks.append(("属性", [], 336) if stats is not None else _section("属性", [("数值状态未核实，暂不展示培养数值。", 25, MUTED)]))
+    blocks.append(("属性", [], 336) if stats is not None else _section("属性", [("培养数值：—", 25, MUTED)]))
     names = {"leaderSkill": "队长技能", "liveSkill": "演出技能", "gekisouSkill": "激奏技能"}
     # Preserve every skill and its full text, including multiple same-kind entries.
     for kind, name in names.items():
         selected = [s for s in card.skills if s.kind == kind]
         if not selected:
-            blocks.append(_section(name, [("详情未获取，不代表无技能。", 25, MUTED)]))
+            blocks.append(_section(name, [("详情未获取", 25, MUTED)]))
         for skill in selected:
             language = card.catalog.get("skill_languages", {}).get(kind, "未标注")
             language = {"zh": "中文", "ja": "日文", "en": "英文", "ja/en": "日文／英文"}.get(language, language)
@@ -90,8 +90,6 @@ def render(card, locale="zh"):
     alternate.append(("上游收录时间：" + _time(card.start_at), 23, MUTED))
     blocks.append(_section("名称与时间", alternate))
     note = "资料与完整卡面：" + card_source(card)
-    if card.catalog.get("detail_stale"):
-        note += "\n详情使用上次有效缓存。"
     notes = _lines(note, 896, 22)
     art_top = 148 + heading[2] + 24
     start = art_top + art_h + 24 + 28
@@ -113,7 +111,7 @@ def render(card, locale="zh"):
         _panel(draw, y, block_h, title)
         if title == "属性" and stats is not None:
             draw.text((62, y + 64), f"综合力  {sum(stats):g}", font=_font(30), fill=INK)
-            draw.text((62, y + 109), "Lv.1 / Rank 1 / 觉醒0次 · 资料状态", font=_font(23), fill=MUTED)
+            draw.text((62, y + 109), "Lv.1 / Rank 1 / 觉醒0次", font=_font(23), fill=MUTED)
             maximum = max(stats) or 1
             for index, (name, value, color) in enumerate(zip(("表演", "技巧", "表现"), stats, STAT_COLORS)):
                 by = y + 151 + index * 55

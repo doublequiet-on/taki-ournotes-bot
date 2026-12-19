@@ -323,17 +323,11 @@ def _render_memory_list(cards, query, locale, load,notice=''):
     subtitle = lines(f'{query or ui_label("全部", locale)} · {len(records)} '+ui_label('张', locale)
                      +' · '+ui_label('技能', locale)+' Lv.5', width-76, 25)
     head = 140+(len(title)-1)*56+(len(subtitle)-1)*34
-    notices = [notice] if notice else []
-    if any(c.catalog.get('detail_stale') for c in cards):
-        notices.append(ui_label('部分详情使用上次有效缓存。', locale))
-    if any(not c.catalog.get('detail_loaded') for c in cards):
-        notices.append(ui_label('部分技能资料未获取，未知分类不会当作无技能。', locale))
-    footer_lines = lines(' '.join(notices), width-76, 23) if notices else ()
     detail_label = ui_label('按 ID 查详情', locale)
     # Keep translated footer labels separate even on a single-column page.
     position_width = font(23).getlength(ui_label('展示位置', locale)+f' {len(records)}–{len(records)} / {len(records)}')
     separate_footer = position_width+font(23).getlength(detail_label)+24 > width-76
-    footer_h = 76+34*separate_footer+32*len(footer_lines)
+    footer_h = 76+34*separate_footer
     assets = {}
     def cached(url, size):
         return assets[url, size]
@@ -393,8 +387,6 @@ def _render_memory_list(cards, query, locale, load,notice=''):
             c.line(32, y, width-32, '#e1dce7')
             c.text(38, y+38, ui_label('展示位置', locale)+f' {rows[start][1][0][0]+1}–{rows[stop-1][1][-1][0]+1} / {len(records)}', 23, MUTED)
             c.text(width-38, y+38+34*separate_footer, detail_label, 23, MUTED, align='right')
-            for i, line in enumerate(footer_lines):
-                c.text(38, y+74+34*separate_footer+i*32, line, 23, MUTED)
             return c.image
         except BaseException:
             c.image.close()
@@ -498,14 +490,7 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='',
     subtitle=query_label+' · '+skill_label
     if len(lines(subtitle,width-112,42))>1:
         subtitle=query_label+'\n'+skill_label
-    notices = [notice] if notice else []
-    if any(c.catalog.get('detail_stale') for c in cards):
-        notices.append(ui_label('部分详情使用上次有效缓存。',locale))
-    if any(not c.catalog.get('detail_loaded') for c in cards):
-        notices.append(ui_label('部分技能资料未获取，未知分类不会当作无技能。',locale))
-    notice = ' '.join(notices)
-    footer_lines = lines(notice, width-96, 28) if notice else []
-    footer_h = 112 + len(footer_lines)*40
+    footer_h = 112
     head=252+title_extra+len(lines(subtitle,width-112,42))*52
     assets={}
     def cached(url,size):
@@ -555,8 +540,6 @@ def render_list(cards,query,locale='zh',*,load,characters=(),bands=(),notice='',
                 y+=row.height-(36 if row.group_start else 0)
             c.text(48,height-footer_h+28,ui_label('展示位置',locale)+f' {rows[start].cards[0][0]+1}–{rows[stop-1].cards[-1][0]+1} / {len(cards)}',28,MUTED)
             c.text(48,height-30,ui_label('按 ID 查详情',locale),28,MUTED)
-            for n, text in enumerate(footer_lines):
-                c.text(48,height-footer_h+68+n*40,text,28,MUTED)
             return c.image
         except BaseException:
             c.image.close()

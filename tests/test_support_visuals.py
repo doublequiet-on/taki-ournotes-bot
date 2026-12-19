@@ -56,10 +56,12 @@ class SupportVisualTests(unittest.TestCase):
 
     def test_missing_is_not_not_applicable_or_zero(self):
         result = self.capture(replace(self.card, skills=(), catalog={"stats_level1": [float('nan'), 0, 1]}))
-        self.assertEqual(result.count("详情未获取，不代表无技能。"), 2)
+        self.assertEqual(result.count("详情未获取"), 2)
+        self.assertNotIn("不代表无技能", result)
         self.assertNotIn("不适用", result)
         self.assertNotIn("nan", result)
-        self.assertIn("数值状态未核实", result)
+        self.assertIn("培养数值：—", result)
+        self.assertNotIn("表演  0%", result)
 
     def test_single_condition_stays_list_and_id_stays_detail(self):
         with patch("ournotes_bot.rendering.support_visuals.render_list", return_value=b'list') as listing, \

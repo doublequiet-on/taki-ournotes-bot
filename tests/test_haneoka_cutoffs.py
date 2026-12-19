@@ -39,6 +39,7 @@ class Fixture:
                      None, {"rank": 3, "score": 0, "profileId": "3", "name": "zero"}]
         self.change = None
         self.wrong_region = False
+        self.provider = None
         self.event_status = "nowOn"
         self.collect_status = "collecting"
 
@@ -60,6 +61,8 @@ class Fixture:
                     "serverTimeMs": int(self.now * 1000) + self.clock_offset, "stale": self.stale, "rows": self.rows}
             if self.change:
                 self.change()
+        if self.provider:
+            body['provider'] = self.provider
         return json.dumps(body).encode(), {}
 
 
@@ -71,7 +74,8 @@ class HaneokaCutoffTests(unittest.TestCase):
         body = {"region": "jp", "eventId": event.event_id, "provider": "official", "snapshotId": "official-1",
                 "observedAtMs": stamp - 1000, "fetchedAtMs": stamp, "serverTimeMs": stamp, "stale": False,
                 "rows": [{"rank": 1, "scoreExact": "9007199254740993", "score": 9007199254740992,
-                          "profileId": "123", "name": "player"}, None,
+                          "profileId": "123", "name": "player",
+                          "profileCard": {"thumbnailUrls": ["/api/v1/game/records/jp/cards/123_synthetic.png"]}}, None,
                          {"rank": 1, "scoreExact": "0"}, {"rank": 4, "scoreExact": "bad", "score": 120}]}
         store = TotalRankingHistory(self.path / 'official-total.db', 'haneoka', min_free_mb=0,
                                     clock=lambda: self.fixture.now, compressed=True)
@@ -85,11 +89,18 @@ class HaneokaCutoffTests(unittest.TestCase):
         self.assertEqual(normalized.scores, (9007199254740993, None, 0, None))
         self.assertEqual(normalized.display_ranks, (1, None, 1, 4))
         self.assertEqual(normalized.player_id(1), '123')
+        url = "/api/v1/game/records/jp/cards/123_synthetic.png"
+        self.assertEqual(normalized.player_detail(1)["profileCard"]["thumbnailUrls"], [url])
+        self.assertEqual(totals.capture(event, self.source.deadline()).player_detail(1)["profileCard"]["thumbnailUrls"], [url])
+        self.assertNotIn("profileCard", store.cached(event).player_detail(1))
+        self.assertEqual(store.cached(event).ranking_profiles, ())
         self.assertEqual(normalized.fetched_ms, stamp - 1000)
         self.assertEqual(normalized.source_read_ms, stamp)
         self.assertEqual(totals.sample(event, self.source.deadline()), 'valid')
         self.assertEqual(totals.sample(event, self.source.deadline()), 'duplicate')
         self.assertEqual(store.latest(event).snapshot_id, 'official-1')
+        self.assertNotIn("profileCard", store.latest(event).player_detail(1))
+        self.assertEqual(store.latest(event).ranking_profiles, ())
         self.assertEqual(store.latest(event).display_ranks, ())
         self.assertEqual(store.read(event, (1,)).points[0].scores, (9007199254740993,))
         for field, value in (('region', 'tw'), ('eventId', '2'), ('provider', 'moenotes'),
@@ -120,6 +131,24 @@ class HaneokaCutoffTests(unittest.TestCase):
         self.assertIsNone(answer.total)
         self.assertEqual(answer.boards[0].score(1), 100)
         self.assertIn('/ranking', self.fixture.calls[-1])
+
+    def test_song_profiles_come_from_the_same_board_on_cold_and_warm_reads(self):
+        url = 'https://l14-prod-hk-patch-sirius.gamerfusiontech.com/cards/synthetic.png'
+        foreign = 'https://l14-prod-sg-patch-sirius.bilibiligame.net/cards/synthetic.png'
+        self.fixture.provider = 'official'
+        self.fixture.rows[0]['profileCard'] = {'thumbnailUrls': [url, foreign]}
+        self.fixture.rows[2]['profileCard'] = {'thumbnailUrls': [foreign]}
+        event, board = self.board(region='tw')
+        self.assertEqual(board.player_detail(1)['profileCard']['thumbnailUrls'], [url])
+        self.assertIsNone(board.player_detail(2))
+        self.assertNotIn('profileCard', board.player_detail(3))
+        _, cached = self.board(region='tw')
+        self.assertEqual(cached.player_detail(1)['profileCard']['thumbnailUrls'], [url])
+        self.assertEqual(sum(x.endswith('/ranking') for x in self.fixture.calls), 1)
+        for path in (self.path / 'cache').glob('*.json'):
+            self.assertNotIn(url, path.read_text(encoding='utf-8'))
+        _, reloaded = self.board(source=self.repository(), region='tw')
+        self.assertNotIn('profileCard', reloaded.player_detail(1))
 
     def test_c3_ties_positions_and_unknown_raw_ranks(self):
         self.fixture.rows = [{'rank': rank, 'score': score, 'profileId': str(i)}

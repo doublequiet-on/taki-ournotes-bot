@@ -13,49 +13,9 @@ from .cutoff_trends import coordinates, COLORS
 from .event_cutoff_visuals import CutoffPage
 
 
-def position_detail(board, position):
-    """Use aligned C3/C4 slots; never infer a displayed rank from position."""
-    index=position-1
-    rank=board.display_ranks[index] if 0<=index<len(board.display_ranks) else None
-    state=board.value_states[index] if 0<=index<len(board.value_states) else 'legacy_unknown'
-    states={'value':'数值已提供','source_zero':'来源零（业务含义未确认）','missing':'字段缺失',
-            'null':'来源为空','invalid':'数值无效','legacy_unknown':'旧值语义未知'}
-    return f'显示名次 {rank if rank is not None else "未知"} · '+states.get(state,'数值状态未知')
-
-
-def quality_notes(answer, board):
-    region = REGIONS[answer.event.server]
-    def stamp(value):
-        if value is None:
-            return '未知'
-        return datetime.fromtimestamp(value / 1000, region.tz).strftime('%Y-%m-%d %H:%M:%S ') + region.zone_label
-    notes=[f'{board.song.title} · 服务 {board.source} · 提供者 {board.provider or "未声明"} · 游戏区 {board.game_region or "未知"}',
-           '新鲜度：'+{'fresh':'新鲜','stale':'旧快照','unknown':'未知'}.get(board.freshness,'未知')+f' · 质量：{board.quality}',
-           '来源观测：'+stamp(board.observed_ms)+' · 来源获取：'+stamp(board.fetched_ms),
-           '时间语义：'+board.time_kind+' · 归一化：'+board.normalization_version]
-    for title, value in (('来源服务器',board.server_ms),('本机接收',board.received_ms),('HTTP Date',board.http_date_ms)):
-        if value is not None:notes.append(title+'：'+stamp(value))
-    if board.error_code:notes.append('来源错误：'+board.error_code)
-    if board.snapshot_id:notes.append('快照：'+board.snapshot_id)
-    return tuple(notes)
-
-
 def captured_text(answer):
-    """Full fallback uses the identical captured boards, even without an image."""
-    if answer.event is None or answer.message or answer.request.numeric_only:
-        return answer.text
-    boards = ((answer.total,) if answer.total else ()) + answer.boards
-    if not boards:
-        return answer.text
-    notes=['Tn 按响应位置；显示名次可并列或跳号。Top100 最多100行，边界并列未保证收齐。']
-    if not answer.trend:
-        for board in boards:
-            title = '综合分数榜' if board is answer.total else answer.song_label(board)
-            notes.append(title + ' · ' + ' '.join(answer.metrics_text(board)))
-    for board in answer.boards:
-        notes.extend(quality_notes(answer,board))
-        notes.extend(f'位置 T{position} · '+position_detail(board,position) for position in answer.ranks)
-    return answer.text+'\n'+'\n'.join(notes)
+    """Use the captured ranking result without appending transport diagnostics."""
+    return answer.text
 
 
 def draw_plot(c, plot, box):

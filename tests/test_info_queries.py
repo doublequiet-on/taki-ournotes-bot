@@ -1779,6 +1779,24 @@ class PublicQueryContractTests(unittest.TestCase):
         result = execute_arena('jp', failed, command='查激奏榜线', now=1797512075)
         self.assertEqual((result.status, result.views), ('data_unavailable', ()))
 
+    def test_arena_five_bands_keeps_ap_cells_without_abnormal_annotations(self):
+        from dataclasses import replace
+        from ournotes_bot.query.public_queries import execute_arena
+        from ournotes_bot.rendering.arena_panels import arena_panel
+        from ournotes_bot.rendering.night_board import MUTED, number
+        repo, _ = self._arena_source([1797512074848, 0])
+        sheet = execute_arena('jp', repo, command='查激奏榜线', now=1797512075).views[0].arena
+        states = ('stale', 'conflict', 'source_zero', 'unknown')
+        boards = tuple(
+            replace(board, rows=(replace(board.rows[0], state=state,
+                ap=0 if state == 'source_zero' else board.rows[0].ap), *board.rows[1:]))
+            if state else board
+            for board, state in zip(sheet.all_bands, (*states, None))
+        )
+        cells = arena_panel(replace(sheet, all_bands=boards))['rows'][0]['cells']
+        expected = (number(boards[0].rows[0].ap), '—', '0', number(boards[3].rows[0].ap))
+        self.assertEqual(cells[:4], [dict(text=value, color=MUTED) for value in expected])
+
     def test_arena_season_ranges_use_opening_day_and_preserve_ranking_query(self):
         from ournotes_bot.query.public_queries import execute_arena, parse_arena
         repo, calls = self._arena_source([1797512074848, 0])
@@ -1830,6 +1848,62 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertEqual(query('前十竞速 12月17日 21:54-22:04').status, 'no_history')
             self.assertEqual(len(calls), 3)
 
+    def test_arena_keeps_one_observation_range_without_sampling_explanations(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from ournotes_bot.application.replies import render_prepared_inner
+        from ournotes_bot.commands import CommandResult
+        from ournotes_bot.domain.arena_history import ArenaRow, Point, Trend
+        from ournotes_bot.query.contracts.info import InfoRow, info_text
+        from ournotes_bot.query.public_queries import _arena_standings, execute_arena, parse_arena
+        from ournotes_bot.rendering.arena_rank_html import build_arena_rank
+
+        start, stop = 1797512074848, 1797512715767
+        repo, _ = self._arena_source([stop, 0])
+        answer = execute_arena('jp MyGO T10', repo, command='查激奏榜线', now=stop / 1000)
+        view = answer.views[0]
+        standing = replace(view.arena.standings, view='overview', region='tw', archive_ranks=(1,),
+                           rows=(ArenaRow(1, 1, 'fixture', 200, start, 'valid'),
+                                 ArenaRow(50, 50, None, 50, stop, 'stale')),
+                           trends=(Trend('recent', 1, 2, start, stop,
+                                         (Point(start, 100, False, 0), Point(stop, 200, True, stop - start))),))
+        request = parse_arena('tw MyGO', command='查激奏榜线', now=stop / 1000)
+        note = '部分排名的来源暂不可用'
+        view = replace(view, arena=replace(view.arena, region='tw', standings=standing,
+                                           players=tuple((rank, data) for rank, data in view.arena.players if rank == 1)),
+                       rows=(*_arena_standings(request, standing), InfoRow('部分取数失败', (note,))))
+        answer = replace(answer, text=info_text((view,)), views=(view,))
+        model = build_arena_rank(view, lambda *_: None, None).model
+        self.assertEqual(model['notes'], [])
+        board, = model['boards']
+        self.assertEqual((board['observedFrom'], board['observed']), (start, stop))
+        self.assertEqual([(row['position'], row['score']) for row in board['rows']], [(1, 200), (50, 50)])
+        self.assertIsNone(board['rows'][1]['profileId'])
+        self.assertIsNone(board['rows'][1]['thumbnail'])
+        result = CommandResult(('arena', '', None), info=answer)
+        with patch('ournotes_bot.rendering.html_sheet.enabled', return_value=True), \
+             patch('ournotes_bot.application.replies._capture_ranking', return_value=b'image'):
+            reply = render_prepared_inner(answer.text, result, repo, 'zh')
+        self.assertEqual(reply.image, b'image')
+        self.assertFalse(reply.image_caption.strip())
+        self.assertIn(note, reply.text)
+        for unwanted in ('优先用 Haneoka', '处断线', '观测于 ', '来源观测：'):
+            self.assertNotIn(unwanted, reply.image_caption)
+            self.assertNotIn(unwanted, reply.text)
+        self.assertEqual(reply.text.count('观测时间'), 1)
+        self.assertTrue(standing.trends[0].points[1].break_before)
+        self.assertIn('T50 · 旧快照', reply.text)
+        from io import BytesIO
+        from PIL import Image
+        with patch('ournotes_bot.rendering.html_sheet.enabled', return_value=False), \
+             patch('ournotes_bot.application.replies.visual_asset', return_value=None), \
+             patch('ournotes_bot.sources.haneoka.arena_profiles.profile_thumbnail', return_value=None):
+            pillow = render_prepared_inner(answer.text, result, repo, 'zh')
+        self.assertEqual(pillow.image_caption, reply.image_caption)
+        with Image.open(BytesIO(pillow.image)) as rendered:
+            rendered.verify()
+
+
     def test_stale_arena_race_shows_only_observed_ap_without_a_finish(self):
         from dataclasses import replace
         from pathlib import Path
@@ -1860,7 +1934,7 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertTrue(all(r.net is None and r.ap is None for r in view.arena.standings.rows))
             sheet = build_arena_rank(view, None, None).model
             self.assertEqual((sheet['panel'], sheet['title']), ('race', '前十竞速'))
-            self.assertIn(('', '缺少结束榜'), sheet['times'])
+            self.assertEqual([label for label, _ in sheet['times']], ['历史 AP 观测'])
             self.assertEqual([cell['text'] for cell in sheet['rows'][0]['cells'][-3:]],
                              ['1,999', '2,001', '2,003'])
             self.assertEqual([cell['text'] for cell in sheet['rows'][2]['cells'][-3:]],
@@ -1968,11 +2042,13 @@ class PublicQueryContractTests(unittest.TestCase):
         self.assertEqual(result.status, 'partial')
         rows = [r for r in result.views[0].rows if r.kind == 'standing']
         self.assertEqual([(r.position, r.point_state) for r in rows], [(99, 'source_zero'), (100, 'null')])
-        self.assertIn('来源观测：' + stamp(snapshot.observed_ms), result.text)
+        self.assertEqual(result.text.count(stamp(snapshot.observed_ms)), 1)
+        self.assertIn('观测时间', result.text)
         self.assertIn('本机接收：' + stamp(1791388500000), quality_lines(snapshot))
-        self.assertNotIn('来源观测：' + stamp(1791388500000), result.text)
-        self.assertIn('source_zero', result.text)
-        self.assertIn('null', result.text)
+        self.assertNotIn(stamp(1791388500000), result.text)
+        self.assertIn('T99 · 来源零值，含义未确认', result.text)
+        self.assertIn('当前AP 未获取', rows[1].body[0])
+        self.assertNotIn('来源观测：', result.text)
         from dataclasses import replace
         self.assertIn('来源观测：未获取', quality_lines(replace(snapshot, observed_ms=None)))
 

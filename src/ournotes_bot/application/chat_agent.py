@@ -50,7 +50,8 @@ from .chat_tasks import (CHART_FIELDS, FIELDS, RESOURCES, ResearchTask, TaskCont
 from .chat_store import ChatStore
 from .chat_recovery import ChatRecovery
 from .story_service import StoryService
-from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,maximum_cost_micro,service_request_id,
+from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,lightweight_profile,maximum_cost_micro,
+                       proactive_minimum_cost_micro,service_request_id,
                        summary_candidate,summary_messages,validate_summary)
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
@@ -153,7 +154,7 @@ SITUATIONAL_REPLY_STYLE = (
 
 SOURCE_SEMANTICS = '''
 图鉴共用，收录不证明某服已实装。玩法机制默认日服；“我玩国际服”只是背景。明确问某服、跨服对比、榜线、活动、卡池或公告时按所问服核对，仅查到另一服时注明缺口。
-主动用齐工具后再答，别先让用户贴截图或公告。独立只读工具可同轮并行调用：site_search/site_read 查卡池概率/兑换/SP、卡牌Lv.1-5与skill_mechanics、活动和公告（支持日/国际服及“当前”）；knowledge_search/knowledge_read 查并续读审核规则；缺公开信息且可用时用 web_search；涉及概率、期望、分位数、抽卡规划或数值比较必用 calculate。
+主动用齐工具后再答，别先让用户贴截图或公告。独立只读工具可同轮并行调用：site_search/site_read 查 Haneoka 的卡池概率/兑换/SP、卡牌Lv.1-5与skill_mechanics、活动和公告（支持日/国际服及“当前”）；knowledge_search/knowledge_read 查并续读审核规则；缺公开信息且可用时用 web_search；涉及概率、期望、分位数、抽卡规划或数值比较必用 calculate。
 严禁在表格或回答里留“待算”；先用 calculate 算出结果。个别参数（如未公布的免费抽或碎片单价）穷尽工具仍缺失时，明确标出该缺项，并按注明清楚的标准假设或区间完成计算，区分事实、计算结果和假设。
 “快照”即留影卡（support_card）。问某主题或乐队快照的微操/触发机制时，先用 site_search(resource="support_cards") 搜主题或乐队，再 site_read 读其 Lv.1-5 技能与 skill_mechanics，配合 knowledge_search/knowledge_read 核对通用机制后讲清原理。
 只报告有用的来源、日期、区服和结论；缺哪项说哪项。
@@ -2164,7 +2165,14 @@ class ChatAgent:
                                                 for item in decision_messages[1:]):
                 return skip_proactive_evidence('lightweight_context_required')
             work.participating_history=tuple(decision_messages[1:])
-            initial=await runtime.attempt(work,decision_messages,[],user,group,deadline)
+            decision_output_limit=lightweight_profile(work.model_snapshot.profile,False).max_output_tokens
+            try:
+                initial=await runtime.attempt(work,decision_messages,[],user,group,deadline,
+                                              max_output_tokens=decision_output_limit)
+            except ModelError as exc:
+                if str(exc) in ('quota_exceeded','primary_budget_exceeded'):
+                    return skip_proactive_evidence('proactive_evidence_budget_exhausted',reason=str(exc))
+                raise
             require(not initial.tool_calls,'model_protocol_error')
             lookup_query=clarification=''
             if public_plan:
@@ -2236,7 +2244,6 @@ class ChatAgent:
         operations=0
         tool_events=0
         final_attempt=None
-        generation_attempt=None
         # The visual decision already includes the reply. Budget and dispatch the
         # same tool-free request, consuming its single final reservation.
         force_final=story_premise or visual_one_pass or proactive_evidence == 'site_guide'
@@ -2794,12 +2801,27 @@ class ChatAgent:
                 return PreparedReply(local_text,parse_origin='policy',processing_route='local',business_status=status,
                                      evidence=leases,evidence_deadline=work.content_deadline if leases else None)
             runtime.check(work, deadline, leases)
+        decision_output_limit = lightweight_profile(work.model_snapshot.profile, False).max_output_tokens if staged else None
         try:
             # A pre-read fact can already be answered. Keep its final permit
             # available if the optional tool-enabled request cannot be afforded.
             optional_story = story_fact and explicit_text and not force_final
-            if work.model_snapshot.profile.provider!='deepseek' or optional_story:
-                require(not staged or self.budget.model_calls>=2,'model_attempt_limit')
+            if staged:
+                require(self.budget.model_calls>=2,'model_attempt_limit')
+                # Check hourly/opportunity call slots before spending a decision
+                # call; defer token/cost holds until each actual request runs.
+                if work.proactive is not None and not getattr(work,'continuation',False) and work.service_policy is not None:
+                    try:
+                        self.service_budget.check(work.service_policy,'proactive',work.model_snapshot.profile,
+                            work.service_request_id,1,required_calls=2,
+                            reply_times=self.store.proactive_replies(work.request.scope),
+                            **self.proactive.opportunity_budget(work))
+                    except ServiceError as exc:
+                        if str(exc) in ('chat_service_call_limit','chat_opportunity_call_limit'):
+                            self.proactive.control_event(work.request,str(exc),**dict(exc.budget_details))
+                            return skip_proactive_evidence('proactive_budget_exhausted',reason=str(exc))
+                        runtime.proactive_charge_denied(work,exc)
+            elif work.model_snapshot.profile.provider!='deepseek' or optional_story:
                 candidate=uuid.uuid4().hex
                 try:
                     runtime.reserve(work,candidate,user,group,work.model_snapshot.profile.max_input_tokens)
@@ -2808,17 +2830,35 @@ class ChatAgent:
                     if not optional_story or str(exc) not in ('quota_exceeded','primary_budget_exceeded'): raise
                     # The actual closing body may still fit without a maximum-size hold.
                     force_final = True
-                if staged:
-                    # Distinct D/G holds use the same rows at consumption. Both
-                    # count against service, group and daily limits before HTTP.
-                    generation_attempt=uuid.uuid4().hex
-                    runtime.reserve(work,generation_attempt,user,group,work.model_snapshot.profile.max_input_tokens)
             next_lookup=''
             focus_knowledge = False
             for index in range(self.budget.model_calls):
                 runtime.check(work,deadline,leases)
                 final=force_final or work.model_attempts>=self.budget.model_calls-1 or index==self.budget.model_calls-1 or operations>=self.budget.tool_calls or time.monotonic()>=tool_deadline
                 if staged and work.model_attempts>=self.budget.model_calls-2:final=True
+                if (staged and not final and work.proactive is not None
+                        and not getattr(work,'continuation',False) and work.service_policy is not None):
+                    # Check slots here, not three hypothetical maximum-size requests.
+                    # Each actual tool/decision/reply attempt must still pass its own cost check.
+                    try:
+                        extra_calls=2 if final_attempt is not None else 3
+                        permit = self.service_budget.check(work.service_policy,'proactive',work.model_snapshot.profile,
+                            work.service_request_id,1,required_calls=extra_calls,
+                            reply_times=self.store.proactive_replies(work.request.scope),
+                            **self.proactive.opportunity_budget(work))
+                        # At the first paced daily allocation, keep the budget
+                        # for deciding/responding instead of optional research.
+                        details = dict(permit.budget_details)
+                        if (details.get('day_unreleased_micro',0) > 0 and
+                                details['day_released_micro'] <= proactive_minimum_cost_micro(work.model_snapshot.profile)):
+                            final = True
+                    except ServiceError as exc:
+                        if str(exc) in ('chat_service_call_limit','chat_service_cost_limit',
+                                        'chat_service_daily_cost_limit','chat_service_pacing_limit',
+                                        'chat_opportunity_call_limit','chat_opportunity_cost_limit'):
+                            final=True
+                        else:
+                            raise
                 # A late tool round can use up a whole worker just waiting to start.
                 # Spend the extra time once, on synthesis only, never another lookup.
                 late_web = (bool(web_citations) and self.web_setup_allowance(work) > 0
@@ -2868,11 +2908,12 @@ class ChatAgent:
                     timeout_text = web_timeout_text(reply_prefix, web_citations.values(), work.text_limit)
                     # Keep the last second for revalidation and the local source reply.
                     attempt_deadline = reply_deadline - (1 if timeout_text else 0)
+                attempts_before = work.model_attempts
                 try:
                     work.proactive_generation=bool(proactive_evidence and (final or not required))
                     result=await runtime.attempt(work,messages,wire_tools,
                                                  user,group,attempt_deadline,leases,reservation=reservation,require_tool=bool(required),
-                                                 visual_one_pass=visual_one_pass,
+                                                 visual_one_pass=visual_one_pass,max_output_tokens=decision_output_limit,
                                                  parallel_tool_calls=(not required and not proactive_evidence and len(wire_tools)>1 and not final))
                 except (ModelError, ProtocolError, asyncio.TimeoutError) as exc:
                     code = exc.code if isinstance(exc, ProtocolError) else str(exc)
@@ -2891,10 +2932,16 @@ class ChatAgent:
                         raise
                     if proactive_evidence and required and code in ('quota_exceeded','primary_budget_exceeded'):
                         return skip_proactive_evidence('proactive_evidence_budget_exhausted')
-                    if code not in ('quota_exceeded','primary_budget_exceeded') or final or final_attempt is None: raise
+                    budget_denied = code in ('quota_exceeded','primary_budget_exceeded')
+                    retry_staged_decision = (staged and not final and not required and bool(wire_tools)
+                                             and work.model_attempts == attempts_before)
+                    if staged and budget_denied and (final or required or
+                            (final_attempt is None and not retry_staged_decision)):
+                        return skip_proactive_evidence('proactive_budget_exhausted',reason=code)
+                    if not budget_denied or final or (final_attempt is None and not retry_staged_decision): raise
                     if code=='primary_budget_exceeded' and work.model_attempts==0 and not (staged or optional_story):raise
-                    # No HTTP/permit has started on a failed reserve. Consume the
-                    # already held final request instead of another retrieval.
+                    # A denied optional retrieval can still close without tools,
+                    # using the final hold if present or funding the decision now.
                     final=True
                     closing=('剩余额度用于收束。结合当前群聊和已有资料决定是否接话，按 reply/skip/defer 的 JSON 格式输出，不再查询。'
                              if work.proactive is not None and not proactive_evidence else '剩余额度用于收束。根据已有资料回答，不再查询。')
@@ -2902,7 +2949,7 @@ class ChatAgent:
                     reservation=final_attempt
                     work.proactive_generation=bool(proactive_evidence)
                     result=await runtime.attempt(work,messages,[],user,group,deadline,leases,reservation=reservation,
-                                                 visual_one_pass=visual_one_pass)
+                                                 visual_one_pass=visual_one_pass,max_output_tokens=decision_output_limit)
                 finally:
                     work.proactive_generation=False
                 # These tool results were in this model input. Sibling calls in
@@ -2964,10 +3011,20 @@ class ChatAgent:
                                 if runtime.input_bound(work,[*generation,guided],[])<=work.model_snapshot.profile.max_input_tokens:
                                     closing=guided['content']
                             generation.append({'role':'system','content':closing})
+                            generation_output_limit=(
+                                lightweight_profile(work.model_snapshot.profile,True).max_output_tokens
+                                if (ordinary_text and not (route or mechanic or operations or work.chat_task.goal
+                                    or web_citations or leases or any(m.get('images') or m.get('tool_calls') or m['role']=='tool' for m in messages)))
+                                else None
+                            )
                             work.proactive_generation=True
                             try:
                                 generated=await runtime.attempt(work,generation,[],user,group,deadline,leases,
-                                    reservation=generation_attempt)
+                                    max_output_tokens=generation_output_limit)
+                            except ModelError as exc:
+                                if str(exc) in ('quota_exceeded','primary_budget_exceeded'):
+                                    return skip_proactive_evidence('proactive_budget_exhausted',reason=str(exc))
+                                raise
                             finally:work.proactive_generation=False
                             require(not generated.tool_calls and isinstance(generated.text,str)
                                     and 0<len(generated.text.strip())<=4000,'model_protocol_error')
@@ -3034,7 +3091,8 @@ class ChatAgent:
                     try:
                         # Reserve a conservative complete final input and output
                         # before any tool work; other requests cannot spend it.
-                        runtime.reserve(work,candidate,user,group,work.model_snapshot.profile.max_input_tokens)
+                        runtime.reserve(work,candidate,user,group,work.model_snapshot.profile.max_input_tokens,
+                                        max_output_tokens=decision_output_limit)
                         final_attempt=candidate
                     except ModelError as exc:
                         if str(exc)!='quota_exceeded': raise
@@ -3345,14 +3403,13 @@ class ChatAgent:
                         messages.append(guidance)
             raise ModelError('model_attempt_limit')
         except ModelError as exc:
-            if proactive_evidence and force_final and str(exc) in ('quota_exceeded','primary_budget_exceeded'):
-                return skip_proactive_evidence('proactive_evidence_budget_exhausted')
+            if (proactive_evidence and force_final or staged) and str(exc) in ('quota_exceeded','primary_budget_exceeded'):
+                return skip_proactive_evidence('proactive_evidence_budget_exhausted' if proactive_evidence else 'proactive_budget_exhausted',
+                                               reason=str(exc))
             raise
         finally:
             if final_attempt is not None:
                 runtime.usage.release(final_attempt,'final_not_needed')
-            if generation_attempt is not None:
-                runtime.usage.release(generation_attempt,'generation_not_needed')
             if work.proactive is not None and not work.active:
                 self.audit(self.proactive.settle_cost,work)
             messages.clear()

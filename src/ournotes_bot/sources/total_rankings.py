@@ -28,6 +28,7 @@ from .cutoff_history import HistoryPoint, HistoryView
 from .moenotes_events import (API, EventSnapshot, EventSong, SERVERS, SourceError,
                               source_timestamp, ranking_player_detail, valid_ranking_detail, player_identity)
 from .json_validation import decode_json
+from .haneoka.arena_profiles import ranking_profile_pages, with_ranking_profiles
 from .haneoka.event_cutoffs import player_detail as haneoka_player_detail
 
 CONTRACT = 'taki:total-ranking/1'
@@ -400,7 +401,8 @@ def decode_haneoka_total(event, data, headers, received_ms, *, include_details=T
     return TotalRankingSnapshot(key, 'haneoka', tuple(scores), observed, server,
         received_ms=received_ms, player_ids=tuple(ids), player_names=tuple(names),
         stale=data['stale'], notes=notes, http_date_ms=_http_date(headers), snapshot_id=snapshot_id,
-        source_read_ms=fetched, player_details=tuple(details), display_ranks=tuple(ranks))
+        source_read_ms=fetched, player_details=tuple(details), display_ranks=tuple(ranks),
+        ranking_profiles=ranking_profile_pages(event.server, rows) if include_details else ())
 
 
 class TotalRankingHistory:
@@ -479,7 +481,7 @@ class TotalRankingHistory:
             return self.last_error or 'disabled'
         fields = asdict(raw)
         # Existing v2 readers pass stored keys straight to the pre-display_ranks constructor.
-        del fields['display_ranks']
+        del fields['display_ranks'], fields['ranking_profiles']
         if self.source != 'haneoka':
             # Legacy tracker/open readers pass their stored fields directly to the old constructor.
             del fields['snapshot_id'], fields['source_read_ms']
@@ -881,7 +883,7 @@ class TotalRankingRepository:
         if not self.connected:
             return None
         board, _, _ = self._capture(event, deadline)
-        return board
+        return with_ranking_profiles(board, board.ranking_profiles) if board is not None else None
 
     def _capture(self, event, deadline):
         key = event_key(event)
@@ -950,7 +952,7 @@ class TotalRankingRepository:
         observed = observation_time(board)
         if observed is None or observed < event.start_ms or board.fetched_ms > board.server_ms + 1000:
             raise SourceError('invalid_total_time')
-        return board
+        return with_ranking_profiles(board, board.ranking_profiles)
 
     def sample(self, event, deadline):
         if not self.connected:

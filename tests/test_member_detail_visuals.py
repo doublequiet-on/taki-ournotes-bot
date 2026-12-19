@@ -48,13 +48,16 @@ class MemberDetailVisualTests(unittest.TestCase):
             render(self.card)
         joined = "".join(texts)
         self.assertEqual(joined.count("完整技能条件与数值132%和18%。末尾"), 3)
-        for value in ("队长技能", "演出技能", "激奏技能", "Lv.1 / Rank 1 / 觉醒0次", "综合力  60", "上次有效缓存"):
+        for value in ("队长技能", "演出技能", "激奏技能", "Lv.1 / Rank 1 / 觉醒0次", "综合力  60"):
             self.assertIn(value, joined)
+        self.assertNotIn("上次有效缓存", joined)
         texts.clear()
         with patch("ournotes_bot.visuals._asset", return_value=None), patch.object(ImageDraw.ImageDraw, "text", capture):
             render(replace(self.card, catalog={"stats_level1": [float("nan"), 2, 3]}, skills=()))
         self.assertNotIn("综合力", "".join(texts))
-        self.assertEqual("".join(texts).count("详情未获取，不代表无技能。"), 3)
+        self.assertEqual("".join(texts).count("详情未获取"), 3)
+        self.assertIn("培养数值：—", "".join(texts))
+        self.assertNotIn("不代表无技能", "".join(texts))
 
     def test_resizing_shared_frame_preserves_rarity_colors_and_leaves_interior(self):
         for rarity in (2, 3, 4, 20):

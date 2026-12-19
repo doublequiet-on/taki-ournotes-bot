@@ -72,7 +72,7 @@ class ReviewRegressionTests(unittest.TestCase):
                 self.assertIn(f'{value/100:g}%' if support else f'{value:,}', drawn)
                 self.assertIn(f'{value/100:g}%' if support else f'{value:g}', detail_text(card))
 
-    def test_stale_list_status_in_image_and_both_text_paths(self):
+    def test_stale_list_status_only_in_text_not_image_or_caption(self):
         card = replace(self.repo.cards[0], catalog={**self.repo.cards[0].catalog, 'detail_stale': True, 'detail_loaded': False})
         answer, result = self.result(card, 'list')
         drawn = []
@@ -85,8 +85,10 @@ class ReviewRegressionTests(unittest.TestCase):
             reply = _render_prepared(answer.text(), result, self.repo, 'zh')
         self.assertIsNotNone(reply.image)
         for phrase in ('上次有效缓存', '资料未获取'):
-            self.assertIn(phrase, ''.join(drawn))
+            self.assertNotIn(phrase, ''.join(drawn))
             self.assertIn(phrase, reply.text)
+        self.assertNotIn('旧缓存', reply.image_caption)
+        self.assertNotIn('技能暂不可用', reply.image_caption)
         with patch.object(catalog_layout, 'render_list', side_effect=ValueError('oversize')):
             fallback = _render_prepared(answer.text(), result, self.repo, 'zh')
         self.assertIn('上次有效缓存', fallback.text)
