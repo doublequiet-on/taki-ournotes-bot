@@ -1871,8 +1871,11 @@ def simulate_gacha(config: dict[str, Any], *, _deadline: float | None = None) ->
         s = cfg.stars_per_pull
         spend_within_cap["mean_paid_stars"] = round(paid_at_stop * s, 2)
         result["paid_stars"] = {
-            key: round(value * s, 2) if (value := paid_stats[key]) is not None else None
-            for key in ("mean", "p50", "p90", "p95")
+            "mean": spend_within_cap["mean_paid_stars"] if completed_trials == cfg.trials else None,
+            **{
+                key: round(value * s, 2) if (value := paid_stats[key]) is not None else None
+                for key in ("p50", "p90", "p95")
+            },
         }
     result["avg_used"] = {
         "point_exchanges": round(sum_pt_ex * inv_t, 4),

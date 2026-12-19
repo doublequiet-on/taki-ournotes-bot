@@ -1140,6 +1140,18 @@ class GachaSimulatorTests(unittest.TestCase):
         self.assertEqual(at_cap["total_pulls"]["p95"], 10)
         self.assertEqual(at_cap["paid_stars"]["p95"], 1500)
 
+    def test_completion_stars_mean_matches_stopped_spend_when_every_trial_finishes(self):
+        from ournotes_bot.domain.calculator import simulate_gacha
+
+        for trials in (103, 107):
+            with self.subTest(trials=trials):
+                result = simulate_gacha({
+                    "targets": [{"name": "A", "rate": .5}], "strategy": "direct_only",
+                    "max_pulls": 100, "trials": trials, "seed": 7, "stars_per_pull": 250,
+                })
+                self.assertEqual(result["completed_trials"], trials)
+                self.assertEqual(result["paid_stars"]["mean"], result["spend_within_cap"]["mean_paid_stars"])
+
     def test_completion_percentile_uses_integer_rank_across_all_trials(self):
         from ournotes_bot.domain.calculator import _completion_stats
 
