@@ -153,9 +153,12 @@ def summary_skill(skill):
 
 
 def thumbnail_preview(row):
-    """Keep thumbnail-only previews in the snapshot until full cards are published."""
+    """Keep public card previews out of full-card queries and ranking artwork."""
+    images = row.get("images")
+    # The public preview may advertise several image views before publishing either identity field.
     return (row.get("__contentPreview") is True and "raw" not in row and "assetId" not in row
-            and set(row.get("images", {})) == {"thumbnail"})
+            and isinstance(images, dict) and isinstance(images.get("thumbnail"), str)
+            and bool(images["thumbnail"].strip()))
 
 
 def convert(documents, source_identity, fetched_at, *, stale=False, activities=(), zone=None):

@@ -129,6 +129,42 @@ class CatalogTests(unittest.TestCase):
                 source.validate(self.saved, self.now)
             row["__contentPreview"] = True
 
+    def test_public_card_preview_with_extra_views_stays_out_of_queries_and_ranking_art(self):
+        from ournotes_bot.sources.haneoka.ranking_art import cards_for
+
+        for resource, index, views in (
+            ("cards", 1, ("full", "character", "background", "skill")),
+            ("support-cards", 2, ("full", "skill")),
+        ):
+            with self.subTest(resource=resource):
+                _, baseline = next(iter(self.saved["documents"]["jp"][resource].items()))
+                key = str(baseline["cardId" if index == 1 else "supportCardId"])
+                original = dict(baseline)
+                try:
+                    baseline["__contentPreview"] = True
+                    del baseline["raw"], baseline["assetId"]
+                    baseline["images"] = {**original["images"], **{
+                        view: original["images"]["thumbnail"] for view in views
+                    }}
+                    records, _ = source.validate(self.saved, self.now)
+                    self.assertNotIn(int(key), [card.id for card in records[index]])
+                    self.assertNotIn(int(key), cards_for(self.saved, "jp")[index - 1])
+
+                    baseline["assetId"] = original["assetId"]
+                    with self.assertRaisesRegex(ValueError, "card raw identity mismatch"):
+                        source.validate(self.saved, self.now)
+                    del baseline["assetId"]
+                    baseline["raw"] = original["raw"]
+                    with self.assertRaisesRegex(ValueError, "card raw identity mismatch"):
+                        source.validate(self.saved, self.now)
+                    del baseline["raw"]
+                    del baseline["images"]["thumbnail"]
+                    with self.assertRaisesRegex(ValueError, "card raw identity mismatch"):
+                        source.validate(self.saved, self.now)
+                finally:
+                    baseline.clear()
+                    baseline.update(original)
+
     def test_public_preview_retains_levels_without_a_playable_chart(self):
         from ournotes_bot.sources.errors import ChartDataError
         from ournotes_bot.sources.haneoka.chart_data import load_chart
