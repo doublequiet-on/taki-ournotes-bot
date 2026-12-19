@@ -998,8 +998,13 @@ def _cutoff_for_event(request, source, event, deadline, historical, saved_song_i
 
             total_status = '综合榜来源或历史暂不可用，单曲榜单独查询。'
             try:
+                total_deadline = deadline
+                if (not historical and event.source == 'haneoka' and request.board_scope == 'all'
+                        and any(s.enabled and s.collect_status in {'collecting', 'finalizing', 'archived'} for s in songs)):
+                    now = source.monotonic()
+                    total_deadline = now + max(0, deadline - now) / 2
                 total = (totals.history.latest(event, should_stop=should_stop)
-                         if historical else totals.capture(event, deadline))
+                         if historical else totals.capture(event, total_deadline))
                 if total is None and not historical:
                     total_status = totals.unavailable_status(event)
                 if reader is None and request.mode in {'trend', 'discrete'}:

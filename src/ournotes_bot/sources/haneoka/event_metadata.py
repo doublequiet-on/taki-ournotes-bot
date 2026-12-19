@@ -41,7 +41,9 @@ class EventMetadataRepository:
     def enrich(self, event, deadline):
         # Same preferred static server as Haneoka's event-tracker page; no cross-server fallback.
         server = "jp" if event.server == "jp" else "intl"
-        with self.lock:
+        if not self.lock.acquire(timeout=max(0, deadline - self.monotonic())):
+            return event
+        try:
             now = self.clock()
             saved = self.saved.get(server)
             if saved is None:
@@ -121,3 +123,5 @@ class EventMetadataRepository:
                     banner=image(row.get('image')), catalog=tuple(catalog), metadata_version=release, notes=notes)
             except (KeyError, ValueError, TypeError, IndexError, AttributeError):
                 return event
+        finally:
+            self.lock.release()

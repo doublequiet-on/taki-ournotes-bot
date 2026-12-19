@@ -72,6 +72,28 @@ class ActivityTests(unittest.TestCase):
             self.assertFalse(event.challenge_order_verified)
         self.assertEqual(len(self.static.calls), 6)
 
+    def test_foreground_metadata_cannot_spend_song_board_budget(self):
+        real_fetch = self.metadata.fetch
+
+        def slow_fetch(url, limit, timeout):
+            self.live.now += min(timeout, 6)
+            if timeout < 6:
+                raise TimeoutError()
+            return real_fetch(url, limit, timeout)
+
+        self.metadata.fetch = slow_fetch
+        start = self.live.now
+        answer = resolve_command('/查榜线 jp', SimpleNamespace(event_cutoffs=self.source)).cutoff
+        self.assertFalse(answer.event.metadata_version)
+        self.assertEqual(self.live.now - start, 3)
+        self.assertIsNotNone(answer.boards[0].score(1))
+        self.assertIn('/ranking', self.live.calls[-1])
+
+    def test_expired_metadata_lock_returns_without_wait(self):
+        event = self.event()
+        with self.metadata.lock:
+            self.assertIs(self.metadata.enrich(event, self.live.now), event)
+
     def test_wrong_dates_or_song_link_never_enrich_wrong_identity(self):
         self.static.start += 1
         event = self.event()

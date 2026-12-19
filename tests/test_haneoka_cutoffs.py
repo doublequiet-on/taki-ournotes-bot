@@ -104,6 +104,23 @@ class HaneokaCutoffTests(unittest.TestCase):
                     body.clear()
                     body.update(previous)
 
+    def test_slow_official_total_does_not_expire_all_song_boards(self):
+        from ournotes_bot.sources.cutoff_history import HistoryView
+        event = self.source.event
+
+        def total_timeout(_event, deadline):
+            self.fixture.now = deadline
+            return None
+
+        self.source.event = lambda *args: replace(event(*args), total_ranking_enabled=True)
+        self.source.total_rankings = SimpleNamespace(
+            connected=True, capture=total_timeout, unavailable_status=lambda _event: '总榜超时',
+            history=SimpleNamespace(read=lambda *args, **kw: HistoryView()))
+        answer = execute_cutoff(parse_cutoff('/查榜线 jp'), SimpleNamespace(event_cutoffs=self.source))
+        self.assertIsNone(answer.total)
+        self.assertEqual(answer.boards[0].score(1), 100)
+        self.assertIn('/ranking', self.fixture.calls[-1])
+
     def test_c3_ties_positions_and_unknown_raw_ranks(self):
         self.fixture.rows = [{'rank': rank, 'score': score, 'profileId': str(i)}
                              for i, (rank, score) in enumerate(((1, 100), (1, 100), (3, 0)), 1)]
