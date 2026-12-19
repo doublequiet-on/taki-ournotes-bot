@@ -113,7 +113,7 @@ def _skill_panel(image, draw, x, y, summaries):
         while size > 18 and _font(size).getlength(primary) > CARD_W - 66:
             size -= 1
         if _font(size).getlength(primary) > CARD_W - 66 or any(_font(18).getlength(line) > CARD_W - 26 for line in qualifier.splitlines()):
-            primary, qualifier = "摘要较长", "请按ID查看完整技能"
+            primary, qualifier = "—", ""
         draw.text((x + 57, py), primary, font=_font(size), fill="white")
         for line_index, line in enumerate(qualifier.splitlines()):
             draw.text((x + 13, py + 25 + line_index * 23), line, font=_font(18), fill="#ECF2FF")
@@ -127,9 +127,7 @@ def render(cards, query, locale="zh", footer=""):
     snapshot = None if captured else get_snapshot(cards)
     tags, top = tag_layout(query)
     top += 12
-    footer_lines = _lines(footer, 912, 23) if footer else []
-    footer_lines += ["技能 Lv.5 · 箭头后值仅在所列条件成立时适用"]
-    footer_lines += ["技能来源：Haneoka"]
+    footer_lines = ["技能 Lv.5 · 箭头后值仅在所列条件成立时适用", "技能来源：Haneoka"]
     rows = math.ceil(len(cards) / 3)
     bottom = top + rows * STEP_Y
     height = bottom + len(footer_lines) * 33 + 44
@@ -160,9 +158,11 @@ def render(cards, query, locale="zh", footer=""):
             value = TYPES.get(card.card_type, "类型未确认").split("（")[0]
             draw.rounded_rectangle((x + 4, y + 4, x + 114, y + 32), radius=6, fill=PAPER)
             _text(draw, [value], x + 8, y + 6, 18)
-        summaries = snapshot.for_card(card) if snapshot else (("数据暂不可用", "稍后重试技能摘要"),) * 3
+        summaries = snapshot.for_card(card) if snapshot else (("—", ""),) * 3
         if captured:
             summaries = card.catalog.get("member_summary", summaries)
+        summaries = tuple((value, "" if value in {"摘要未确认", "映射未确认"} else qualifier)
+                          for value, qualifier in summaries)
         _skill_panel(image, draw, x, y, summaries)
         draw.text((x + 12, y + CARD_H + 5), f"{i + 1:02d} · ID", font=_font(21), fill="#45516F")
         draw.text((x + 100, y + CARD_H + 2), str(card.id), font=_font(25), fill=INK)

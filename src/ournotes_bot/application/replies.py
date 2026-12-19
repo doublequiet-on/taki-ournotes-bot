@@ -159,19 +159,15 @@ def describe(content: str) -> str:
 def chart_image(song, charts, locale: str, *, source="moenotes") -> bytes:
     preview = next((chart for chart in charts if chart.difficulty == "EXPERT"), charts[-1] if charts else None)
     score = None
-    notice = ""
     if preview:
         try:
             if source == "moenotes":
                 score = load_chart_score(song, preview)
             else:
-                result = load_chart_data(song, preview, source=source)
-                score, notice = result.score, result.notice(locale)
+                score = load_chart_data(song, preview, source=source).score
         except ChartDataError:
             logger.warning("音符谱面暂不可用：歌曲 %s，难度 %s", song.id, preview.difficulty)
-    if notice:
-        return render_chart(song, charts, locale, score, preview.difficulty if preview else None,
-                            source_notice=notice)
+
     return render_chart(song, charts, locale, score, preview.difficulty if preview else None)
 
 
@@ -545,11 +541,11 @@ def image_from_result(result: QueryResult | CommandResult | None,
             render = render_support_card if req.support else render_card
             return render(answer.cards[0], locale)
         render = render_support_card_list if req.support else render_card_list
-        return render(answer.visible, req.query, locale, answer.footer) if answer.visible else None
+        return render(answer.visible, req.query, locale) if answer.visible else None
     if result is not None and result.song_selection is not None:
         answer = result.song_selection
         visible = page_slice(answer.songs, answer.page)
-        return render_song_list(visible, answer.request.query, locale, answer.footer) if visible else None
+        return render_song_list(visible, answer.request.query, locale) if visible else None
     if isinstance(result, QueryResult):
         spec = result.spec
         if spec.intent == "song":
@@ -1046,8 +1042,9 @@ def complete_list_reply(result,repository,locale,candidate):
             visible_cards = records[start:stop]
             if any(c.catalog.get('detail_stale') for c in visible_cards):
                 note = _image_note(note, '部分技能资料为旧缓存。')
-            if result.catalog and result.catalog.request.has_live_details and any(
-                    not c.catalog.get('detail_loaded') for c in visible_cards):
+            needs_live_detail = bool(result.catalog and result.catalog.request.has_live_details)
+            if any(c.catalog.get('detail_loaded') is False
+                   or needs_live_detail and not c.catalog.get('detail_loaded') for c in visible_cards):
                 note = _image_note(note, '部分卡牌技能暂不可用。')
         if notice:text+='\n'+notice
         if songs and not cards:
@@ -1304,7 +1301,10 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
             parts = render(answer, load=visual_asset)
             if not parts:
                 return PreparedReply(answer.text(), complete_text=True)
-            pages = tuple(PreparedReply(answer.text(p.start,p.stop), p.image,
+            from ..domain.meta_query import FIELDS
+            missing = answer.coverage.missing_fields
+            note = _image_note('缺失：' + '、'.join(f'{FIELDS[field].label} {count}' for field, count in missing)) if missing else ''
+            pages = tuple(PreparedReply(answer.text(p.start,p.stop), p.image, image_note=note,
                 context=replace(candidate, visible=candidate.visible[:p.stop]) if candidate and not candidate.selected else candidate,
                 layout_version=LAYOUT_VERSION,
                 visible_indices=() if candidate and candidate.selected else tuple(range(p.start+1,p.stop+1))) for p in parts)
@@ -1342,6 +1342,11 @@ def render_prepared_inner(reply, result, repository, locale, candidate=None):
                 if result.parsed[0] == 'character':
                     note_parts.extend(view.visual_footer or ())
                     note_parts.extend(line for line in view.footer if '旧缓存' in line or '尚未保存' in line)
+                if result.parsed[0] == 'gacha':
+                    note_parts.extend(line for line in view.visual_footer or () if line.startswith('另有 '))
+                if view.arena and view.arena.standings is not None:
+                    from ..rendering.arena_rank_html import arena_image_notes
+                    note_parts.extend(arena_image_notes(view))
             note = _image_note(*note_parts)
             rendered = render_info(answer, load=visual_asset, **options)
             for page in rendered:

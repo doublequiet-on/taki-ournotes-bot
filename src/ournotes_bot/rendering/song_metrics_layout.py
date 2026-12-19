@@ -26,8 +26,7 @@ def render(result, *, load):
     head = 126 + len(lines(subtitle, width-108, 24))*34
     c = result.coverage
     footer = f'符合条件 {c.eligible} 首 · 指标完整 {c.complete} 首 · 待确认 {c.unknown} 首'
-    missing = '缺失：' + '、'.join(f'{FIELDS[f].label} {n}' for f,n in c.missing_fields) if c.missing_fields else ''
-    footheight = 104 + len(lines(missing, width-108, 24))*32 if missing else 104
+    footheight = 104
     def metrics(row):
         return '   ·   '.join(FIELDS[f].label+' '+format_value(f,row.value(f)) for f in fields)
     def height(row):
@@ -60,8 +59,6 @@ def render(result, *, load):
                     canvas.paragraph(54,y+mh+16,metrics(row),width-108,28,40)
                     y += height(row)
                 canvas.text(54,y+14,footer,24,MUTED)
-                if missing:
-                    y = canvas.paragraph(54,y+36,missing,width-108,24,32,color=MUTED)-28
                 canvas.text(54,y+58,f'Haneoka · {source.server} · {source.release_id}',22,MUTED)
                 canvas.text(width-54,y+86,f'{start+1}–{stop} / {len(result.rows)}',22,MUTED,align='right')
                 raw = encode_image(canvas.image,close_input=True,preserve_size=True)

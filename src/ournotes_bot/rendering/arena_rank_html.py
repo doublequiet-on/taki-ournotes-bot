@@ -5,7 +5,8 @@ from .night_board import stamp
 from .ranking_html_assets import RARITY, resolve
 
 
-def _notices(view, result):
+def arena_image_notes(view):
+    result = view.arena.standings
     notes = []
     for row in view.rows:
         if row.title in ("部分取数失败", "走势说明"):
@@ -36,7 +37,7 @@ def _notices(view, result):
 def build_arena_panel(view):
     panel = arena_panel(view.arena)
     if panel is not None:
-        panel['notes'] = _notices(view, view.arena.standings)
+        panel['notes'] = []
     return panel
 
 
@@ -57,4 +58,4 @@ def build_arena_rank(view, load, load_profile) -> HtmlSheet:
                                attr=paths.get(player.attribute))
         return HtmlSheet('arena-rank', panel, files, WIDTH, 1)
     from .cutoff_html import build_arena_roster
-    return build_arena_roster(view, load, load_profile, _notices(view, sheet.standings))
+    return build_arena_roster(view, load, load_profile)

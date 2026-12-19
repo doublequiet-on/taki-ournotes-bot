@@ -99,15 +99,14 @@ def skill_end_tick(start, bpms, duration=5):
 
 
 
-def _sidebar(c,song,chart,score,cover,locale,mirror,durations,notice):
+def _sidebar(c,song,chart,score,cover,locale,mirror,durations):
     events = score['events']
     bpms = events['bpm']
     skills = sorted(events.get('skill',()))
     spans = fever_spans(events)
     tasks = song.traits.missions if song.traits and song.traits.missions else ()
-    hints = lines(notice,698,38) if notice else ()
     pitch = 133 if c.height<3970 else 154
-    h = 2285+pitch*(len(skills)+max(len(tasks),len(spans)))+(257 if pitch==154 else 229)+55*len(hints)+24
+    h = 2285+pitch*(len(skills)+max(len(tasks),len(spans)))+(257 if pitch==154 else 229)+24
     rail = sheet(SIDEBAR,max(c.height,h))
     wash(rail,(0,0,SIDEBAR,1210),['#48658f','#253252','#191b36','#2b274c'],vertical=True)
     rail.draw.polygon([(0,0),(479,0),(0,952)],fill='#455b80')
@@ -165,8 +164,6 @@ def _sidebar(c,song,chart,score,cover,locale,mirror,durations,notice):
             time = f'{_stamp(seconds_at(start,bpms))} – {_stamp(seconds_at(end,bpms))}'
             fit(rail,780,cy,time,379,54,SOFT,False,'right')
         y += pitch
-    for i,v in enumerate(hints):
-        rail.text(84,y+45+i*55,v,38,SOFT)
     image = rail.image
     if image.height>c.height:
         image = ImageOps.contain(image,(SIDEBAR,c.height),Image.Resampling.LANCZOS)
@@ -431,7 +428,7 @@ def render(song,charts,score,preview,locale='zh',*,load,notice='',mirror=False,s
         if assets[request] is None:
             return ()
         c = sheet(width,height)
-        _sidebar(c,song,selected,score,assets[request],locale,mirror,skill_durations,notice)
+        _sidebar(c,song,selected,score,assets[request],locale,mirror,skill_durations)
         for index,col in enumerate(columns):
             last = index==len(columns)-1
             if index:

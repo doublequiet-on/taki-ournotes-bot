@@ -245,7 +245,7 @@ def build_cutoff(answer, **options) -> HtmlSheet | None:
     return next(cutoff_sheets(answer, **options), None)
 
 
-def build_arena_roster(view, load, load_profile, notes):
+def build_arena_roster(view, load, load_profile):
     from .arena_panels import solo_summary
     from .night_assets import icon
 
@@ -300,6 +300,6 @@ def build_arena_roster(view, load, load_profile, notes):
                   "state": sheet.status, "active": sheet.status == "进行中", "banner": None},
         "server": sheet.region, "region": region.label, "zone": region_hours(region), "timezone": region.zone_label,
         "positions": [r.position for r in result.rows], "selection": result.target, "boards": [board],
-        "mode": {"lines": "detail", "board": "list"}.get(result.view, result.view), "notes": notes,
+        "mode": {"lines": "detail", "board": "list"}.get(result.view, result.view), "notes": [],
     }
     return _sheet(model, files)

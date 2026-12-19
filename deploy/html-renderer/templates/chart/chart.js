@@ -1,6 +1,6 @@
 'use strict';
 const el = id => document.getElementById(id);
-const {song,info,options:sample,notice}=window.__TAKI__;
+const {song,info,options:sample}=window.__TAKI__;
 const audit = {notes:[], columns:[], spans:[], ties:[], times:[], cuts:[], texts:[]};
 const face = '"Roboto Variable","Noto Sans SC Variable",sans-serif';
 const color = name => getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
@@ -646,11 +646,4 @@ async function render(){
   };
   document.title=song.title+' '+song.difficulty;
 }
-window.takiReady=render().then(()=>{
-  if(notice){
-    const caption=document.createElement('div');
-    caption.className='source-notice';
-    caption.textContent=notice;
-    el('sheet').append(caption);
-  }
-});
+window.takiReady=render();
