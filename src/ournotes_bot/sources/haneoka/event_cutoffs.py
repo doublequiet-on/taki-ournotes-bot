@@ -276,7 +276,9 @@ class HaneokaEventCutoffRepository(EventCutoffRepository):
             self._event_identities[server] = event_identity(event)
         event = replace(event, notes=tuple(notes))
         if self.metadata is not None:
-            event = self.metadata.enrich(event, deadline)
+            # In foreground queries, reserve time for the scores, not just titles/art.
+            metadata_deadline = min(deadline, self.monotonic() + 3) if self.foreground_active else deadline
+            event = self.metadata.enrich(event, metadata_deadline)
         if not event.metadata_version:
             event = replace(event, notes=event.notes + ("静态活动身份尚未匹配，名称与素材暂不可用。",))
         return event
