@@ -858,7 +858,7 @@ def _archive_error(exc):
 
 
 def _attach_profiles(board, current, timeline):
-    # Cached boards omit profile URLs. Only restore a same-owner, same-score
+    # On-disk cached boards omit profile URLs. Only restore a same-owner, same-score
     # profile from this exact instant, and only for the lifetime of this reply.
     same = next((frame for frame in timeline if frame.stamp == current.stamp), None)
     if not same:
@@ -866,6 +866,8 @@ def _attach_profiles(board, current, timeline):
     details = list(board.player_details)
     changed = False
     for profile, row in current.rows.items():
+        if row.position <= len(details) and (details[row.position - 1] or {}).get("profileCard"):
+            continue
         other = same.rows.get(profile)
         if (not other or other.position != row.position or other.score != row.score
                 or (other.rank is not None and row.rank is not None and other.rank != row.rank)):

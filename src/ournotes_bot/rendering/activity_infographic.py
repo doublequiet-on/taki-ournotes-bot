@@ -171,11 +171,6 @@ def _bonus_rows(c):
 def _teams(c, tracks):
     data = c.data
     if not data.scores:
-        if (data.event.get('eventType') == TRIAL_EVENT or
-                (data.event.get('eventType') == CHALLENGE_EVENT and data.event.get('musicRankingDisabled') is False)):
-            c.reserve(81)
-            c.text(LEFT, c.y+47, '模拟配队暂未完成' if tracks else '活动曲与模拟配队暂未完成', 31, SOFT)
-            c.y += 81
         return
     c.section('模拟配队')
     master = data.master

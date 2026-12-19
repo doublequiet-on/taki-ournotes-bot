@@ -125,13 +125,11 @@ def render(cards, query, locale="zh", footer=""):
     from ..visuals import _asset, _bytes, map_assets
     captured = bool(cards) and all(c.catalog.get("source") == "haneoka" for c in cards)
     snapshot = None if captured else get_snapshot(cards)
-    stale = any(c.catalog.get("detail_stale") for c in cards) if captured else bool(snapshot and snapshot.stale)
     tags, top = tag_layout(query)
     top += 12
     footer_lines = _lines(footer, 912, 23) if footer else []
     footer_lines += ["技能 Lv.5 · 箭头后值仅在所列条件成立时适用"]
-    footer_lines += ["技能来源：Haneoka" + (" · 使用旧缓存" if stale else
-                                            "" if captured or snapshot else " · 数据暂不可用")]
+    footer_lines += ["技能来源：Haneoka"]
     rows = math.ceil(len(cards) / 3)
     bottom = top + rows * STEP_Y
     height = bottom + len(footer_lines) * 33 + 44

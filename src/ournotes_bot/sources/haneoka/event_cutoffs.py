@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from ...domain.player_watch import player_detail
 from .transport import public_response, response_failure
+from .arena_profiles import ranking_profile_pages, with_ranking_profiles
 from .identity import matches_game_region
 from ..json_validation import decode_json as strict_json
 from ..moenotes_events import (
@@ -304,9 +305,13 @@ class HaneokaEventCutoffRepository(EventCutoffRepository):
             old = self._load(f'board:{event.server}:{event.event_id}:{song.challenge_id}:{old_digest}:avatar-v2')
             if old is not None:
                 self._entries[key] = old
+        pages = ()
         def load():
+            nonlocal pages
             data, headers = self._json(f"{API}/{event.server}/events/{event.event_id}/challenges/{song.challenge_id}/ranking", deadline)
             payload = decode_board(data, event, song)
+            if not self.scheduled_history_only and payload['provider'] == 'official':
+                pages = ranking_profile_pages(event.server, data['rows'])
             try:
                 date = parsedate_to_datetime(headers.get("date", ""))
                 if date.tzinfo is not None:
@@ -317,7 +322,7 @@ class HaneokaEventCutoffRepository(EventCutoffRepository):
                 raise SourceError("identity_changed")
             return payload, self._time_headers(payload)
         try:
-            entry = self._cached(key, 60, 600, load, deadline)
+            entry = self._cached(key, 60, 600, load, deadline, ranking_profiles=lambda: pages)
             if not matches():
                 raise SourceError("identity_changed")
         except SourceError as exc:
@@ -347,7 +352,7 @@ class HaneokaEventCutoffRepository(EventCutoffRepository):
                 board = replace(board, notes=board.notes + ("历史采集告警：来源时钟异常，本次原始观测已隔离保留，待核验后才能用于曲线。",))
             elif stored in {"storage_error", "busy", "low_disk", "disk_unavailable"}:
                 board = replace(board, notes=board.notes + ("历史保存暂停或失败；当前分数仍可查询。",))
-        return board
+        return with_ranking_profiles(board, entry.ranking_profiles)
 
     def _snapshot(self, event, song, entry):
         board = super()._snapshot(event, song, entry)

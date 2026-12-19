@@ -84,6 +84,8 @@ class TotalRankingSnapshot:
     source_read_ms: int | None = field(default=None, kw_only=True)
     player_details: tuple[dict | None, ...] = ()
     display_ranks: tuple[int | None, ...] = ()
+    # In-process presentation metadata from this same official snapshot, never stored.
+    ranking_profiles: tuple[tuple[str, ...], ...] = field(default=(), kw_only=True, repr=False, compare=False)
 
     def score(self, rank):
         return self.scores[rank-1] if 1 <= rank <= len(self.scores) else None

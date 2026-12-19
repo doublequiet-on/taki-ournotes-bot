@@ -157,10 +157,7 @@ def _render(card,locale,load,shared,game_names,fitted_logo,notice=''):
         name=relation.get('name',{}).get(locale) or relation.get('name',{}).get('ja') or ui_label('未知',locale)
         rh=max(364,100+len(lines(name,528,40,True))*52+160)
         blocks.append(('related',rh,(relation,name)))
-    notices=[notice] if notice else []
-    if card.catalog.get('detail_stale'):notices.append(ui_label('使用上次有效资料',locale))
-    notice_lines=tuple(line for value in notices for line in lines(value,972,24))
-    footer_h=48+len(notice_lines)*34
+    footer_h=48
     head=160+header_h+24
     def paint(start,stop,height):
         c=Canvas(1080,height)
@@ -238,7 +235,6 @@ def _render(card,locale,load,shared,game_names,fitted_logo,notice=''):
                     c.text(54,y+bh-40,date(relation['start'])+' — '+date(relation['end'])+f'  ({CURRENT_REGION.get().zone_label})',32,MUTED)
                 else:c.text(54,y+40,ui_label('技能详情未获取',locale),32,MUTED)
                 y+=bh
-            for i,line in enumerate(notice_lines):c.text(54,height-footer_h+30+i*34,line,24,ACCENT)
             # Prepared assets stay owned across encoding retries. Return freed
             # drawing buffers before the encoder allocates its JPEG workspace.
             _release_image_memory(c.image.width*c.image.height)

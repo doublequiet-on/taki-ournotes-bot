@@ -174,9 +174,6 @@ def _event_page(answer, boards, *, assets, load, server_label, catalogs,
     art = _roster_art(files, _requests((d for group in details for d in group), catalogs), load, compact)
     profiles = _profiles(files, event.server, (_thumbnails(d) for group in details for d in group),
                          load_profile, compact)
-    notes = [*answer.missing, *event.notes]
-    if event.stale:
-        notes.append("活动资料为旧快照")
     region = REGIONS[event.server]
     model = {
         "event": {"id": event.event_id, "title": event.title, "start": event.start_ms,
@@ -201,17 +198,34 @@ def _event_page(answer, boards, *, assets, load, server_label, catalogs,
         for p, detail in zip(ranks, group):
             score = board.score(p)
             rank = board.display_ranks[p - 1] if p <= len(board.display_ranks) else None
-            if score == 0 and board.source in ("haneoka", "haneoka_archive"):
-                notes.append("来源零值含义未确认")
             rows.append(dict(position=p, rank=rank, profileId=board.player_id(p), name=board.player_name(p) or "",
                              score=_exact(score), abnormal=bool(not total and score is not None
                                                                 and score > answer.score_display_limit),
                              gap=_exact(answer.gap(board, p)), thumbnail=profiles.get(_thumbnails(detail)),
                              **_changes(stats, p), **_identity(detail, catalogs, art)))
         model["boards"].append(dict(title=song["title"] if song else "总榜", song=song, rows=rows,
-                                    status=answer.board_label(board), **_clock(stats, observed)))
-    model["notes"] = list(dict.fromkeys(n for n in notes if n))
+                                    status="", **_clock(stats, observed)))
+    model["notes"] = []
     return _sheet(model, files)
+
+
+def cutoff_notice(answer):
+    notes = [*answer.ranking_notes, *answer.missing]
+    notes.extend(line for line in answer.event.notes if not line.startswith("挑战原序号尚未核实"))
+    statuses = {}
+    for board in ((answer.total,) if answer.total else ()) + answer.boards:
+        label = answer.board_label(board)
+        if label:
+            title = "总榜" if board is answer.total else (board.song.title or f"曲目 {board.song.music_id}")
+            statuses.setdefault(label, []).append(title)
+    notes.extend(f'{" / ".join(titles)}：{label}' for label, titles in statuses.items())
+    if answer.event.stale:
+        notes.append("活动资料为旧快照。")
+    if any(board.source in ("haneoka", "haneoka_archive")
+           and any(board.score(p) == 0 for p in answer.ranks) for board in answer.boards):
+        notes.append("榜单中的零值含义未确认。")
+    text = "\n".join(dict.fromkeys(notes))
+    return text if len(text) <= 500 else "部分榜单缺少可核对的记录；可切换文字榜查看详情。"
 
 
 def cutoff_sheets(answer, *, assets, load, server_label, display_time=None, timezone_label=None,

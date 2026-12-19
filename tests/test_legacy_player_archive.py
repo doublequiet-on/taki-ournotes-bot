@@ -102,12 +102,16 @@ class LegacyPlayerArchiveTests(unittest.TestCase):
 
     def test_legacy_ranking_main_image_identifies_old_observation(self):
         from ournotes_bot.commands import resolve_command
-        from ournotes_bot.rendering.cutoff_html import cutoff_sheets
+        from ournotes_bot.rendering.cutoff_html import cutoff_notice, cutoff_sheets
         self.repo.event_cutoffs.history.events = lambda region: ()
         self.repo.event_cutoffs.history.active = 'haneoka'
         answer=resolve_command('/查榜线 jp id1',self.repo).cutoff
         sheet,=cutoff_sheets(answer,assets={},load=lambda *_:None,server_label='日服')
-        self.assertIn('旧档观测（非终榜）',sheet.model['boards'][0]['status'])
+        self.assertTrue(sheet.model['boards'][0]['rows'])
+        self.assertFalse(sheet.model['boards'][0]['status'])
+        self.assertIn(f"{sheet.model['boards'][0]['title']}：", cutoff_notice(answer))
+        self.assertIn('旧档观测（非终榜）', cutoff_notice(answer))
+        self.assertIn('旧档观测（非终榜）', answer.text)
 
     def test_early_tracker_history_keeps_compatible_public_legacy_board_separate(self):
         from dataclasses import replace

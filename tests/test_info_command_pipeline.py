@@ -219,6 +219,19 @@ class InfographicPipelineTests(unittest.TestCase):
             self.assertEqual((result.format, result.width), ('JPEG', 1080))
             result.verify()
 
+    def test_scoreless_guides_omit_simulation_status_from_image(self):
+        from ournotes_bot.domain.info_catalog import CHALLENGE_EVENT, TRIAL_EVENT
+        from ournotes_bot.rendering.activity_infographic import _teams
+
+        for event_type in (CHALLENGE_EVENT, TRIAL_EVENT):
+            for tracks in ((), (object(),)):
+                with self.subTest(event_type=event_type, has_tracks=bool(tracks)):
+                    canvas = Mock()
+                    canvas.data.scores = ()
+                    canvas.data.event = {'eventType': event_type, 'musicRankingDisabled': False}
+                    _teams(canvas, tracks)
+                    self.assertEqual(canvas.method_calls, [])
+
     def test_scoring_process_uses_activity_directory_when_system_temp_is_unavailable(self):
         import hashlib
         import sys
@@ -902,14 +915,19 @@ class InfoCommandPipelineTests(unittest.TestCase):
         from ournotes_bot.application.backend import Backend
 
         commands = ('/查卡 角色=高松灯', '/查留影卡 角色=高松灯')
-        view = InfoView('高松灯', layout='character', presentation='character',
+        note = '部分角色资料尚未保存。'
+        view = InfoView('高松灯', layout='character', presentation='character', footer=(note,),
                         rows=tuple(InfoRow(title, ('1 张',), kind='links', command=cmd)
                                    for title, cmd in zip(('成员卡', '留影卡'), commands)))
         answer = InfoAnswer(info_text((view,)), views=(view,))
         with patch('ournotes_bot.query.character_query.execute_character', return_value=answer):
             reply = _prepare_reply('/查角色 tmr', self.repo, self.parser)
         self.assertTrue(reply.image)
-        self.assertEqual(reply.image_caption, '\n'.join(commands))
+        self.assertEqual(reply.image_caption, '\n'.join((*commands, note)))
+        from ournotes_bot.application.replies import fallback_cursor
+        text_pages = fallback_cursor(reply).remaining
+        self.assertIn(note, '\n'.join(page.text for page in text_pages))
+        self.assertTrue(all(not page.image and not page.image_note for page in text_pages))
         send = AsyncMock(return_value={'id': 'sent'})
         message = SimpleNamespace(id='fixture', _api=SimpleNamespace(post_group_message=send))
         with patch('ournotes_bot.platforms.qq.qq._upload_image', new=AsyncMock(return_value={'file_info': 'fixture'})):
