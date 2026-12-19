@@ -293,7 +293,8 @@ class ReplyPipelineTests(unittest.TestCase):
              patch("ournotes_bot.rendering.song_detail_layout.render", return_value=b"detail") as render:
             reply = _prepare_reply("/查曲 蓝 EX25", self.repo, self.parser)
         self.assertEqual(reply.image, b"detail")
-        for text in (reply.text, render.call_args.kwargs["notice"]):
+        self.assertNotIn("notice", render.call_args.kwargs)
+        for text in (reply.text, reply.image_caption):
             self.assertIn("1 首歌曲缺少所需颜色资料", text)
 
     def test_mirror_chart_options_reach_the_renderer(self):
