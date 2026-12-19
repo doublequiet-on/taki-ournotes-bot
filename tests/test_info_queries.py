@@ -1779,6 +1779,24 @@ class PublicQueryContractTests(unittest.TestCase):
         result = execute_arena('jp', failed, command='查激奏榜线', now=1797512075)
         self.assertEqual((result.status, result.views), ('data_unavailable', ()))
 
+    def test_arena_five_bands_keeps_ap_cells_without_abnormal_annotations(self):
+        from dataclasses import replace
+        from ournotes_bot.query.public_queries import execute_arena
+        from ournotes_bot.rendering.arena_panels import arena_panel
+        from ournotes_bot.rendering.night_board import MUTED, number
+        repo, _ = self._arena_source([1797512074848, 0])
+        sheet = execute_arena('jp', repo, command='查激奏榜线', now=1797512075).views[0].arena
+        states = ('stale', 'conflict', 'source_zero', 'unknown')
+        boards = tuple(
+            replace(board, rows=(replace(board.rows[0], state=state,
+                ap=0 if state == 'source_zero' else board.rows[0].ap), *board.rows[1:]))
+            if state else board
+            for board, state in zip(sheet.all_bands, (*states, None))
+        )
+        cells = arena_panel(replace(sheet, all_bands=boards))['rows'][0]['cells']
+        expected = (number(boards[0].rows[0].ap), '—', '0', number(boards[3].rows[0].ap))
+        self.assertEqual(cells[:4], [dict(text=value, color=MUTED) for value in expected])
+
     def test_arena_season_ranges_use_opening_day_and_preserve_ranking_query(self):
         from ournotes_bot.query.public_queries import execute_arena, parse_arena
         repo, calls = self._arena_source([1797512074848, 0])
@@ -1916,7 +1934,7 @@ class PublicQueryContractTests(unittest.TestCase):
             self.assertTrue(all(r.net is None and r.ap is None for r in view.arena.standings.rows))
             sheet = build_arena_rank(view, None, None).model
             self.assertEqual((sheet['panel'], sheet['title']), ('race', '前十竞速'))
-            self.assertIn(('', '缺少结束榜'), sheet['times'])
+            self.assertEqual([label for label, _ in sheet['times']], ['历史 AP 观测'])
             self.assertEqual([cell['text'] for cell in sheet['rows'][0]['cells'][-3:]],
                              ['1,999', '2,001', '2,003'])
             self.assertEqual([cell['text'] for cell in sheet['rows'][2]['cells'][-3:]],

@@ -5,7 +5,7 @@ from .haneoka_theme import Canvas, MUTED, ACCENT, lines, prepare_assets
 from .image_output import MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS, ImageBudgetError, encode_image
 from .readable_pages import ImagePart
 
-LAYOUT_VERSION = 'song-meta/1'
+LAYOUT_VERSION = 'song-meta/2'
 
 
 def render(result, *, load):
@@ -24,9 +24,7 @@ def render(result, *, load):
     if order:
         subtitle += ' · ' + order
     head = 126 + len(lines(subtitle, width-108, 24))*34
-    c = result.coverage
-    footer = f'符合条件 {c.eligible} 首 · 指标完整 {c.complete} 首 · 待确认 {c.unknown} 首'
-    footheight = 104
+    footheight = 48
     def metrics(row):
         return '   ·   '.join(FIELDS[f].label+' '+format_value(f,row.value(f)) for f in fields)
     def height(row):
@@ -58,9 +56,7 @@ def render(result, *, load):
                     mh = max(114,len(lines(row.song.title,740,36,True))*44+len(lines(row.song.band,740,26))*34+30)
                     canvas.paragraph(54,y+mh+16,metrics(row),width-108,28,40)
                     y += height(row)
-                canvas.text(54,y+14,footer,24,MUTED)
-                canvas.text(54,y+58,f'Haneoka · {source.server} · {source.release_id}',22,MUTED)
-                canvas.text(width-54,y+86,f'{start+1}–{stop} / {len(result.rows)}',22,MUTED,align='right')
+                canvas.text(width-54,y+24,f'{start+1}–{stop} / {len(result.rows)}',22,MUTED,align='right')
                 raw = encode_image(canvas.image,close_input=True,preserve_size=True)
             except ImageBudgetError:
                 stop -= 1
