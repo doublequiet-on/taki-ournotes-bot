@@ -14,7 +14,7 @@ from ..data import localized_text, note_text
 from ..sources.haneoka.song_traits import COLORS
 from .song_identity import exact_songs, unique_candidates, candidate_text, literal_song_match, QueryProblem
 from .song_query import parse_filter, execute as filter_songs
-from .entity_lexicon import EntityRef
+from .entity_lexicon import EntityRef, resolve_entity
 from .card_catalog import parse_card_request, execute_card_request
 
 FIELD_LABELS = {"notes": "Note", "level": "等级", "color": "颜色", "missions": "激奏", "difficulties": "已收录难度"}
@@ -23,9 +23,9 @@ FIELD_LABELS = {"notes": "Note", "level": "等级", "color": "颜色", "missions
 def parse_field_question(question, repository):
     from ..structured_query import QuerySpec
     text = unicodedata.normalize("NFKC", question).strip().strip("?？。！!")
-    count = re.fullmatch(r"(.+?)(?:一共|总共)?(?:有)?(?:多少|几)(首|张)(?:歌曲|曲目|歌|卡牌|卡)?", text)
+    count = re.fullmatch(r"(.+?)(?:一共|总共)?(?:有)?(?:多少|几)(首|张)(歌曲|曲目|歌|SNAP|留影卡|支援卡|快照|成员卡|角色卡|卡牌|卡)?", text, re.I)
     if count:
-        term, unit = count[1], count[2]
+        term, unit, suffix = count[1], count[2], count[3] or ""
         if unit == "首":
             if not exact_songs(repository, term):
                 term = re.sub(r"(?:的)?(?:歌曲|曲目|歌)$", "", term)
@@ -35,17 +35,18 @@ def parse_field_question(question, repository):
             except ValueError as exc:
                 return QueryProblem(str(exc))
             return QuerySpec("song", field="count", song_filter=shared)
-        support = bool(re.search(r"SNAP|留影卡|支援卡", term, re.I))
-        term = re.sub(r"(?:的)?(?:成员卡|角色卡|卡牌|卡|SNAP|留影卡|支援卡)$", "", term, flags=re.I).strip()
+        support = bool(re.search(r"SNAP|留影卡|支援卡|快照", term + " " + suffix, re.I))
+        if resolve_entity("support_card" if support else "card", term, repository) is None:
+            term = re.sub(r"(?:的)?(?:SNAP|留影卡|支援卡|快照|成员卡|角色卡|卡牌|卡)$", "", term, flags=re.I).strip()
         term = "" if term in {"全部", "所有", "全库"} else term
         try:
             request = parse_card_request(term, repository, support=support)
         except ValueError as exc:
             return QueryProblem(str(exc))
         return QuerySpec("support_card" if support else "card", field="count", page=request.page, card_request=request)
-    skill = re.fullmatch(r"(成员卡|角色卡|SNAP|留影卡|支援卡|卡牌|卡)\s*(?:ID\s*[:=]?)?(\d+)\s*(?:的)?\s*(队长|LIVE|激奏|击奏|支援)?技能(?:效果)?(?:是什么|有哪些)?", text, re.I)
+    skill = re.fullmatch(r"(成员卡|角色卡|SNAP|留影卡|支援卡|快照|卡牌|卡)\s*(?:ID\s*[:=]?)?(\d+)\s*(?:的)?\s*(队长|LIVE|激奏|击奏|支援)?技能(?:效果)?(?:是什么|有哪些)?", text, re.I)
     if not skill:
-        reversed_id = re.fullmatch(r"(\d+)号?(?:的)?\s*(成员卡|角色卡|SNAP|留影卡|支援卡|卡牌|卡)\s*(?:的)?(队长|LIVE|激奏|击奏|支援)?技能(?:效果)?(?:是什么|有哪些)?", text, re.I)
+        reversed_id = re.fullmatch(r"(\d+)号?(?:的)?\s*(成员卡|角色卡|SNAP|留影卡|支援卡|快照|卡牌|卡)\s*(?:的)?(队长|LIVE|激奏|击奏|支援)?技能(?:效果)?(?:是什么|有哪些)?", text, re.I)
         if reversed_id:
             kind, ident, part = reversed_id[2], reversed_id[1], reversed_id[3]
         else:
@@ -55,7 +56,7 @@ def parse_field_question(question, repository):
     if ident:
         if kind in {"卡", "卡牌"}:
             return QueryProblem(f"请明确卡牌类型：/问 成员卡 {ident} 技能 或 /问 SNAP {ident} 技能。", "ambiguous")
-        support = kind.lower() in {"snap", "留影卡", "支援卡"}
+        support = kind.lower() in {"snap", "留影卡", "支援卡", "快照"}
         intent = "support_card" if support else "card"
         skill_kind = {"队长": "leader", "live": "live", "激奏": "gekisou", "击奏": "gekisou", "支援": "live"}.get((part or "").lower(), "")
         return QuerySpec(intent, EntityRef(intent, int(ident)), field="skills", skill_kind=skill_kind)

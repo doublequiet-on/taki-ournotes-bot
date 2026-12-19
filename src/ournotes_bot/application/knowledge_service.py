@@ -3,11 +3,12 @@
 # Effects: Local Markdown/approval reads, single-owner SQLite and explicit confirmed imports; no network/QQ/model generation.
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import logging
 import os
 from pathlib import Path
+import re
 import sqlite3
 import threading
 import time
@@ -15,13 +16,34 @@ import uuid
 
 from ..domain.knowledge import EvidenceLease, KnowledgeError, KnowledgeScope, Retrieval, SemanticEncoder
 from ..query.knowledge_retrieval import (SemanticBuildError, add_vectors, bounded, build_lexical_index,
-    checked_vector, complete_sections, evidence_json, rank, split_document)
+    checked_vector, complete_sections, evidence_json, normalized, rank, split_document)
 from ..sources.knowledge_files import (canonical, decode_json, digest, eligible, parse_approvals,
     require, safe_path, scan_directory)
 
 from ..sources.knowledge_native import NativeKnowledgeScan
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class DocumentRead(Retrieval):
+    total_chunks: int = 0
+    offset: int = 0
+    has_more: bool = False
+    sections: tuple[str, ...] = ()
+
+    @property
+    def message(self) -> str:
+        if self.code == 'scope_mismatch':
+            return '该资料不适用于当前区服、版本或日期范围。'
+        return super().message
+
+
+def _chunk_section(chunk):
+    parts = chunk.chunk_id.rsplit(':', 3)
+    sec_tag = parts[-3] if len(parts) >= 4 else ''
+    headings = [line.lstrip('#').strip() for line in chunk.text.splitlines() if line.startswith('#')]
+    return sec_tag, ' / '.join(headings)
 
 
 class KnowledgeService:
@@ -318,6 +340,69 @@ class KnowledgeService:
         if not self.validate_current(result.lease for result in results):
             return response('unavailable')
         return results
+
+    def read_document(self, scope: KnowledgeScope, document_id: str, *,
+                      section: str | None = None, offset: int = 0,
+                      limit: int = 6, max_chars: int = 6000) -> DocumentRead:
+        """Read ordered chunks of one approved, in-scope document without bypassing revocation or scope."""
+        require(isinstance(scope, KnowledgeScope), 'knowledge_scope_missing')
+        require(isinstance(document_id, str) and 0 < len(document_id.strip()) <= 200, 'knowledge_query_size')
+        require(section is None or (isinstance(section, str) and len(section.strip()) <= 200), 'knowledge_query_size')
+        require(type(offset) is int and offset >= 0, 'retrieval_budget')
+        bounded((), limit, max_chars)
+        doc_id = document_id.strip()
+        self.observe()
+        with self.lock:
+            version = self.approved_set_revision
+            today = datetime.fromtimestamp(self.clock(), timezone.utc).date().isoformat()
+            empty = EvidenceLease(version, scope, ())
+            if not self.available:
+                return DocumentRead('unavailable', empty)
+            pair = self.allowed.get(doc_id)
+            if pair is None:
+                return DocumentRead('missing', empty)
+            doc, approval = pair
+            if not (doc.game == scope.game and set(scope.servers) <= set(doc.servers)
+                    and doc.applicability.matches(scope, today)):
+                return DocumentRead('scope_mismatch', empty)
+            all_chunks = tuple(split_document(doc, approval))
+            section_map = {}
+            chunk_meta = []
+            for chunk in all_chunks:
+                sec_tag, heading = _chunk_section(chunk)
+                chunk_meta.append((chunk, sec_tag, heading))
+                if sec_tag not in section_map:
+                    section_map[sec_tag] = f'{sec_tag}: {heading}' if heading else sec_tag
+            section_list = tuple(section_map.values())
+            if section is not None and section.strip():
+                sec_query = section.strip()
+                idx_match = re.fullmatch(r's?(\d+)', sec_query, re.I) or re.match(r'^(s\d+)\s*:', sec_query, re.I)
+                if idx_match:
+                    raw_tag = idx_match[1].lower()
+                    wanted_tag = raw_tag if raw_tag.startswith('s') else 's' + raw_tag
+                    target_chunks = tuple(chunk for chunk, sec_tag, _ in chunk_meta if sec_tag == wanted_tag)
+                else:
+                    needle = normalized(sec_query)
+                    target_chunks = tuple(chunk for chunk, _, heading in chunk_meta if needle in normalized(heading))
+                if not target_chunks:
+                    return DocumentRead('missing', empty, total_chunks=len(all_chunks),
+                                        offset=offset, has_more=False, sections=section_list)
+            else:
+                target_chunks = all_chunks
+            sliced = target_chunks[offset:]
+            if not sliced:
+                return DocumentRead('missing', empty, total_chunks=len(target_chunks),
+                                    offset=offset, has_more=False, sections=section_list)
+            selected = bounded(sliced, limit, max_chars, prioritize_adjacent=True)
+            if not selected:
+                return DocumentRead('unavailable', empty, total_chunks=len(target_chunks),
+                                    offset=offset, has_more=False, sections=section_list)
+            lease = EvidenceLease(version, scope, selected)
+        if not self.validate_current((lease,)):
+            return DocumentRead('unavailable', EvidenceLease(version, scope, ()))
+        return DocumentRead('ok', lease, mode=None, total_chunks=len(target_chunks),
+                            offset=offset, has_more=(offset + len(selected)) < len(target_chunks),
+                            sections=section_list)
 
     def valid(self, lease: EvidenceLease) -> bool:
         """Reobserve at each generation, send and context publication boundary."""
