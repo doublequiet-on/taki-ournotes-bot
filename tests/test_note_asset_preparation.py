@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -74,6 +75,61 @@ class NoteAssetPreparationTests(unittest.TestCase):
                 self.assertEqual(catalog_assets.download_asset(other, cache_dir=self.root), b'new')
             manifest.write_text('{')
             self.assertEqual(catalog_assets.download_asset(current, cache_dir=self.root), b'new')
+
+    def test_preparation_covers_the_public_guide_on_each_catalog(self):
+        from ournotes_bot.sources.haneoka import catalog_assets, prepare_catalog_assets
+        saved = json.loads((Path(__file__).parent/'fixtures/haneoka_catalog.json').read_text('utf-8'))['snapshot']
+        urls = set(prepare_catalog_assets.catalog_urls(saved, saved['fetched_at'] + 1))
+        for server, identity in saved['identities'].items():
+            for leaf in ('Character/Skill/icon_skill_just_count.png',
+                         'Image/Jacket/jkt_001_100014.png'):
+                url = catalog_assets.asset_url(f'/assets/{server}/Assets/AddressableResources/{leaf}',
+                                               identity['releaseId'])
+                self.assertIn(url, urls)
+                self.assertNotIn(url.replace(identity['releaseId'], 'r-' + 'f'*20), urls)
+
+    def test_cold_preparation_shares_only_verified_identical_bytes(self):
+        from PIL import Image
+        from ournotes_bot.sources.haneoka import catalog_assets, prepare_catalog_assets
+        def png(color):
+            with Image.new('RGB', (8, 8), color) as image, io.BytesIO() as out:
+                image.save(out, 'PNG')
+                return out.getvalue()
+        common, different = png('red'), png('blue')
+        identities = {server: {'releaseId': 'r-' + char*20}
+                      for server, char in (('jp', '1'), ('intl', '2'))}
+        def icon(server, name):
+            return catalog_assets.asset_url(
+                f'/assets/{server}/Assets/AddressableResources/Character/Skill/icon_skill_{name}.png',
+                identities[server]['releaseId'])
+        urls = (icon('jp','luck_point'), icon('intl','luck_point'), icon('intl','just_count'))
+        payloads = {url: (different if url == urls[-1] else common) for url in urls}
+        real_store = prepare_catalog_assets.store_artwork
+        with patch.object(prepare_catalog_assets, 'store_artwork', wraps=real_store) as store, \
+             patch.object(prepare_catalog_assets, 'download_asset', side_effect=lambda url, **_: payloads[url]) as get:
+            assets = prepare_catalog_assets.prepare_urls(identities, urls, self.root, workers=3)['assets']
+        self.assertCountEqual([call.args[0] for call in get.call_args_list], urls)
+        files = [self.root/assets[url]['file'] for url in urls]
+        self.assertEqual([file.read_bytes() for file in files], [common, common, different])
+        self.assertEqual(len(set(files)), 3)  # Lookups still use distinct pinned URLs.
+        shared = [call for call in store.call_args_list if call.args[2] is not None]
+        self.assertEqual(len(shared), 1)
+        target, raw, source = shared[0].args
+        self.assertEqual({target, source}, set(files[:2]))
+        self.assertEqual(raw, common)
+        if os.name == 'posix':
+            self.assertTrue(files[0].samefile(files[1]))
+            self.assertFalse(files[0].samefile(files[2]))
+        with patch.object(prepare_catalog_assets, 'download_asset', side_effect=AssertionError('warm cache')):
+            self.assertEqual(prepare_catalog_assets.prepare_urls(identities, urls, self.root)['assets'], assets)
+
+        manifest = self.root/'prepared-artwork-v1.json'
+        saved_manifest = manifest.read_bytes()
+        missing = icon('intl', 'combo')
+        with patch.object(prepare_catalog_assets, 'download_asset', side_effect=ChartDataError('Haneoka HTTP 404')):
+            with self.assertRaisesRegex(ChartDataError, '404'):
+                prepare_catalog_assets.prepare_urls(identities, (*urls, missing), self.root)
+        self.assertEqual(manifest.read_bytes(), saved_manifest)
 
     def test_verified_hard_link_preserves_old_release_after_atomic_replacement(self):
         from ournotes_bot.sources.haneoka.prepare_catalog_assets import atomic_write, store_artwork
