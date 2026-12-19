@@ -79,7 +79,7 @@ def color_conditions(text):
     """Normalize color grammar after complete entity names have been protected."""
     text = re.sub(r"([红蓝绿黄紫黑白橙青灰])(?:色)?属性", r"\1色", text)
     text = re.sub(r"(?:颜色|属性)(?:是|为)?\s*(?:[=：:]\s*)?", "颜色=", text)
-    text = re.sub(r"([红蓝绿黄紫黑白橙青灰])(?=卡|歌曲|歌|成员|角色|SNAP|留影|支援)", r"\1色", text, flags=re.I)
+    text = re.sub(r"([红蓝绿黄紫黑白橙青灰])(?=卡|歌曲|歌|成员|角色|SNAP|留影|支援|快照)", r"\1色", text, flags=re.I)
     return text
 
 
@@ -163,7 +163,7 @@ def information_command(question, repository):
     detail = re.fullmatch(r"(.+?)\s*的?\s*(活动|卡池)详情", text)
     if detail:
         return ("/查活动 " if detail[2] == "活动" else "/查卡池 ") + restore(detail[1], saved).removesuffix("的")
-    if re.search(r"歌曲|谱面|SNAP|成员卡|角色卡|技能", text, re.I):
+    if re.search(r"歌曲|谱面|SNAP|快照|成员卡|角色卡|技能", text, re.I):
         return None
     person = re.fullmatch(r"(.+?)的?(?:生日(?:是什么|是哪天|在什么时候)?|(?:角色|人物)?(?:资料|简介|介绍))", text)
     if person:
@@ -198,7 +198,7 @@ def decimal_song_question(question, repository):
     if not _DECIMAL.search(unicodedata.normalize("NFKC", question)):
         return False
     text, _ = protected_text(question, repository)
-    if re.search(r"卡|技能|SNAP|^/?(?:查谱面?|chart)\s", text, re.I):
+    if re.search(r"卡|技能|SNAP|快照|^/?(?:查谱面?|chart)\s", text, re.I):
         return False
     for match in _DECIMAL.finditer(text):
         left, right = text[:match.start()].rstrip(), text[match.end():].lstrip()
@@ -224,16 +224,22 @@ def parse_on_query(question, repository, *, include_legacy=False):
     text = color_conditions(text)
     if re.search(r"[红蓝绿黄紫黑白橙青灰]色|颜色=", text):
         text = re.sub(r"(?:角色|成员)(?=\s*(?:有哪些|都有谁|有什么|的|[?？]|$))", "成员卡", text)
-    card = re.search(r"SNAP|留影卡|支援卡|成员卡|角色卡|卡牌|卡", text, re.I)
+    snap_card = re.search(
+        r"SNAP|留影卡|支援卡|(?<!榜单)(?<!榜线)(?<!排名)(?<!数据)(?<!缓存)(?<!观测)(?<!历史)(?<!版本)(?<!公告)(?<!资料)快照",
+        text, re.I,
+    )
+    card = snap_card or re.search(r"成员卡|角色卡|卡牌", text, re.I) or re.search(r"卡", text, re.I)
     if card:
+        if re.search(r"(?<!哪)(?:多少|几)\s*张", text):
+            return None  # Preserve field count questions (e.g. 有多少张快照 / 快照有多少张).
         if "技能" in text and not re.search(rf"LIVE(?:技能)?(?:分类|类型)?(?:是|为)?(?:=)?(?:{LIVE_LABELS})|(?:击奏|激奏)(?:技能)?(?:分类|类型)?(?:是|为)?(?:=)?(?:JUST|COMBO|LUCK)", text, re.I):
             return None  # Preserve textual skill search and field-short answers.
         # Textual skill search stays in the existing skill grammar. These are
         # source-classified LIVE / gekisou categories, not skill-description guesses.
-        trigger = re.search(r"SNAP|生日卡|[红蓝绿黄紫黑白橙青灰]色|(?<![A-Za-z])(?:BD|EX)(?![A-Za-z])|得意|LIVE|击奏|激奏|(?:SSR|SR|R)\s*(?:或|/|、)\s*(?:SSR|SR|R)|[=：:]", text, re.I)
+        trigger = re.search(r"SNAP|快照|生日卡|[红蓝绿黄紫黑白橙青灰]色|(?<![A-Za-z])(?:BD|EX)(?![A-Za-z])|得意|LIVE|击奏|激奏|(?:SSR|SR|R)\s*(?:或|/|、)\s*(?:SSR|SR|R)|[=：:]", text, re.I)
         if not trigger and not (include_legacy and re.search(r"(?<![A-Za-z])(?:SSR|SR|R)(?![A-Za-z])", text, re.I)):
             return None
-        support = card[0].casefold() in {"snap", "留影卡", "支援卡"}
+        support = snap_card is not None
         text = text[:card.start()] + " " + re.sub(r"^\s*(?:是|为)", "", text[card.end():])
         text = trim(text)
         text = re.sub(r"生日", " BD ", text)

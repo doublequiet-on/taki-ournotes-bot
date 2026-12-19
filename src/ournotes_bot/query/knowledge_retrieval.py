@@ -30,7 +30,7 @@ _CHAT_TERMS = (
     ('ライブスキップ|スキップ|掃蕩|扫荡|跳過', '演出跳过'),
     ('チャレンジライブ', '挑战演出'), ('フリーライブ', '自由演出'),
     ('未プレイ|未打过|没打过|沒打過|沒玩過|没玩过', '未游玩'), ('報酬|獎勵', '奖励'), ('スコアランク', '评分档'),
-    ('スナップ|snapshots?', '留影'), ('バンド評価値|band rank', '乐队评价值'),
+    ('スナップ|snapshots?|(?<!榜)(?<!榜单)(?<!榜线)(?<!排名)(?<!数据)(?<!缓存)(?<!历史)快照', '留影'), ('バンド評価値|band rank', '乐队评价值'),
     ('メンバー|成員', '成员'), ('未所持', '缺少'),
     ('撃奏アリーナ', '激奏竞技场'), ('シーズンミッションパス|通行證', '赛季任务通行证'),
     ('ピック(?!アップ)', '拨片'), ('ガチャチケット|轉蛋券|保底票', '抽卡券'),
@@ -56,6 +56,8 @@ _CHAT_TERMS = (
     # A request for more than one control may omit the tool name entirely.
     ('(?:指定|固定|[锁鎖]定)(?:一[张張]|这[张張])?留影.{0,26}(?:[哪怎]|入口|地方|[设設]置)', '必选留影'),
     ('(?:指定|固定)(?:一首|这首)?(?:[乐樂]曲|歌曲).{0,24}(?:[哪怎]|入口|地方|[设設]置)', '选择乐曲'),
+    ('微操|[触觸][发發][时時][机機]|提前[触觸][发發]|[断斷][连連]|松手|[释釋]放[条條]件', '触发 释放 持续 判定 扩窗 激奏'),
+    ('[贴貼][纸紙]|sp[机機]制|sp[贴貼][纸紙]|(?<![市水油矿])井(?![号號字盖蓋])|[换換]卡|ssr碎片|碎片商店|[满滿]破|突破', '兑换 点数 交换所 抽卡 概率 保底 突破 碎片'),
 )
 
 
@@ -211,7 +213,7 @@ def chat_evidence_gaps(question, chunks, *, server=None):
     rewards = _unclaimed_seasons(asked)
     wanted = _seasons(_REJECTED_SEASON.sub('', asked)) | rewards
     fields = [(label, pattern) for label, trigger, pattern in _CONDITIONS if re.search(trigger, asked)]
-    if re.search(r'留影|照片|スナップ|snap', asked) and re.search(_MISSING_MEMBER, asked):
+    if re.search(r'留影|照片|快照|スナップ|snap', asked) and re.search(_MISSING_MEMBER, asked):
         fields.append(('未持有成员', _MISSING_MEMBER))
     amounts = [(label, pattern) for label, trigger, pattern in _AMOUNTS if re.search(trigger, asked)]
     controls = [name for name in _CONTROLS if name in asked]

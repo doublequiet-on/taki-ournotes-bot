@@ -68,9 +68,11 @@ class Notices:
     def __init__(self, *, fetch=public_get, clock=time.time):
         self.fetch,self.clock=fetch,clock
 
-    def read(self,server,deadline,notice_id=None):
+    def read(self,server,deadline,notice_id=None,*,text_offset=0,max_text_chars=2400):
         need(server in ('jp','intl'))
         need(notice_id is None or type(notice_id) is int and 0<notice_id<2**53)
+        need(type(text_offset) is int and text_offset>=0)
+        need(type(max_text_chars) is int and 0<max_text_chars<=2400)
         locale='ja' if server=='jp' else 'en'
         route='/api/v1/announcements'+('/'+str(notice_id) if notice_id is not None else '')
         params=dict(server=server,locale=locale)
@@ -107,8 +109,15 @@ class Notices:
                 need(rid==notice_id and isinstance(row.get('html'),str))
                 parser=PlainNotice();parser.feed(row['html']);parser.close()
                 text=parser.text()
-                item.update(text=text[:2400],text_truncated=len(text)>2400,
-                            images_not_read=parser.images or bool(row.get('bodyImage')))
+                total_len=len(text)
+                sliced=text[text_offset:text_offset+max_text_chars]
+                if text_offset == 0:
+                    item.update(text=sliced,text_truncated=total_len>len(sliced),
+                                images_not_read=parser.images or bool(row.get('bodyImage')))
+                else:
+                    item.update(text=sliced,text_offset=text_offset,text_total_len=total_len,
+                                text_truncated=text_offset+len(sliced)<total_len,
+                                images_not_read=parser.images or bool(row.get('bodyImage')))
             clean.append(item)
         return dict(source='Haneoka 游戏公告镜像',server=server,language=language,
                     observed_at=stamp,rows=clean,listing_limit=100)
