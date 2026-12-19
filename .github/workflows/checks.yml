@@ -123,25 +123,50 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install system font
         run: bash scripts/install_ci_fonts.sh
+      - name: Select scope for public artwork capture
+        id: query-plan
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          enabled=false
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            enabled=true
+          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changes=$(git diff --name-only "$PR_BASE" HEAD -- \
+              .github/workflows/checks.yml scripts/build_offline_release.py scripts/check_offline_release.py \
+              scripts/prepare_query_assets.py src/ournotes_bot/sources/haneoka/prepare_catalog_assets.py)
+            if [[ -n "$changes" ]]; then enabled=true; fi
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
       - name: Build locked Linux bundle
-        run: python scripts/build_offline_release.py --output "$RUNNER_TEMP/offline-release"
+        env:
+          CAPTURE_QUERY_PLAN: ${{ steps.query-plan.outputs.enabled }}
+        run: |
+          args=()
+          if [[ "$CAPTURE_QUERY_PLAN" == true ]]; then args+=(--capture-query-plan); fi
+          python scripts/build_offline_release.py --output "$RUNNER_TEMP/offline-release" "${args[@]}"
       - name: Build locked knowledge dependency sidecar
         run: |
           python -m pip download --require-hashes --no-deps --only-binary=:all: -r deploy/linux-knowledge-cp312.lock -d "$RUNNER_TEMP/knowledge-wheels"
           python scripts/build_knowledge_bundle.py --commit "$GITHUB_SHA" --wheelhouse "$RUNNER_TEMP/knowledge-wheels" --output "$RUNNER_TEMP/offline-release/taki-knowledge-linux-x86_64-cp312.zip"
       - name: Prove installation and regression with networking disabled
         id: offline-tests
+        env:
+          CAPTURE_QUERY_PLAN: ${{ steps.query-plan.outputs.enabled }}
         run: |
+          args=()
+          if [[ "$CAPTURE_QUERY_PLAN" == true ]]; then args+=(--require-query-plan); fi
           # Local authenticated HTTP fixtures need lo; the namespace still has no external interface.
           sudo unshare --net -- /bin/bash -c 'set -e; ip link set lo up; exec "$@"' -- "$(command -v python)" scripts/check_offline_release.py \
             "$RUNNER_TEMP/offline-release/taki-linux-x86_64-cp312.zip" "$(git rev-parse HEAD)" \
             --knowledge "$RUNNER_TEMP/offline-release/taki-knowledge-linux-x86_64-cp312.zip" \
-            --github-output "$GITHUB_OUTPUT"
+            --github-output "$GITHUB_OUTPUT" "${args[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.offline-tests.outputs.artifact_name }}

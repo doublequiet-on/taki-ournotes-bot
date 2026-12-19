@@ -567,6 +567,54 @@ class LinuxBackendTests(unittest.TestCase):
         self.assertIn('QQ_APP_ID=', argv)
         self.assertIn('QQ_APP_SECRET=', argv)
 
+    def test_query_preflight_failure_preserves_bounded_summary_after_log_prune(self):
+        release = self.candidate()
+        calls = []
+
+        def failure(argv, **kwargs):
+            calls.append(argv)
+            if argv[0].endswith("systemd-run"):
+                kwargs["log"].write_bytes(
+                    b"Authorization: Bearer private-value\n"
+                    b"TAKI_QUERY_PREFLIGHT_FAILURE stage=catalog error=TimeoutError request=jp/songs\n"
+                    b"TAKI_QUERY_PREFLIGHT_FAILURE stage=catalog error=TimeoutError request=jp/songs?secret=x\n"
+                )
+                raise Rejected("command_failed")
+
+        self.backend.run = failure
+        with self.assertRaisesRegex(Rejected, "command_failed"):
+            self.backend._sandbox(release, ["python"], "query-assets", query_cache=True)
+        self.assertTrue(calls[-1][0].endswith("systemctl"))
+        for log in self.backend.logs.glob(release.commit + "-*.log"):
+            log.unlink()  # Candidate retention removes files matching this pattern.
+        report = self.backend.state / "query-assets-last-failure.json"
+        raw = report.read_bytes()
+        self.assertLess(len(raw), 512)
+        self.assertNotIn(b"Bearer", raw)
+        self.assertNotIn(b"secret", raw)
+        facts = json.loads(raw)
+        self.assertEqual(
+            (facts["commit"], facts["step"], facts["stage"], facts["error"], facts["request"], facts["reason"]),
+            (B, "query-assets", "catalog", "TimeoutError", "jp/songs", "command_failed"),
+        )
+
+    def test_query_preflight_failure_does_not_reuse_previous_attempt_marker(self):
+        log = self.backend.logs / (B + "-query-assets.log")
+        log.write_bytes(b"TAKI_QUERY_PREFLIGHT_FAILURE stage=catalog error=TimeoutError request=jp/songs\n")
+
+        def failure(argv, **kwargs):
+            if argv[0].endswith("systemd-run"):
+                raise Rejected("command_timeout")
+
+        self.backend.run = failure
+        with self.assertRaisesRegex(Rejected, "command_timeout"):
+            self.backend._sandbox(self.candidate(), ["python"], "query-assets", query_cache=True)
+        facts = json.loads((self.backend.state / "query-assets-last-failure.json").read_text())
+        self.assertEqual(facts["reason"], "command_timeout")
+        self.assertNotIn("error", facts)
+        self.assertNotIn("stage", facts)
+        self.assertNotIn("request", facts)
+
     def test_failed_sandbox_stops_transient_service_and_keeps_original_failure(self):
         self.backend.run = lambda *args, **kwargs: (_ for _ in ()).throw(Rejected("command_timeout"))
         with self.assertRaisesRegex(Rejected, "command_timeout"):

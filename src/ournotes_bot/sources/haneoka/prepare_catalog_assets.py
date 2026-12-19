@@ -108,6 +108,15 @@ def store_artwork(path, raw, previous):
 
 
 def prepare(saved,cache_dir,now,*,download=None,workers=6,extra_urls=()):
+    urls = tuple(sorted(set(catalog_urls(saved, now)) | set(extra_urls)))
+    return prepare_urls(saved['identities'], urls, cache_dir, download=download, workers=workers)
+
+
+def prepare_urls(identities, urls, cache_dir, *, download=None, workers=6):
+    """Prepare exactly these release-bound paths with the existing artwork checks."""
+    urls = tuple(sorted(set(urls)))
+    if not all(is_catalog_asset(url) for url in urls):
+        raise ValueError("Unsupported preparation image")
     cache=Path(cache_dir);cache.mkdir(parents=True,exist_ok=True)
     if download is None:
         download = partial(download_asset, cache_dir=cache)
@@ -116,8 +125,6 @@ def prepare(saved,cache_dir,now,*,download=None,workers=6,extra_urls=()):
     if manifest.is_file():
         try:prior=json.loads(manifest.read_text('utf-8')).get('assets',{})
         except (OSError,ValueError):pass
-    urls=tuple(sorted(set(catalog_urls(saved,now)) | set(extra_urls)))
-    if not all(is_catalog_asset(url) for url in urls):raise ValueError("Unsupported preparation image")
     previous_by_digest = {}
     if not isinstance(prior, dict):
         prior = {}
@@ -144,6 +151,6 @@ def prepare(saved,cache_dir,now,*,download=None,workers=6,extra_urls=()):
         return url,{'sha256':digest,'bytes':len(raw),'file':path.name}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         assets=dict(pool.map(one,urls))
-    report={'schema':1,'identities':saved['identities'],'assets':assets}
+    report={'schema':1,'identities':identities,'assets':assets}
     atomic_write(manifest,json.dumps(report,ensure_ascii=False,sort_keys=True).encode('utf-8'))
     return report
