@@ -379,7 +379,7 @@ def _visible_snapshot(snapshot):
     return {**snapshot, "documents": {key: _visible_relations(doc) for key, doc in snapshot["documents"].items()}}
 
 
-def validate(saved, now, *, stale=False, public_snapshot=None):
+def validate(saved, now, *, stale=False, public_snapshot=None, region=None):
     if not isinstance(saved, dict) or saved.get("schema") != 1 or saved.get("source") != SOURCE:
         raise ValueError("foreign Catalog cache")
     fetched = validate_timestamp(saved, now)
@@ -396,7 +396,7 @@ def validate(saved, now, *, stale=False, public_snapshot=None):
             for k, row in rows.items():
                 if k != str(integer(row[key], 1)):
                     raise ValueError("Catalog row identity mismatch")
-    return _convert_publication(saved, fetched, stale=stale, public_snapshot=public_snapshot)
+    return _convert_publication(saved, fetched, stale=stale, public_snapshot=public_snapshot, region=region)
 
 
 _RECORD_RESOURCES = ("songs", "cards", "support-cards")

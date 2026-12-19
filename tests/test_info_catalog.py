@@ -79,7 +79,9 @@ class InfoConversionTests(unittest.TestCase):
         # Asset preparation walks the converted dataclass tree, including these fields.
         from ournotes_bot.sources.haneoka.prepare_catalog_assets import catalog_urls
         saved={'documents':self.docs,'identities':{'jp':IDENTITY,'intl':IDENTITY}}
-        with patch('ournotes_bot.sources.haneoka.prepare_catalog_assets.validate',return_value=((),{})), \
+        from ournotes_bot.sources.haneoka.catalog import CatalogResult
+        with patch('ournotes_bot.sources.haneoka.prepare_catalog_assets.validate',
+                   return_value=CatalogResult((), {}, self.convert())), \
              patch('ournotes_bot.sources.haneoka.prepare_catalog_assets.cards_for',return_value=()):
             urls=catalog_urls(saved,1_790_000_000)
         self.assertIn(record.detail_image_url,urls)
