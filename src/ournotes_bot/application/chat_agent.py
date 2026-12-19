@@ -49,7 +49,8 @@ from .chat_tasks import (CHART_FIELDS, FIELDS, RESOURCES, ResearchTask, TaskCont
 from .chat_store import ChatStore
 from .chat_recovery import ChatRecovery
 from .story_service import StoryService
-from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,lightweight_profile,maximum_cost_micro,service_request_id,
+from .chat_jobs import (ChatServices,ServiceBudget,ServiceError,lightweight_profile,maximum_cost_micro,
+                       proactive_minimum_cost_micro,service_request_id,
                        summary_candidate,summary_messages,validate_summary)
 from .backend_protocol import ProtocolError
 from .chat_proactive_runtime import ProactiveChat
@@ -2756,10 +2757,16 @@ class ChatAgent:
                     # Each actual tool/decision/reply attempt must still pass its own cost check.
                     try:
                         extra_calls=2 if final_attempt is not None else 3
-                        self.service_budget.check(work.service_policy,'proactive',work.model_snapshot.profile,
+                        permit = self.service_budget.check(work.service_policy,'proactive',work.model_snapshot.profile,
                             work.service_request_id,1,required_calls=extra_calls,
                             reply_times=self.store.proactive_replies(work.request.scope),
                             **self.proactive.opportunity_budget(work))
+                        # At the first paced daily allocation, keep the budget
+                        # for deciding/responding instead of optional research.
+                        details = dict(permit.budget_details)
+                        if (details.get('day_unreleased_micro',0) > 0 and
+                                details['day_released_micro'] <= proactive_minimum_cost_micro(work.model_snapshot.profile)):
+                            final = True
                     except ServiceError as exc:
                         if str(exc) in ('chat_service_call_limit','chat_service_cost_limit',
                                         'chat_service_daily_cost_limit','chat_service_pacing_limit',
